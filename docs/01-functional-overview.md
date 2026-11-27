@@ -554,7 +554,7 @@ elements, alignment guides.
 ### 12.5 Side panel
 
 Clicking an element opens a side panel sliding in from the right (PNMTD map
-drawer: about 30rem wide, full width on phones). It is **non-modal** – the map
+drawer: about 34rem wide, full width on phones). It is **non-modal** – the map
 stays usable, clicking another element swaps the content, background click or
 the close button closes it. Header (colored avatar with type icon, key, title,
 status badge, close), a row of action buttons, then stacked sections (no tabs):

@@ -321,8 +321,9 @@ function editMarkdown() {
   flex-direction: column;
 }
 
+/* Never wider than its cell: a narrow one (the map's side panel) cuts the chosen options, not the layout. */
 .choice {
-  min-width: 10rem;
+  min-width: min(10rem, 100%);
   max-width: 100%;
 }
 

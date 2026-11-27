@@ -580,7 +580,7 @@ h2 {
 <style>
 /* PrimeVue's own rule (.p-drawer-right .p-drawer: 20rem) weighs as much as a two-class one: one more (PNMTD). */
 .p-drawer-mask .p-drawer.map-drawer {
-  width: min(30rem, 100vw);
+  width: min(34rem, 100vw);
 }
 
 @media (max-width: 599px) {

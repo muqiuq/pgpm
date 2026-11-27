@@ -223,6 +223,21 @@ dt.required span::after {
   color: var(--pgpm-muted);
 }
 
+/* The section's own width decides, not the screen's: the map's side panel is narrow on any screen. */
+.panel-body {
+  container-type: inline-size;
+}
+
+/*
+ * Narrow (the side panel): the labels take 40 % and wrap, so the values – rating buttons, selects – keep their room,
+ * in line from section to section. Otherwise the longest label set the column and squeezed every value.
+ */
+@container (max-width: 36rem) {
+  .facts {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
 /* Phones: the label above its value. */
 @media (max-width: 599px) {
   .facts {

@@ -2166,7 +2166,9 @@ PNMTD renders all maps as **plain Vue SVG** – no Cytoscape/vis-network/Konva
 - Non-modal, not dismissable by outside click, clicking another element swaps
   the content; `open = computed(() => selected !== null)`; a separate `shown` ref
   keeps the last selection visible while sliding out.
-- Width `min(30rem, 100vw)`, `100vw` below 600 px.
+- Width `min(34rem, 100vw)`, `100vw` below 600 px. Its sections lay out by
+  their own width (a container query in `SectionPanel.vue`): below 36rem the
+  labels take 40 % and wrap, so ratings and selects keep their room.
 - A background click closes it; *Map properties* (nothing selected) opens from
   the toolbar's cog. The item quick edit is the host's `#item-panel` slot above
   a read-only summary (status, persons, scores, description, milestones, links,

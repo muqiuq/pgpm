@@ -57,10 +57,10 @@ const decimals = computed(() =>
         class="chip"
         :class="{ removed: o.removed, archived: o.archived }"
         :style="o.color ? { '--chip': o.color } : undefined"
-        :title="o.removed ? 'This option is no longer configured' : o.archived ? 'An archived option' : undefined"
+        :title="o.removed ? 'This option is no longer configured' : o.archived ? 'An archived option' : o.label"
       >
-        <span v-if="o.color" class="dot" aria-hidden="true" />{{ o.label
-        }}<small v-if="o.points !== null" class="points"> +{{ o.points }}</small>
+        <span v-if="o.color" class="dot" aria-hidden="true" /><span class="chip-label">{{ o.label }}</span
+        ><small v-if="o.points !== null" class="points"> +{{ o.points }}</small>
       </span>
     </template>
     <span v-else-if="field.type === 'rating'" class="rating" :class="{ na: rendered.na }">{{ rendered.text }}</span>
@@ -110,6 +110,19 @@ const decimals = computed(() =>
   font-size: 0.857rem;
   line-height: 1.5;
   white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A long option in a narrow cell (the map's side panel) ends with an ellipsis; its title has it whole. */
+.chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip .dot,
+.points {
+  flex: none;
 }
 
 .chip .dot {
