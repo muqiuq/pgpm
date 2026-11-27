@@ -112,15 +112,11 @@ const { ask } = useActions()
 
 /** Signing out wipes this device's data (docs/01 §14.5): with changes not sent or conflicts open, it asks first. */
 async function signOut() {
-  const open = [
-    sync.pendingCount ? `${sync.pendingCount} change${sync.pendingCount === 1 ? '' : 's'} not sent yet` : '',
-    sync.conflictCount ? `${sync.conflictCount} unresolved conflict${sync.conflictCount === 1 ? '' : 's'}` : '',
-  ].filter(Boolean)
   if (
-    open.length &&
+    sync.unsent.length &&
     !(await ask(
       'Sign out and lose them?',
-      `This device has ${open.join(' and ')}. Signing out removes all PGPM data from this device, these with it.`,
+      `This device has ${sync.unsent.join(' and ')}. Signing out removes all PGPM data from this device, these with it.`,
       'Sign out',
     ))
   ) {

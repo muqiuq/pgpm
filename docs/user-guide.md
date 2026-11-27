@@ -76,7 +76,8 @@ PGPM is a Progressive Web App: installed, it opens in its own window and starts 
 - **Persistent storage:** after each sign-in PGPM asks the browser to keep its data; otherwise the browser may delete
   it (with unsent changes) when space runs low.
 - **Updates** download in the background: on *New version available* click **Reload**. On *PGPM is open in another
-  tab with an older version*, close the other tab.
+  tab with an older version*, close the other tab. If PGPM still misbehaves after an update, use **Flush local cache**
+  in the *Synchronisation* dialog (section 11).
 
 ## 3. Finding your way around
 
@@ -409,6 +410,10 @@ or **Signed out**. Next to it you see the number of changes not sent yet and, in
 Click it to open **Synchronisation**:
 - **Status** tab: the connection, *Last sync*, whether this tab runs the sync, and the *Pending* changes
   (*Everything is sent.* when there are none). **Sync now** syncs immediately.
+- **Flush local cache** (at the bottom of the Status tab), for when PGPM misbehaves on this device, for example after
+  an update. It removes PGPM from this browser: its data, the stored copy of the app and settings such as the theme.
+  Then it signs you out, and PGPM loads again from the server in its current version. It asks first and names any
+  changes not sent yet and open conflicts, because they are lost. It needs a connection.
 - **Conflicts** tab: the conflicts to resolve.
 
 **Conflicts.** Live sync prevents most conflicts. A conflict happens when someone else changed the same field before

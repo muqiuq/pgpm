@@ -58,6 +58,19 @@ export const useSyncStore = defineStore('sync', () => {
     }
   })
 
+  /**
+   * What only this device has, in words ("2 changes not sent yet", "1 unresolved conflict"): signing out and flushing
+   * the local cache lose it, so they ask first.
+   */
+  const unsent = computed(() => {
+    const changes = pending.value.value
+    const conflicts = conflictList.value.value.length
+    return [
+      changes ? `${changes} change${changes === 1 ? '' : 's'} not sent yet` : '',
+      conflicts ? `${conflicts} unresolved conflict${conflicts === 1 ? '' : 's'}` : '',
+    ].filter(Boolean)
+  })
+
   const dialogOpen = ref(false)
   const dialogTab = ref<'status' | 'conflicts'>('status')
 
@@ -72,6 +85,7 @@ export const useSyncStore = defineStore('sync', () => {
     pendingCount: computed(() => pending.value.value),
     conflicts: computed(() => conflictList.value.value),
     conflictCount: computed(() => conflictList.value.value.length),
+    unsent,
     firstSync,
     dialogOpen,
     dialogTab,

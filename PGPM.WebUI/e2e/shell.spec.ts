@@ -138,3 +138,70 @@ test('the shell opens offline after the first load', async ({ page, context }) =
 
   expect(seen).toEqual([])
 })
+
+test('Flush local cache: the stored app and the data go, signed out, the app loads from the server', async ({
+  page,
+}) => {
+  const seen = problems(page)
+  await page.goto('/ideas')
+  await expect(page.getByRole('heading', { level: 1, name: 'Ideas' })).toBeVisible()
+  await controlled(page)
+  const indicator = page.getByTestId('sync-indicator')
+  await expect(indicator).toContainText('Live', { timeout: 30_000 })
+  await page.evaluate(() => {
+    localStorage.setItem('pgpm.e2e-marker', '1')
+    sessionStorage.setItem('pgpm.e2e-marker', '1')
+  })
+
+  await indicator.click()
+  await page.getByTestId('sync-dialog').getByRole('button', { name: 'Flush local cache' }).click()
+  await expect(page.getByText('Flush the local cache?')).toBeVisible()
+  const loaded = page.waitForResponse(
+    (r) => r.request().isNavigationRequest() && new URL(r.url()).pathname === '/sign-in',
+  )
+  await page.getByRole('button', { name: 'Flush and sign out' }).click()
+
+  // The sign-in came from the server, not from the service worker that held the app.
+  expect((await loaded).fromServiceWorker()).toBe(false)
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  const left = await page.evaluate(async () => {
+    const rows = await new Promise<number>((resolve) => {
+      void indexedDB.databases().then((dbs) => {
+        if (!dbs.some((d) => d.name === 'pgpm')) return resolve(0)
+        const open = indexedDB.open('pgpm')
+        open.onerror = () => resolve(0)
+        open.onsuccess = () => {
+          const db = open.result
+          const stores = ['items', 'meta'].filter((s) => db.objectStoreNames.contains(s))
+          if (!stores.length) {
+            db.close()
+            return resolve(0)
+          }
+          const tx = db.transaction(stores, 'readonly')
+          let total = 0
+          for (const s of stores) {
+            const count = tx.objectStore(s).count()
+            count.onsuccess = () => (total += count.result)
+          }
+          tx.oncomplete = () => {
+            db.close()
+            resolve(total)
+          }
+        }
+      })
+    })
+    return {
+      rows,
+      local: localStorage.getItem('pgpm.e2e-marker'),
+      session: sessionStorage.getItem('pgpm.e2e-marker'),
+      signedIn: localStorage.getItem('pgpm.session'),
+    }
+  })
+  expect(left).toEqual({ rows: 0, local: null, session: null, signedIn: null })
+
+  // Signed in again: the current version installs afresh and syncs everything down.
+  await signInAsAdmin(page)
+  await controlled(page)
+  await expect(indicator).toContainText('Live', { timeout: 30_000 })
+  expect(seen).toEqual([])
+})

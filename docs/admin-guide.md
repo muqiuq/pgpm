@@ -412,6 +412,11 @@ browser for persistent storage. Installing it to the home screen as an app prote
 lost: the next sign-in loads it again. Changes made offline and never synced are lost with the storage, though. Tell
 iOS users to install the app and go online regularly. Attachments use at most 200 MB of the device's cache.
 
+**A device keeps showing an old version or misbehaves after an update.** The user opens the sync indicator and
+clicks *Flush local cache* (at the bottom of the Status tab). It removes PGPM from that browser: the local data, the
+service worker with the stored app, and the browser's PGPM settings. Then it signs the user out and loads the app from
+the server. Changes not synced yet are lost; the confirmation names them. Synced data comes back with the next sign-in.
+
 **413 Request Entity Too Large.** The proxy's body limit is too small. Raise it to 32 MB (`client_max_body_size 32m;`).
 An upload larger than `Files:MaxAttachmentBytes` (25 MiB) is refused by PGPM itself with a clear message.
 

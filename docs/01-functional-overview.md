@@ -719,6 +719,11 @@ offline.
 - **Logout** wipes the local database and cached files; with pending changes or
   unresolved conflicts the user is warned first. If a different user signs in on
   the same browser, the previous user's local data is wiped.
+- **Flush local cache** (sync details, for a stored version that misbehaves, e.g.
+  after an update): removes PGPM from the browser – the local data, the service
+  worker with the stored app, the browser's PGPM settings – and signs out; the
+  app then loads again from the server. It always asks first, naming pending
+  changes and unresolved conflicts, and needs a connection.
 - Local data is stored **unencrypted** in the browser (decision §18); logging out
   on shared devices is recommended.
 

@@ -3,22 +3,54 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import EmptyState from '@/components/EmptyState.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
+import { useActions } from '@/composables/useActions'
 import { titleOf } from '@/local/apply'
 import { localDb } from '@/local/db'
 import { fieldLabel } from '@/local/lookups'
 import type { OutboxEntry } from '@/local/outbox'
 import { useLive } from '@/local/useLive'
+import { flushLocalCache } from '@/pwa/flush'
+import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 import ConflictResolver from './ConflictResolver.vue'
 
 /**
  * The sync details (docs/03 §12.6, docs/01 §14.3): the state of the live channel, the cursor, the last sync, the
- * changes waiting to go out, *Sync now*, and the conflicts.
+ * changes waiting to go out, *Sync now*, and the conflicts. *Flush local cache* (docs/01 §14.5) removes PGPM from this
+ * browser and signs out, for a stored version that misbehaves.
  */
 const sync = useSyncStore()
+const session = useSession()
+const router = useRouter()
+const { ask } = useActions()
+
+/** Flushing: the page reloads at the end, so this stays set. */
+const flushing = ref(false)
+
+async function flush() {
+  const lost = sync.unsent.length ? ` This device has ${sync.unsent.join(' and ')}: they are lost.` : ''
+  const confirmed = await ask(
+    'Flush the local cache?',
+    'This removes PGPM from this browser – its data, the stored app and settings such as the theme – and signs you ' +
+      `out. PGPM then loads again from the server, in its current version.${lost}`,
+    'Flush and sign out',
+  )
+  if (!confirmed) return
+  flushing.value = true
+  const signIn = router.resolve({ name: 'sign-in' }).href
+  await flushLocalCache({
+    signOut: () => session.logout(),
+    leave: async () => {
+      sync.dialogOpen = false
+      await router.replace({ name: 'sign-in' })
+    },
+    load: () => location.replace(signIn),
+  })
+}
 
 const pending = useLive(
   async () => {
@@ -113,6 +145,25 @@ function what(entry: OutboxEntry): string {
           <RelativeTime class="when muted" :value="entry.clientChangedAt" />
         </li>
       </ul>
+      <div class="flush">
+        <p class="muted">
+          {{
+            sync.state === 'offline'
+              ? 'Flushing the local cache needs a connection: PGPM loads again from the server afterwards.'
+              : 'Trouble with this version, for example after an update? Flushing the local cache removes PGPM from this browser and signs you out; it then loads again from the server.'
+          }}
+        </p>
+        <Button
+          label="Flush local cache"
+          icon="pi pi-trash"
+          severity="danger"
+          outlined
+          size="small"
+          :loading="flushing"
+          :disabled="sync.state === 'offline'"
+          @click="flush"
+        />
+      </div>
     </div>
     <ConflictResolver v-else :conflicts="sync.conflicts" @navigate="sync.dialogOpen = false" />
     <template #footer>
@@ -166,5 +217,26 @@ function what(entry: OutboxEntry): string {
 
 .when {
   margin-left: auto;
+}
+
+/* Below the status, apart from it: the way out when the stored version misbehaves. */
+.flush {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pgpm-space-3);
+  padding-top: var(--pgpm-space-3);
+  border-top: 1px solid var(--pgpm-border);
+}
+
+.flush .p-button {
+  flex: none;
+}
+
+@media (max-width: 599px) {
+  .flush {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 </style>

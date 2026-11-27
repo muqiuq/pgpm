@@ -1168,6 +1168,14 @@ Dexie schema = data model §14 (one store per synced table + `outbox`, `conflict
   `versionchange` → close and reload.
 - `wipeLocalData()` on logout / user change / reset (delete DB + caches, keep
   service worker).
+- `flushLocalCache()` (`src/pwa/flush.ts`, the sync dialog's *Flush local cache*,
+  docs/01 §14.5) removes the app too:
+  1. unregister every service worker and delete all of Cache Storage, precache
+     included, so a tab reloading meanwhile loads from the server;
+  2. `session.logout()`;
+  3. route to the sign-in (open editors write their drafts on the way out),
+     then `wipeLocalData()` again and clear localStorage and sessionStorage;
+  4. `location.replace('/sign-in')`.
 - Bookkeeping fields stripped before push (PLM `withoutBookkeeping`).
 - Writes go through repositories (`src/local/repo/*.ts`) that update the row and
   append the outbox entry **in one Dexie transaction**, then emit a debounced
@@ -1815,6 +1823,8 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
   *manage* and disables it offline; the owner is picked from the persons that are users. The create
   dialog's *Share with* is preselected with the creator's groups at *edit* (docs/01 §18.2 default);
   the item and its shares are one batch. Sign-out with pending changes or conflicts asks first.
+- The dialog's Status tab ends with *Flush local cache* (§11.3 `flushLocalCache()`): it always asks first, naming
+  the pending changes and conflicts (`sync.unsent`, shared with the sign-out), and it is disabled offline.
 
 ### 12.7 Fields, ratings, scores, statuses, gates [NEW]
 
