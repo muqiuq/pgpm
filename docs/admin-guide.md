@@ -1,12 +1,14 @@
 # PGPM – Administration Guide
 
-> For PGPM 1.0. Users: see the [user guide](user-guide.md). Script reference and reverse-proxy examples:
+> For PGPM 1.1. Users: see the [user guide](user-guide.md). Script reference and reverse-proxy examples:
 > [deploy/README.md](../deploy/README.md). Design details: [03 Implementation reference](03-implementation-reference.md).
+> What's new and how to upgrade: [release notes 1.1](release-notes-1.1.md). Security:
+> [06 Security review](06-security-review.md).
 
 PGPM is one container (ASP.NET Core with the web app) and one PostgreSQL database. Browsers keep a local copy of
 everything their user may see (IndexedDB) and stay in sync over a WebSocket; attachments live in a folder on the host.
-This guide covers installing and running it, Microsoft Entra, users and rights, configuration, MCP, monitoring and
-troubleshooting.
+This guide covers installing and running it, Microsoft Entra, users and rights, sharing, confidentiality and project
+owners, configuration, upgrades, MCP, monitoring and troubleshooting.
 
 ## Contents
 
@@ -61,11 +63,27 @@ installation and the secure cookies need it. The proxy must:
 | Request bodies up to **32 MB** | sync pushes (≤ 8 MB), upload chunks (4 MB), package imports; nginx's default 1 MB answers 413 |
 | Forward `Host`, `X-Forwarded-For`, `X-Forwarded-Proto`; keep `Origin` | redirect URIs, audit addresses, the live channel's and MCP's origin check |
 | Forward every path unchanged | the app, `/api/`, `/mcp`, `/signin-oidc`, `/healthz` are all at the root |
+| Don't buffer `/api/v1/files/` responses (nginx: `proxy_buffering off`) | map videos (up to 500 MB) stream with range requests; a buffering proxy holds them back |
 
 Set `PublicUrl` to exactly the address users open. `.env` comes with `Proxy=docker` (a proxy on this host); for a proxy
 elsewhere, set its address or network instead, so
 the client addresses in the audit log and the login rate limit are the real ones. Caddy and nginx examples:
-[deploy/README.md → Behind a reverse proxy](../deploy/README.md#behind-a-reverse-proxy).
+[deploy/README.md → Behind a reverse proxy](../deploy/README.md#behind-a-reverse-proxy). Caddy streams responses as
+they come. For nginx, add a location for the files next to `location /`, with the same `proxy_*` lines:
+
+```nginx
+    location /api/v1/files/ {
+        proxy_pass http://127.0.0.1:7330;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Map videos stream with range requests (Files:MaxVideoBytes).
+        proxy_buffering off;
+    }
+```
+
+Uploads, videos included, come in chunks of 4 MiB, so the body limit of 32 MB stays as it is.
 
 ## 2. First start
 
@@ -74,14 +92,19 @@ the client addresses in the audit log and the login rate limit are the real ones
 2. Set up two-factor authentication (user menu → **Security**). `./info.sh` warns about admins without it;
    `Auth__TotpPolicy=RequiredForAdmins` enforces it.
 3. The first start imported the built-in **configuration packages**:
-   - `core`: statuses for ideas, leads and general projects, the groups **Members** (create notes, ideas, leads,
-     projects and maps; use MCP) and **Viewers** (no rights), the template *General project*, assignment roles
-     (*Responsible*, *Contact*, *Contributor*), the view *Learnings*.
-   - `innovation-ai` (the digitalswitzerland AI playbook, [doc 04](04-innovation-methodology.md)): assessment sections,
-     ratings and scores (feasibility index), statuses, the templates *AI use case* and *AI ambition* with gates and
-     checklists, the groups **Innovation team**, **Review board** and **Compliance**, saved views, map templates and
-     the matrix preset *Prioritization matrix*.
-   `Packages__SeedOnFirstStart` chooses them (empty: none); they are imported once per database.
+   - `core` 1.3.0: statuses for ideas, leads and general projects; the groups **Members** (create notes, ideas, leads,
+     projects and maps; *History: View*; use MCP; *Preselect for new items*) and **Viewers** (no rights); the template
+     *General project*; assignment roles (*Responsible*, *Contact*, *Contributor*, and *Project owner*, which grants
+     *report* access and receives requests); 15 status report types; the view *Learnings*.
+   - `innovation-ai` 1.2.0 (the digitalswitzerland AI playbook, [doc 04](04-innovation-methodology.md)): assessment
+     sections, ratings and scores (feasibility index), statuses, the templates *AI use case* and *AI ambition* with
+     gates and checklists, the groups **Innovation team** (*History: View*, *Preselect for new items*), **Review board**
+     and **Compliance**, more assignment roles, the report type *Experiment result*, saved views, map templates and the
+     matrix preset *Prioritization matrix*.
+
+   Every section and group of both is *Normal*, and no field has comments switched on. `Packages__SeedOnFirstStart`
+   chooses them (empty: none); they are imported once per database. An existing installation imports newer versions
+   itself (section 8).
 4. Add users (section 6) or connect Microsoft Entra (section 3), and put them into groups.
 5. Schedule backups (section 9).
 
@@ -112,7 +135,8 @@ Administrator).
    manage (e.g. `PGPM.REVIEW_BOARD`). In PGPM, open *Administration → Groups & Rights → <group>* and enter the role's
    value in **Entra app role**. From then on the group's members are whoever holds the role at their Microsoft
    sign-in (checked at every sign-in; the members can't be edited by hand). Groups without an app role are managed in
-   PGPM. Entra never makes anyone an admin.
+   PGPM. Entra never makes anyone an admin. A group's clearance (section 7) applies to its members however they got
+   there.
 7. **Who may sign in.** *Enterprise applications → PGPM → Properties*: **Assignment required? = Yes** if only assigned
    users may sign in (recommended). *Users and groups → Add user/group*: pick users or Entra groups and the app role.
 8. **Configure PGPM.** In `deploy/.env`:
@@ -141,6 +165,8 @@ Notes:
   allows it only from there, e.g. for a break-glass admin.
 - **Rotating the secret:** add a new secret, put it into `.env`, `docker compose up -d`, then delete the old one in
   Entra.
+- The first Microsoft sign-in links the user to their directory person. From then on the roles of that person's
+  assignments can give the user access (section 7). Linking a person to another account resets the users concerned.
 
 ## 4. Directory sync
 
@@ -148,7 +174,16 @@ With `Directory__Enabled=true` (and `Entra__TenantId/ClientId/ClientSecret` – 
 user accounts of the tenant, members and guests, into **Persons** with the application permission `User.Read.All`:
 incrementally (Graph delta query) every `Directory__IntervalHours` (6), completely every `Directory__FullSyncDays` (7).
 Disabled or removed accounts become inactive persons, never deleted; a person whose account signs in to PGPM is linked
-to that user. Only changed persons are sent to the browsers.
+to that user.
+
+**What reaches the browsers.** A device doesn't receive the whole directory. It keeps only the persons its user works
+with: their own; persons assigned to items they can read (or to milestones of them); persons named in person fields of
+sections they see; persons on maps they can read; owners of their items and maps and the people who changed them; and
+the manual persons they created. The server keeps these reasons in a table of its own (`person_refs`), updated with
+every write; after its syncs (and at least once a day) the device asks the server which persons to add or drop. A
+changed person reaches only the devices that have it. Every user can still search the whole directory online: the
+Persons page, the person pickers' *From the directory* block, the global search's *Search the directory for "…"*.
+Offline, pickers offer only the persons on the device and say so.
 
 *Administration → Microsoft integration* (right *Directory: Manage*) shows the SSO settings, the sync's state, the last
 run with its counts and error, and has **Run now** and **Full run**. A failed run (e.g. missing admin consent:
@@ -199,6 +234,7 @@ ASP.NET configuration: `appsettings.json` in the image, overridden by environmen
 | `Directory:IntervalHours` / `FullSyncDays` | 6 / 7 | delta runs / full runs |
 | `Files:Path` | `/var/lib/pgpm/files` | the attachments' folder (mounted from the host) |
 | `Files:MaxAttachmentBytes` / `MaxImageBytes` | 26214400 (25 MiB) / 2097152 (2 MiB) | upload limits |
+| `Files:MaxVideoBytes` | 524288000 (500 MiB) | the limit of a map video (MP4 or WebM, checked by its first bytes) |
 | `Files:BlockedExtensions` | `exe msi dll scr com bat cmd ps1 vbs js jar hta lnk` | refused extensions, also as double extensions |
 | `Files:UploadsPerHour` / `MinFreeMb` | 200 / 1024 | uploads per user and hour / the disk's reserve: an upload that would leave less is refused, the hourly check warns below it |
 | `Sync:PageLimit` / `MaxMutations` / `MaxBodyBytes` | 500 / 200 / 8388608 (8 MiB) | pull page size (1–1000) / changes per push / push body |
@@ -207,6 +243,29 @@ ASP.NET configuration: `appsettings.json` in the image, overridden by environmen
 | `Sync:Live:MaxConnectionsPerUser` | 10 | open live connections per user |
 | `Sync:Live:AckTimeoutSeconds` / `HeartbeatSeconds` | 30 / 25 | flow control / heartbeat |
 | `Sync:Live:RevalidateSeconds` / `HelloTimeoutSeconds` | 60 / 15 | session re-check / time for the client's hello |
+
+**Maps**
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Maps:VideoSites` | `https://www.youtube-nocookie.com https://player.vimeo.com` | the origins of the video players links may play in, separated by spaces, commas or semicolons; empty: no video links. A bad entry (not an `https` origin) stops the start |
+
+**Video sites and the content security policy.** The web app's policy allows `media-src 'self' blob:` (uploaded videos
+and the local preview before an upload) and `frame-src 'self'` plus exactly the origins of `Maps:VideoSites`, so a
+linked video plays only in a player of a listed site. The two default players take the links people paste:
+`www.youtube-nocookie.com` (YouTube's privacy-enhanced player) takes `youtube.com` and `youtu.be` links,
+`player.vimeo.com` takes `vimeo.com` links. Any other origin takes links of its own host, framed as they are. For
+Microsoft Stream on SharePoint add the tenant's SharePoint origin, keeping the defaults you want:
+
+```sh
+Maps__VideoSites=https://www.youtube-nocookie.com,https://player.vimeo.com,https://contoso.sharepoint.com
+```
+
+Users then paste the video's embed address (in Stream: *Share* → *Embed code*, the address in `src`); viewers need
+access to the video in Microsoft 365. The player's frame is made only when a user plays the video in the map's side
+panel, never while a map opens. It sends PGPM's origin as referrer (`strict-origin-when-cross-origin`), because
+YouTube's player refuses to play without one; everything else keeps `Referrer-Policy: no-referrer`. `GET /api/v1/info`
+tells the browsers the sites and `Files:MaxVideoBytes`, so they check links and sizes before storing anything.
 
 **MCP**
 
@@ -234,16 +293,39 @@ their groups:
 | Notes, Ideas, Leads, Projects | Create | creating items of the type (the creator owns them); converting needs Projects: Create |
 | Maps | Create | creating maps |
 | Persons | Edit | manual persons |
-| Configuration | Manage | statuses, sections and fields, templates, map templates, shared saved views, configuration packages |
+| History | View | the History tab of the items one can read (and MCP's `get_history`) |
+| Configuration | Manage | statuses, assignment roles, report types, sections and fields, templates, map templates, shared saved views, configuration packages |
 | Directory | Manage | the Microsoft integration page, running the directory sync |
 | Mcp | Use < View < Manage | own tokens · the MCP log of everyone · switching off others' tokens |
 | AuditLog | View | the audit log |
 | System | View | the System page |
 
+**Who has *History: View*.** Without it a user has no History tab, `GET /api/v1/history` answers `403 missing_right`,
+and MCP doesn't offer `get_history`. Reading the item is unaffected, and so are the overview's *Created / Modified*
+lines. A fresh installation seeds it for *Members* and *Innovation team*. The upgrade to 1.1 granted it to every
+existing group with any *Create* right (Notes, Ideas, Leads, Projects or Maps), and to no other group: members of
+*Viewers* or of groups without rights no longer see the History. Admins have it, as every right. Grant or take it away
+per group under *Administration → Groups & Rights*.
+
 **Managing users.** *Administration → Users* (admins): add local users (a temporary password is shown once, valid for
 7 days, changed at the first sign-in), deactivate, reset passwords and 2FA, set the admin flag, link a Microsoft
-account. *Administration → Groups & Rights*: groups, their rights (a level per area) and an optional Entra app role
-(section 3). Rights changes take effect at once, without a sync reset. On the server:
+account. A user's groups show as chips; *Add group* searches them, and groups an Entra app role manages are locked.
+
+**Groups at scale.** *Administration → Groups & Rights* (admins) is searched (name, description, app role), sorted
+(name, members, clearance, created) and paged on the server, with the columns *Members*, *Rights*, *Microsoft app
+role*, *Preselect* and *Clearance*. A group's page has:
+- *Name*, *Description*, *Entra app role* (section 3) and the rights (a level per area);
+- **Preselect for new items**: new items of the group's members are shared with it at *Edit*, unless the member set a
+  default sharing of their own or a template says otherwise (section 7);
+- **Clearance**: the highest confidentiality level its members see (section 7);
+- *Members (n)*: searched and paged; *Add members (search)* picks several users (name, username or e-mail) and adds
+  them at once; **Paste a list…** takes usernames or e-mail addresses, one per line (a list copied from Outlook,
+  `Name <address>; …`, works too; at most 1,000), shows whom it found and *Not found:* for the rest, and adds them;
+  each member is removed on their own. A group an app role manages can't be changed by hand.
+
+Rights changes take effect at once, without a sync reset; membership and clearance changes reset the devices of the
+users whose view changes. The pickers in the app search the groups by name, so thousands of groups stay usable (tested
+with 2,000 groups and 10,000 users). On the server:
 
 ```sh
 ./add-user.sh ana --groups Members --display-name "Ana Example"
@@ -255,39 +337,155 @@ docker compose exec pgpm pgpm groups list
 ```
 
 The last active admin can't be removed or deactivated. Five failed sign-ins lock an account for 5 minutes (doubling up
-to 60). Every change to users, groups and rights is in the audit log.
+to 60). Every change to users, groups, rights and clearances is in the audit log.
 
 ## 7. Sharing model
 
 - Every **item** (note, idea, lead, project) and every **map** has an owner and is shared with **groups** at *read*,
-  *edit* or *manage*. Not shared means private to its owner (and admins).
+  *report* (items only), *edit* or *manage*. Not shared means private to its owner (and admins, and persons with an
+  access-granting role, below).
 - **Owner** and **admins** always have *manage*. *Manage* may change sharing, transfer the owner, delete and restore.
-  *Edit* changes content; *read* only reads.
-- Milestones, attachments, assignments, links and field values follow their item; map layers and elements follow their
-  map. Placing an item on a map needs *read* on the item; the card shows only what the viewer may see.
-- **Sections** of ideas and projects may be limited to groups (*Sections & Fields → access*): visible and/or editable
-  only for them (e.g. the review-board decision), enforced on the server and in MCP.
-- Templates may give **default shares** to new projects; new items are otherwise shared as the creator chooses in the
-  create dialog.
+  *Edit* changes content; *report* reads, writes status reports and fills out sections requested from the user; *read*
+  only reads. A user's access is the highest of: admin or owner, their groups' shares, and the roles of their person's
+  assignments on the item. MCP tokens are capped as before.
+- Milestones, attachments, assignments, links, field values, status reports and form requests follow their item; map
+  layers and elements follow their map. Placing an item on a map needs *read* on the item; the card shows only what
+  the viewer may see. A person card makes that person visible to the map's readers.
+- **Sections** of ideas and projects may be limited to groups (*Sections & Fields → access*: *View* or *Edit* per
+  group, e.g. the review-board decision) and have a **confidentiality level** (below). Both must let a user in.
+  Enforced on the server, in the History and in MCP; what a user may not see never reaches their device.
+- **Default sharing of new items**, in this order: a project template's default shares; else the creator's personal
+  default (*Account → Default sharing*); else the creator's groups flagged **Preselect for new items**, at *Edit*; else
+  none – the item is private. The create dialog shows the preselection, and the creator may change it. The upgrade to
+  1.1 sets no flag: until you set one (or import `core` 1.3.0, which preselects *Members*), new items are private unless
+  the creator has a default sharing.
+- The *Share* dialog shows how many people have access now and the *Access through roles*.
 - Losing access removes the data from that user's devices live (evictions); gaining access delivers it.
-- Admins see everything. Rights never widen visibility.
+- Admins see everything. Rights never widen visibility by themselves: *History: View* shows the History of readable
+  items only. But some configuration decides access: a section's groups and level (*Configuration: Manage*), a group's
+  clearance (admins) and what an assignment role grants (*Configuration: Manage*, below). Give *Configuration: Manage*
+  only to people you trust with that.
+
+**Confidentiality levels.** Every section has a level, every group a clearance:
+
+| Level | Seen by |
+|---|---|
+| *Normal* (default) | everyone the section's groups let in |
+| *Confidential* | members of a group cleared for *Confidential* or *Strictly confidential* |
+| *Strictly confidential* | members of a group cleared for *Strictly confidential* |
+
+- Set a section's level under *Administration → Sections & Fields → <section> → Edit → Confidentiality*
+  (*Configuration: Manage*), a group's under *Groups & Rights → <group> → Clearance* (admins). A user's clearance is the
+  highest of their groups' (no group: *Normal*); admins are cleared for everything; an MCP token reads with its user's
+  clearance.
+- A level covers the section, its fields, their values and comments, and the images pasted into its Markdown fields
+  (they belong to the section). Status reports carry a level of their own. Not covered: the item's title, status,
+  status line, description, milestones, persons and attachments – also files attached from a field's editor (only
+  pasted images follow the section). Whole items are hidden by sharing.
+- Nothing of a section above a user's clearance reaches their device (rows, file cache, outbox), and they can't tell
+  it exists: no tag, no empty score, no History line, no "… is editing". Cleared users see a *Confidential* or
+  *Strictly confidential* tag on the section and work with it offline as with any other.
+- So that nothing gives it away, PGPM refuses: a score with inputs from a section of a higher level than its own (400;
+  raising a section's level, or lowering one whose scores use higher fields, or moving such a field, is a 409
+  `score_inputs_above_level` that names the scores); and matrix maps on fields above *Normal* (raising the level of a
+  section a matrix uses is a 409 `used_by_matrix` that names the maps). The section dialog shows both.
+- **A change resets devices.** A section's level or a group's clearance changed: the devices of the users whose view
+  changes push their pending changes, wipe their copy and load everything again (with 10,000 items a few seconds). A
+  pending change to a field that became hidden is refused and undone with a notice. Audited as
+  `section.level_changed` and `group.clearance_changed`. The browser's own HTTP cache may still hold an image
+  downloaded before (PGPM no longer shows it; [security review](06-security-review.md) S-27): lower clearances before
+  confidential content is added, not after.
+- A configuration manager sees in *Sections & Fields* only the sections their own clearance allows.
+- The MCP log (*MCP: View*) shows a call made with a higher clearance than the viewer's without its arguments, result
+  and changes.
+
+**Assignment roles.** *Administration → Statuses → Assignment roles* (*Configuration: Manage*): *Name*,
+*Description*, *Order*, and
+- **Grants access** – *None* (default), *Read*, *Report*, *Edit* or *Manage*: a person assigned to an item with this
+  role gets this access to it, once their person is linked to a user (a directory person at their first Microsoft
+  sign-in; until then the persons panel says *No account yet: access at first sign-in*). Only assignments on the item
+  count, not on its milestones; maps have no roles. Who may assign: a role granting *read* or *report* needs *edit* on
+  the item, one granting *edit* or *manage* needs *manage* – also to change or remove it. MCP write tokens never add,
+  change or remove an assignment whose role grants access.
+- **Receives requests**: a section's ⋯ menu offers *Request from \<role\>…* when a person with this role is on the item
+  (form requests, user guide section 15). The person asked needs at least *report* access, so it suits roles granting
+  *report* or more, or *None* where shares give the access; configuration packages refuse it on a role granting only
+  *read*.
+
+Changing what a role grants resets the devices of everyone holding it (audited with the old and new level), and so
+does deleting a granting role. A role a person holds on many items is a powerful switch: raising it gives every holder
+the new access on every one of those items, without anyone who manages them agreeing. Free-text roles (*Other: …*) never
+grant anything. The upgrade linked existing assignments to the configured role of the same name (ignoring case); every
+role then granted *None*, so nobody's access changed.
+
+**Setting up project owners, step by step.** Project owners are internal staff who see only their projects, and only
+parts of them, edit nothing, report on them and fill out what is asked of them.
+1. **Group.** *Groups & Rights → New group*, e.g. *Project owners*, with no rights (no *Create*, so they land on *My
+   work*; add *History: View* only if they should see the History, *MCP: Use* if they may use an assistant).
+   Clearance *Normal*. Bind it to an Entra app role (e.g. `PGPM.PROJECT_OWNERS`, section 3) or add the members. Keep
+   project owners out of groups that projects are shared with, such as *Members*.
+2. **Clearances.** Give the staff groups (e.g. *Members*, *Innovation team*) the clearance *Confidential*, the board
+   *Strictly confidential* where needed.
+3. **Sections.** Set the sections only staff should see to *Confidential* (*Sections & Fields*), and those for the
+   board to *Strictly confidential*. Mind the score and matrix rules above.
+4. **Role.** *Statuses → Assignment roles → Project owner*: *Grants access* = *Report*, *Receives requests* on. `core`
+   1.3.0 brings it so; import it on an existing installation (section 8).
+5. **Assignment.** On each project: *Persons → Assign person* → the owner (the picker finds the whole directory online)
+   → role *Project owner* → *Assign*. It needs *edit* on the project. A person without an account gets the access at
+   their first sign-in.
+6. **Check.** The project's *Share* dialog lists them under *Access through roles*. Signed in, they land on *My work*,
+   see the project read-only with *Read and report* in its header, its sections up to *Normal*, the *Reports* tab with
+   *New report*, and the sections requested from them.
 
 ## 8. Configuration packages
 
-Statuses, sections, fields, scores, templates with milestones and gates, groups, roles, saved views, map templates and
-matrix presets travel as **configuration packages** (JSON, format in [doc 03 §17](03-implementation-reference.md),
-schema `spec/config-package.schema.json`). *Administration → Configuration packages* (*Configuration: Manage*; a package
-that creates or changes groups needs an admin):
+**Configured in the UI** (*Configuration: Manage*, online), besides statuses, sections, templates and map templates:
+- **Report types** – *Administration → Statuses → Report types*: **New type** with *Name*, *Description* (the help in
+  the type picker), *Colour*, *Icon* (a PrimeIcons name), the item types it applies to (*Ideas*, *Leads*,
+  *Projects*), **Needs attention** (highlighted, counted and filterable: delays, risks, blockers) and a *Template for
+  the long description* (Markdown headings a new report starts with). The arrows order them. A type with reports can
+  only be archived (its reports keep it, new ones can't pick it); an unused one can be deleted. `core` brings 15 types
+  (*Progress update*, *Milestone reached*, *Delay*, *Risk identified*, *Blocker – help needed*, *Scope change*,
+  *Budget or cost change*, *Staffing change*, *Decision needed*, *External change*, *Quality problem or incident*,
+  *Stakeholder feedback*, *Customer contact*, *Lessons learned*, *Closing report*), `innovation-ai` *Experiment
+  result*. Without types nobody can write a report.
+- **Assignment roles** – *Statuses → Assignment roles*, with *Grants access* and *Receives requests* (section 7).
+- **Field comments** – *Sections & Fields → <field> → Edit → Allow a comment* (any type but scores), with an optional
+  *Comment placeholder* (up to 100 characters, e.g. *Why this rating?*). The field list tags such fields *Comment*.
+  Comments are off for every field until you switch them on, those of the built-in packages included. Switching it off
+  later keeps the comments, hidden; switching it on again shows them.
+- **Section levels** – *Sections & Fields → <section> → Edit → Confidentiality* (section 7).
+
+Statuses, sections, fields, scores, templates with milestones and gates, groups, roles, report types, saved views, map
+templates and matrix presets travel as **configuration packages** (JSON, format in
+[doc 03 §17](03-implementation-reference.md), schema `spec/config-package.schema.json`). Since 1.1 they also carry a
+field's `allowComment` and `commentPlaceholder`, a section's `level`, a group's `clearance` and
+`preselectForNewItems`, a role's `grants` and `receivesRequests`, `reportTypes`, template default shares at *report*,
+and saved views with the new list columns (status line, comments, last report). *Administration → Configuration
+packages* (*Configuration: Manage*; a package that creates or changes groups needs an admin):
 
 1. **Upload package…** (a `.pgpm.json` file) or pick a built-in package, then **Dry run**: every entity as *create*,
    *update*, *unchanged* or *conflict* (changed here since its import), with the differences.
 2. Choose which conflicts to **overwrite** (local edits win otherwise), then **Apply**: one transaction; every device
-   receives the result live.
+   receives the result live. An import that changes a level, a clearance or what a role grants resets the users whose
+   view changes, as the administration pages do.
 3. **Export** writes the current configuration – everything, or what one package brought – as a package, for another
    installation or for review.
 
 Re-importing an unchanged package changes nothing. Entities keep their key (`status:idea.assessed`) when edited in the
 UI, so a later import updates instead of duplicating. `tools/check-packages.py` validates a package file offline.
+
+**The built-in packages of 1.1** are `core` 1.3.0 and `innovation-ai` 1.2.0 (section 2). A new installation imports
+them at its first start. An existing one doesn't: the list shows *1.3.0 available* next to a package imported in an
+older version. To take them over, as an admin (both change groups): **Dry run** of *Core*, check the differences,
+**Apply**; then the same for *Innovation – AI use cases*. They bring:
+- `core`: *Members* with *History: View* and *Preselect for new items* (so members' new items are shared with Members
+  at *Edit* again); the role *Project owner* (*report*, receives requests); the 15 report types.
+- `innovation-ai`: *Innovation team* with *History: View* and *Preselect for new items*; the report type *Experiment
+  result*.
+
+Entities you changed since their import are *conflicts*: keep your version unless you want the package's. If you
+don't want *Members* preselected, leave the flag off afterwards.
 
 ## 9. Backup, restore, update
 
@@ -304,6 +502,41 @@ All in `deploy/` ([deploy/README.md](../deploy/README.md) has the details):
 - `./update.sh [--tag v1.0.1]` pulls the release, takes a backup, recreates the containers, waits for `/healthz` and
   shows the old and new release. Browsers notice the new release over the live channel and offer the update. Going
   back after a migration: the old `PGPM_IMAGE_TAG` in `.env`, then `./restore.sh --force` with the update's archive.
+
+**Videos and storage.** Map videos (up to `Files:MaxVideoBytes`, 500 MiB each) are stored in the files folder like
+attachments, so they grow it – and every backup archive – quickly. Plan the disk, watch *Administration → System*
+(stored file bytes, free disk), and lower `Files:MaxVideoBytes` if needed. Uploads still count against
+`Files:UploadsPerHour` and keep `Files:MinFreeMb` free. Videos are never stored on the devices (only their posters).
+
+**Upgrading from 1.0 to 1.1.** `./update.sh --tag v1.1.0` takes the backup and starts the new release, which migrates
+the database at its start. The migrations:
+- add field comments, the status line, person and video map elements, the group flag *Preselect for new items* (off
+  everywhere), `change_log.batch_id`, `person_refs`, levels and clearances (all *Normal*), the *report* level,
+  `assignment_roles.grants` (*None*) and `receives_requests` (off), form requests, report types and status reports;
+- grant **History: View** to every group with any *Create* right (no audit entry; deleted groups included), and to no
+  other (section 6);
+- link existing **assignments to the configured role** of the same name (`role_id`, ignoring case and surrounding
+  spaces); every role grants *None*, so nobody's access changes;
+- **backfill `files.section_id`**: an image pasted into Markdown fields of one section only, and shown neither in the
+  item's description nor in a milestone, now belongs to that section; the users who can't see such a section (by its
+  groups) get a sync reset, because their devices hold the image's row;
+- **backfill `person_refs`** from assignments, person fields, map cards, owners and the users who created, changed or
+  decided things. Each device then drops the persons it doesn't need at its first reconcile, the first time it is
+  online: no reset, no new first sync.
+- re-send the groups an Entra app role manages, the assignments that got a role and the images that got a section, so
+  devices receive them with the new columns.
+
+The browsers upgrade their local database by themselves. After the update, as an admin:
+1. Import `core` 1.3.0 and `innovation-ai` 1.2.0 (section 8), or set *Preselect for new items* on the groups you want –
+   until then, new items are private unless their creator set a default sharing.
+2. Check who has *History: View* (section 6).
+3. If you use levels: clearances for the groups, levels for the sections, then the project owners (section 7).
+4. For video links from Stream/SharePoint, `Maps:VideoSites`; for nginx, `proxy_buffering off` on `/api/v1/files/`
+   (section 1); room on the disk for videos.
+5. Tell the users: the red "not synced" note, the History right, the new default sharing, and that offline they can
+   only assign persons already on their device.
+
+Going back to 1.0 needs the update's archive, as above: 1.0 refuses the migrated database.
 
 ## 10. MCP for AI assistants
 
@@ -363,6 +596,16 @@ bridge with `mcp-remote` (needs Node.js on that computer):
 item history it caused), *Tools* (the catalogue). Changes through MCP go through the same validation and access checks
 as the browser's, appear live, and carry the source *mcp* in History and the audit log.
 
+**What 1.1 changes for MCP.** 28 tools (21 in 1.0). New: `get_history` (needs *History: View*; both tokens' caps
+include it), `add_person_to_map`, `list_reports` and `create_report` (a level up to the user's clearance),
+`list_requests` (read token too), `create_request` and `submit_request`. `get_item`, `search_items`, `update_item` and
+the create tools know the status line (`statusLine`) and field comments (`field_comments`); `get_item` also lists the
+latest reports and a section's open requests; `list_config include=groups` returns at most 100 groups, searched with
+`groupQuery`, and says `groupsTruncated` when there are more. A token reads with its user's clearance, every level
+included. Write tokens may assign roles that grant nothing; adding, changing or removing an assignment whose role
+grants access is refused (`access_change_not_allowed`), like sharing. In the log, a call made with a higher clearance
+than the viewer's shows without its arguments, result and changes.
+
 ## 11. Monitoring
 
 - **`GET /healthz`**: `200 ok` while the database answers, `503` otherwise; anonymous, for load balancers and uptime
@@ -371,14 +614,17 @@ as the browser's, appear live, and carry the source *mcp* in History and the aud
   `./info.sh` shows the release, health, database and files size, sync head, Microsoft and MCP state, backups and
   warnings (no `Proxy`, plain-HTTP `PublicUrl`, no recent backup, admins without 2FA, a files folder the app can't
   write).
-- **`GET /api/v1/info`**: the release (`{"name":"PGPM","version":"1.0.0"}`), anonymous.
+- **`GET /api/v1/info`**: the release and what map videos may be (`{"name":"PGPM","version":"…","maps":{"videoSites":[…],
+  "maxVideoBytes":524288000}}`), anonymous – the same the content security policy of every page says.
 - **Administration → System** (*System: View*): the instance as PGPM sees it – release and uptime; database size,
   stored file bytes and free disk; the sync head and the tombstone horizon; live connections; the background tasks
   (last run, result, *overdue* when a task missed its interval); the Microsoft directory and MCP state; and every
   device with its user, app, last seen, how far behind it is, pending changes, open conflicts and whether it is live.
   *Reset…* on a device makes it push what it has, wipe its local data and load everything again (at once when it is
   live, else at its next sync); the audit log records it as `system.client_reset`. Use it for a device that is stuck
-  or far behind.
+  or far behind. Release 1.1 adds the task *form request endings* (every ten minutes: it ends the requests whose person
+  no longer qualifies after a Microsoft sign-in's app roles or a person's link changed); the page lists it after its
+  first run, without an *overdue* check.
 - **Logs**: `docker compose logs -f pgpm` (console, rotated by Docker: 3 × 10 MB). The **audit log**
   (*Administration → Audit log*) has sign-ins, refusals and every administrative change.
 
@@ -394,7 +640,11 @@ Users keep working, only more slowly.
 user's access may have changed in ways the device can't follow:
 
 - group membership or the admin flag changed;
-- section visibility changed;
+- section visibility changed: a section's groups or its confidentiality level, or a group's clearance (the users whose
+  view changes);
+- what an assignment role grants changed, or a granting role was deleted (its holders);
+- a user's person was linked or unlinked (a Microsoft sign-in, the admin's link, the directory job);
+- the upgrade to 1.1 gave embedded images their section (the users who can't see it, once);
 - the device was offline past the tombstone horizon (`Sync:TombstoneDays`);
 - the database was restored;
 - the device's record is gone.
@@ -406,6 +656,34 @@ a moment, and it is expected.
 user resolves them in the conflict dialog: *mine*, *theirs* or *edit*, per object or for all. Admins can't resolve them
 for users. Each device reports its pending changes and open conflicts with every sync (the sync clients on the System
 page).
+
+**The top bar shows a red "… not synced" note.** The user's changes wait on their device and don't get through:
+*Offline*, *Sign in to sync* (session ended), or *Not syncing* (the server answered a sync with an error, or didn't
+answer within 5 s while the live channel looked open – a broken proxy or a captive portal). The changes are safe on the
+device as long as the user doesn't sign out, flush the cache or clear the browser's data. Check `/healthz`, the proxy
+and the logs; once requests get through, the note goes and the user sees *… changes synced*.
+
+**A user has no History tab.** None of their groups has *History: View* (section 6).
+
+**A project owner doesn't see their project.** Check on the project's *Share* dialog under *Access through roles*:
+the role must grant access (*Statuses → Assignment roles*), the assignment must be on the project, not a milestone,
+and the person must be linked to the user (*No account yet: access at first sign-in* until their first Microsoft
+sign-in). Free-text roles (*Other: …*) grant nothing. Sections above their clearance stay hidden by design.
+
+**New items are private.** No template shares, no personal default sharing and none of the creator's groups has
+*Preselect for new items* (section 7).
+
+**A section's level can't be raised.** The 409 names the scores (`score_inputs_above_level`) or matrix maps
+(`used_by_matrix`) that would give the section away; change them first (section 7).
+
+**A video link is refused, or its player stays blank.** The link must be `https` and come from a site of
+`Maps:VideoSites` (section 5); otherwise the dialog says *Not a video of a site PGPM plays.* (or *Video links are
+turned off on this server.* with an empty list). For Stream/SharePoint use the embed address. An uploaded video that doesn't start, or stalls behind nginx: `proxy_buffering off` for
+`/api/v1/files/` (section 1). An upload over `Files:MaxVideoBytes`, or a file that isn't MP4 or WebM, is refused
+(`not_a_video`).
+
+**Users can't find a person while offline.** Offline, person pickers offer only the persons already on the device
+(they say so). Online, the *From the directory* block searches the whole directory.
 
 **Data gone on an iPhone or iPad.** Safari may delete a website's storage after some days without use. PGPM asks the
 browser for persistent storage. Installing it to the home screen as an app protects the data best. Nothing synced is

@@ -15,7 +15,7 @@
   <img alt="Vue 3 + PrimeVue" src="https://img.shields.io/badge/Vue_3-PrimeVue-42b883">
   <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-336791">
   <img alt="Offline-first PWA" src="https://img.shields.io/badge/PWA-offline--first-5a0fc8">
-  <img alt="MCP server" src="https://img.shields.io/badge/MCP-21_tools-0f172a">
+  <img alt="MCP server" src="https://img.shields.io/badge/MCP-28_tools-0f172a">
   <a href="LICENSE.md"><img alt="Licence: PolyForm Strict 1.0.0" src="https://img.shields.io/badge/licence-PolyForm_Strict_1.0.0-64748b"></a>
 </p>
 
@@ -94,10 +94,15 @@ digitalswitzerland AI playbook comes built in. One-page overview: [docs/00-summa
 ## Features
 
 - **Items:** notes, ideas, leads and projects. Each has:
-  - a key (`I-42`) and a configurable status with overdue markers;
-  - an owner, sharing, and assigned persons with roles;
+  - a key (`I-42`) and a configurable status with overdue markers; projects also a one-line **status line**;
+  - an owner, sharing, and assigned persons with roles – a role such as *Project owner* can grant access;
   - attachments and a cover image;
-  - typed links, history, and trash with full restore.
+  - typed links, a readable **History** (a diary by day, in words, with filters; a right of its own), and trash with
+    full restore.
+- **Status reports** on ideas, leads and projects: configurable types (*Delay*, *Blocker*, *Decision needed* …), a
+  Markdown text with documents, a *Reports* tab, a cross-item list and badges on map cards.
+- **Project owners:** a *report* access level (read, report, fill out what is asked), **form requests** that ask a
+  person to fill out a section – with revisions in the History – and **My work** with what is yours and asked of you.
 - **Lists:** search, filters, sort, columns, bulk actions and saved views (personal and shared). Detail pages edit
   inline. The Markdown editor has a visual and a source mode, and handles pasted images, Mermaid diagrams and item links.
 - **Configuration:** sections and fields per item type. Field types:
@@ -105,11 +110,13 @@ digitalswitzerland AI playbook comes built in. One-page overview: [docs/00-summa
   - rating 0–5;
   - computed scores.
 
-  Sections can be restricted to groups. Project templates add milestones and **gates** with a Definition of Done
+  A field can take a one-line comment beside its value. Sections can be restricted to groups and have a
+  **confidentiality level** (*Normal*, *Confidential*, *Strictly confidential*): users below it see no trace, and
+  their devices never store it. Project templates add milestones and **gates** with a Definition of Done
   and a go / no-go / iterate / pivot / park decision. Everything ships as importable **configuration packages**.
 - **Maps:**
-  - an infinite canvas: item cards, shapes, connected lines, text, images, milestones and timelines, with layers,
-    snap, a minimap, undo and live co-editing;
+  - an infinite canvas: item cards (with status lines), person cards, videos, shapes, connected lines, text, images,
+    milestones and timelines, with layers, snap, a minimap, undo and live co-editing;
   - **matrix maps**, which place items by two scores;
   - map templates for workshops.
 - **Innovation method:** the digitalswitzerland AI playbook comes as a built-in package
@@ -120,11 +127,13 @@ digitalswitzerland AI playbook comes built in. One-page overview: [docs/00-summa
   - AI use-case projects with gates G0–G3.
 - **Access:**
   - local accounts with TOTP, and Microsoft Entra SSO (app roles → groups);
-  - a persons directory synced from Entra;
+  - a persons directory synced from Entra, searched online; devices keep only the persons their user works with;
   - rights as capabilities;
-  - sharing per item and map at *read*, *edit* or *manage*.
+  - sharing per item and map at *read*, *report*, *edit* or *manage*, with a searchable group picker for thousands of
+    groups and default sharing by template, personal choice or preselected groups.
 - **Offline and sync:** an installable PWA with a local IndexedDB copy and a live WebSocket feed (< 1 s) that falls
-  back to polling. Offline changes are queued, and the user resolves field conflicts.
+  back to polling. Offline changes are queued, a red note shows when they don't get through, and the user resolves
+  field conflicts.
 - **MCP server** for AI assistants: personal read and write tokens, capped rights, every call logged.
 
 ## Architecture
@@ -209,7 +218,8 @@ spec/                 package schema, shared test vectors      docs/   specifica
   registration, users and rights, packages, monitoring and troubleshooting.
 - **MCP:** the server is at `<PublicUrl>/mcp`. Personal tokens are under *Security → MCP tokens*. Client examples:
   [docs/admin-guide.md §10](docs/admin-guide.md#10-mcp-for-ai-assistants).
-- **Using it:** [docs/user-guide.md](docs/user-guide.md). What's in 1.0:
+- **Using it:** [docs/user-guide.md](docs/user-guide.md). What's new in 1.1, and upgrading from 1.0:
+  [docs/release-notes-1.1.md](docs/release-notes-1.1.md); what's in 1.0:
   [docs/release-notes-1.0.md](docs/release-notes-1.0.md).
 
 ## Documentation
@@ -217,8 +227,9 @@ spec/                 package schema, shared test vectors      docs/   specifica
 | | |
 |---|---|
 | **Concept** | [00 Summary](docs/00-summary.md) · [01 Functional overview](docs/01-functional-overview.md) · [02 Data model](docs/02-data-model.md) · [04 Innovation method](docs/04-innovation-methodology.md) |
-| **Build** | [03 Implementation reference](docs/03-implementation-reference.md) · [05 Build plan](docs/05-build-plan.md) · [06 Security review](docs/06-security-review.md) · [07 Performance](docs/07-performance.md) · [08 Field comments (plan)](docs/08-field-comments.md) |
-| **Guides** | [User guide](docs/user-guide.md) · [Admin guide](docs/admin-guide.md) · [Deployment](deploy/README.md) · [Release notes 1.0](docs/release-notes-1.0.md) |
+| **Build** | [03 Implementation reference](docs/03-implementation-reference.md) · [05 Build plan](docs/05-build-plan.md) · [06 Security review](docs/06-security-review.md) · [07 Performance](docs/07-performance.md) |
+| **Roadmap 1.x** (built, release 1.1) | [09 Overview](docs/09-roadmap-1.x.md) · [08 Field comments](docs/08-field-comments.md) · [10 Status line](docs/10-status-line.md) · [11 Readable history](docs/11-readable-history.md) · [12 Groups at scale](docs/12-groups-at-scale.md) · [13 Persons and videos on maps](docs/13-map-persons-videos.md) · [14 Confidentiality](docs/14-confidentiality.md) · [15 Project owners](docs/15-project-owners.md) · [16 Status reports](docs/16-status-reports.md) · [17 Form requests](docs/17-form-requests.md) · [18 Persons on the device](docs/18-persons-on-device.md) · [19 Not-synced warning](docs/19-offline-warning.md) |
+| **Guides** | [User guide](docs/user-guide.md) · [Admin guide](docs/admin-guide.md) · [Deployment](deploy/README.md) · [Release notes 1.1](docs/release-notes-1.1.md) · [Release notes 1.0](docs/release-notes-1.0.md) |
 
 ## Licence
 

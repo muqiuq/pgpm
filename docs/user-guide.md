@@ -1,12 +1,13 @@
 # PGPM – User Guide
 
-> For end users of PGPM 1.0. Administrators: see the [admin guide](admin-guide.md).
+> For end users of PGPM 1.1. Administrators: see the [admin guide](admin-guide.md). What's new:
+> [release notes 1.1](release-notes-1.1.md).
 > Background: [summary](00-summary.md) · [innovation method](04-innovation-methodology.md)
 
 PGPM is a web app for innovation work. You capture **notes**, **ideas**, **leads** and **projects**, lay them out on
 **maps**, assign **persons** and share everything with **groups**. PGPM keeps a copy of everything you may see on
 your device. That means it works offline, and while you are online, other people's changes appear within about a
-second. This guide is a set of short "how do I…" steps. Section 12 walks through the innovation funnel of the
+second. This guide is a set of short "how do I…" steps. Section 17 walks through the innovation funnel of the
 digitalswitzerland AI playbook, which PGPM ships as the configuration package *Innovation – AI use cases*. Your
 installation may have changed or renamed parts of that configuration.
 
@@ -23,14 +24,20 @@ installation may have changed or renamed parts of that configuration.
 9. [Sharing](#9-sharing)
 10. [Maps](#10-maps)
 11. [Working offline](#11-working-offline)
-12. [Walkthrough: the innovation funnel](#12-walkthrough-the-innovation-funnel)
-13. [Using PGPM with an AI assistant (MCP)](#13-using-pgpm-with-an-ai-assistant-mcp)
+12. [My work](#12-my-work)
+13. [The History](#13-the-history)
+14. [Status reports](#14-status-reports)
+15. [Form requests](#15-form-requests)
+16. [Finding persons](#16-finding-persons)
+17. [Walkthrough: the innovation funnel](#17-walkthrough-the-innovation-funnel)
+18. [Using PGPM with an AI assistant (MCP)](#18-using-pgpm-with-an-ai-assistant-mcp)
 
 ---
 
 ## 1. Signing in
 
-Signing in always needs a connection. After you sign in, PGPM opens **Maps**.
+Signing in always needs a connection. After you sign in, PGPM opens **Maps**. If you can't create anything – for
+example as a project owner who reports on projects – it opens **My work** instead (section 12).
 
 - **Microsoft account:** click **Sign in with Microsoft**; Microsoft's own multi-factor authentication applies. If
   PGPM has no account for you (*There is no PGPM account for your Microsoft account*), ask an administrator.
@@ -81,28 +88,35 @@ PGPM is a Progressive Web App: installed, it opens in its own window and starts 
 
 ## 3. Finding your way around
 
-- **Sidebar:** *Work* (Maps, Projects, Leads, Ideas, Notes, Trash), *Directory* (Persons) and, folded,
-  *Administration* (visible only with the matching rights). The ☰ button folds the sidebar to an icon rail; on phones
-  it opens the menu as an overlay. Each browser remembers which groups are folded.
+- **Sidebar:** *Work* (My work, Maps, Projects, Leads, Ideas, Notes, Reports, Trash), *Directory* (Persons) and,
+  folded, *Administration* (visible only with the matching rights). A number on **My work** counts the form requests
+  waiting for you (section 15). The ☰ button folds the sidebar to an icon rail; on phones it opens the menu as an
+  overlay. Each browser remembers which groups are folded.
 - **Global search:** press **Ctrl K** (Windows, Linux) or **⌘K** (macOS), or click *Search* in the top bar. Every word
-  you type must occur. Results are grouped into *Items* and *Persons*. Use ↑ / ↓ to move, **Enter** to open and
-  **Esc** to close. Search works offline. On phones the top bar has no search field; use the search of each list.
+  you type must occur. Results are grouped into *Items*, *Reports* and *Persons*; items are also found by a project's
+  status line, reports by their title and short description. Use ↑ / ↓ to move, **Enter** to open and **Esc** to
+  close. Search works offline over what is on your device. Online, the last entry *Search the directory for "…"*
+  opens the Persons page with the whole directory (section 16). On phones the top bar has no search field; use the
+  search of each list.
 - **Theme:** the sun/moon button switches between light and dark. Until you use it, PGPM follows your system setting.
 - **User menu** (your initial, top right): your name, **Account**, **Security**, **Install app**, **Sign out**.
-  **Account** shows your profile (username, name, e-mail, how you signed in, two-factor state) and changes a local
-  password; **Security** has two-factor authentication, sessions, *Your access* (groups and rights) and the MCP
-  tokens (section 13).
-- **Persons** is the people directory (Microsoft accounts and externals). Everybody can search it; with
-  *Persons: Edit* you can add externals with **New person**.
+  **Account** shows your profile (username, name, e-mail, how you signed in, two-factor state), changes a local
+  password and holds your **Default sharing** (section 9); **Security** has two-factor authentication, sessions,
+  *Your access* (groups and rights) and the MCP tokens (section 18).
+- **The sync indicator** in the top bar says whether your changes reach the server. When they don't, it turns into a
+  big red note (section 11).
+- **Persons** is the people directory (Microsoft accounts and externals). Everybody can search all of it while online;
+  your device keeps only the persons you work with (section 16). With *Persons: Edit* you can add externals with
+  **New person**.
 
 ## 4. Items and lists
 
 | Type | Key | What it has |
 |---|---|---|
 | Note | `N-12` | *Content*, **Pinned** (pinned notes sort first); no status |
-| Idea | `I-42` | status, assessment sections and fields |
-| Lead | `L-7` | status, Organisation, Estimated value and currency, Probability, Expected decision date, Next action and its due date, Source |
-| Project | `P-0042` | status, template, Start and End date, sections, milestones and gates |
+| Idea | `I-42` | status, assessment sections and fields, status reports |
+| Lead | `L-7` | status, Organisation, Estimated value and currency, Probability, Expected decision date, Next action and its due date, Source, status reports |
+| Project | `P-0042` | status, status line, template, Start and End date, sections, milestones and gates, status reports |
 
 All four types also have a title, a description, a colour, a cover image, an owner, sharing, assigned persons,
 attachments, links and a history. The server assigns the key. An item created offline shows `I-…` until it has synced.
@@ -112,18 +126,23 @@ attachments, links and a history. The server assigns the key. An item created of
 **Create idea**. The item's page opens. This works offline too.
 
 **Work with a list**
-- **Search** (*Search ideas…*) looks in the key, title, description and field values.
+- **Search** (*Search ideas…*) looks in the key, title, description, field values and their comments, and a project's
+  status line.
 - **Quick filters:** the status picker (*Any status*), **Assigned to me**, **Overdue**, **Pinned** (notes), **Mine**
   (items you own).
-- **Filters** opens more: *Owner*, *Assigned person*, *Shared with*, *Colour*, *Created* and *Modified* date ranges,
-  **Hide closed**, filters on fields (ideas and projects) and on a matrix map's quadrant. **Clear** resets them all.
+- **Filters** opens more: *Owner*, *Assigned person*, *Shared with* (search groups by name), *Colour*, *Created* and
+  *Modified* date ranges, **Hide closed**, filters on fields (ideas and projects) and on a matrix map's quadrant.
+  **Clear** resets them all.
 - **Sort:** click a column header. **Ctrl-click** (⌘-click on macOS) another header to add a second sort column.
 - **Columns:** show, hide and reorder columns. Key and title always show. Ideas and projects can show any field or
-  score as a column, plus *Days in status* and a *Quadrant · map name* column per matrix map.
+  score as a column, plus *Days in status* and a *Quadrant · map name* column per matrix map. Also available, hidden
+  by default: *\<field\> – comment* for each field with comments (section 6), *Status line* and *Status line updated*
+  (projects), and *Last report* and *Attention reports (30 days)* (ideas, leads, projects; section 14).
 - **Bulk actions:** tick rows, then **Assign person…**, **Status…**, **Colour…**, **Delete…** or **Clear
-  selection**. Rows you may not change are skipped and counted in a notice. Bulk *Add to map* is not available in
-  1.0; use *Add to map…* on an item's page.
+  selection**. Rows you may not change are skipped and counted in a notice. Bulk *Add to map* is not available; use
+  *Add to map…* on an item's page.
 - Each list remembers its state for you. A cloud icon means *Not synced yet*, a triangle *Sync conflict*.
+- **Work → Reports** lists status reports across items (section 14).
 
 **Statuses and "Overdue".** Each status of an idea, lead or project is *open*, *active* or *closed* (**Hide
 closed** uses this). The clock badge **Overdue** appears when an item stays in a status longer than allowed (e.g.
@@ -131,8 +150,9 @@ closed** uses this). The clock badge **Overdue** appears when an item stays in a
 closed status. Hover over the badge to see why.
 
 **Delete and restore:** on the item's page **⋯** → **Delete idea…** (needs *manage*) moves it with everything
-that belongs to it, including its map cards, to the **Trash**. **Work → Trash** (online only) lists deleted items
-and maps you may manage; **Restore** brings one back complete. Only administrators can **Delete permanently**.
+that belongs to it, including its map cards and status reports, to the **Trash**. **Work → Trash** (online only) lists
+deleted items and maps you may manage; **Restore** brings one back complete. Only administrators can **Delete
+permanently**.
 
 ## 5. Saved views
 
@@ -157,24 +177,27 @@ Views that come with the built-in packages:
 ## 6. Detail pages
 
 **Header:** type icon, key, title and status badge (with *Overdue*). Tags may follow: *Pinned*, *Converted to P-…*,
-*Read only*, *Conflict* (click to resolve it), *Not synced yet*, and *"Name" is editing* when someone else is editing
-the text. On the right are the actions: the pin (notes), **Convert to project** (ideas and leads),
-**Share · groups** (or *Share · Private*) and **⋯** with **Delete…**. The owner is shown under *Details* and in the
-Share dialog.
+*Read only*, *Read and report* (you may read the item and write status reports on it, section 9), *Conflict* (click
+to resolve it), *Not synced yet*, and *"Name" is editing* when someone else is editing the text. On the right are the
+actions: the pin (notes), **Convert to project** (ideas and leads), **Share · groups** (or *Share · Private*) and
+**⋯** with **Delete…**. The owner is shown under *Details* and in the Share dialog.
 
 **Tabs** (each has its own link, e.g. `/projects/<id>/milestones`):
 
 | Tab | Notes | Ideas | Leads | Projects |
 |---|---|---|---|---|
 | Overview | yes | yes | yes | yes |
+| Reports (with their number) | – | yes | yes | yes |
 | Milestones | – | – | – | yes |
 | Links | yes | yes | yes | yes |
 | Maps | yes | yes | yes | yes |
-| History | yes | yes | yes | yes |
+| History (with the right *History: View*) | yes | yes | yes | yes |
 
-**Overview.** On the left: the *Description* (*Content* for notes) with **Edit**, the sections (ideas and projects)
-and the *Attachments*. On the right: *Details* (Title, Status, Colour, the type's own fields, Template, Origin,
-Converted to, Key, Owner, Shared with, Created, Modified), the *Cover image* and the *Persons*.
+**Overview.** On top: a project's **status line** (below) and, on ideas, leads and projects, the *Latest report* in
+one line (type, title, date; a click opens it on the Reports tab). On the left: the *Description* (*Content* for
+notes) with **Edit**, the sections (ideas and projects) and the *Attachments*. On the right: *Details* (Title,
+Status, Colour, the type's own fields, Template, Origin, Converted to, Key, Owner, Shared with, Created, Modified),
+the *Cover image* and the *Persons*.
 
 **Inline editing.** Click a value (or its pencil) to edit it, then click **Save** or **Discard**. **Enter** saves
 (**Ctrl+Enter** in multi-line fields) and **Esc** discards. A saved value is stored on the device at once and synced.
@@ -182,31 +205,66 @@ Converted to, Key, Owner, Shared with, Created, Modified), the *Cover image* and
 - **Ratings:** click a value from 0 to 5, or **n/a**. Clicking the chosen value again clears it.
 - **Scores** are calculated and read-only, e.g. *58 / 65*. They show *incomplete* while an input is missing.
 - **Sections:** **Add section** adds one; a section's **⋯** → **Remove *name*…** hides it (values are kept). A lock
-  means only some groups may edit it. Fields you may not see never reach your device.
-- With *read* access everything is read-only and the header shows *Read only*.
+  means only some groups may edit it. A tag *Confidential* or *Strictly confidential* marks a section of a higher
+  confidentiality level (section 9). Fields you may not see never reach your device. A section's **⋯** also asks
+  someone to fill it out (section 15).
+- With *read* access everything is read-only and the header shows *Read only*. With *report* access too, except
+  writing status reports and sections someone asked you to fill out.
 
-**Persons:** **Assign person** → type a name or e-mail in *Person…* → optionally a role (free text with
-suggestions: *Responsible*, *Contact*, *Contributor*; with the innovation package also *Innovation team*, *Review
-board*, *Domain expert*, *Delivery team*, *Sponsor*, *Data owner*, *AI champion*) → **Assign**. A person is assigned
-once per item; assigning again changes the role. **Assigned to me** uses the person linked to your account.
+**The status line** (projects). One line of free text that says where the project stands, e.g. *Waiting for the
+vendor's contract, PoC starts on 3 Dec*. It is not the status: the status is the lifecycle state (*Prototype / PoC*).
+- It sits in a box at the top of the Overview, with who wrote it and when below it. Without one, editors see *No
+  status line yet* and **Add**; readers see nothing.
+- Click it (or **Add**) to edit, **Enter** saves, **Esc** cancels; up to 200 characters, no line breaks. Saving an
+  empty text removes it. While your change waits to be sent, the box says *Not synced yet* instead of who and when.
+- It needs *edit* access. With *report* access you set it with a status report (section 14).
+- It also shows in the map's side panel and on map cards (section 10), as list columns, and the searches find it.
+  Others see *… is editing* while you edit it.
+
+**Field comments.** An administrator can allow a one-line comment beside a field's value, e.g. *Only via a CSV export,
+API planned for Q2* beside a rating.
+- Where comments are allowed, an editable field shows a small comment button (*Add comment*). Click it, type, **Enter**
+  saves, **Esc** cancels. The empty input may show a hint such as *Why this rating?*
+- A comment shows as one muted line beside or below the value; a long one is cut with "…" and shown whole in its
+  tooltip. Click it to edit; saving an empty text removes it. Up to 500 characters, one line.
+- A comment can exist without a value (e.g. *Waiting for the data team*), and clearing the value keeps the comment.
+  Comments never change scores or matrix positions.
+- Who may see or edit the field may see or edit its comment. Read-only, you see the text only. Comments sync and
+  conflict on their own: you changing a rating while someone else changes its comment is no conflict. Lists can show
+  them as columns (*\<field\> – comment*), the list search finds them, and they appear in the History and the map's
+  quick edit.
+
+**Persons:** **Assign person** → type a name or e-mail in *Person…* (online, people from the whole directory are
+offered too, section 16) → optionally a **Role** → **Assign**. Pick one of the configured roles (*Responsible*,
+*Contact*, *Contributor*, *Project owner*; with the innovation package also *Innovation team*, *Review board*,
+*Domain expert*, *Delivery team*, *Sponsor*, *Data owner*, *AI champion*), or type your own text and pick *Other: …*.
+A person is assigned once per item; assigning again changes the role. **Assigned to me** uses the person linked to
+your account.
+- Some roles **grant access** to the item: the persons panel shows it after the role, e.g. *Project owner → report
+  access*. A person without a PGPM account yet shows *No account yet: access at first sign-in*.
+- Roles that grant *read* or *report* need *edit* on the item to assign, change or remove; roles that grant *edit* or
+  *manage* need *manage*. Roles you may not assign aren't offered. Free text never grants access, and neither do
+  assignments on milestones.
+- On a map's side panel, **Place on map** puts a card of the person on the map (section 10).
 
 **Links:** on the **Links** tab choose a relation (e.g. *This idea contributes to …*), click **Add link…** and pick
 the item. Links show on both sides as pairs: *contributes to* / *contributed to by*, *is learning of* / *has
 learning*, *depends on* / *is needed by*, *related to*. Items not shared with you show as *Restricted*. On an
-ambition (section 12) the contributing items are sorted by status – a simple funnel.
+ambition (section 17) the contributing items are sorted by status – a simple funnel.
 
 **Maps tab:** the canvas maps the item is on (with the number of cards) and the matrix maps that show it, with its
 quadrant or *Not yet assessed*. Each entry opens the map centred on the item. **Add to map…** puts a card in the middle
 of a canvas map you can edit.
 
-**History tab:** every change with when, who and what. Changes made through an assistant carry the tag *mcp*.
-The history is on the server, so it needs a connection. Offline, the tab shows only your changes that haven't synced yet.
+**History tab:** what happened to the item, as a diary (section 13). It needs the right *History: View*; without it
+the tab isn't there.
 
 **Convert to project** (ideas and leads; needs *edit* and the right to create projects): enter **Project title**,
 **Template**, **Start date** and **Status**. The dialog lists what the project gets – title, description, colour,
-cover, attachments, sharing, persons, links, the field values that apply to projects, the template's sections,
-milestones and gates, and a link back. **Convert** keeps the idea, moves it to *Selected* (a lead to *Won*) and shows
-*Converted to P-…* in its header. Works offline.
+cover, attachments, sharing, persons, links, the field values (with their comments) that apply to projects, the
+template's sections, milestones and gates, and a link back. Values of sections you can't see are carried over too.
+**Convert** keeps the idea, moves it to *Selected* (a lead to *Won*) and shows *Converted to P-…* in its header. Works
+offline.
 
 **Milestones tab** (projects)
 - **New milestone**: choose **Kind** (milestone or gate), **Title** and **Due date**. Templates bring milestones
@@ -225,8 +283,8 @@ milestones and gates, and a link back. **Convert** keeps the idea, moves it to *
 
 ## 7. The Markdown editor
 
-Descriptions, note content and milestone descriptions are Markdown. Click **Edit** to open them on a full-window
-editing page.
+Descriptions, note content, milestone descriptions and the long description of status reports are Markdown. Click
+**Edit** to open them on a full-window editing page.
 
 - **Modes:** the switch **Visual | Markdown** at the top. *Visual* is a WYSIWYG editor with a toolbar (bold, italic,
   strikethrough, code, lists, task list, link, image, table, **Attach file**, **Link to an item…**, code block,
@@ -239,7 +297,8 @@ editing page.
 - **Images and files:** paste or drop an image and it appears at the cursor. Paste or drop any other file and it
   becomes an attachment of the item with a chip in the text. Large images are shrunk (see section 8);
   **Attach the original instead** keeps the original as an attachment. Offline, the file shows at once and uploads
-  later.
+  later. An image pasted into a field of a section is seen only by those who see the section; an attached file is
+  the item's and seen by every reader of the item.
 - **Diagrams:** a code block that starts with ` ```mermaid ` is drawn as a diagram (flowcharts, Gantt charts,
   timelines, quadrant charts, pie charts, mind maps and more). In the rendered text, the diagram's menu has **Show
   source**, **Copy source** and **Download SVG**.
@@ -254,13 +313,15 @@ editing page.
 ## 8. Attachments and cover images
 
 - **Attachments** (Overview tab): **Add files**, drop files on the panel or paste them, several at once. Click a
-  name to rename it; the icons **Preview** (images, PDF), **Download** or **Delete** it.
+  name to rename it; the icons **Preview** (images, PDF), **Download** or **Delete** it. Files of status reports are
+  listed with their report, not here.
 - **Cover image:** **Add cover image** (or drop an image), **Replace**, **Remove**. It shows on the page and on map
   cards.
 
 **Limits**
 - Attachments: up to **25 MB** each. Images (covers, map images, pasted images) must be PNG, JPEG, GIF or WebP and are
-  prepared to at most **2 MB**: photo metadata is removed, and larger images are recompressed and scaled down.
+  prepared to at most **2 MB**: photo metadata is removed, and larger images are recompressed and scaled down. Map
+  videos: section 10.
 - Executable types are blocked, also when hidden in a double extension like `invoice.exe.pdf` (`exe`, `msi`, `dll`,
   `scr`, `com`, `bat`, `cmd`, `ps1`, `vbs`, `js`, `jar`, `hta`, `lnk`). Your installation may have other limits.
 
@@ -280,25 +341,69 @@ Access is decided per item and per map:
 | Access | Allows |
 |---|---|
 | **Read** | see the item and everything below it; place it on maps you can edit |
+| **Report** (items only) | also write status reports (section 14) and fill out sections someone asked you to (section 15); nothing else changes |
 | **Edit** | also change fields and status, assign persons, attach files, edit milestones, gates and DoD, add links |
 | **Manage** | also change sharing, transfer ownership, delete and restore |
 
 - The **owner** (who created it) and administrators always have *manage*.
-- Others get access through **groups**. If you are in several groups, the highest level counts. An item without
-  shares is **private**: only the owner and administrators see it.
-- **Default shares:** the *Share with* list in the create dialog is preselected with your groups at *Edit*. A project
-  from a template takes the template's shares instead. With the built-in packages these are:
-  *General project* → Members (edit); *AI use case* → Innovation team, Review board, Compliance (edit);
-  *AI ambition* → Innovation team, Review board (edit), Members (read). Adjust them in the dialog (works offline);
-  *No access* leaves a group out.
-- **Change sharing later:** **Share · …** in the header opens the Share dialog. There you set each group's level and
-  can pick a new **Owner**. Changing the sharing needs *manage* access and a connection. With less access the dialog
-  is read-only.
-- **Sections** can be restricted further. In the innovation package, only the group *Review board* edits
-  *Review board decision*, and only *Compliance* edits *Compliance approval*.
-- **When access is removed**, the item (or map) and everything below it leaves your device: immediately while live,
-  otherwise at the next sync. A notice *Access removed* tells you. On maps, a card of an item you can't read shows as a
-  grey placeholder without a title.
+- Others get access through **groups** and through **roles** (below). If several apply, the highest level counts. An
+  item without shares is **private**: only the owner, administrators and persons with an access-granting role see
+  it.
+- Sections and their fields can be hidden further: by groups, and by a confidentiality level (below).
+
+**Choosing groups.** Every *Share with* list shows only the groups that have access, each with its level and **✕** to
+remove it. To add one, type in *Add group… (search)*: your own groups come first (*Your group*), then those you shared
+with recently (*Recent*), then the rest by name; a *Microsoft* tag marks groups whose members come from Microsoft.
+Arrow keys and **Enter** pick one. An added group starts at the level used most in the list, otherwise *Read*. This
+works offline too. The same picker filters lists by *Shared with*.
+
+**Default sharing of new items.** The *Share with* list of a create dialog is preselected, and says where from while
+you leave it unchanged:
+1. a project from a template takes the template's default shares (*The template's default sharing.*);
+2. otherwise **your default sharing** (*Your default sharing (Account).*);
+3. otherwise the groups an administrator marked *Preselect for new items*, among your groups, at *Edit* (*Preselected
+   for your groups by an administrator.*);
+4. otherwise none: *Only you and admins will see it.*
+
+With the built-in packages, *Members* and *Innovation team* are preselected, and the templates share: *General
+project* → Members (edit); *AI use case* → Innovation team, Review board, Compliance (edit); *AI ambition* →
+Innovation team, Review board (edit), Members (read). Change the list in the dialog before you create (works
+offline).
+
+**Your default sharing:** user menu → **Account** → *Default sharing*: add groups with their levels and **Save**. It
+applies to new notes, ideas, leads, projects and maps (a map gets *Read* where you chose *Report*) and is synced to
+your other devices. An empty list means the administrator's preselection applies.
+
+**Change sharing later:** **Share · …** in the header opens the Share dialog. There you set each group's level, see
+how many people have access now (*About 140 people have access now.*), see *Access through roles* (persons, role and
+level; change them under *Persons* on the item) and can pick a new **Owner**. Changing the sharing needs *manage*
+access and a connection. With less access the dialog is read-only.
+
+**Access through roles.** Assigning a person with a role that grants access gives that person's account this access
+to the item – for example *Project owner* gives *report*. A person without an account gets it at their first
+sign-in. Removing the assignment, or giving it a role that grants less, takes the access away again. This is how
+project owners see "only their own projects": they are in no group that the projects are shared with, but assigned to
+their projects.
+
+**Confidential sections.** Every section has a confidentiality level: *Normal*, *Confidential* or *Strictly
+confidential*. You see a section only if one of your groups is cleared for its level; administrators are cleared for
+all.
+- If you see a section above *Normal*, its header carries the tag *Confidential* or *Strictly confidential*, so you
+  know what you are looking at.
+- If you aren't cleared, PGPM shows no trace of it: no section, no field, no empty score, no History line, no tag, and
+  none of it is stored on your device. Where you are cleared, it works offline like everything else.
+- Images pasted into the section's texts follow the section. A level doesn't cover the rest of the item: title,
+  status, status line, description, milestones, persons and attachments are seen by every reader of the item.
+- Status reports have a level too (section 14). Your AI assistant sees exactly what you see (section 18).
+- When your clearance or a section's level changes, your device starts over: it sends your pending changes, wipes
+  its copy and loads everything again. A change of yours to a field that became hidden is undone with a notice.
+
+**Sections** can also be restricted by groups. In the innovation package, only the group *Review board* edits *Review
+board decision*, and only *Compliance* edits *Compliance approval*.
+
+**When access is removed**, the item (or map) and everything below it leaves your device: immediately while live,
+otherwise at the next sync. A notice *Access removed* tells you. On maps, a card of an item you can't read shows as a
+grey placeholder without a title.
 
 ## 10. Maps
 
@@ -307,16 +412,16 @@ last change.
 
 **Create a map** (needs *Maps: Create*): **New map** → **Canvas map** (a free, infinite board), **Matrix map**
 (items placed by two values: **From a preset** such as *Prioritization matrix*, or **Own axes**) or **From
-template…** (copies a template's layers and drawings, not its item cards). Give it a **Name**, check **Share with**,
-click **Create map**. Each map's menu offers **Open**, **Rename…**, **Duplicate…**, **Share…**, **Delete…** (to the
-Trash) and, on templates, **New map from this template**; with *Configuration: Manage* also **Mark as template**.
-Built-in workshop templates: *Impact field canvas* (the playbook's 2×2), *Crazy 8s*, *Customer journey*,
-*Use-case funnel*.
+template…** (copies a template's layers and drawings, not its item or person cards). Give it a **Name**, check
+**Share with**, click **Create map**. Each map's menu offers **Open**, **Rename…**, **Duplicate…**, **Share…**,
+**Delete…** (to the Trash) and, on templates, **New map from this template**; with *Configuration: Manage* also **Mark
+as template**. Built-in workshop templates: *Impact field canvas* (the playbook's 2×2), *Crazy 8s*, *Customer
+journey*, *Use-case funnel*.
 
 **The canvas.** There is no save button: PGPM saves every operation at once. Others see the change live.
 - **Toolbar** (left): *Select*, *Hand (pan)*, *Note*, *Idea*, *Lead*, *Project*, *Milestone or gate*,
-  *Milestone timeline*, *Rectangle*, *Ellipse*, *Line / arrow*, *Text*, *Image*, then **Undo**, **Redo**, **Layers**
-  and **Map properties** (cog).
+  *Milestone timeline*, *Rectangle*, *Ellipse*, *Line / arrow*, *Text*, *Image*, *Person*, *Video*, then **Undo**,
+  **Redo**, **Layers** and **Map properties** (cog).
 - **Add items:** pick an item tool and click on the canvas. **Create new** asks for a title, status and sharing.
   **Add existing** searches your items and marks those already *on the map · n×*. An item can be on a map any number
   of times: every card is the same item. Or open **Library** (top bar), search and filter by type and status, and
@@ -337,6 +442,44 @@ Built-in workshop templates: *Impact field canvas* (the playbook's 2×2), *Crazy
   for 100 %), **Zoom to fit** and **Zoom to selection**.
 - **Remove from the map** (side panel, or Delete) removes only the card. The item itself stays.
 - **Show links** (filter bar) draws the item links between cards as dashed lines.
+
+**Status lines and reports on cards.** Expanded and compact project cards show the project's status line as one muted
+line below the title; its tooltip has the whole text, who wrote it and when. *Map properties* → **Show status lines on
+cards** turns this off for the map (e.g. a workshop board). Under *Badges on cards*, **Last report** adds the newest
+status report's type icon and age to item cards; reports of a type that needs attention from the last 14 days show
+in the warning colour.
+
+**Persons on maps.** Use person cards for stakeholder maps, team set-ups or who is behind which idea.
+- **Add one:** the *Person* tool, click on the canvas, pick the person in *Add a person* (name or e-mail; online also
+  from the whole directory) and **Add to the map**. Or drag one from the **Library**'s *Persons* tab (the persons on
+  your device). Or, in an item card's side panel, **Place on map** next to an assigned person.
+- **The card:** initials in a colour from the name, the name, job title, department and company; *Guest* for guests
+  from other organisations, *Inactive* (faded) for persons who left. New cards are expanded; **Compact card** shows the
+  name only. A person may be on a map any number of times; lines connect to person cards like to any element.
+- **Side panel:** the directory details (job title, e-mail, phones, department, company, notes), **Assigned on** (the
+  items you can read where the person is assigned, with the role; a click opens the item), *On this map* with
+  **Select all**, and **Open in directory**.
+- **Show assignments** (filter bar, next to *Show links*) draws dashed connectors from person cards to the cards of the
+  items the person is assigned to, labelled with the role. The filter's *Persons* type hides or shows person cards; the
+  *Persons* filter rings the chosen persons' cards.
+- Everyone who can read the map sees the persons on it, also persons they don't otherwise work with. Map templates
+  don't copy person cards.
+
+**Videos on maps.** A recorded demo, a pitch or a workshop recording.
+- **Add one:** the *Video* tool, click on the canvas, then in *Add a video* either **Choose a video file…** (MP4 or
+  WebM, up to 500 MB unless your installation says otherwise) or paste a link and **Add link**. You can also drop or
+  paste a video file on the map, or paste a link. Links come from the sites your installation allows: YouTube and
+  Vimeo by default, maybe also Microsoft Stream / SharePoint.
+- **On the canvas** a video looks like an image: a poster frame (for uploads, made by your browser from the file), the
+  title and the duration, or for a link a neutral tile with the site's name. A video never plays on the canvas, and a
+  map with videos opens as fast as one without, offline too.
+- **Play it:** select it; the side panel has the player with **Play**, **Stop** and **Full screen**. A double-click
+  starts it full screen. In the panel you can change the **Title**, and for a link choose a **Poster image…** (or
+  paste an image while the link is selected).
+- **Offline:** the poster and title show with *Plays when online*. Videos are not stored on the device. An upload
+  made offline shows *Uploads when online*, then *Waiting to upload* until it is sent; videos upload after every other
+  file. *Upload failed* and *Not uploaded yet* (added on another device) say why it doesn't play yet.
+- Map templates copy videos like images.
 
 **Keyboard shortcuts** (Ctrl on Windows and Linux, ⌘ on macOS)
 
@@ -364,17 +507,19 @@ within their layer.
 **Side panel.** Click an element and a panel opens on the right. The map stays usable, and clicking another element
 swaps the content.
 - *Item card:* **Open details**, **Expand card** / **Compact card**, order buttons, **Duplicate**,
-  **Remove from the map**; a *Quick edit* of title, status, colour, image, persons and key values (ratings, numbers,
-  selects; scores read-only); below it a summary with description, milestones and links, and *This item appears n× on
-  this map* with **Select all**. To edit the description or attachments, use **Open details**.
+  **Remove from the map**; a *Quick edit* of title, status, colour, the project's status line, image, persons and key
+  values (ratings, numbers, selects, with their comments; scores read-only); below it a summary with description,
+  milestones and links, and *This item appears n× on this map* with **Select all**. A section someone asked you to
+  fill out shows its request here too (section 15). To edit the description or attachments, use **Open details**.
 - *Milestone or gate:* status, Definition of Done and gate decision.
+- *Person* and *Video:* see above.
 - *Shapes, lines, text, images:* style (fill, stroke, text, alignment).
 - *Nothing selected* (or the cog): map properties – name, description, background, grid, snap, grid size,
-  *Badges on cards* – and the map's sharing with **Share…**.
+  *Badges on cards*, *Show status lines on cards* – and the map's sharing with **Share…**.
 
-**Filter bar** (top): element *Types* (Notes, Ideas, Leads, Projects, Milestones, Drawings), *Status*, *Persons*,
-*Colour*, *Quadrant*, a *Score* range, **Show links**, **Reset**. This filter is your own view setting. Managers can
-**Save as default** for everybody.
+**Filter bar** (top): element *Types* (Notes, Ideas, Leads, Projects, Milestones, Persons, Drawings), *Status*,
+*Persons*, *Colour*, *Quadrant*, a *Score* range, **Show links**, **Show assignments**, **Reset**. This filter is your
+own view setting. Managers can **Save as default** for everybody.
 
 **Deep links.** A link of the form `…/maps/<map id>?focus=item:<item id>` centres the map on that item's cards and
 selects them. The Maps tab of an item uses such links.
@@ -384,11 +529,12 @@ selects them. The Maps tab of an item uses such links.
   side panel and the card moves, live for everybody.
 - Axes, split lines and four quadrant labels form the background, by default *Star initiatives*, *Quick wins*,
   *Difficult but impactful*, *Limited interest*. Managers change axes, ranges, labels, bubble size and which items
-  appear with **Matrix settings**.
+  appear with **Matrix settings**. Axes and bubble size use fields of *Normal* sections only, so a matrix never
+  depends on something some readers can't see.
 - Items that lack a value wait in the tray **Not yet assessed**. Click one to fill in its values.
-- You can add rectangles, ellipses, lines, text and images on top, e.g. notes from a review meeting.
+- You can add rectangles, ellipses, lines, text, images and person cards on top, e.g. notes from a review meeting.
 
-**Read-only maps** show *Read only*: pan, zoom, select and the side panel work, changes don't. Not available in 1.0:
+**Read-only maps** show *Read only*: pan, zoom, select and the side panel work, changes don't. Not available yet:
 exporting a map as an image, and a template filter in the map's filter bar.
 
 ## 11. Working offline
@@ -397,17 +543,40 @@ PGPM keeps all data you may see in the browser, so most things work without a co
 
 | Works offline | Needs a connection |
 |---|---|
-| Browsing, searching and filtering items, persons and maps (also matrix maps) | Signing in, changing password or 2FA |
+| Browsing, searching and filtering items, the persons on your device and maps (also matrix maps) | Signing in, changing password or 2FA |
 | Creating, editing and deleting items, milestones, gates, DoD and links | Changing the sharing of existing items and maps |
 | Projects from templates, converting ideas and leads | Trash (restore, permanent delete) |
-| Assigning persons, editing fields and ratings (scores update) | History tab |
-| Editing maps, all element types and layers | Downloading files not cached yet (uploads are queued) |
-| Sharing new items in the create dialog; Markdown editing with files and diagrams | *… is editing* notice; MCP token settings |
+| Assigning persons on your device, editing fields, comments, ratings (scores update) and the status line | The History tab |
+| Editing maps, all element types and layers | Searching the whole directory; playing videos |
+| Sharing new items in the create dialog; Markdown editing with files and diagrams | Downloading files not cached yet (uploads are queued) |
+| Writing and submitting status reports; asking for, filling out and submitting form requests | *… is editing* notice; MCP token settings |
 
 **The sync indicator** (top bar) shows the connection: **Live** (changes arrive within about a second), **Syncing**,
 **Online** (connected but without the live channel; PGPM checks for changes regularly), **Offline**, **Connecting**
 or **Signed out**. Next to it you see the number of changes not sent yet and, in orange, the number of conflicts.
-Click it to open **Synchronisation**:
+
+**The red "not synced" note.** When changes wait on this device and don't get through, the indicator turns into a big
+red note:
+
+| Note | Why |
+|---|---|
+| **Offline · 3 changes not synced** | the browser is offline, or the server can't be reached |
+| **Sign in to sync · 3 changes not synced** | your session ended or you were signed out |
+| **Not syncing · 3 changes not synced** | the server answered with an error, or hasn't answered for 5 seconds |
+
+- On phones it shortens to *3 not synced*, but never folds away. It pulses once with each further change you save,
+  and screen readers announce it once when it turns red.
+- Without waiting changes, *Offline* stays grey: browsing offline is normal.
+- **What to do:** keep working if you like – the changes are safe on this device and are sent by themselves when the
+  connection is back. Until then nobody else sees them. **Don't sign out, don't use *Flush local cache* and don't clear
+  the browser's data** on this device: that would lose them. Reconnect (or, on *Sign in to sync*, sign in again), then
+  click the note and **Sync now**. When everything is through, the note turns blue (*Syncing*), then green (*Live*),
+  and a message confirms *3 changes synced*. Changes the server refuses are undone with a notice (*Change undone: …*).
+- Messages of actions such as *Added to …*, creating, converting, reporting or requesting add a second line *Saved on
+  this device – sent when online* while changes don't get through.
+
+Click the indicator to open **Synchronisation**:
+- A red block on top while changes are stuck explains the note.
 - **Status** tab: the connection, *Last sync*, whether this tab runs the sync, and the *Pending* changes
   (*Everything is sent.* when there are none). **Sync now** syncs immediately.
 - **Flush local cache** (at the bottom of the Status tab), for when PGPM misbehaves on this device, for example after
@@ -417,9 +586,10 @@ Click it to open **Synchronisation**:
 - **Conflicts** tab: the conflicts to resolve.
 
 **Conflicts.** Live sync prevents most conflicts. A conflict happens when someone else changed the same field before
-your change reached the server, typically after you worked offline. Other fields are applied normally. PGPM shows
-*1 sync conflict* once, and marks the item in lists, on its page and at the field. For each object the
-**Conflicts** tab shows *Field*, *Yours* and *Theirs*:
+your change reached the server, typically after you worked offline. Other fields are applied normally; a field's value
+and its comment, and the status line, count as fields of their own. PGPM shows *1 sync conflict* once, and marks the
+item in lists, on its page and at the field. For each object the **Conflicts** tab shows *Field*, *Yours* and
+*Theirs*:
 - **Keep mine**, **Keep theirs**, or **Edit** (start from both versions, then **Save edit**);
 - for everything at once: **Keep mine for all** or **Keep theirs for all**;
 - if someone else deleted the object: **Discard my changes** or **Restore with my changes** (needs *manage* and a
@@ -432,11 +602,170 @@ PGPM undoes it on your device and tells you why (*Change undone*).
 **Good to know**
 - Offline changes survive reloads and browser restarts. If your session expires offline, keep working and sign in
   again once online; then PGPM sends them.
+- Offline, person pickers offer only the persons already on your device and say so (section 16).
 - Safari on iPhone and iPad may delete a website's data after a while without use. Install PGPM on the Home Screen
   (section 2) and go online regularly.
 - **Sign out** wipes the device's data; PGPM warns about unsent changes and open conflicts first.
 
-## 12. Walkthrough: the innovation funnel
+## 12. My work
+
+**My work** (first entry of the sidebar, `/my-work`) collects what is yours and what is asked of you. It is built from
+the data on your device, so it works offline. Users who can't create anything land here after signing in.
+
+| Block | Shows |
+|---|---|
+| **Requests for me** | sections someone asked you to fill out: section, item, *From* whom, the due date (*Overdue* when passed), the message; a click opens the item at the section (section 15) |
+| **My items** | the items you are assigned to, grouped by your role: key and title, status, a project's status line, the access your role gives, and *Last report* |
+| **Recent reports** | status reports on your items from the last 30 days, at most 10, newest first; reports that need attention are highlighted |
+| **Requests I sent** | your open requests and those submitted in the last 14 days, with whom you asked and their state |
+
+Blocks without content don't show; *My items* says *Nothing is assigned to you yet.* The number on the sidebar entry
+counts the open requests for you.
+
+## 13. The History
+
+The **History** tab of an item reads like a diary: what changed, in words, when, and by whom. It needs the right
+*History: View*; ask an administrator if your items have no History tab. It shows only what you may see: nothing of
+sections hidden from you, and *a restricted item* for a link to an item you can't read.
+
+- **Days and times:** entries are grouped by day (*Today*, *Yesterday*, then the date) with the time of each; the
+  tooltip has the relative time and the full timestamp.
+- **One entry per thing someone did:** creating a project from a template is one entry (*Created project P-0042 from
+  template AI use case*, with counts) – **Show details** lists the rest. Edits of the same field by the same person
+  within 10 minutes are shown as one line, first old and last new value.
+- **Values in words:** status names (*Preparing test → Prototype / PoC (after 12 days)*), option labels, person names,
+  ratings with *n/a*, dates, *Section › Field*, a gate decision that came late (*3 days late*), *assigned as Project
+  owner* with the access the role gives. Long texts show *changed* with **Show changes** (a comparison).
+- **Where it came from:** changes made through an assistant carry the tag *MCP*; changes PGPM made itself (e.g. *Added
+  by the template*, a request that ended) show *PGPM*. Work done offline says *made offline at 08:40, synced at 09:05*.
+- **Timeline:** the strip on top shows status changes (dots), gate decisions (diamonds) and milestones done (filled
+  dots) from the item's creation to today. A click jumps to the entry.
+- **Filters:** *What* (*Content*, *Status*, *Fields*, *Persons*, *Milestones and gates*, *Files*, *Links*, *Sharing*,
+  *Conflicts*, *Requests*, *Reports*), *Who* (the persons who changed the item), and *From* – *To* dates. **Clear
+  filters** resets them. The filters are part of the page's link (`…/history?what=status`), so you can send it.
+- **Form requests:** each submission is a revision: **Show revision** shows the section as submitted, **Compare
+  with 1** what changed since the submission before (section 15).
+- **Restore this value:** on a field's line, where you may edit the field now, puts that line's old value back. It is
+  a normal change and becomes a line of its own. If the field was changed again after that entry, PGPM asks first:
+  *This field was changed after this entry. Restore anyway?* Comments and cleared values aren't restored this way.
+- The History is kept on the server, so the tab needs a connection. Your changes not synced yet are listed on top
+  (*Not synced yet*), offline too.
+
+## 14. Status reports
+
+Ideas, leads and projects have **status reports**: whoever runs an item tells the others what happened – progress, a
+milestone reached, a delay, a blocker, a decision needed. Notes have none.
+
+**Read them** on the item's **Reports** tab, newest first by the day it happened. Each shows its type (icon, colour,
+name), the date, the author, its level tag (*Confidential*, *Strictly confidential*) above *Normal*, the title and short
+description, the number of attachments and *edited* after a change. Click one to unfold the long description and its
+attachments (preview and download). Filter by type (*All types*) or tick **Needs attention only**; a report has a link
+of its own (`…/reports/<id>`). The Overview shows the *Latest report* in one line.
+
+**Write one:** **New report** on the Reports tab (needs *report* access – editors and managers have it too). A
+full-window page opens:
+1. **Type** (*Pick a type*): only types that apply to the item. Picking one fills an empty long description with the
+   type's headings, e.g. *What is late · Why · New expected date · Impact · What we need* for *Delay*.
+2. **Title** (one line, up to 200 characters) and **Short description** (plain text, up to 500: what lists and cards
+   show).
+3. The **long description** below: the Markdown editor (section 7) with pasted images, attached documents, diagrams
+   and item links. It is optional.
+4. **Occurred on**: when it happened, not when you wrote it (default today).
+5. **Confidentiality** (only if you are cleared above *Normal*): at most your own clearance. Only readers cleared for
+   it see the report.
+6. Projects: **Update the project's status line** and type the new line. It is set when the report arrives, with you as
+   its author, also if you have only *report* access. Everyone who reads the project sees the status line, whatever the
+   report's level.
+7. **Submit report**.
+
+Reports are written and submitted offline too: *Report submitted* with *It is sent when the connection is back.* A
+draft survives reloads (*Your draft from … is back.*, **Start over**); unfinished drafts are listed on the Reports tab
+under *Drafts on this device* (**Continue**, **Discard**). If the server refuses a report you submitted offline (for
+example because your access went meanwhile), it becomes a draft again and says why.
+
+**Change or delete:** unfold the report, then **Edit** (the author, as long as they have *report* access, or anyone
+with *manage*; the status line isn't changed afterwards) or **Delete** (the author within 24 hours, or anyone with
+*manage*). A deleted report leaves the tab; the History keeps it. Deleting the item takes its reports to the Trash,
+and restoring brings them back.
+
+**Reports elsewhere**
+- **Work → Reports:** the reports on every item you can read, searchable, with filters by type, **Needs attention
+  only**, item type, period (*Last 7 days* … *Last 12 months*) and author, and columns item, type, title, date, author
+  and level. A row opens the report.
+- **My work** (section 12), list columns *Last report* and *Attention reports (30 days)* (section 4), the *Last report*
+  badge on map cards (section 10), the global search (titles and short descriptions) and the History.
+
+The core package brings these types (your installation may have others): *Progress update*, *Milestone reached*,
+*Delay*, *Risk identified*, *Blocker – help needed*, *Scope change*, *Budget or cost change*, *Staffing change*,
+*Decision needed*, *External change*, *Quality problem or incident*, *Stakeholder feedback*, *Customer contact*
+(leads), *Lessons learned*, *Closing report*; the innovation package adds *Experiment result*. Types that need attention
+(delays, risks, blockers, scope and budget changes, decisions, quality problems) are highlighted and counted.
+
+## 15. Form requests
+
+A section of an idea or project can be **requested** from a person on the item – typically its project owner – who
+then fills it out, even with only *report* access.
+
+**Ask for a section** (needs *edit* on the item and the right to edit the section: you can only delegate what you
+could fill out yourself):
+1. The section's **⋯** → **Request from project owner…** (when someone on the item has a role that receives requests;
+   otherwise **Request from…**).
+2. **From:** pick the person. Persons who can't be asked are greyed out with the reason: *no account*, *no report
+   access*, *can't see this section*. Offline, PGPM can't tell who may see the section; the server checks it when the
+   request is sent, and a refused request is undone with a notice.
+3. Optionally a **Message** (up to 1,000 characters) and **Due on**, then **Send request**.
+
+The section's header then shows the state to everyone who sees the section: *Requested from Clara Roth · due 5 Dec ·
+open* (or *overdue*), and for 14 days after a submission *Revision 2 submitted by Clara Roth on 2 Dec · History* (with
+*History: View*, the link opens the History filtered to requests). The **⋯** menu has **Edit request…** (message and due date), **Cancel
+request** and, after a submission, **Request again…**. *My work → Requests I sent* lists your requests.
+
+**Answer a request** (as the person asked):
+1. *My work → Requests for me* lists it (with *Overdue* when the due date has passed); a click opens the item at the
+   section. The section shows a banner: who asked, by when, the message, the progress (*3 of 5 required fields
+   filled*) and **Submit**. The banner is in the map's side panel too.
+2. Fill in the section's fields and their comments. While the request is open you may edit them, even with only
+   *report* access; nothing else of the item becomes editable. Each value is saved as you go, offline too, so you can
+   come back later.
+3. **Submit** when you're done. Required fields must have a value; PGPM names the ones that don't. Afterwards the
+   section is read-only for you again (*\<Section\> submitted*). A request created by someone else can be submitted
+   offline once it is on your device.
+
+What you enter applies at once; there is no approval step. Instead the History keeps every value with its request
+(*for Anna Muster's request*), and each submission as a numbered revision that the requester can show, compare with
+the previous one, and restore old values from (section 13).
+
+A request ends by itself, with a line in the History, when you lose access to the item or are no longer assigned to
+it, when the section is removed from the item, or when you can no longer see the section.
+
+## 16. Finding persons
+
+Your device keeps only the persons you work with: yourself, persons assigned to items you can read (or to their
+milestones), named in person fields of sections you see, placed on maps you can read, the owners of your items and
+maps, the people who changed them, and the manual persons you created. Their names show offline too. The rest of the
+directory stays on the server and is searched online.
+
+- **Person pickers** (assigning persons, milestones, person fields, the bulk action, the map's *Person* tool) show the
+  persons on your device first. Online, a second block **From the directory** searches the whole directory by name,
+  e-mail and department; picking someone there stores the person on your device at once, so the name shows right
+  away, offline too. Inactive persons aren't offered.
+- **Offline**, every picker says so as soon as it opens: *Offline: only people already on this device can be picked.
+  The whole directory is searchable when you're online.* A search without results says *Not on this device. Connect
+  to search the whole directory.*
+- **Directory → Persons:** online it searches the whole directory (name, e-mail, job title, department, company) with
+  the filters *Any source* (Microsoft, Manual), *Members and guests* and *Any department*, page by page. Offline it lists
+  the persons on your device and shows the same offline line. A person's page opens online for anyone in the directory,
+  offline for persons on your device; it lists where the person is assigned on items you can read.
+- **Global search:** the persons on your device; online, the last entry *Search the directory for "…"* opens the
+  Persons page with that search.
+- **Owner transfer** in the Share dialog searches the users on the server (it needs a connection anyway).
+- With *Persons: Edit* you can add externals (**New person**) and change persons, also one opened from the directory.
+
+When nothing you may see refers to a person any more (an assignment removed, an item no longer shared), the person
+leaves your device at the next sync. After the update to release 1.1, your device drops the persons you don't work
+with at its first sync online.
+
+## 17. Walkthrough: the innovation funnel
 
 This walkthrough follows the use-case method of the digitalswitzerland AI playbook as configured by the package
 *Innovation – AI use cases* ([method in detail](04-innovation-methodology.md)). Names below are those of the package.
@@ -466,11 +795,14 @@ The *Ideation round* DoD includes *At least 30 ideas generated*.
 
   Add *Time to a verified proof of value* (< 3 months = 5 … > 12 months = 1). Together they give the
   **Feasibility index**, e.g. **58 / 65**. Answers marked *n/a* are left out and the result is scaled to 65. The
-  score shows *incomplete* until every input is answered.
+  score shows *incomplete* until every input is answered. If your administrator allowed comments on these fields, note
+  beside a rating why it got its value.
 - *Risk & responsibility*: *Exceptional risks* (Ethical, Cyber security, Legal, Human in the loop), *Risk analysis*,
   **EU AI Act risk class** (*Minimal*, *Limited*, *High*, *Unacceptable*, *Not assessed*), *AI system*, *Data
   classification*, *Personal data*, *External models allowed*, *Human oversight*.
 - *Compliance approval*: *Compliance approved*. Only the group Compliance can edit it.
+
+To get the business view from the idea's owner, request a section from them (section 15).
 
 **Step 4 – Prioritize.** **Maps** → **New map** → **Matrix map** → **From a preset** → **Prioritization matrix**.
 Horizontal: *Ease of implementation* = feasibility index (0–65, split at 32.5); vertical: *Business impact* = impact
@@ -488,7 +820,9 @@ set the idea to *Selected*, *Watch* or *Rejected*.
 **Step 6 – Convert to an AI use case.** On a selected idea: **Convert to project** → Template **AI use case** →
 start date → **Convert**. The project starts in *Preparing test*, keeps the assessment and adds *Data & platform*,
 *Make or buy*, *Charter* and *Adoption & impact* (*AI system* = yes, *Make or buy* = *Undecided*). Assign the key
-persons with roles such as *Sponsor*, *Domain expert*, *Delivery team*, *Data owner*, *AI champion*.
+persons with roles such as *Sponsor*, *Domain expert*, *Delivery team*, *Data owner*, *AI champion*, and the business
+owner as *Project owner*: they see the project, report on it and can be asked to fill out sections, without editing
+it.
 
 **Step 7 – Through the gates.** The template adds milestones and gates relative to the start date. PGPM shows the
 gate titles; the playbook numbers them G0–G3:
@@ -510,16 +844,19 @@ For each gate:
    *End of timebox* (section *Charter*). The view **Running experiments** lists them, and **Gate decisions** keeps
    the stop / go / scale record.
 
+Along the way, keep the project's status line current, and report each experiment's outcome as a status report of the
+type *Experiment result* (hypothesis, set-up, result, the decision proposed for the gate).
+
 **Step 8 – Operation.** After *Impact review* the project is *In operation*. In *Adoption & impact*, *Expected
 productivity gain* × *Adoption* gives *Effective gain (%)* (30 % × 50 % = 15 %). Switched off: *Retired*.
 
 **Learnings and inventory**
 - Record a lesson as a note: **Links** → *This note is learning of …* → pick the project or idea. **Notes** → view
-  **Learnings** collects them.
+  **Learnings** collects them. A *Lessons learned* status report keeps one on the item itself.
 - **Projects** → view **AI system inventory** lists every project with *AI system* = yes, sorted by EU AI Act risk
   class. This list is step 1 of the EU AI Act.
 
-## 13. Using PGPM with an AI assistant (MCP)
+## 18. Using PGPM with an AI assistant (MCP)
 
 PGPM has an MCP server, so an AI assistant (e.g. in a desktop chat app or a code editor) can work with your data. The
 assistant uses a personal token and sees and changes only what you may, with fewer rights.
@@ -544,13 +881,18 @@ Changing your password or 2FA, or **Sign out everywhere else**, switches both to
 3 refused calls within 24 hours. The card shows each token's state, expiry and last use. Every call is logged.
 
 **What an assistant can do.** Your assistant lists the tools your token may use, each with a description; admins see
-the whole catalogue under *Administration → MCP → Tools*. With the read token an assistant searches and reads items, persons
-and maps (a matrix with its quadrants) and lists the configuration. With the write token it also creates notes, ideas,
-leads and projects (a project from its template, with milestones and gates), updates them, places items on maps, adds
-and updates milestones, ticks Definition-of-Done items, records gate decisions, links items, assigns persons and
-converts an idea or a lead to a project – all within your rights – the write token is capped: it never deletes, shares, changes owners or administers.
-Fields you may not see are neither returned nor accepted. Ask the assistant for things like "find my notes about the customer
-workshop" or "create a note with the learnings of this workshop, shared with Members".
+the whole catalogue under *Administration → MCP → Tools*. With the read token an assistant searches and reads items
+(with their status line, field comments and latest reports), persons (the whole directory) and maps (a matrix with
+its quadrants), lists the configuration (groups by search, at most 100), status reports and form requests, and – if
+you have *History: View* – reads an item's History. With the write token it also creates notes, ideas, leads and
+projects (a project from its template, with milestones and gates), updates them (the status line and field comments
+included), places items and persons on maps, adds and updates milestones, ticks Definition-of-Done items, records gate
+decisions, links items, assigns persons, converts an idea or a lead to a project, writes status reports, asks for a
+section and fills out and submits a request made to you – all within your rights. The write token is capped: it never
+deletes, shares, changes owners or administers, and it never assigns a role that grants access. The assistant reads
+every confidentiality level you are cleared for, and nothing above. Fields you may not see are neither returned nor
+accepted. Ask the assistant for things like "find my notes about the customer workshop", "what happened on P-42 this
+week" or "write a progress report on P-42 with what we decided today".
 
 Changes made by an assistant reach everybody live, like your own, and the item's **History** shows them with the source
-*mcp*.
+*MCP*.

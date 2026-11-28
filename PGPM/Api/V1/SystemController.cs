@@ -38,6 +38,7 @@ public sealed class SystemController(PgpmDbContext db, LiveSyncHub hub, FileStor
         (FileCheck.HealthKey, "File check", 60),
         (McpTokenExpiryTask.HealthKey, "MCP token expiry", 5),
         (DirectorySyncService.HealthKey, "Directory sync", null),
+        (Requests.FormRequestEndingsTask.HealthKey, "Form request endings", 10),
     ];
 
     [HttpGet]
