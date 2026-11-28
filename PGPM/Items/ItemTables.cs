@@ -14,9 +14,10 @@ namespace PGPM.Items;
 
 /// <summary>
 /// <c>items</c> (docs/02 §6): visible with read access, patched with edit, deleted (to the Trash) with manage; created with
-/// the type's <i>Create</i> right. The server sets the number, the owner, <c>status_changed_at</c> and the origin's
-/// <c>converted_to_item_id</c>; <c>access</c> is computed per user. Ideas, leads and projects need a status of their type
-/// (the server fills in the default when none is sent), a project's one allowed by its template.
+/// the type's <i>Create</i> right. The server sets the number, the owner, <c>status_changed_at</c>,
+/// <c>status_line_changed_at/by</c> and the origin's <c>converted_to_item_id</c>; <c>access</c> is computed per user. Ideas,
+/// leads and projects need a status of their type (the server fills in the default when none is sent), a project's one
+/// allowed by its template. Only projects have a status line (doc 10).
 /// </summary>
 public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
 {
@@ -24,7 +25,7 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
 
     public override IReadOnlySet<string> ServerOwned { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "number", "ownerUserId", "statusChangedAt", "convertedToItemId",
+        "number", "ownerUserId", "statusChangedAt", "convertedToItemId", "statusLineChangedAt", "statusLineChangedBy",
     };
 
     /// <summary>docs/03 §11.5: not type, number, owner, origin, conversion, template.</summary>
@@ -32,7 +33,13 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
     {
         "title", "description", "color", "imageFileId", "statusId", "pinned", "tags",
         "leadOrganisation", "leadValue", "leadCurrency", "leadProbability", "leadDecisionDate", "leadNextAction", "leadNextActionDue", "leadSource",
-        "projectStartDate", "projectEndDate",
+        "projectStartDate", "projectEndDate", "statusLine",
+    };
+
+    /// <summary>Who wrote the status line when: the change's own entry says that already.</summary>
+    public override IReadOnlySet<string> NotInHistory { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "statusLineChangedAt", "statusLineChangedBy",
     };
 
     /// <summary>The types a client may create.</summary>
@@ -89,6 +96,14 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
         }
         row.StatusChangedAt = row.StatusId is null ? null : Clock.UtcNow;
         row.ConvertedToItemId = null;
+        StampStatusLine(w, row);
+    }
+
+    /// <summary>The status line's author and time: the user and now, or none without a line (doc 10 §3).</summary>
+    private static void StampStatusLine(SyncWrite w, ItemEntity row)
+    {
+        row.StatusLineChangedAt = row.StatusLine is null ? null : Clock.UtcNow;
+        row.StatusLineChangedBy = row.StatusLine is null ? null : w.Viewer.UserId;
     }
 
     /// <summary>The template's default status, else the type's default (docs/01 §5).</summary>
@@ -173,6 +188,10 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
         {
             row.StatusChangedAt = Clock.UtcNow;
         }
+        if (applied.Contains("statusLine"))
+        {
+            StampStatusLine(w, row);
+        }
         return Task.CompletedTask;
     }
 
@@ -181,6 +200,10 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
 
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex ColorPattern();
+
+    /// <summary>A status line: not blank, at most 200 characters, no line breaks or other control characters (U+2028/U+2029 too).</summary>
+    public static bool IsStatusLine(string text) =>
+        !string.IsNullOrWhiteSpace(text) && text.Length <= 200 && !text.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029');
 
     [GeneratedRegex("^[A-Z]{3}$")]
     private static partial Regex CurrencyPattern();
@@ -207,7 +230,9 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
             .Check(row.LeadValue is null || (Math.Abs(row.LeadValue.Value) < 1_000_000_000_000m && decimal.Round(row.LeadValue.Value, 2) == row.LeadValue.Value),
                 "leadValue", "Below 1,000,000,000,000, at most two decimals.")
             .Check(row.ProjectStartDate is null || row.ProjectEndDate is null || row.ProjectEndDate >= row.ProjectStartDate, "projectEndDate",
-                "Not before the start.");
+                "Not before the start.")
+            .Check(isProject || row.StatusLine is null, "statusLine", "Only projects have a status line.")
+            .Check(row.StatusLine is null || IsStatusLine(row.StatusLine), "statusLine", "1 to 200 characters on one line.");
         foreach (var (key, text) in new[] { ("leadOrganisation", row.LeadOrganisation), ("leadNextAction", row.LeadNextAction), ("leadSource", row.LeadSource) })
         {
             v.Check(text is null || text.Length <= 500, key, "At most 500 characters.");

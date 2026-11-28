@@ -32,7 +32,7 @@ public sealed partial class PackageChecker
         ["note"] = [.. CommonColumns.Where(c => c != "status"), "pinned", "links"],
         ["idea"] = [.. CommonColumns, "days_in_status", "links"],
         ["lead"] = [.. CommonColumns, "days_in_status", "organisation", "value", "probability", "decision_date", "next_action", "next_action_due", "source"],
-        ["project"] = [.. CommonColumns, "days_in_status", "links", "template", "start_date", "end_date"],
+        ["project"] = [.. CommonColumns, "days_in_status", "links", "template", "start_date", "end_date", "status_line", "status_line_updated"],
         ["gate"] = ["project", "title", "status", "due_date", "decision", "decided_at", "decided_by", "dod_progress", "persons"],
     };
 

@@ -54,6 +54,9 @@ function item(id: string, type: ItemType, statusId: string | null, extra: Partia
     projectTemplateId: null,
     projectStartDate: null,
     projectEndDate: null,
+    statusLine: null,
+    statusLineChangedAt: null,
+    statusLineChangedBy: null,
     access: 'edit',
     ...extra,
   }

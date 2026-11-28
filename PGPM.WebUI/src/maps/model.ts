@@ -148,6 +148,7 @@ export function createMapModel(
       personsByItem: new Map([...personsByItem.value].map(([id, set]) => [id, set.size])),
       milestonesByProject: milestonesByProject.value,
       badgeKeys: settings.value.cardBadges ?? [],
+      statusLines: settings.value.cardStatusLine !== false,
       now: options.now.value,
     }
     const next = new Map<string, CardModel>()

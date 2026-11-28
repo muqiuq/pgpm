@@ -7,8 +7,9 @@ import { itemKey, type ItemRow, type PersonRow } from './rows'
 /**
  * The global search (docs/01 §3): every item type and the persons, in the local data only – instant and offline. The
  * query is normalised (lower case, no diacritics) and every word must occur; items rank by where it is found: the key
- * exactly, then a title that starts with it, a title that contains it, the description last. Persons are found by name
- * and e-mail, active ones only (inactive persons are hidden in pickers, docs/01 §16).
+ * exactly, then a title that starts with it, a title that contains it, the description or a project's status line
+ * last (the status line is the subtitle then). Persons are found by name and e-mail, active ones only (inactive persons
+ * are hidden in pickers, docs/01 §16).
  */
 export interface SearchResult {
   kind: 'item' | 'person'
@@ -28,14 +29,14 @@ export interface SearchOptions {
 
 /** How well an item matches (lower is better), or null when not every word occurs. */
 export function itemRank(
-  item: Pick<ItemRow, 'type' | 'number' | 'title' | 'description'>,
+  item: Pick<ItemRow, 'type' | 'number' | 'title' | 'description'> & Partial<Pick<ItemRow, 'statusLine'>>,
   query: string,
 ): number | null {
   const words = normalise(query.trim()).split(/\s+/).filter(Boolean)
   if (!words.length) return null
   const key = normalise(itemKey(item))
   const title = normalise(item.title ?? '')
-  const all = `${key} ${title} ${normalise(item.description ?? '')}`
+  const all = `${key} ${title} ${normalise(item.description ?? '')} ${normalise(item.statusLine ?? '')}`
   if (!words.every((w) => all.includes(w))) return null
   const phrase = words.join(' ')
   if (key === phrase || (item.number !== null && words.length === 1 && String(item.number) === phrase)) return 0
@@ -55,6 +56,13 @@ export function personRank(person: Pick<PersonRow, 'displayName' | 'email'>, que
   const phrase = words.join(' ')
   if (name.startsWith(phrase) || email.startsWith(phrase)) return 1
   return 2
+}
+
+/** Whether every word of the query occurs in the text. */
+function hasWords(text: string | null | undefined, query: string): boolean {
+  const words = normalise(query.trim()).split(/\s+/).filter(Boolean)
+  const normalised = normalise(text ?? '')
+  return !!text && words.every((w) => normalised.includes(w))
 }
 
 function snippet(text: string | null | undefined): string {
@@ -90,7 +98,7 @@ export async function searchLocal(db: PgpmDb, query: string, options: SearchOpti
       icon: itemTypes[i.type].icon,
       key: itemKey(i),
       title: i.title,
-      subtitle: snippet(i.description) || itemTypes[i.type].title,
+      subtitle: (hasWords(i.statusLine, query) ? i.statusLine : snippet(i.description)) || itemTypes[i.type].title,
       to: itemRoute(i),
     }))
   const foundPersons = persons

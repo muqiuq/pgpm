@@ -385,12 +385,16 @@ export function countFilters(f: ItemFilters, without: readonly (keyof ItemFilter
   return Object.keys(cleanFilters(f)).filter((k) => !without.includes(k as keyof ItemFilters)).length
 }
 
-/** The text an item is found by: key, title, description, the lead's text fields and – with a context – field texts. */
+/**
+ * The text an item is found by: key, title, description, a project's status line, the lead's text fields and – with a
+ * context – field texts.
+ */
 export function itemText(item: ItemRow, ctx?: ListContext): string {
   const fixed = [
     itemKey(item),
     item.title,
     item.description,
+    item.statusLine,
     item.leadOrganisation,
     item.leadNextAction,
     item.leadSource,
@@ -488,6 +492,8 @@ const byType: Record<ItemType, ColumnDef[]> = {
     column('template', 'Template', '10rem'),
     column('start_date', 'Start', '7.5rem'),
     column('end_date', 'End', '7.5rem'),
+    column('status_line', 'Status line', '18rem'),
+    column('status_line_updated', 'Status line updated', '9rem'),
     common.owner,
     common.persons,
     column('links', 'Links', '9rem'),
@@ -620,6 +626,10 @@ export function sortValue(item: ItemRow, id: string, ctx: ListContext): unknown 
       return item.projectStartDate
     case 'end_date':
       return item.projectEndDate
+    case 'status_line':
+      return item.statusLine || null
+    case 'status_line_updated':
+      return item.statusLine ? item.statusLineChangedAt : null
     default: {
       const field = fieldOfColumn(id, ctx)
       if (field) {

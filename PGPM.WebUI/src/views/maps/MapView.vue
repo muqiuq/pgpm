@@ -2,7 +2,7 @@
 import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import Tag from 'primevue/tag'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import EmptyState from '@/components/EmptyState.vue'
 import ShareDialog from '@/components/share/ShareDialog.vue'
@@ -11,13 +11,14 @@ import { useMedia } from '@/composables/useMedia'
 import { useNotify } from '@/composables/useNotify'
 import { itemRoute } from '@/domain/itemTypes'
 import { localDb } from '@/local/db'
-import { useGroups, useOnline } from '@/local/lookups'
+import { useGroups, useOnline, useUserPersons } from '@/local/lookups'
 import { repo } from '@/local/repo'
 import type { ItemShareRow, ProjectTemplateRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { createLocalSource, type LocalMapSource } from '@/maps/localSource'
 import MapCanvas from '@/maps/MapCanvas.vue'
 import MatrixMap from '@/maps/MatrixMap.vue'
+import { userNameKey } from '@/maps/names'
 import { previewScene, renderPreview } from '@/maps/preview'
 import type { MatrixSettings } from '@/maps/types'
 import { usePreferences } from '@/stores/preferences'
@@ -49,6 +50,9 @@ const files = useFilePipeline()
 const online = useOnline()
 const sync = useSyncStore()
 const groups = useGroups()
+const people = useUserPersons()
+// The cards name who wrote a project's status line.
+provide(userNameKey, (userId) => people.byUser.value.get(userId)?.displayName)
 // Below 600 px the header's buttons are icons and the library is a sheet over the bottom of the map.
 const phone = useMedia('(max-width: 599px)')
 

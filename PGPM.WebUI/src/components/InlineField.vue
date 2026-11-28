@@ -17,7 +17,8 @@ type Value = string | number | boolean | null
  * discards. If the server rejects the value, the editor stays open with it and the reason
  * underneath (or in a toast, when it is not about a field). A `custom` field shows its value as
  * text and edits a draft of the parent's in the #editor slot: `edit` asks the parent to start it,
- * and Save calls save, which stores that draft (PNMTD).
+ * and Save calls save, which stores that draft (PNMTD). `editing` tells the parent when the editor
+ * opens and closes (*… is editing*); `begin` opens it from outside (an *Add* button).
  */
 const props = withDefaults(
   defineProps<{
@@ -35,11 +36,22 @@ const props = withDefaults(
     mono?: boolean
     /** How the value is shown (a date, an amount with its currency); default the value as text. */
     format?: ((value: Value) => string) | null
+    /** A text's most characters, as the input takes them. */
+    maxlength?: number
   }>(),
-  { type: 'text', options: () => [], field: undefined, placeholder: '–', readonly: false, mono: false, format: null },
+  {
+    type: 'text',
+    options: () => [],
+    field: undefined,
+    placeholder: '–',
+    readonly: false,
+    mono: false,
+    format: null,
+    maxlength: undefined,
+  },
 )
 
-const emit = defineEmits<{ edit: [] }>()
+const emit = defineEmits<{ edit: []; editing: [open: boolean] }>()
 const notify = useNotify()
 const shown = ref<Value>(props.value)
 const editing = ref(false)
@@ -63,6 +75,7 @@ watch(
     }
   },
 )
+watch(editing, (open) => emit('editing', open))
 
 const display = computed(() => {
   if (props.type === 'bool') {
@@ -184,6 +197,8 @@ async function saveDraft() {
   }
 }
 
+defineExpose({ begin })
+
 // In the capture phase: the Select stops Esc itself. While its list is open, Enter and Esc are its
 // own (pick, close); the buttons keep theirs.
 function onKey(event: KeyboardEvent) {
@@ -244,6 +259,7 @@ function onKey(event: KeyboardEvent) {
         class="editor"
         :class="{ mono }"
         :type="type === 'number' || type === 'date' ? type : 'text'"
+        :maxlength="maxlength"
         :disabled="saving"
         :aria-label="label"
       />

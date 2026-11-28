@@ -216,6 +216,7 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
                 t.HasCheckConstraint("ck_items_status", "type = 'note' OR status_id IS NOT NULL");
                 t.HasCheckConstraint("ck_items_title", "char_length(title) BETWEEN 1 AND 300");
                 t.HasCheckConstraint("ck_items_lead_probability", "lead_probability IS NULL OR lead_probability BETWEEN 0 AND 100");
+                t.HasCheckConstraint("ck_items_status_line", "status_line IS NULL OR (type = 'project' AND char_length(status_line) BETWEEN 1 AND 200)");
             });
             e.Property(i => i.LeadValue).HasPrecision(14, 2);
             e.HasIndex(i => new { i.Type, i.Deleted });

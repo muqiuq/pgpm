@@ -1857,6 +1857,18 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("status_id");
 
+                    b.Property<string>("StatusLine")
+                        .HasColumnType("text")
+                        .HasColumnName("status_line");
+
+                    b.Property<DateTime?>("StatusLineChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("status_line_changed_at");
+
+                    b.Property<Guid?>("StatusLineChangedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("status_line_changed_by");
+
                     b.PrimitiveCollection<List<string>>("Tags")
                         .IsRequired()
                         .HasColumnType("text[]")
@@ -1916,6 +1928,8 @@ namespace PGPM.Data.Migrations
                             t.HasCheckConstraint("ck_items_lead_probability", "lead_probability IS NULL OR lead_probability BETWEEN 0 AND 100");
 
                             t.HasCheckConstraint("ck_items_status", "type = 'note' OR status_id IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_items_status_line", "status_line IS NULL OR (type = 'project' AND char_length(status_line) BETWEEN 1 AND 200)");
 
                             t.HasCheckConstraint("ck_items_title", "char_length(title) BETWEEN 1 AND 300");
 

@@ -33,6 +33,9 @@ const online = useOnline()
 /** Markdown fields: edited in the editor's conflict view. */
 const markdownFields = new Set(['description'])
 
+/** One-line texts, edited in a text field however long (a project's status line, doc 10); empty removes them. */
+const oneLine = (table: string, key: string) => table === 'items' && key === 'statusLine'
+
 const rows = useLive(
   async () => {
     const db = localDb()
@@ -128,7 +131,12 @@ function startEdit(c: ConflictEntry) {
 }
 
 async function saveEdit(c: ConflictEntry) {
-  if (await done(() => actions.edit(c, edited.value), 'Your edit is saved')) editing.value = null
+  const values = Object.fromEntries(
+    Object.entries(edited.value).map(([k, v]) =>
+      oneLine(c.table, k) && typeof v === 'string' ? [k, v.trim() || null] : [k, v],
+    ),
+  )
+  if (await done(() => actions.edit(c, values), 'Your edit is saved')) editing.value = null
 }
 
 async function done(action: () => Promise<unknown>, success: string): Promise<boolean> {
@@ -194,7 +202,7 @@ async function forAll(side: 'mine' | 'theirs') {
                       @update:model-value="(v: boolean) => (edited[key] = v)"
                     />
                     <Textarea
-                      v-else-if="typeof f.mine === 'string' && f.mine.length > 60"
+                      v-else-if="typeof f.mine === 'string' && f.mine.length > 60 && !oneLine(c.table, String(key))"
                       :model-value="String(edited[key] ?? '')"
                       auto-resize
                       rows="3"

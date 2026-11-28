@@ -441,6 +441,14 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
           />
           <RelativeTime v-else-if="col.id === 'created_at'" :value="data.createdAt" />
           <RelativeTime v-else-if="col.id === 'updated_at'" :value="data.updatedAt" />
+          <span v-else-if="col.id === 'status_line'" class="ellipsis" :title="data.statusLine ?? undefined">{{
+            data.statusLine
+          }}</span>
+          <RelativeTime
+            v-else-if="col.id === 'status_line_updated' && data.statusLine"
+            :value="data.statusLineChangedAt"
+            empty=""
+          />
           <i
             v-else-if="col.id === 'pinned'"
             :class="data.pinned ? 'pi pi-thumbtack pin' : ''"

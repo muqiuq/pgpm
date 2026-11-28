@@ -99,7 +99,7 @@ public sealed class HistoryController(PgpmDbContext db) : V1ControllerBase
 [Route("api/v1/editing")]
 public sealed partial class EditingController(PgpmDbContext db, EditingRegistry editing) : V1ControllerBase
 {
-    [GeneratedRegex(@"^(description|title|field:[A-Za-z0-9_.-]{1,64}|milestone:[0-9a-fA-F-]{36})$")]
+    [GeneratedRegex(@"^(description|title|status_line|field:[A-Za-z0-9_.-]{1,64}|milestone:[0-9a-fA-F-]{36})$")]
     private static partial Regex TargetPattern();
 
     [HttpPost]
@@ -127,7 +127,7 @@ public sealed partial class EditingController(PgpmDbContext db, EditingRegistry 
     {
         new ApiValidator()
             .Check(request.ItemId is { } id && id != Guid.Empty, "itemId", "The item.")
-            .Check(request.Target is { } t && TargetPattern().IsMatch(t), "target", "description, title, field:<key> or milestone:<id>.")
+            .Check(request.Target is { } t && TargetPattern().IsMatch(t), "target", "description, title, status_line, field:<key> or milestone:<id>.")
             .ThrowIfInvalid();
         return (request.ItemId!.Value, request.Target!);
     }

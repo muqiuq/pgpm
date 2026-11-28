@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import MarkdownView from '@/components/markdown/MarkdownView.vue'
+import { formatDayTime } from '@/format'
 import type { CardModel } from '../cards'
 import type { Detail } from '../culling'
 import type { Rect } from '../geometry'
+import { userNameKey } from '../names'
 import { CARD_RADIUS } from '../scene'
 import type { ElementRow } from '../types'
 
 /**
  * An item card (doc 01 §12.3, docs/03 §13.1): a `<rect class="paper">` and a `<foreignObject>` with the HTML card –
- * type icon, key, status (+ overdue), title, the cover image and description when expanded (a note's text always, as a
- * compact Markdown excerpt), persons, milestone progress, the map's badges and a matrix map's quadrant. Below the
- * level-of-detail zoom: a coloured rectangle with the title in plain SVG. Without a card model the item isn't readable:
- * *restricted*.
+ * type icon, key, status (+ overdue), title, a project's status line (doc 10: one muted line, the whole text with who
+ * wrote it when in the tooltip; the title gets one line on a compact card then, and the excerpt gives way on an
+ * expanded one), the cover image and description when expanded (a note's text always, as a compact Markdown excerpt),
+ * persons, milestone progress, the map's badges and a matrix map's quadrant. A low card (a matrix map's) has no status
+ * line. Below the level-of-detail zoom: a coloured rectangle with the title in plain SVG. Without a card model the item
+ * isn't readable: *restricted*.
  */
 const props = withDefaults(
   defineProps<{
@@ -46,6 +50,14 @@ const excerpt = computed(() => {
   if (!c?.description) return null
   return c.type === 'note' || expanded.value ? c.description : null
 })
+const userName = inject(userNameKey, () => undefined)
+const statusLine = computed(() => (dense.value ? null : (props.card?.statusLine ?? null)))
+const statusLineTitle = computed(() => {
+  const line = statusLine.value
+  if (!line) return undefined
+  const who = [line.by ? userName(line.by) : undefined, line.at ? formatDayTime(line.at) : undefined].filter(Boolean)
+  return who.length ? `${line.text}\n${who.join(' · ')}` : line.text
+})
 const place = computed(() =>
   props.animated
     ? { style: { transform: `translate(${props.frame.x}px, ${props.frame.y}px)` } }
@@ -56,9 +68,12 @@ const lodTitle = computed(() => {
   const max = Math.max(4, Math.floor((width.value - 20) / 7.2))
   return title.length > max ? `${title.slice(0, max - 1)}…` : title
 })
-const label = computed(() =>
-  props.card ? `${props.card.key} ${props.card.title}${props.card.overdue ? ' (overdue)' : ''}` : 'Restricted item',
-)
+const label = computed(() => {
+  const c = props.card
+  if (!c) return 'Restricted item'
+  const name = `${c.key} ${c.title}${c.overdue ? ' (overdue)' : ''}`
+  return statusLine.value ? `${name}, status line: ${statusLine.value.text}` : name
+})
 </script>
 
 <template>
@@ -92,7 +107,11 @@ const label = computed(() =>
         </text>
       </template>
       <foreignObject v-else :width="width" :height="height">
-        <div xmlns="http://www.w3.org/1999/xhtml" class="card" :class="[`type-${card.type}`, { dense }]">
+        <div
+          xmlns="http://www.w3.org/1999/xhtml"
+          class="card"
+          :class="[`type-${card.type}`, { dense, 'with-line': statusLine && !expanded }]"
+        >
           <div class="head">
             <i :class="card.icon" aria-hidden="true" />
             <span class="key">{{ card.key }}</span>
@@ -103,6 +122,7 @@ const label = computed(() =>
           </div>
           <img v-if="expanded && imageUrl" class="cover" :src="imageUrl" alt="" draggable="false" />
           <div class="title">{{ card.title }}</div>
+          <div v-if="statusLine" class="status-line" :title="statusLineTitle">{{ statusLine.text }}</div>
           <MarkdownView v-if="excerpt" class="excerpt" :source="excerpt" :compact="expanded ? 3 : 1" />
           <div v-if="card.persons || card.progress || card.badges.length || quadrant" class="badges">
             <span v-if="card.persons" class="badge" :title="`${card.persons} assigned`"
@@ -215,6 +235,20 @@ const label = computed(() =>
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/* A compact card's second line is the status line. */
+.with-line .title {
+  -webkit-line-clamp: 1;
+}
+
+.status-line {
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  color: var(--pgpm-muted);
 }
 
 .cover {

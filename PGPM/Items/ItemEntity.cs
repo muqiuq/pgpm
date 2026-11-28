@@ -88,6 +88,18 @@ public sealed class ItemEntity : SyncedEntity
 
     public DateOnly? ProjectEndDate { get; set; }
 
+    /// <summary>
+    /// A project's status line (doc 10): one line of free text on where it stands, 1 to 200 characters; null: none. Not
+    /// the status, which is the lifecycle state.
+    /// </summary>
+    public string? StatusLine { get; set; }
+
+    /// <summary>Set by the server whenever the status line changes (null with it).</summary>
+    public DateTime? StatusLineChangedAt { get; set; }
+
+    /// <summary>Who wrote the status line, set with <see cref="StatusLineChangedAt"/>. No foreign key (as the owner).</summary>
+    public Guid? StatusLineChangedBy { get; set; }
+
     /// <summary>The display key's prefix: N, I, L, P.</summary>
     public static string Prefix(ItemType type) => type switch
     {

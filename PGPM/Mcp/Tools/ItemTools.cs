@@ -34,12 +34,13 @@ public static class ItemTools
     public static IReadOnlyList<ToolSpec> All =>
     [
         new("search_items", "Search items",
-            "Items you may see, newest change first (pinned notes first): by type, text in the title or description, status, owner, an " +
-            "assigned person, a group they are shared with, field or score ranges (fields: [{field, min, max}]), or the quadrant of a matrix " +
-            "map (map + quadrant). Results carry the id, key, title, status, owner, your access and a link.",
+            "Items you may see, newest change first (pinned notes first): by type, text in the title, description or a project's status line, " +
+            "status, owner, an assigned person, a group they are shared with, field or score ranges (fields: [{field, min, max}]), or the " +
+            "quadrant of a matrix map (map + quadrant). Results carry the id, key, title, status, a project's status line with who wrote it " +
+            "when, owner, your access and a link.",
             Schema([
                 Choice("type", "Only items of this type", ItemKinds.Names),
-                Text("text", "Words in the title or the description"),
+                Text("text", "Words in the title, the description or a project's status line"),
                 Text("status", "A status's id or name (list_config)"),
                 Text("owner", "\"me\", or a user's id (search_persons gives userId)"),
                 Text("person", "Items a person is assigned to: a person's id or e-mail, or \"me\""),
@@ -52,14 +53,16 @@ public static class ItemTools
             ]),
             null, Level.None, ToolKind.Read, SearchAsync),
         new("get_item", "Get an item",
-            "One item with its text, status, owner, who changed it when, its shares and your access; its assigned persons, links and " +
+            "One item with its text, status, a project's status line (statusLine: where it stands, with statusLineChangedBy and " +
+            "statusLineChangedAt), owner, who changed it when, its shares and your access; its assigned persons, links and " +
             "attachments; for ideas and projects its sections with fields, values and computed scores; for projects its milestones and gates " +
             "with their DoD criteria and decisions. Pass rev back as expectedRev to update_item.",
             Schema([Text("id", ItemArg, required: true)]), null, Level.None, ToolKind.Read, GetAsync),
         .. ItemKinds.All.Where(k => k.Creatable).Select(Create),
         new("update_item", "Update an item",
-            "Changes the given fields of an item you may edit; the others stay: its own fields, status (id or name; a project's must be allowed " +
-            "by its template) and, for ideas and projects, field values in sections you may edit. With expectedRev (the rev you read) a change " +
+            "Changes the given fields of an item you may edit; the others stay: its own fields (a project's statusLine among them: one line on " +
+            "where it stands, not its status), status (id or name; a project's must be allowed by its template) and, for ideas and projects, " +
+            "field values in sections you may edit. With expectedRev (the rev you read) a change " +
             "made meanwhile is refused with changed_meanwhile and the current values, so you can read again and decide.",
             Schema([
                 Text("id", ItemArg, required: true),
@@ -111,7 +114,8 @@ public static class ItemTools
         var items = ctx.Access(db).Readable(db.Items.AsNoTracking(), ctx.Viewer).Where(i => !i.Deleted && types.Contains(i.Type));
         if (SearchText.Pattern(OptionalText(args, "text", 200)) is { } pattern)
         {
-            items = items.Where(i => EF.Functions.ILike(i.Title, pattern) || (i.Description != null && EF.Functions.ILike(i.Description, pattern)));
+            items = items.Where(i => EF.Functions.ILike(i.Title, pattern) || (i.Description != null && EF.Functions.ILike(i.Description, pattern))
+                || (i.StatusLine != null && EF.Functions.ILike(i.StatusLine, pattern)));
         }
         if (OptionalText(args, "owner", 64) is { Length: > 0 } owner)
         {
@@ -438,7 +442,7 @@ public static class ItemViews
     public static async Task<List<JsonObject>> SummariesAsync(IReadOnlyList<ItemEntity> items, ToolContext ctx, PgpmDbContext db, CancellationToken ct)
     {
         var access = await ctx.Access(db).ItemAccessAsync(ctx.Viewer, items.Select(i => i.Id).ToList(), ct);
-        var names = await NamesAsync(db, items.Select(i => (Guid?)i.OwnerUserId), ct);
+        var names = await NamesAsync(db, items.Select(i => (Guid?)i.OwnerUserId).Concat(items.Select(i => i.StatusLineChangedBy)), ct);
         var config = await ctx.ConfigAsync(db, ct);
         var templates = await TemplateNamesAsync(db, items, ct);
         return [.. items.Select(i => Summary(i, access.GetValueOrDefault(i.Id), names, config, templates, ctx, db))];
@@ -474,6 +478,11 @@ public static class ItemViews
         {
             json[field.Arg] = wire[field.WireKey]?.DeepClone();
         }
+        if (kind.Fields.Contains(ItemKinds.StatusLine))
+        {
+            json["statusLineChangedAt"] = wire["statusLineChangedAt"]?.DeepClone();
+            json["statusLineChangedBy"] = item.StatusLineChangedBy is { } author ? names.GetValueOrDefault(author) : null;
+        }
         if (item.ProjectTemplateId is { } template)
         {
             json["template"] = new JsonObject { ["id"] = template.ToString(), ["name"] = templates.GetValueOrDefault(template) };
@@ -489,7 +498,7 @@ public static class ItemViews
     public static async Task<JsonObject> DetailAsync(ItemEntity item, ToolContext ctx, PgpmDbContext db, CancellationToken ct)
     {
         var access = await ctx.Access(db).ItemAccessAsync(ctx.Viewer, item.Id, ct);
-        var names = await NamesAsync(db, [item.OwnerUserId, item.CreatedBy, item.UpdatedBy], ct);
+        var names = await NamesAsync(db, [item.OwnerUserId, item.CreatedBy, item.UpdatedBy, item.StatusLineChangedBy], ct);
         var json = Summary(item, access, names, await ctx.ConfigAsync(db, ct), await TemplateNamesAsync(db, [item], ct), ctx, db);
         json["description"] = item.Description;
         json["createdAt"] = item.CreatedAt;

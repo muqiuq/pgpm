@@ -41,7 +41,7 @@ public sealed class HistoryQuery : PageQuery
 public sealed record HistoryEntryItem(long Id, DateTime At, Guid? UserId, string? UserName, string Source, string Entity, Guid EntityId,
     string Action, JsonNode? Changes, DateTime? ClientChangedAt);
 
-/// <summary><c>POST</c> / <c>DELETE /api/v1/editing</c>: <c>target</c> is <c>description</c>, <c>title</c>, <c>field:&lt;key&gt;</c> or <c>milestone:&lt;id&gt;</c>.</summary>
+/// <summary><c>POST</c> / <c>DELETE /api/v1/editing</c>: <c>target</c> is <c>description</c>, <c>title</c>, <c>status_line</c>, <c>field:&lt;key&gt;</c> or <c>milestone:&lt;id&gt;</c>.</summary>
 public sealed class EditingRequest
 {
     public Guid? ItemId { get; set; }

@@ -12,8 +12,9 @@ import type {
 
 /**
  * What an item card shows (doc 01 §12.3, docs/03 §13.1): type icon, key, title, color, cover image, status with the
- * *overdue* marker, persons, milestone progress and the map's configured badges (`maps.settings.cardBadges`). Every
- * card of an item shows the same model, built from the item's rows; pure functions.
+ * *overdue* marker, a project's status line (doc 10, unless the map hides them: `maps.settings.cardStatusLine`),
+ * persons, milestone progress and the map's configured badges (`maps.settings.cardBadges`). Every card of an item shows
+ * the same model, built from the item's rows; pure functions.
  */
 
 export const TYPE_ICONS: Readonly<Record<ItemType, string>> = {
@@ -91,6 +92,13 @@ export interface CardStatus {
   category: StatusRow['category']
 }
 
+/** A project's status line on its card: the text, who wrote it (a user id) and when. */
+export interface CardStatusLine {
+  text: string
+  by: string | null
+  at: string | null
+}
+
 export interface CardModel {
   itemId: string
   type: ItemType
@@ -104,6 +112,7 @@ export interface CardModel {
   coverFileId: string | null
   description: string | null
   status: CardStatus | null
+  statusLine: CardStatusLine | null
   /** A closed status: the card is drawn faded. */
   closed: boolean
   overdue: boolean
@@ -125,6 +134,8 @@ export interface CardContext {
   milestonesByProject: ReadonlyMap<string, readonly MilestoneRow[]>
   /** `maps.settings.cardBadges`. */
   badgeKeys: readonly string[]
+  /** `maps.settings.cardStatusLine`: false hides the projects' status lines. */
+  statusLines?: boolean
   now: number
 }
 
@@ -242,6 +253,10 @@ export function cardModel(item: ItemRow, ctx: CardContext): CardModel {
     coverFileId: item.image_file_id ?? null,
     description: item.description ?? null,
     status: status ? { name: status.name, color: status.color, category: status.category } : null,
+    statusLine:
+      item.type === 'project' && item.status_line && ctx.statusLines !== false
+        ? { text: item.status_line, by: item.status_line_changed_by ?? null, at: item.status_line_changed_at ?? null }
+        : null,
     closed: status?.category === 'closed',
     overdue: isOverdue(item, status, ctx.defsByKey, values, ctx.now),
     persons: ctx.personsByItem.get(item.id) ?? 0,

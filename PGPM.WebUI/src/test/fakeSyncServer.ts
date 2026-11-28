@@ -64,6 +64,7 @@ export const patchable: Record<string, readonly string[]> = {
     'leadSource',
     'projectStartDate',
     'projectEndDate',
+    'statusLine',
   ],
   persons: [
     'displayName',
@@ -147,7 +148,15 @@ export function isPatchable(table: string, key: string): boolean {
  * computed per user, `storagePath` and `unreferencedSince` never leave the server.
  */
 const serverOwned: Record<string, readonly string[]> = {
-  items: ['number', 'ownerUserId', 'statusChangedAt', 'convertedToItemId', 'access'],
+  items: [
+    'number',
+    'ownerUserId',
+    'statusChangedAt',
+    'convertedToItemId',
+    'statusLineChangedAt',
+    'statusLineChangedBy',
+    'access',
+  ],
   persons: ['source', 'entraTenantId', 'entraObjectId', 'directorySyncedAt', 'userId'],
   files: ['status', 'storagePath', 'unreferencedSince'],
   milestones: ['completedAt', 'decidedAt', 'decidedBy'],
@@ -698,6 +707,18 @@ export class FakeSyncServer {
       if (!file || file.deleted || file.itemId !== row.id || !String(file.contentType).startsWith('image/'))
         return { imageFileId: ['An image file of this item.'] }
     }
+    // A project's status line (doc 10): one line of 1 to 200 characters.
+    const line = row.statusLine
+    if (line !== null && line !== undefined) {
+      if (type !== 'project') return { statusLine: ['Only projects have a status line.'] }
+      if (
+        typeof line !== 'string' ||
+        !line.trim() ||
+        line.length > 200 ||
+        /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(line)
+      )
+        return { statusLine: ['1 to 200 characters on one line.'] }
+    }
     return null
   }
 
@@ -744,6 +765,8 @@ export class FakeSyncServer {
         number,
         statusChangedAt: row.statusId ? this.now() : null,
         convertedToItemId: null,
+        statusLineChangedAt: row.statusLine ? this.now() : null,
+        statusLineChangedBy: row.statusLine ? user.id : null,
       },
       user.id,
     )
@@ -825,6 +848,10 @@ export class FakeSyncServer {
       const next = applyPatch(row, apply) as ServerRow
       // The server ages the status (data model §7.1) and stamps milestones and DoD items (docs/03 §15 #50).
       if (m.table === 'items' && apply.statusId) next.statusChangedAt = this.now()
+      if (m.table === 'items' && apply.statusLine) {
+        next.statusLineChangedAt = next.statusLine ? this.now() : null
+        next.statusLineChangedBy = next.statusLine ? user.id : null
+      }
       if (m.table === 'milestones' && apply.status)
         next.completedAt = next.status === 'done' ? (next.completedAt ?? this.now()) : null
       if (m.table === 'milestones' && apply.decision) this.decided(user, next)

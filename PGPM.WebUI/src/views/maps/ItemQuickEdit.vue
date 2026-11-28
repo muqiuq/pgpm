@@ -8,6 +8,7 @@ import InlineField from '@/components/InlineField.vue'
 import AssignmentsPanel from '@/components/items/AssignmentsPanel.vue'
 import ColorPicker from '@/components/items/ColorPicker.vue'
 import StatusBadge from '@/components/items/StatusBadge.vue'
+import StatusLineBox from '@/components/items/StatusLineBox.vue'
 import { useNotify } from '@/composables/useNotify'
 import { ApiError } from '@/api/client'
 import { DEFAULT_RATING_MAX } from '@/domain/score'
@@ -26,10 +27,11 @@ import { keyFields, type FieldDefinitionRecord } from './mapList'
 
 /**
  * The item card's quick edit in the map's side panel (doc 01 §12.5, the canvas' `#item-panel` slot): title, colour,
- * cover image, status, persons, and the key fields – the card badges and a matrix' axes, scores with the ratings and
- * numbers they come from – each saved at once on the device (a matrix card moves as its values change). The item's own
- * access decides, not the map's; a section that is read-only for the user keeps its fields read-only. The item's
- * sections (phase 4's `ItemSections`) go into the `#sections` slot.
+ * a project's status line (doc 10, above the summary's description), cover image, status, persons, and the key fields
+ * – the card badges and a matrix' axes, scores with the ratings and numbers they come from – each saved at once on the
+ * device (a matrix card moves as its values change). The item's own access decides, not the map's; a section that is
+ * read-only for the user keeps its fields read-only. The item's sections (phase 4's `ItemSections`) go into the
+ * `#sections` slot.
  */
 const props = defineProps<{ itemId: string; fieldKeys: readonly string[] }>()
 const notify = useNotify()
@@ -204,6 +206,7 @@ const optionsOf = (def: FieldDefinition) =>
         />
       </div>
     </section>
+    <StatusLineBox v-if="current.type === 'project'" :key="current.id" :item="current" :can-edit="canEdit" />
     <section v-if="fields.length" class="form" aria-label="Key fields">
       <h3>Values</h3>
       <div v-for="def in fields" :key="def.id" class="row" :data-field="def.key">

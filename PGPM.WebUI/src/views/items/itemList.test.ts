@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { matchRows, normalise } from '@/composables/useLocalTable'
 import type { AssignmentRow, ItemLinkRow, ItemRow, ItemShareRow, ItemType, StatusRow } from '@/local/rows'
 import {
   cleanFilters,
@@ -7,6 +8,7 @@ import {
   defaultColumns,
   emptyContext,
   groupBy,
+  itemText,
   linkSummary,
   matchItem,
   readFilters,
@@ -56,6 +58,9 @@ function item(type: ItemType, extra: Partial<ItemRow> = {}): ItemRow {
     projectTemplateId: null,
     projectStartDate: null,
     projectEndDate: null,
+    statusLine: null,
+    statusLineChangedAt: null,
+    statusLineChangedBy: null,
     access: 'manage',
     ...extra,
   }
@@ -251,5 +256,42 @@ describe('item lists (docs/01 §4.3): filters, columns, sorting', () => {
     expect(sortValue(poc, 'template', ctx)).toBe('AI use case')
     expect(sortValue(poc, 'field:impact_score', ctx)).toBeUndefined()
     expect(linkSummary(poc, ctx)).toEqual({ count: 1, text: 'has learning' })
+  })
+
+  it('offers a project’s status line and when it changed as columns, hidden by default, sorted, and searched', () => {
+    const waiting = item('project', {
+      statusLine: 'Waiting for the vendor’s contract',
+      statusLineChangedAt: days(2),
+      statusLineChangedBy: 'u-ben',
+    })
+    const pilot = item('project', { statusLine: 'Pilot live in Zürich', statusLineChangedAt: days(5) })
+    const columns = columnsFor('project').map((c) => c.id)
+    expect(columns).toEqual(expect.arrayContaining(['status_line', 'status_line_updated']))
+    expect(columnsFor('idea').map((c) => c.id)).not.toContain('status_line')
+    expect(defaultColumns('project')).not.toContain('status_line')
+    expect(visibleColumns('project', ['status_line', 'status_line_updated']).map((c) => c.label)).toEqual([
+      'Key',
+      'Title',
+      'Status line',
+      'Status line updated',
+    ])
+    expect(sortValue(waiting, 'status_line', ctx)).toBe('Waiting for the vendor’s contract')
+    expect(sortValue(poc, 'status_line', ctx)).toBeNull()
+    const byUpdate = [poc, waiting, pilot].sort((a, b) =>
+      String(sortValue(a, 'status_line_updated', ctx) ?? '').localeCompare(
+        String(sortValue(b, 'status_line_updated', ctx) ?? ''),
+      ),
+    )
+    expect(byUpdate.map((i) => i.id)).toEqual([poc.id, pilot.id, waiting.id])
+    // A cleared line has no date to sort by, whatever the row says.
+    expect(sortValue({ ...waiting, statusLine: null }, 'status_line_updated', ctx)).toBeNull()
+    // The list's search: every word, without diacritics, as ItemList.vue runs it.
+    const found = matchRows([poc, waiting, pilot], {
+      words: normalise('zurich pilot').split(' '),
+      filters: {},
+      text: (i) => itemText(i, ctx),
+      keys: ['key'],
+    })
+    expect(found.map((i) => i.id)).toEqual([pilot.id])
   })
 })

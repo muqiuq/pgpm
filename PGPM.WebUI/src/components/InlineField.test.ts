@@ -275,4 +275,15 @@ describe('InlineField', () => {
       field.unmount()
     }
   })
+
+  it('opens from outside, takes a maximum length and tells when it opens and closes', async () => {
+    const field = mountField({ value: null, label: 'Status line', maxlength: 200 })
+    ;(field.vm as unknown as { begin: () => Promise<void> }).begin()
+    await flushPromises()
+    expect(field.find('input').attributes('maxlength')).toBe('200')
+    await field.find('input').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(field.emitted('editing')).toEqual([[true], [false]])
+    field.unmount()
+  })
 })

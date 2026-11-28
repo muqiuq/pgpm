@@ -89,11 +89,25 @@ public static partial class ItemKinds
             TextField("source", "leadSource", "Where the lead came from"),
         ], HasStatus: true);
 
+    /// <summary>A project's status line (doc 10): one line of free text; an empty text or null removes it.</summary>
+    public static readonly ItemField StatusLine = new("statusLine", "statusLine",
+        ToolArgs.Text("statusLine", "Projects: where it stands, one line of free text (1 to 200 characters, no line breaks) such as " +
+            "\"Waiting for the vendor's contract, PoC starts on 3 Dec\" – not the status, which is the lifecycle state; an empty text or " +
+            "null removes it"),
+        (args, name) => ToolArgs.OptionalText(args, name, 200) switch
+        {
+            null or "" => null,
+            { } text when ItemsTable.IsStatusLine(text) => JsonValue.Create(text),
+            _ => throw ToolException.Invalid($"{name} is one line, without line breaks."),
+        });
+
     public static readonly ItemKind Project = new(ItemType.Project, "project", "projects",
-        "A project with a status, from a project template (its sections, field defaults, milestones and gates, default shares) or blank.",
+        "A project with a status, from a project template (its sections, field defaults, milestones and gates, default shares) or blank. " +
+        "Its status line (statusLine) says in one line where it stands, written by the people running it; the status is its lifecycle state.",
         [
             DateField("startDate", "projectStartDate", "The planned start"),
             DateField("endDate", "projectEndDate", "The planned end"),
+            StatusLine,
         ], HasStatus: true);
 
     /// <summary>Every kind the tools know.</summary>

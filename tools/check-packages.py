@@ -69,7 +69,8 @@ COLUMNS = {
     "idea": COLUMNS_COMMON | {"days_in_status", "links"},
     "lead": COLUMNS_COMMON | {"days_in_status", "organisation", "value", "probability", "decision_date",
                               "next_action", "next_action_due", "source"},
-    "project": COLUMNS_COMMON | {"days_in_status", "links", "template", "start_date", "end_date"},
+    "project": COLUMNS_COMMON | {"days_in_status", "links", "template", "start_date", "end_date", "status_line",
+                                 "status_line_updated"},
     "gate": {"project", "title", "status", "due_date", "decision", "decided_at", "decided_by", "dod_progress",
              "persons"},
 }

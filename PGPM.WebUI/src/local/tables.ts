@@ -68,8 +68,15 @@ export const tables: readonly TableDef[] = [
     writes: 'all',
     root: 'item',
     // `access` is computed per user (data model §1.2); the server sets the origin's `convertedToItemId` when it accepts
-    // a project with `originItemId` (docs/03 §12.8).
-    serverOwned: ['number', 'statusChangedAt', 'convertedToItemId', 'access'],
+    // a project with `originItemId` (docs/03 §12.8), and who wrote a project's status line when (doc 10).
+    serverOwned: [
+      'number',
+      'statusChangedAt',
+      'convertedToItemId',
+      'statusLineChangedAt',
+      'statusLineChangedBy',
+      'access',
+    ],
     defaults: ({ userId }) => ({
       number: null,
       description: null,
@@ -82,6 +89,9 @@ export const tables: readonly TableDef[] = [
       originItemId: null,
       convertedToItemId: null,
       pinned: false,
+      statusLine: null,
+      statusLineChangedAt: null,
+      statusLineChangedBy: null,
       access: 'manage',
     }),
     since: 1,

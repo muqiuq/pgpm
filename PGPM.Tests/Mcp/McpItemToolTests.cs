@@ -88,6 +88,49 @@ public sealed class McpItemToolTests
     }
 
     [TestMethod]
+    public async Task AProjectsStatusLineIsReadAndWrittenWithWhoWroteItWhen()
+    {
+        var group = await SyncKit.GroupAsync(app, "mcp-line");
+        var (user, read, write) = await WriterAsync(app, "liner", group);
+        var name = await SyncKit.DisplayNameAsync(app, user);
+        await using var client = await ClientAsync(app, write);
+        var tools = await client.ListToolsAsync();
+        StringAssert.Contains(tools.Single(t => t.Name == "create_project").Description, "status line");
+        StringAssert.Contains(tools.Single(t => t.Name == "update_item").JsonSchema.GetProperty("properties").GetProperty("statusLine").S("description"),
+            "not the status");
+
+        var project = await OkAsync(client, "create_project", new { title = "Invoice capture", statusLine = "  Waiting for the vendor's contract  " });
+        Assert.AreEqual(("Waiting for the vendor's contract", name), (project.S("statusLine"), project.S("statusLineChangedBy")));
+        Assert.IsNotNull(project.S("statusLineChangedAt"));
+        var updated = await OkAsync(client, "update_item", new { id = project.S("key"), statusLine = "PoC starts on 3 Dec" });
+        CollectionAssert.AreEqual(new[] { "statusLine" }, updated.Each("changed").Select(c => c.GetString()).ToList());
+        Assert.AreEqual("PoC starts on 3 Dec", updated.S("statusLine"));
+        foreach (var bad in new[] { "Two\nlines", new string('x', 201) })
+        {
+            Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "update_item", new { id = project.S("id"), statusLine = bad })).Code());
+        }
+        var idea = await OkAsync(client, "create_idea", new { title = "No line", status = (await ContentKit.StatusAsync(app, ItemType.Idea)).ToString() });
+        Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "update_item", new { id = idea.S("id"), statusLine = "Ideas have none" })).Code());
+        Assert.IsTrue(idea.Missing("statusLine"));
+
+        // Found by its words, with who wrote it when.
+        await using var reader = await ClientAsync(app, read);
+        var found = (await OkAsync(reader, "search_items", new { text = "starts on 3 dec" })).Each("items").Single();
+        Assert.AreEqual((project.S("id"), "PoC starts on 3 Dec", name), (found.S("id"), found.S("statusLine"), found.S("statusLineChangedBy")));
+        var got = await OkAsync(reader, "get_item", new { id = project.S("key") });
+        Assert.AreEqual(updated.S("statusLineChangedAt"), got.S("statusLineChangedAt"));
+
+        // null clears it, and who and when with it.
+        var cleared = await OkAsync(client, "update_item", new { id = project.S("id"), statusLine = (string?)null });
+        Assert.IsTrue(cleared.Missing("statusLine") && cleared.Missing("statusLineChangedAt") && cleared.Missing("statusLineChangedBy"));
+        await using var db = app.NewDb();
+        var id = Guid.Parse(project.S("id")!);
+        var log = await db.ChangeLog.Where(c => c.ItemId == id && c.Source == ChangeSource.Mcp && c.UserId == user && c.Entity == "items")
+            .Select(c => c.Changes).ToListAsync();
+        Assert.AreEqual(3, log.Count(c => c.Contains("\"statusLine\"", StringComparison.Ordinal)), "created, changed, cleared");
+    }
+
+    [TestMethod]
     public async Task FieldValuesFollowSectionVisibilityAndEditRights()
     {
         var mine = await SyncKit.GroupAsync(app, "mcp-fields");

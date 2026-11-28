@@ -88,6 +88,93 @@ public sealed class ItemContentTests
     }
 
     [TestMethod]
+    public async Task AProjectsStatusLineIsOneLineWithWhoWroteItWhen()
+    {
+        var (group, a, b, clientA, clientB) = await TeamAsync();
+        var (project, idea, batch) = (Ids.New(), Ids.New(), Ids.New());
+        const string line = "Waiting for the vendor's contract, PoC starts on 3 Dec";
+        // Only projects have one; who wrote it when is the server's, whatever a client sends.
+        var answer = await clientA.SyncAllAsync(
+        [
+            Insert("items", project, Item("project", "Invoice capture", await StatusAsync(app, ItemType.Project),
+                new JsonObject { ["statusLine"] = line, ["statusLineChangedBy"] = b.ToString(), ["statusLineChangedAt"] = "2020-01-01T00:00:00Z" }), batch),
+            Insert("item_shares", Ids.New(), Share(project, group, "edit"), batch),
+            Insert("items", idea, Item("idea", "Not a project", await StatusAsync(app, ItemType.Idea), new JsonObject { ["statusLine"] = "Ideas have none" })),
+        ]);
+        CollectionAssert.AreEqual(new[] { "accepted", "accepted", "validation_failed" }, Codes(answer), answer["results"]!.ToJsonString());
+        var row = clientA.Row("items", project)!;
+        Assert.AreEqual(line, row.Str("statusLine"));
+        Assert.AreEqual(a.ToString(), row.Str("statusLineChangedBy"));
+        Assert.IsTrue(string.CompareOrdinal(row.Str("statusLineChangedAt"), "2026-01-01") > 0, row.Str("statusLineChangedAt"));
+
+        // One line of 1 to 200 characters: no line breaks or other control characters, not blank.
+        foreach (var bad in new[] { new string('x', 201), "Two\nlines", "A\ttab", "Line\u2028separator", "Paragraph\u2029separator", "   " })
+        {
+            var refused = await clientA.SyncAllAsync([Patch("items", project, row.Int("rev"), ("statusLine", line, bad))]);
+            Assert.AreEqual("validation_failed", Codes(refused)[0], bad);
+        }
+
+        // A colleague with edit access changes it: now they wrote it.
+        await clientB.SyncAllAsync();
+        const string theirs = "Pilot live in two branches, feedback round until Friday";
+        var byB = await clientB.SyncAllAsync([Patch("items", project, row.Int("rev"), ("statusLine", line, theirs))]);
+        Assert.AreEqual("accepted", Codes(byB)[0]);
+        var rowB = clientB.Row("items", project)!;
+        Assert.AreEqual(b.ToString(), rowB.Str("statusLineChangedBy"));
+        Assert.IsTrue(string.CompareOrdinal(rowB.Str("statusLineChangedAt"), row.Str("statusLineChangedAt")) >= 0);
+
+        // The author, still on the old row, changes the line and the title: the line conflicts, the title is applied.
+        const string mine = "On hold until the budget decision in January";
+        var partial = await clientA.SyncAllAsync([Patch("items", project, row.Int("rev"), ("statusLine", line, mine),
+            ("title", "Invoice capture", "Invoice capture with AI"))]);
+        var result = partial.Arr("results")[0]!;
+        Assert.AreEqual("partial", result.Str("status"), result.ToJsonString());
+        CollectionAssert.AreEqual(new[] { "statusLine" }, result.Arr("conflictFields").Select(f => f!.GetValue<string>()).ToList());
+        var conflict = partial.Arr("conflicts").Single()!;
+        Assert.AreEqual((theirs, await DisplayNameAsync(app, b)), (conflict.Str("theirs"), conflict.Str("by")));
+        row = clientA.Row("items", project)!;
+        Assert.AreEqual(("Invoice capture with AI", theirs), (row.Str("title"), row.Str("statusLine")));
+
+        // Keep mine: a patch from theirs, so the author is the resolver again.
+        var kept = await clientA.SyncAllAsync([Patch("items", project, row.Int("rev"), ("statusLine", theirs, mine))],
+            resolved: [new JsonObject { ["table"] = "items", ["id"] = project.ToString(), ["field"] = "statusLine", ["resolution"] = "mine" }]);
+        Assert.AreEqual("accepted", Codes(kept)[0]);
+        row = clientA.Row("items", project)!;
+        Assert.AreEqual((mine, a.ToString()), (row.Str("statusLine"), row.Str("statusLineChangedBy")));
+
+        // Cleared, the author and time go with it.
+        await clientA.SyncAllAsync([Patch("items", project, row.Int("rev"), ("statusLine", mine, null))]);
+        row = clientA.Row("items", project)!;
+        Assert.IsNull(row.Str("statusLine"));
+        Assert.IsNull(row.Str("statusLineChangedBy"));
+        Assert.IsNull(row.Str("statusLineChangedAt"));
+
+        // The History has the line's changes, old → new; who and when are the entries' own, not changes of their own.
+        await using var db = app.NewDb();
+        var log = await db.ChangeLog.Where(c => c.EntityId == project && c.Entity == "items").OrderBy(c => c.Id).ToListAsync();
+        var lines = log.Where(c => c.Action is "create" or "update")
+            .SelectMany(c => JsonNode.Parse(c.Changes)!.AsArray().Select(change => (c.Action, Change: change)))
+            .Where(c => c.Change.Str("field") == "statusLine").Select(c => (c.Action, c.Change.Str("old"), c.Change.Str("new"))).ToList();
+        CollectionAssert.AreEqual(new[] { ("create", (string?)null, (string?)line), ("update", line, theirs), ("update", theirs, mine), ("update", mine, null) },
+            lines);
+        Assert.IsFalse(log.Any(c => c.Changes.Contains("statusLineChanged", StringComparison.Ordinal)));
+        Assert.IsTrue(log.Any(c => c.Action == "conflict" && c.Changes.Contains("\"statusLine\"", StringComparison.Ordinal)));
+
+        // "… is editing" on the status line.
+        var body = new JsonObject { ["itemId"] = project.ToString(), ["target"] = "status_line" };
+        using (var started = await clientB.Http.PostJsonNodeAsync("/api/v1/editing", body))
+        {
+            Assert.AreEqual(System.Net.HttpStatusCode.NoContent, started.StatusCode, await started.Content.ReadAsStringAsync());
+        }
+        using (var ended = await clientB.Http.DeleteJsonAsync("/api/v1/editing", body))
+        {
+            Assert.AreEqual(System.Net.HttpStatusCode.NoContent, ended.StatusCode);
+        }
+        using var unknown = await clientB.Http.PostJsonNodeAsync("/api/v1/editing", new JsonObject { ["itemId"] = project.ToString(), ["target"] = "status-line" });
+        Assert.AreEqual(System.Net.HttpStatusCode.BadRequest, unknown.StatusCode);
+    }
+
+    [TestMethod]
     public async Task ChildrenFollowTheirItemsAccessAndDuplicatesMerge()
     {
         var (group, _, b, clientA, clientB) = await TeamAsync();

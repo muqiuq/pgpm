@@ -129,7 +129,7 @@ public sealed class SyncRegistryTests
         var rows = new Dictionary<string, Func<string, Guid>>
         {
             ["items"] = key => key.StartsWith("lead", StringComparison.Ordinal) || key == "statusId" ? lead
-                : key.StartsWith("project", StringComparison.Ordinal) ? project : note,
+                : key.StartsWith("project", StringComparison.Ordinal) || key == "statusLine" ? project : note,
             ["persons"] = _ => person,
             ["user_settings"] = _ => setting,
             ["saved_views"] = _ => f.View,
@@ -193,6 +193,9 @@ public sealed class SyncRegistryTests
         await using var check = app.NewDb();
         var stamped = await check.Items.Where(i => i.Id == lead).Select(i => i.StatusChangedAt).SingleAsync();
         Assert.IsNotNull(stamped, "a status change sets status_changed_at");
+        var line = await check.Items.Where(i => i.Id == project).Select(i => new { i.StatusLineChangedAt, i.StatusLineChangedBy }).SingleAsync();
+        Assert.IsNotNull(line.StatusLineChangedAt, "a status line change sets status_line_changed_at");
+        Assert.AreEqual(user, line.StatusLineChangedBy);
         Assert.AreEqual(PersonSource.Manual, await check.Persons.Where(p => p.Id == person).Select(p => p.Source).SingleAsync());
         var gate = await check.Milestones.SingleAsync(m => m.Id == f.Gate);
         Assert.IsNotNull(gate.DecidedAt, "a decision sets decided_at");

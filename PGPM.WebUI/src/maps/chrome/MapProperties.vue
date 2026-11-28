@@ -10,7 +10,8 @@ import ColorField from './ColorField.vue'
 
 /**
  * Nothing selected → the map's properties (doc 01 §12.5): name, description, background, grid, snap, the cards'
- * badges; sharing for managers is the host's (`#map-sharing`). Saved at once; read access shows them only.
+ * badges and whether they show projects' status lines (doc 10, on unless switched off); sharing for managers is the
+ * host's (`#map-sharing`). Saved at once; read access shows them only.
  */
 const props = defineProps<{
   map: MapRow
@@ -129,6 +130,16 @@ const s = () => props.map.settings ?? {}
         @update:model-value="(v: string[]) => emit('patch', { 'settings.cardBadges': v })"
       />
     </div>
+    <label class="check">
+      <Checkbox
+        :model-value="s().cardStatusLine !== false"
+        binary
+        input-id="map-card-status-line"
+        :disabled="!canEdit"
+        @update:model-value="(v: boolean) => emit('patch', { 'settings.cardStatusLine': v })"
+      />
+      <span>Show status lines on cards</span>
+    </label>
   </section>
   <slot name="sharing" />
 </template>

@@ -74,6 +74,11 @@ export type ItemRow = SyncedColumns & {
   projectTemplateId: string | null
   projectStartDate: string | null
   projectEndDate: string | null
+  /** A project's status line (doc 10): one line on where it stands; null: none. */
+  statusLine: string | null
+  /** Who wrote the status line when: set by the server, null without a line. */
+  statusLineChangedAt: string | null
+  statusLineChangedBy: string | null
   /** Computed for the receiving user (data model §1.2). */
   access: Access
 }

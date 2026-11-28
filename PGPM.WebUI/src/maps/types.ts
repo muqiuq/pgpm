@@ -22,6 +22,8 @@ export interface MapSettings {
   gridSize?: number
   /** Field keys whose values the item cards show as badges (scores, ratings, numbers). */
   cardBadges?: string[]
+  /** The cards show projects' status lines (doc 10); absent: yes. */
+  cardStatusLine?: boolean
 }
 
 /** `maps.matrix`: the layout's configuration and which items appear. */
@@ -135,6 +137,10 @@ export interface ItemRow {
   status_id?: string | null
   status_changed_at?: string | null
   project_template_id?: string | null
+  /** A project's status line (doc 10), who wrote it when (a user id). */
+  status_line?: string | null
+  status_line_changed_at?: string | null
+  status_line_changed_by?: string | null
   access?: Access
   [column: string]: unknown
 }

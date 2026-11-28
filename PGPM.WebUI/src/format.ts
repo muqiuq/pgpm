@@ -14,6 +14,14 @@ const absolute = new Intl.DateTimeFormat(undefined, {
 
 const dateOnly = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 
+const dayAndTime = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
 export function toDate(value: string | number | Date | null | undefined): Date | null {
   if (value === null || value === undefined || value === '') {
     return null
@@ -25,6 +33,12 @@ export function toDate(value: string | number | Date | null | undefined): Date |
 export function formatAbsolute(value: string | number | Date | null | undefined): string {
   const date = toDate(value)
   return date ? absolute.format(date) : '–'
+}
+
+/** "27 Nov 2026, 14:32": when someone did something, absolute (doc 11 §2.3), in the browser's zone. */
+export function formatDayTime(value: string | number | Date | null | undefined): string {
+  const date = toDate(value)
+  return date ? dayAndTime.format(date) : '–'
 }
 
 /** "just now", "5 min ago", "in 3 h", "2 d ago"; beyond 30 days the date. */

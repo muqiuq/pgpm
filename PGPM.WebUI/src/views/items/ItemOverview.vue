@@ -13,6 +13,7 @@ import AssignmentsPanel from '@/components/items/AssignmentsPanel.vue'
 import ColorPicker from '@/components/items/ColorPicker.vue'
 import ItemSections from '@/components/items/ItemSections.vue'
 import StatusBadge from '@/components/items/StatusBadge.vue'
+import StatusLineBox from '@/components/items/StatusLineBox.vue'
 import MarkdownView from '@/components/markdown/MarkdownView.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
 import { useNotify } from '@/composables/useNotify'
@@ -30,7 +31,8 @@ import { useLive } from '@/local/useLive'
 import { formatDay, formatValue } from './itemList'
 
 /**
- * An item's *Overview* tab (docs/01 §4.4, §7–§10): the description rendered with *Edit* to its editing page, the
+ * An item's *Overview* tab (docs/01 §4.4, §7–§10): a project's status line above it all (doc 10), the description
+ * rendered with *Edit* to its editing page, the
  * sections of ideas and projects (`ItemSections`, the `#sections` slot's default), the attachments; beside it the fixed
  * fields of the type edited inline (title, status – a project's among those its template allows –, colour, pinned, the
  * lead's and the project's fields), the cover image, the assigned persons and the
@@ -223,6 +225,7 @@ const fixed = computed<Fixed[]>(() => {
 <template>
   <div class="two-columns overview">
     <div class="column">
+      <StatusLineBox v-if="item.type === 'project'" :key="item.id" :item="item" :can-edit="canEdit" />
       <section class="panel description" aria-labelledby="description-title">
         <div class="panel-header with-action">
           <span id="description-title">{{ info.descriptionLabel }}</span>
@@ -262,7 +265,7 @@ const fixed = computed<Fixed[]>(() => {
             </dd>
             <template v-if="info.hasStatus">
               <dt>Status</dt>
-              <dd class="status-line">
+              <dd class="status-row">
                 <Select
                   v-if="canEdit"
                   :model-value="item.statusId"
@@ -390,7 +393,7 @@ const fixed = computed<Fixed[]>(() => {
   min-height: 8rem;
 }
 
-.status-line,
+.status-row,
 .color-line {
   display: flex;
   align-items: center;

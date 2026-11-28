@@ -1,6 +1,6 @@
 # PGPM – Status line (plan)
 
-> Status: proposed (2026-11-28) · package **P1** of [09](09-roadmap-1.x.md) · wish W1 · not built yet
+> Status: built (2026-11-28) · package **P1** of [09](09-roadmap-1.x.md) · wish W1
 > Changes: [01](01-functional-overview.md) §10.1, §12.3, §12.5 · [02](02-data-model.md) §6 `items`, §9 `maps.settings` ·
 > [03](03-implementation-reference.md) §7.3 (MCP), §12 (client) · decisions to confirm: §9
 
@@ -148,3 +148,34 @@ it is the second line (check the layout at the level-of-detail threshold, docs/0
 | 4 | May a status report (P7) update the line, so that report-only users can keep it current? | Yes: the report dialog has an optional *Update status line* field (doc 16 §2.4). |
 | 5 | Name in the UI: *Status line*, *Current state*, or *Latest*? | *Status line*, the term of the wish. The help text says how it differs from the status. |
 | 6 | Show on map cards by default? | Yes, with the per-map switch to hide it. |
+
+## Deviations
+
+Built as planned with decisions #1, #2, #4 (the report side is P7's), #5 and #6 as recommended; #3 (stale marker) is
+left for later, as recommended. Differences and details the plan left open:
+
+- **MCP argument `statusLine`**, not `status_line`: camelCase like every other item argument (`startDate`,
+  `nextActionDue`, `expectedRev`) and like the `statusLine` that `get_item` and `search_items` return. `search_items`'
+  `text` finds the status line too, as the global search does.
+- **Clearing the line clears who and when** (`status_line_changed_at/by` are null exactly when `status_line` is), so
+  neither the list's *Status line updated* nor MCP shows a date without a line. The History still records who cleared
+  it.
+- **History:** `status_line_changed_at/by` are not recorded (`ItemsTable.NotInHistory`): the entry's own user and time
+  say who and when, so the change log has only *Status line: old → new*. The label comes from `fieldLabel`
+  (`local/lookups.ts`), shared by the conflict dialog and the History; `ItemHistory.vue` itself is unchanged.
+- **Database CHECK** `ck_items_status_line` also checks the length (1–200), as `ck_items_title` does. Migration
+  `StatusLine`, no hand-written SQL.
+- **Box:** a change waiting in the outbox shows *Not synced yet* instead of who and when (those are the server's). The
+  help text (decision #5) is shown in the empty state and while editing. `InlineField` gained a `maxlength` prop, an
+  `editing` event (for *… is editing*) and an exposed `begin` (for *Add*).
+- **Map side panel:** the box sits in the quick edit right after title, status and colour, so above the summary's
+  description, which is a separate component further down the panel.
+- **Map setting** *Show status lines on cards* is a checkbox, like *Grid* and *Snap to grid* beside it.
+- **Card tooltip names the author** through a lookup the map page provides (`maps/names.ts`, injected by the cards):
+  the map's data source loads only the assigned persons.
+- **Global search** shows the status line as a result's subtitle when the words are found in it.
+- **Saved views** in configuration packages may name the new columns (`PackageChecker`, `tools/check-packages.py`).
+- **No Dexie version step:** rows are stored whole and nothing is indexed by the new members (confirmed). The OpenAPI
+  document was regenerated without changes: sync rows are untyped JSON in the contract.
+- **Not done here:** the documentation of step 3 (01, 02, 03, user guide, release notes), left to the final
+  documentation pass of all packages.

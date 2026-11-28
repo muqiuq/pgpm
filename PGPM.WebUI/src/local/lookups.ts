@@ -116,6 +116,7 @@ export function fieldLabel(table: string, key: string, type?: string): string {
     leadSource: 'Source',
     projectStartDate: 'Start date',
     projectEndDate: 'End date',
+    statusLine: 'Status line',
     fileName: 'File name',
     role: 'Role',
   }

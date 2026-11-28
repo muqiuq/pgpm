@@ -30,6 +30,7 @@ describe('the global search (docs/01 §3): items and persons, locally', () => {
         item('p2', 'project', 7, 'Relaunch of the website'),
         item('n3', 'note', 3, 'Workshop', 'Ideas for the Website in Zürich'),
         item('l4', 'lead', 5, 'Website for Müller AG'),
+        { ...item('p6', 'project', 8, 'Invoice capture', 'Reading invoices'), statusLine: 'Waiting for the vendor' },
         { ...item('n5', 'note', 9, 'Website gone'), deleted: true },
       ])
     await db.synced('persons').bulkPut([
@@ -71,6 +72,18 @@ describe('the global search (docs/01 §3): items and persons, locally', () => {
     expect((await searchLocal(db, 'zurcher')).map((r) => r.id)).toEqual(['pc'])
     expect((await searchLocal(db, 'muller'))[0]!.id).toBe('l4')
     expect(await searchLocal(db, '')).toEqual([])
+  })
+
+  it('finds a project by its status line, which is the subtitle then', async () => {
+    expect(
+      itemRank(
+        { type: 'project', number: 8, title: 'Invoice capture', description: null, statusLine: 'On hold' },
+        'hold',
+      ),
+    ).toBe(4)
+    const [found] = await searchLocal(db, 'vendor waiting')
+    expect(found).toMatchObject({ id: 'p6', subtitle: 'Waiting for the vendor' })
+    expect((await searchLocal(db, 'invoice'))[0]).toMatchObject({ id: 'p6', subtitle: 'Reading invoices' })
   })
 
   it('limits each kind', async () => {
