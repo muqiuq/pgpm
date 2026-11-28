@@ -24,7 +24,8 @@ public static class HistoryTools
             Schema([
                 Text("id", ItemTools.ItemArg, required: true),
                 Choice("what", "Only these changes: content (title, description, status line), status, fields, persons, milestones (and gates), " +
-                    "files, links, sharing, conflicts, requests (form requests: asked, the values entered for them, submitted, cancelled)", HistoryWhat.All),
+                    "files, links, sharing, conflicts, requests (form requests: asked, the values entered for them, submitted, cancelled), " +
+                    "reports (status reports: written, changed, deleted)", HistoryWhat.All),
                 Text("since", "Only from this date (yyyy-MM-dd) or time (ISO 8601) on"),
                 .. PageArgs,
             ]),

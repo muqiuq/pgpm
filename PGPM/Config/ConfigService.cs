@@ -903,6 +903,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
             Grants = r.Grants ?? ItemAccess.None,
             ReceivesRequests = r.ReceivesRequests ?? false,
         };
+        RequireRequestsFit(role);
         db.AssignmentRoles.Add(role);
         Audit("Role", role.Id, role.Name, "created");
         await db.SaveChangesAsync(ct);
@@ -923,6 +924,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         var grants = role.Grants;
         role.Grants = r.Grants ?? role.Grants;
         role.ReceivesRequests = r.ReceivesRequests ?? role.ReceivesRequests;
+        RequireRequestsFit(role);
         Audit("Role", role.Id, role.Name, grants == role.Grants ? "updated"
             : $"grants {EnumText.Of(grants)} → {EnumText.Of(role.Grants)} access");
         await db.SaveChangesAsync(ct);
@@ -978,6 +980,18 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
             .Check(r.SortOrder is null or (>= 0 and <= 1_000_000), "sortOrder", "0 to 1,000,000.")
             .Check(r.Grants is null || Enum.IsDefined(r.Grants.Value), "grants", "none, read, report, edit or manage.")
             .ThrowIfInvalid();
+
+    /// <summary>
+    /// doc 17 §3: whoever receives requests fills out sections, which read access doesn't allow – as the package checkers
+    /// refuse it.
+    /// </summary>
+    private static void RequireRequestsFit(AssignmentRoleEntity role)
+    {
+        if (role.ReceivesRequests && role.Grants == ItemAccess.Read)
+        {
+            throw ApiException.Invalid("receivesRequests", "A role granting read receives no requests: grant report or more, or none.");
+        }
+    }
 
     private async Task RequireUniqueRoleAsync(string name, Guid? except, CancellationToken ct)
     {

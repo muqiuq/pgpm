@@ -91,7 +91,7 @@ public static class ItemTools
 
     /// <summary><c>create_{kind}</c>: the kind's fields, status, field values, a project's template, and <c>share_with</c>; needs the type's <i>Create</i>.</summary>
     public static ToolSpec Create(ItemKind kind) => new($"create_{kind.Name}", $"Create a{(kind.Name[0] is 'i' ? "n" : "")} {kind.Name}",
-        $"{kind.Description} You become its owner. share_with gives groups read or edit access (list_config has the groups); without it only " +
+        $"{kind.Description} You become its owner. share_with gives groups read, report or edit access (list_config has the groups); without it only " +
         "you and the admins see it" + (kind.Type == ItemType.Project ? " – or, from a template, the template's default shares" : "") + "." +
         (ItemKinds.HasSections(kind.Type) ? " It gets its sections and their default values as in the browser; fields and field_comments set more." : "") +
         (kind.Type == ItemType.Project

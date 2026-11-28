@@ -559,6 +559,17 @@ public sealed class FormRequestTests
         var id = created.Str("id");
         var updated = await (await admin.PutJsonAsync($"/api/v1/config/roles/{id}", new JsonObject { ["name"] = name })).JsonAsync();
         Assert.IsTrue(updated.Bool("receivesRequests"), "unchanged when left out");
+        // A role granting read fills out nothing: refused as the package checkers refuse it.
+        using (var refused = await admin.PutJsonAsync($"/api/v1/config/roles/{id}", new JsonObject { ["name"] = name, ["grants"] = "read" }))
+        {
+            Assert.AreEqual(HttpStatusCode.BadRequest, refused.StatusCode);
+            StringAssert.Contains(await refused.Content.ReadAsStringAsync(), "receivesRequests");
+        }
+        using (var refused = await admin.PostJsonNodeAsync("/api/v1/config/roles",
+            new JsonObject { ["name"] = $"{name} 2", ["grants"] = "read", ["receivesRequests"] = true }))
+        {
+            Assert.AreEqual(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
         updated = await (await admin.PutJsonAsync($"/api/v1/config/roles/{id}", new JsonObject { ["name"] = name, ["receivesRequests"] = false })).JsonAsync();
         Assert.IsFalse(updated.Bool("receivesRequests"));
         var owner = PGPM.Packages.BuiltInPackages.Load("core")["roles"]!["role:project_owner"]!;
