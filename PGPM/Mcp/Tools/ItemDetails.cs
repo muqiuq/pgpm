@@ -66,7 +66,8 @@ public static class ItemDetails
 
     /// <summary>
     /// The sections the item shows (and those it has values in), each with its fields: values and their comments, a select's
-    /// label, a score computed from the values the user sees, a rating's or score's maximum; <c>canEdit</c> per section.
+    /// label, a score computed from the values the user sees, a rating's or score's maximum; <c>canEdit</c> per section (with a
+    /// form request for the user too, doc 17 §4) and its open <c>requests</c>.
     /// </summary>
     public static readonly ItemDetailPart Sections = new("sections", async (item, ctx, db, ct) =>
     {
@@ -90,7 +91,8 @@ public static class ItemDetails
         var persons = await ToolConfig.PersonNamesAsync(db, values.Values.Where(v => v.ValueKind == JsonValueKind.Array)
             .SelectMany(v => v.EnumerateArray()).Where(v => v.ValueKind == JsonValueKind.String && Guid.TryParse(v.GetString(), out _))
             .Select(v => Guid.Parse(v.GetString()!)), ct);
-        var editable = await ctx.Access(db).ItemAccessAsync(ctx.Viewer, item.Id, ct) >= ItemAccess.Edit;
+        var editable = await ctx.Access(db).EditableSectionsAsync(ctx.Viewer, item.Id, sectionIds, ct);
+        var requests = (await RequestTools.OpenAsync(db, item.Id, sectionIds, ct)).ToLookup(r => r.SectionId);
         return new JsonArray([.. sectionIds.Select(id =>
         {
             var section = config.Sections[id];
@@ -99,7 +101,8 @@ public static class ItemDetails
                 ["id"] = section.Id.ToString(),
                 ["name"] = section.Name,
                 ["onItem"] = shown.Any(s => s.SectionId == id),
-                ["canEdit"] = editable && config.EditableSections.Contains(id),
+                ["canEdit"] = editable.Contains(id),
+                ["requests"] = new JsonArray([.. requests[id].Select(r => (JsonNode)r.Json)]),
                 ["fields"] = new JsonArray([.. config.Fields.Where(f => f.SectionId == id && (!f.IsArchived || values.ContainsKey(f.Key)))
                     .Select(f => (JsonNode)config.Describe(f, values, persons, comments))]),
             };

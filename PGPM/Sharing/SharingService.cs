@@ -123,12 +123,16 @@ public sealed class SharingService(PgpmDbContext db, SyncWriter writer, IHttpCon
         return item;
     }
 
-    /// <summary>The re-stamp of the item's subtree and the evictions of users who could read it and can't any more.</summary>
+    /// <summary>
+    /// The re-stamp of the item's subtree and the evictions of users who could read it and can't any more; the form requests
+    /// whose person lost <i>report</i> end (doc 17 §2.5).
+    /// </summary>
     private static async Task AfterAccessChangeAsync(SyncWrite write, Guid itemId, HashSet<Guid> before, CancellationToken ct)
     {
         await write.Access.RestampAsync("items", itemId, ct);
         var after = await write.Access.UsersWithItemAccessAsync(itemId, ct);
         await write.Access.EvictAsync([.. before.Except(after)], DeleteRootKind.Item, itemId, ct);
+        await Requests.FormRequestEndings.CheckItemAsync(write.Db, itemId, ct);
     }
 
     private async Task<IReadOnlyList<ItemShareItem>> SharesAsync(Guid itemId, CancellationToken ct) =>

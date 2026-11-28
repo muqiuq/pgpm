@@ -310,6 +310,11 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 {
                     role["grants"] = grants;
                 }
+                // doc 17 §3: likewise only when set.
+                if (Bool(e, "receivesRequests"))
+                {
+                    role["receivesRequests"] = true;
+                }
                 return role;
             }
             case "savedViews":
@@ -469,6 +474,10 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 if (r.Grants != ItemAccess.None)
                 {
                     role["grants"] = EnumText.Of(r.Grants);
+                }
+                if (r.ReceivesRequests)
+                {
+                    role["receivesRequests"] = true;
                 }
                 return role;
             }
@@ -649,6 +658,8 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
         AuditLog.Record(db, AuditEvents.PackageImported, $"Package {name} {Str(package, "version")}: {created} created, {updated} updated, "
             + $"{diff.Counts.Unchanged} unchanged, {skipped} kept (local edits)", source == ChangeSource.System ? AuditWho.Seed : AuditWho.From(accessor));
         await db.SaveChangesAsync(ct);
+        // A group's clearance changed: the requests its members can't answer any more end (doc 17 §2.5).
+        await Requests.FormRequestEndings.CheckUsersAsync(db, [.. forget.Concat(config.Forget)], ct);
         await write.CommitAsync(ct);
         foreach (var user in forget.Concat(config.Forget).Distinct())
         {
@@ -779,6 +790,7 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 role.IsArchived = false;
                 var grants = role.Grants;
                 role.Grants = Str(e, "grants") is { } level ? EnumText.Parse<ItemAccess>(level) : ItemAccess.None;
+                role.ReceivesRequests = Bool(e, "receivesRequests");
                 if (create)
                 {
                     db.AssignmentRoles.Add(role);

@@ -78,7 +78,8 @@ public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
         }
         if (row.ItemId is { } item)
         {
-            await RequireParentItemAsync(w, item, ItemAccess.Edit, ct);
+            // A section's image needs the section's values editable (with a form request: report, doc 17), anything else edit.
+            await RequireParentItemAsync(w, item, row.SectionId is null ? ItemAccess.Edit : ItemAccess.Report, ct);
         }
         else
         {
@@ -91,7 +92,9 @@ public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
             {
                 throw new SyncRejection(SyncCodes.ParentMissing, "The section doesn't exist (or you may not see it).");
             }
-            if (!(await w.Access.EditableSectionsAsync(w.Viewer, [section], ct)).Contains(section))
+            var editable = row.ItemId is { } owner ? await w.Access.EditableSectionsAsync(w.Viewer, owner, [section], ct)
+                : await w.Access.EditableSectionsAsync(w.Viewer, [section], ct);
+            if (!editable.Contains(section))
             {
                 throw new SyncRejection(SyncCodes.MissingAccess, "The section is not editable for you.");
             }

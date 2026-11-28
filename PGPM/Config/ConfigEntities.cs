@@ -250,6 +250,9 @@ public sealed class AssignmentRoleEntity : SyncedEntity
 
     /// <summary>The access an item assignment with this role gives its person's user: none (the default), read, report, edit, manage.</summary>
     public Items.ItemAccess Grants { get; set; } = Items.ItemAccess.None;
+
+    /// <summary>A section's ⋯ menu offers <i>Request from …</i> its persons, preselected in the dialog (doc 17 §2.1).</summary>
+    public bool ReceivesRequests { get; set; }
 }
 
 /// <summary>

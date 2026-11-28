@@ -108,6 +108,8 @@ export interface RoleInput {
   sortOrder?: number | null
   /** The access an item assignment with the role gives (doc 15 §2.2); left out on an update: unchanged. */
   grants?: 'none' | 'read' | 'report' | 'edit' | 'manage'
+  /** A section's ⋯ menu offers *Request from …* the persons with the role (doc 17 §3); left out on an update: unchanged. */
+  receivesRequests?: boolean
 }
 
 /** A package request (docs/03 §15 #46): an uploaded package or a built-in one, and the conflicts to overwrite. */

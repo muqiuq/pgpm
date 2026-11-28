@@ -108,6 +108,7 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
         var reset = request.Clearance is { } clearance ? await SetClearanceAsync(group, clearance, who, ct) : [];
         await db.SaveChangesAsync(ct);
         await Sharing.AccessService.BumpAccessEpochAsync(db, reset, ct);
+        await Requests.FormRequestEndings.CheckUsersAsync(db, reset, ct);
         await ForgetMembersAsync(id, ct);
         return await GetAsync(id, ct);
     }
@@ -199,6 +200,7 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
         var affected = sectionRows.Any(r => r.Access == Config.SectionAccess.View)
             ? await db.Users.Where(u => !u.IsAdmin).Select(u => u.Id).ToListAsync(ct) : memberIds;
         await Sharing.AccessService.BumpAccessEpochAsync(db, affected, ct);
+        await Requests.FormRequestEndings.CheckUsersAsync(db, affected, ct);
         affected.ForEach(sessions.Forget);
     }
 
@@ -309,8 +311,9 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
         db.UserGroups.RemoveRange(removed);
         db.UserGroups.AddRange(added.Select(u => new UserGroupEntity { UserId = u, GroupId = group.Id }));
         await db.SaveChangesAsync(ct);
-        // What they may see changed: their devices reset (docs/02 §11.5).
+        // What they may see changed: their devices reset (docs/02 §11.5), and requests they can't answer any more end (doc 17 §2.5).
         await Sharing.AccessService.BumpAccessEpochAsync(db, ids, ct);
+        await Requests.FormRequestEndings.CheckUsersAsync(db, ids, ct);
         ids.ForEach(sessions.Forget);
     }
 

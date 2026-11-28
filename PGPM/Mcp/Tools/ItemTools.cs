@@ -68,7 +68,8 @@ public static class ItemTools
         new("update_item", "Update an item",
             "Changes the given fields of an item you may edit; the others stay: its own fields (a project's statusLine among them: one line on " +
             "where it stands, not its status), status (id or name; a project's must be allowed by its template) and, for ideas and projects, " +
-            "field values and their comments in sections you may edit. With expectedRev (the rev you read) a change " +
+            "field values and their comments in sections you may edit – with report access, those of a section a form request asks you to " +
+            "fill out (list_requests; submit_request when done). With expectedRev (the rev you read) a change " +
             "made meanwhile is refused with changed_meanwhile and the current values, so you can read again and decide.",
             Schema([
                 Text("id", ItemArg, required: true),
@@ -347,12 +348,13 @@ public static class ItemTools
         }
         var config = await ctx.ConfigAsync(db, ct);
         var status = statusArg is { Length: > 0 } ? config.ResolveStatus(found.Type, statusArg) : null;
-        var fieldValues = await ItemSetup.FieldsArgAsync(args, ctx, db, found.Type, ct);
-        var fieldComments = await ItemSetup.CommentsArgAsync(args, ctx, db, found.Type, ct);
+        var fieldValues = await ItemSetup.FieldsArgAsync(args, ctx, db, found.Type, ct, found.Id);
+        var fieldComments = await ItemSetup.CommentsArgAsync(args, ctx, db, found.Type, ct, found.Id);
         var applied = await ctx.WriteAsync(db, async write =>
         {
-            // Read again inside the write unit (the counter's lock): these are the values the patch says it saw.
-            var item = await RequireEditableAsync(write, found.Id, ct);
+            // Read again inside the write unit (the counter's lock): these are the values the patch says it saw. Field values alone
+            // need less than edit where a form request names the user (doc 17 §4): the field-value rule decides per section.
+            var item = await RequireEditableAsync(write, found.Id, ct, given.Count == 0 && status is null ? ItemAccess.Report : ItemAccess.Edit);
             if (expected is { } rev && rev != item.Rev)
             {
                 throw new ToolException("changed_meanwhile",
@@ -389,11 +391,11 @@ public static class ItemTools
         return detail;
     }
 
-    /// <summary>The live item, read inside the write unit, if the token may edit it: <c>missing_access</c> below edit.</summary>
-    public static async Task<ItemEntity> RequireEditableAsync(SyncWrite write, Guid id, CancellationToken ct)
+    /// <summary>The live item, read inside the write unit, if the token may edit it: <c>missing_access</c> below edit (or <paramref name="needed"/>).</summary>
+    public static async Task<ItemEntity> RequireEditableAsync(SyncWrite write, Guid id, CancellationToken ct, ItemAccess needed = ItemAccess.Edit)
     {
         var item = await write.Db.Items.AsNoTracking().SingleAsync(i => i.Id == id, ct);
-        if (await write.Access.ItemAccessAsync(write.Viewer, item.Id, ct) < ItemAccess.Edit)
+        if (await write.Access.ItemAccessAsync(write.Viewer, item.Id, ct) < needed)
         {
             throw new ToolException(SyncCodes.MissingAccess, $"You need edit access to {ItemViews.KeyOf(item)}.");
         }

@@ -205,9 +205,12 @@ public sealed class RoleRequest
     /// role, unchanged for an existing one.
     /// </summary>
     public ItemAccess? Grants { get; set; }
+
+    /// <summary>A section's ⋯ menu offers <i>Request from …</i> the persons with the role (doc 17 §3). null: no for a new role, unchanged for an existing one.</summary>
+    public bool? ReceivesRequests { get; set; }
 }
 
-public sealed record RoleItem(Guid Id, string Name, string? Description, int SortOrder, bool IsArchived, int Rev, ItemAccess Grants);
+public sealed record RoleItem(Guid Id, string Name, string? Description, int SortOrder, bool IsArchived, int Rev, ItemAccess Grants, bool ReceivesRequests);
 
 /// <summary>
 /// <c>POST /api/v1/config/packages/dry-run</c> and <c>…/apply</c>: a package's JSON (<see cref="Package"/>) or the name of a

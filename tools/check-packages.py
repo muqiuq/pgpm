@@ -671,6 +671,10 @@ class Checker:
 
     def check_roles(self):
         self.check_unique_names("roles", "role name")
+        # doc 17 §3: whoever receives requests fills out sections, which read access doesn't allow.
+        for key, role, path in self.each("roles"):
+            if role.get("receivesRequests") and role.get("grants") == "read":
+                self.err(path + ".receivesRequests", "a role granting read receives no requests: grant report or more, or none")
 
     def check_view_field(self, view_type, ref, path):
         if view_type not in ("idea", "project"):
@@ -858,8 +862,9 @@ def summary(data):
             len(milestones), sum(m["kind"] == "gate" for m in milestones),
             sum(len(m.get("dod", [])) for m in milestones)),
         "%d groups" % len(data.get("groups", {})),
-        "%d roles (%d granting access)" % (
-            len(data.get("roles", {})), sum(r.get("grants", "none") != "none" for r in data.get("roles", {}).values())),
+        "%d roles (%d granting access, %d receiving requests)" % (
+            len(data.get("roles", {})), sum(r.get("grants", "none") != "none" for r in data.get("roles", {}).values()),
+            sum(bool(r.get("receivesRequests")) for r in data.get("roles", {}).values())),
         "%d saved views" % len(data.get("savedViews", {})),
         "%d map templates (%d elements)" % (
             len(data.get("mapTemplates", {})), sum(len(m["elements"]) for m in data.get("mapTemplates", {}).values())),
@@ -951,6 +956,10 @@ def self_test(schema, packages):
          "is not one of"),
         ("template sharing a grants level", lambda p: p[ai]["templates"]["template:ai_use_case"].update(
             defaultShares=[{"group": "group:innovation_team", "access": "none"}]), "is not one of"),
+        ("role receiving requests not a boolean", lambda p: p[core]["roles"]["role:project_owner"].update(receivesRequests="yes"),
+         "boolean"),
+        ("read role receiving requests", lambda p: p[core]["roles"]["role:project_owner"].update(grants="read"),
+         "a role granting read receives no requests"),
     ]
     failures = []
     base = check(schema, packages)

@@ -315,6 +315,8 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
             await AccessService.BumpAccessEpochAsync(db, affected, ct);
             Forget.AddRange(affected);
         }
+        // Who sees it may have changed: requests for it whose person can't any more end (doc 17 §2.5).
+        await Requests.FormRequestEndings.CheckSectionAsync(db, section.Id, ct);
     }
 
     /// <summary>
@@ -347,6 +349,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
             await AccessService.BumpAccessEpochAsync(db, affected, ct);
             Forget.AddRange(affected);
         }
+        await Requests.FormRequestEndings.CheckSectionAsync(db, section.Id, ct);
     }
 
     /// <summary>A field's section level as the rules read it: the changed one where given, else as stored.</summary>
@@ -898,6 +901,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
             Id = Ids.New(), Name = r.Name!.Trim(), Description = Text(r.Description),
             SortOrder = r.SortOrder ?? (await db.AssignmentRoles.Where(x => !x.Deleted).MaxAsync(x => (int?)x.SortOrder, ct) ?? 0) + 10,
             Grants = r.Grants ?? ItemAccess.None,
+            ReceivesRequests = r.ReceivesRequests ?? false,
         };
         db.AssignmentRoles.Add(role);
         Audit("Role", role.Id, role.Name, "created");
@@ -918,6 +922,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         role.SortOrder = r.SortOrder ?? role.SortOrder;
         var grants = role.Grants;
         role.Grants = r.Grants ?? role.Grants;
+        role.ReceivesRequests = r.ReceivesRequests ?? role.ReceivesRequests;
         Audit("Role", role.Id, role.Name, grants == role.Grants ? "updated"
             : $"grants {EnumText.Of(grants)} → {EnumText.Of(role.Grants)} access");
         await db.SaveChangesAsync(ct);
@@ -962,6 +967,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         {
             await AccessService.BumpAccessEpochAsync(db, holders, ct);
             Forget.AddRange(holders);
+            await Requests.FormRequestEndings.CheckUsersAsync(db, holders, ct);
         }
     }
 
@@ -982,5 +988,5 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         }
     }
 
-    public static RoleItem ToItem(AssignmentRoleEntity r) => new(r.Id, r.Name, r.Description, r.SortOrder, r.IsArchived, r.Rev, r.Grants);
+    public static RoleItem ToItem(AssignmentRoleEntity r) => new(r.Id, r.Name, r.Description, r.SortOrder, r.IsArchived, r.Rev, r.Grants, r.ReceivesRequests);
 }

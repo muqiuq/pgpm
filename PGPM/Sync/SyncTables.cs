@@ -68,6 +68,8 @@ public static class SyncTables
         new FilesTable(),
         new ItemSectionsTable(),
         new FieldValuesTable(),
+        // Form requests (doc 17): below an item, naming a section and a person.
+        new Requests.FormRequestsTable(),
         new MilestonesTable(),
         new DodItemsTable(),
         new AssignmentsTable(),

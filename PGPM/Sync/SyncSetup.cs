@@ -29,6 +29,7 @@ public static class SyncSetup
     {
         services.AddHostedService<TombstonePrunerTask>();
         services.AddHostedService<LogPrunerTask>();
+        services.AddHostedService<Requests.FormRequestEndingsTask>();
         return services;
     }
 

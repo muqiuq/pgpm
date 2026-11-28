@@ -2257,6 +2257,48 @@
         }
       }
     },
+    "/api/v1/items/{id}/sections/{sectionId}/requestable": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RequestablePerson"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/items/{id}/shares": {
       "put": {
         "tags": [
@@ -2621,6 +2663,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HistoryOverview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/history/revisions/{requestId}": {
+      "get": {
+        "tags": [
+          "History"
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryRevision"
                 }
               }
             }
@@ -5197,6 +5269,23 @@
               "null",
               "string"
             ]
+          },
+          "fieldId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "request": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HistoryRequest"
+              }
+            ]
           }
         }
       },
@@ -5382,6 +5471,88 @@
           },
           "deleted": {
             "type": "boolean"
+          }
+        }
+      },
+      "HistoryRequest": {
+        "required": [
+          "id",
+          "section",
+          "person",
+          "requester",
+          "revision"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "section": {
+            "type": "string"
+          },
+          "person": {
+            "type": "string"
+          },
+          "requester": {
+            "type": "string"
+          },
+          "revision": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "HistoryRevision": {
+        "required": [
+          "itemId",
+          "sectionId",
+          "section",
+          "fields",
+          "revision",
+          "previous",
+          "refs"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sectionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "section": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevisionField"
+            }
+          },
+          "revision": {
+            "$ref": "#/components/schemas/RevisionItem"
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RevisionItem"
+              }
+            ]
+          },
+          "refs": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/HistoryRef"
+            }
           }
         }
       },
@@ -6883,6 +7054,118 @@
           }
         }
       },
+      "RequestablePerson": {
+        "required": [
+          "personId",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RevisionField": {
+        "required": [
+          "id",
+          "key",
+          "label",
+          "type",
+          "config",
+          "sortOrder",
+          "archived",
+          "deleted"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "config": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonNode"
+              }
+            ]
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RevisionItem": {
+        "required": [
+          "requestId",
+          "revision",
+          "submittedAt",
+          "submittedBy",
+          "person",
+          "requester",
+          "values"
+        ],
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submittedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HistoryUser"
+              }
+            ]
+          },
+          "person": {
+            "type": "string"
+          },
+          "requester": {
+            "type": "string"
+          },
+          "values": {
+            "$ref": "#/components/schemas/JsonObject"
+          }
+        }
+      },
       "RightsAreaItem": {
         "required": [
           "area",
@@ -6928,7 +7211,8 @@
           "sortOrder",
           "isArchived",
           "rev",
-          "grants"
+          "grants",
+          "receivesRequests"
         ],
         "type": "object",
         "properties": {
@@ -6958,6 +7242,9 @@
           },
           "grants": {
             "$ref": "#/components/schemas/ItemAccess"
+          },
+          "receivesRequests": {
+            "type": "boolean"
           }
         }
       },
@@ -6991,6 +7278,12 @@
               {
                 "$ref": "#/components/schemas/ItemAccess"
               }
+            ]
+          },
+          "receivesRequests": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }

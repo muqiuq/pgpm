@@ -103,16 +103,11 @@ describe('My work (doc 15 §2.4)', () => {
     expect(groups[0]!.items[0]!.level).toBeNull()
   })
 
-  it('shows its blocks in their order: My items now, the later packages’ blocks around it', () => {
-    expect(orderedBlocks().map((b) => b.key)).toEqual(['my-items'])
+  it('shows its blocks in their order: P8’s requests around My items, the later packages’ blocks between', () => {
+    expect(orderedBlocks().map((b) => b.key)).toEqual(['requests-for-me', 'my-items', 'requests-i-sent'])
     const Stub = defineComponent({ render: () => h('div') })
     expect(
-      orderedBlocks([
-        ...myWorkBlocks,
-        { key: 'requests-i-sent', order: 40, component: Stub },
-        { key: 'requests-for-me', order: 10, component: Stub },
-        { key: 'recent-reports', order: 30, component: Stub },
-      ]).map((b) => b.key),
+      orderedBlocks([...myWorkBlocks, { key: 'recent-reports', order: 30, component: Stub }]).map((b) => b.key),
     ).toEqual(['requests-for-me', 'my-items', 'recent-reports', 'requests-i-sent'])
   })
 

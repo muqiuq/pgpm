@@ -11,13 +11,20 @@ import { historyApi, type HistoryOperation } from '@/api/sync'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
+import RevisionView from '@/components/requests/RevisionView.vue'
+import { useActions } from '@/composables/useActions'
 import { useMedia } from '@/composables/useMedia'
 import { useNow } from '@/composables/useNow'
 import { useServerTable } from '@/composables/useServerTable'
 import { localDb } from '@/local/db'
+import { fieldReadOnly, setFieldValue } from '@/local/fields'
 import { useOnline, useStatuses } from '@/local/lookups'
-import type { OutboxEntry } from '@/local/outbox'
+import { jsonEqual, type OutboxEntry } from '@/local/outbox'
+import { repo } from '@/local/repo'
+import { openRequest, requestsOf } from '@/local/requests'
+import type { FormRequestRow, ItemRow, Stored } from '@/local/rows'
 import { useLive } from '@/local/useLive'
+import { useSession } from '@/stores/session'
 import HistoryLine from './HistoryLine.vue'
 import HistoryTimeline from './HistoryTimeline.vue'
 import {
@@ -28,15 +35,20 @@ import {
   operationLines,
   pendingOperation,
   whatOptions,
+  type HistoryLine as Line,
   type Refs,
 } from './historyText'
+import { useItemFields } from './useItemFields'
 
 /**
  * An item's History tab (docs/01 §4.8, docs/11): a diary of operations – grouped by day, each with its time, who, and its
  * lines in words (historyText) –, creates and other whole operations with their headline and *Show details*, long texts
  * with *Show changes*; filtered by what, who and when on the server, the filters and the page in the URL
  * (`…/history?what=status`); the timeline strip above jumps to an operation. Online only (`GET /api/v1/history`); the
- * device's changes not synced yet are on top, in the same words. Shown with *History: View* only (ItemView).
+ * device's changes not synced yet are on top, in the same words. Shown with *History: View* only (ItemView). Doc 17
+ * §2.4: a form request's submission opens its revision or the comparison with the one before (RevisionView); *Restore
+ * this value* on a field line, where the user may edit the field, writes the old value back as a normal change – asking
+ * first when the field changed after the entry.
  */
 const props = defineProps<{ itemId: string; type?: string }>()
 const route = useRoute()
@@ -143,6 +155,61 @@ async function jump(operation: string) {
   const element = row ? document.getElementById(`op-${row.key}`) : null
   element?.scrollIntoView?.({ block: 'center' })
   element?.focus({ preventScroll: true })
+}
+
+// --- revisions and restoring (doc 17 §2.4) -------------------------------------------------------------------------
+
+const revision = ref<{ open: boolean; requestId: string | null; mode: 'show' | 'compare' }>({
+  open: false,
+  requestId: null,
+  mode: 'show',
+})
+function openRevision(requestId: string, mode: 'show' | 'compare') {
+  revision.value = { open: true, requestId, mode }
+}
+
+const session = useSession()
+const { ask, notify } = useActions()
+const fields = useItemFields(() => props.itemId)
+const item = useLive(
+  async () => (await localDb().synced('items').get(props.itemId)) as unknown as Stored<ItemRow> | undefined,
+  undefined as Stored<ItemRow> | undefined,
+  () => props.itemId,
+)
+const requests = useLive(
+  () => requestsOf(localDb(), props.itemId),
+  [] as Stored<FormRequestRow>[],
+  () => props.itemId,
+)
+
+/** The field of a line the user may edit now: as on the Overview (with a form request for them too). */
+function editableField(l: Line) {
+  const it = item.value.value
+  const field = l.restore ? fields.catalogue.value.fieldById.get(l.restore.fieldId) : undefined
+  if (!it || !field || field.isArchived) return null
+  const section = fields.catalogue.value.sectionById.get(field.sectionId)
+  if (!section) return null
+  const requested = !!openRequest(requests.value.value, section.id, session.personId)
+  return fieldReadOnly(it, section, field, requested) === null ? { field, section } : null
+}
+
+async function restore(l: Line) {
+  const target = editableField(l)
+  if (!target || !l.restore) return
+  const current = fields.valueRows.value.get(target.field.id)?.value ?? null
+  if (
+    !jsonEqual(current, l.restore.new) &&
+    !(await ask('Restore anyway?', 'This field was changed after this entry. Restore anyway?', 'Restore'))
+  )
+    return
+  try {
+    await repo.transaction((tx) =>
+      setFieldValue(tx, props.itemId, target.field, l.restore!.old, { section: target.section }),
+    )
+    notify.saved('Value restored', `${target.field.label} has its earlier value again.`)
+  } catch (e) {
+    notify.error(e, 'Not restored')
+  }
 }
 
 // --- not synced yet ------------------------------------------------------------------------------------------------
@@ -265,7 +332,15 @@ const pending = computed(() =>
                   <div v-if="row.op.summary" class="muted small">{{ row.op.summary }}</div>
                 </template>
                 <template v-if="!hasHeadline(row.op) || details.has(row.key)">
-                  <HistoryLine v-for="(l, i) in row.lines" :key="i" :line="l" />
+                  <HistoryLine
+                    v-for="(l, i) in row.lines"
+                    :key="i"
+                    :line="l"
+                    :restorable="!!editableField(l)"
+                    @restore="restore(l)"
+                    @show-revision="l.revision && openRevision(l.revision.requestId, 'show')"
+                    @compare="l.revision && openRevision(l.revision.requestId, 'compare')"
+                  />
                 </template>
                 <Button
                   v-if="hasHeadline(row.op) && row.lines.length"
@@ -304,6 +379,7 @@ const pending = computed(() =>
         </nav>
       </div>
     </template>
+    <RevisionView v-model:visible="revision.open" :request-id="revision.requestId" :mode="revision.mode" />
   </div>
 </template>
 

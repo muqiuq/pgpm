@@ -429,14 +429,15 @@
 
     "role": {
       "type": "object",
-      "description": "assignment_roles (data model §7.10): a configured role for assignments.role, and with grants an access path – a person assigned to an item with it gets that access (doc 15 §2.2). Left out: none.",
+      "description": "assignment_roles (data model §7.10): a configured role for assignments.role, and with grants an access path – a person assigned to an item with it gets that access (doc 15 §2.2). Left out: none. receivesRequests: a section's menu offers Request from … the persons with the role (doc 17 §3); left out: false.",
       "required": ["name"],
       "additionalProperties": false,
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "description": { "type": "string", "maxLength": 500 },
         "sortOrder": { "$ref": "#/$defs/sortOrder" },
-        "grants": { "$ref": "#/$defs/grants" }
+        "grants": { "$ref": "#/$defs/grants" },
+        "receivesRequests": { "type": "boolean" }
       }
     },
 

@@ -6,7 +6,7 @@ namespace PGPM.Api.V1.Contracts;
 /// <summary>
 /// <c>GET /api/v1/history?itemId=</c> (docs/11 §4): a page of operations, newest first, with the filters of docs/11 §2.4 –
 /// <see cref="What"/> one of <c>content</c>, <c>status</c>, <c>fields</c>, <c>persons</c>, <c>milestones</c>, <c>files</c>,
-/// <c>links</c>, <c>sharing</c>, <c>conflicts</c>; <see cref="UserId"/> who; <see cref="From"/> (inclusive) and
+/// <c>links</c>, <c>sharing</c>, <c>conflicts</c>, <c>requests</c> (doc 17); <see cref="UserId"/> who; <see cref="From"/> (inclusive) and
 /// <see cref="To"/> (exclusive) the period. <see cref="Operation"/>: the page that holds that operation (the timeline's jump).
 /// </summary>
 public sealed class HistoryQuery : PageQuery
@@ -66,7 +66,36 @@ public sealed record HistoryEntry(string Entity, Guid EntityId, string Action, s
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Detail { get; init; }
+
+    /// <summary>A field value's field (doc 17 §2.4: <i>Restore this value</i> writes the old value back to it).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? FieldId { get; init; }
+
+    /// <summary>A form request's entry, or a field value's entered for one (<i>for Anna Muster's request</i>, doc 17 §2.4).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HistoryRequest? Request { get; init; }
 }
+
+/// <summary>
+/// A form request as the History names it (doc 17 §2.4): its id (<c>GET /api/v1/history/revisions/{id}</c>), the section, the
+/// requested person, the requester, and its revision once submitted.
+/// </summary>
+public sealed record HistoryRequest(Guid Id, string Section, string Person, string Requester, int? Revision);
+
+/// <summary>A field of a revision's section (doc 17 §2.4): how to show its values, as a History change's field.</summary>
+public sealed record RevisionField(Guid Id, string Key, string Label, string Type, JsonNode? Config, int SortOrder, bool Archived, bool Deleted);
+
+/// <summary>One submission of a section: its revision number, who submitted it when, for whose request, the values by field id.</summary>
+public sealed record RevisionItem(Guid RequestId, int Revision, DateTime SubmittedAt, HistoryUser? SubmittedBy, string Person, string Requester,
+    JsonObject Values);
+
+/// <summary>
+/// <c>GET /api/v1/history/revisions/{requestId}</c> (doc 17 §2.4): a submitted revision of a section and the one before it (of any
+/// request of the item and section; null for the first), for <i>Show revision</i> and <i>Compare with …</i>; persons in values
+/// named by <see cref="Refs"/>.
+/// </summary>
+public sealed record HistoryRevision(Guid ItemId, Guid SectionId, string Section, IReadOnlyList<RevisionField> Fields, RevisionItem Revision,
+    RevisionItem? Previous, IReadOnlyDictionary<string, HistoryRef> Refs);
 
 /// <summary>What an id in a value names: a status, user, person, template, item, group, file or milestone, as the viewer may see it.</summary>
 public sealed record HistoryRef(string Kind, string Name, bool Archived, bool Deleted);

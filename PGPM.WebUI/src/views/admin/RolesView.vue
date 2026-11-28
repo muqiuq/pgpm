@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
+import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
 import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
@@ -23,9 +24,10 @@ import { useLive } from '@/local/useLive'
 /**
  * *Administration → Statuses → Assignment roles* (docs/03 §17, data model §7.10, *Configuration: Manage*): the
  * configured roles of assignments (*Responsible*, *Review board*, …) in their order, each with *Grants access* (doc 15
- * §2.2): the access a person assigned to an item with it gets – *Project owner* gives *report*. New, edit (name,
- * description, order, grants) and delete go through `/api/v1/config/roles` (online only); deleting one changes no
- * assignment's text, but what it granted goes. The rows come back through the sync.
+ * §2.2): the access a person assigned to an item with it gets – *Project owner* gives *report* –, and *Receives requests*
+ * (doc 17 §3): a section's ⋯ menu offers *Request from …* its persons. New, edit (name, description, order, grants, the
+ * flag) and delete go through `/api/v1/config/roles` (online only); deleting one changes no assignment's text, but what
+ * it granted goes. The rows come back through the sync.
  */
 const notify = useNotify()
 const online = useOnline()
@@ -49,6 +51,7 @@ const name = ref('')
 const description = ref('')
 const sortOrder = ref<number | null>(null)
 const grants = ref<RoleGrants>('none')
+const receivesRequests = ref(false)
 const grantsText = (role: AssignmentRoleRow) => grantsOptions.find((o) => o.value === grantsOf(role))?.label ?? 'None'
 const errors = ref<Record<string, string | undefined>>({})
 const saving = ref(false)
@@ -61,6 +64,7 @@ function openDialog(role: AssignmentRoleRow | null) {
   sortOrder.value =
     role?.sortOrder ?? (roles.value.value.length ? Math.max(...roles.value.value.map((r) => r.sortOrder)) + 10 : 10)
   grants.value = grantsOf(role)
+  receivesRequests.value = role?.receivesRequests === true
   errors.value = {}
   open.value = true
 }
@@ -78,6 +82,7 @@ async function save() {
     description: description.value.trim() || null,
     sortOrder: sortOrder.value,
     grants: grants.value,
+    receivesRequests: receivesRequests.value,
   }
   try {
     if (edited.value) await rolesApi.update(edited.value.id, body)
@@ -152,6 +157,7 @@ async function remove() {
             data-testid="grants-access"
             >{{ grantsOf(r) === 'none' ? 'No access' : `${grantsText(r)} access` }}</span
           >
+          <span v-if="r.receivesRequests" class="grants" data-testid="receives-requests">Receives requests</span>
           <small class="muted mono">{{ r.sortOrder }}</small>
           <span class="actions">
             <Button
@@ -202,6 +208,16 @@ async function remove() {
             A person assigned to an item with this role gets this access to it – at their first sign-in, if they have no
             account yet. Only roles granting read or report can be assigned with edit access; edit and manage take
             manage.
+          </small>
+        </div>
+        <div class="field">
+          <span class="check">
+            <Checkbox v-model="receivesRequests" input-id="rl-requests" binary />
+            <label for="rl-requests">Receives requests</label>
+          </span>
+          <small class="field-hint">
+            A section's ⋯ menu offers <em>Request from …</em> the persons assigned with this role, to fill the section
+            out.
           </small>
         </div>
         <div class="field">
@@ -275,5 +291,11 @@ async function remove() {
 
 .actions {
   display: inline-flex;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pgpm-space-2);
 }
 </style>

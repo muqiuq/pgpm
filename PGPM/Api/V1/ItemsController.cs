@@ -14,12 +14,20 @@ using PGPM.Sync.Live;
 namespace PGPM.Api.V1;
 
 /// <summary>
-/// The online parts of items (docs/03 §3.3, §6.3): sharing and the owner. Everything else about items goes through the sync.
-/// Access is the item's (manage), not a right.
+/// The online parts of items (docs/03 §3.3, §6.3): sharing and the owner, who may be asked to fill out a section (doc 17).
+/// Everything else about items goes through the sync. Access is the item's (manage; edit to ask), not a right.
 /// </summary>
 [Route("api/v1/items")]
-public sealed class ItemsController(SharingService sharing) : V1ControllerBase
+public sealed class ItemsController(SharingService sharing, PgpmDbContext db) : V1ControllerBase
 {
+    /// <summary>
+    /// The persons on the item, each with why they can't be asked to fill out the section, or null (doc 17 §2.1: the dialog's
+    /// online check; offline it knows only who has no account). Edit on the item and the section editable for the user.
+    /// </summary>
+    [HttpGet("{id:guid}/sections/{sectionId:guid}/requestable")]
+    public async Task<IReadOnlyList<RequestablePerson>> Requestable(Guid id, Guid sectionId, CancellationToken ct) =>
+        await Requests.FormRequests.RequestableAsync(db, await Viewer.OfAsync(HttpContext, ct), id, sectionId, ct);
+
     /// <summary>The item's shares, all of them: groups added, changed and removed (manage access). Returns the new list.</summary>
     [HttpPut("{id:guid}/shares")]
     [Audit(AuditEvents.ItemSharesChanged)]
@@ -101,6 +109,14 @@ public sealed class HistoryController(PgpmDbContext db) : V1ControllerBase
         return await new HistoryPresenter(db, viewer).OverviewAsync(id, ct);
     }
 
+    /// <summary>
+    /// A submitted revision of a form request's section and the one before it (doc 17 §2.4: <i>Show revision</i>, <i>Compare
+    /// with …</i>); 404 when the item isn't readable, the section not visible, or the request not submitted.
+    /// </summary>
+    [HttpGet("revisions/{requestId:guid}")]
+    public async Task<HistoryRevision> Revision(Guid requestId, CancellationToken ct) =>
+        await new HistoryPresenter(db, await Viewer.OfAsync(HttpContext, ct)).RevisionAsync(requestId, ct) ?? throw ApiException.NotFound("Revision");
+
     private async Task<(Guid ItemId, Viewer Viewer, HistoryFilter Filter)> PrepareAsync(Guid? itemId, HistoryQuery? query, CancellationToken ct)
     {
         var id = itemId ?? throw ApiException.Invalid("itemId", "The item.");
@@ -114,7 +130,10 @@ public sealed class HistoryController(PgpmDbContext db) : V1ControllerBase
     }
 }
 
-/// <summary>Who else is editing (docs/03 §18.6): a heartbeat every 30 s while an editor is open (edit access), gone after 90 s.</summary>
+/// <summary>
+/// Who else is editing (docs/03 §18.6): a heartbeat every 30 s while an editor is open (edit access – or, for a field or its
+/// comment, a section editable through a form request, doc 17), gone after 90 s.
+/// </summary>
 [Route("api/v1/editing")]
 public sealed partial class EditingController(PgpmDbContext db, EditingRegistry editing) : V1ControllerBase
 {
@@ -127,7 +146,11 @@ public sealed partial class EditingController(PgpmDbContext db, EditingRegistry 
     {
         var (itemId, target) = Validate(request);
         var viewer = await Viewer.OfAsync(HttpContext, ct);
-        await new AccessService(db).RequireItemAsync(viewer, itemId, ItemAccess.Edit, ct);
+        var access = new AccessService(db);
+        if (!await RequestedFieldAsync(access, viewer, itemId, target, ct))
+        {
+            await access.RequireItemAsync(viewer, itemId, ItemAccess.Edit, ct);
+        }
         var name = await db.Users.AsNoTracking().Where(u => u.Id == viewer.UserId).Select(u => u.DisplayName).FirstOrDefaultAsync(ct) ?? "?";
         editing.Touch(itemId, target, viewer.UserId, name);
         return NoContent();
@@ -140,6 +163,19 @@ public sealed partial class EditingController(PgpmDbContext db, EditingRegistry 
         var (itemId, target) = Validate(request);
         editing.End(itemId, target, (await Viewer.OfAsync(HttpContext, ct)).UserId);
         return NoContent();
+    }
+
+    /// <summary>A field (or its comment) whose section the user may edit on the item only through a form request for them.</summary>
+    private async Task<bool> RequestedFieldAsync(AccessService access, Viewer viewer, Guid itemId, string target, CancellationToken ct)
+    {
+        var colon = target.IndexOf(':');
+        if (colon < 0 || target[..colon] is not ("field" or "comment"))
+        {
+            return false;
+        }
+        var key = target[(colon + 1)..];
+        var section = await db.FieldDefinitions.AsNoTracking().Where(f => f.Key == key && !f.Deleted).Select(f => (Guid?)f.SectionId).FirstOrDefaultAsync(ct);
+        return section is { } id && (await access.EditableSectionsAsync(viewer, itemId, [id], ct)).Contains(id);
     }
 
     private static (Guid ItemId, string Target) Validate(EditingRequest request)

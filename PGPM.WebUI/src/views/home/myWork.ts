@@ -4,6 +4,7 @@ import { assignmentGrants, grantsLabel } from '@/local/roles'
 import { itemKey, type AssignmentRoleRow, type AssignmentRow, type ItemRow, type StatusRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
+import { openForMeCount } from './requests'
 
 /**
  * *My work* (doc 15 §2.4), the plug-in points: the page shows the blocks of `blocks.ts` in their `order`, the sidebar
@@ -33,8 +34,10 @@ export interface MyWorkBadgeSource {
   count: (db: PgpmDb, me: MyWorkUser) => Promise<number>
 }
 
-/** The badge's sources; none yet, so no badge. */
-export const myWorkBadgeSources: MyWorkBadgeSource[] = []
+/** The badge's sources: P8's open requests for me (doc 17 §5). */
+export const myWorkBadgeSources: MyWorkBadgeSource[] = [
+  { key: 'requests-for-me', count: (db, me) => openForMeCount(db, me.personId) },
+]
 
 /** A column of *My items* (P7: the date of the last report): a text per item, from the local data; missing → empty. */
 export interface MyItemsExtra {

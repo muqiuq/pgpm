@@ -16,7 +16,7 @@ import type { OutboxEntry } from '@/local/outbox'
 
 export type Refs = Record<string, HistoryRef>
 
-/** The filters' *What* (docs/11 §2.4), as the server knows them. P7 adds *Reports*, P8 *Requests*. */
+/** The filters' *What* (docs/11 §2.4), as the server knows them. P7 adds *Reports*; *Requests* is P8's (doc 17 §2.4). */
 export const whatOptions: readonly { value: string; label: string }[] = [
   { value: 'content', label: 'Content' },
   { value: 'status', label: 'Status' },
@@ -27,6 +27,7 @@ export const whatOptions: readonly { value: string; label: string }[] = [
   { value: 'links', label: 'Links' },
   { value: 'sharing', label: 'Sharing' },
   { value: 'conflicts', label: 'Conflicts' },
+  { value: 'requests', label: 'Requests' },
 ]
 
 /** One line of an operation. */
@@ -47,6 +48,12 @@ export interface HistoryLine {
   diff: { old: string; new: string } | null
   /** A colour's swatch (the new one). */
   swatch: string | null
+  /** A value entered for a form request: *for Anna Muster's request* (doc 17 §2.4). */
+  request?: string | null
+  /** A submission: its request and revision, for *Show revision* and *Compare with* the one before. */
+  revision?: { requestId: string; revision: number } | null
+  /** A field value's change: the field and the values, for *Restore this value* (the old one back). */
+  restore?: { fieldId: string; old: unknown; new: unknown } | null
 }
 
 /** Texts longer than this are *changed*, with *Show changes*. */
@@ -187,6 +194,73 @@ function notes(change: HistoryChange): string | null {
   return null
 }
 
+/** *for Anna Muster's request*: a value entered for a form request. */
+function forRequest(entry: HistoryEntry): Partial<HistoryLine> {
+  return entry.entity === 'field_values' && entry.request ? { request: `for ${entry.request.requester}'s request` } : {}
+}
+
+/** The field and the values of a field value's change, for *Restore this value*. */
+function restoreOf(entry: HistoryEntry, change: HistoryChange | null | undefined): Partial<HistoryLine> {
+  return entry.entity === 'field_values' && entry.fieldId && change?.field === 'value'
+    ? { restore: { fieldId: entry.fieldId, old: change.old ?? null, new: change.new ?? null } }
+    : {}
+}
+
+const endings: Record<string, (person: string) => string> = {
+  access_lost: (person) => `${person} lost access to the item`,
+  section_removed: () => 'the section was removed',
+  section_hidden: (person) => `${person} can no longer see the section`,
+}
+
+/**
+ * A form request's lines (doc 17 §2.4): *Requested Value from Clara Roth (due 5 Dec)*, *Submitted Value · revision 2
+ * for Anna Muster's request* (with *Show revision*, *Compare with 1*), *Cancelled the request …* or why the system ended
+ * it, else one line per change of the message or the due date.
+ */
+function requestLines(entry: HistoryEntry, refs: Refs): HistoryLine[] {
+  const section = entry.request?.section ?? 'a section'
+  const person = entry.request?.person ?? 'a person'
+  const of = `${section} from ${person}`
+  const state = entry.changes.find((c) => c.field === 'state')?.new
+  if (entry.action === 'create') {
+    const due = entry.changes.find((c) => c.field === 'dueOn')
+    return [
+      line(entry, null, {
+        verb: 'Requested',
+        subject: of,
+        note: due && due.new ? `due ${formatValue(due, due.new, refs)}` : null,
+      }),
+    ]
+  }
+  if (entry.action === 'delete') return [line(entry, null, { verb: 'Removed', subject: `the request for ${of}` })]
+  if (entry.action === 'restore') return [line(entry, null, { verb: 'Restored', subject: `the request for ${of}` })]
+  if (state === 'submitted') {
+    const revision = entry.request?.revision ?? null
+    return [
+      line(entry, null, {
+        verb: 'Submitted',
+        subject: section,
+        text: `${revision ? `revision ${revision} ` : ''}for ${entry.request?.requester ?? 'someone'}'s request`,
+        revision: revision && entry.request ? { requestId: entry.request.id, revision } : null,
+      }),
+    ]
+  }
+  if (state === 'cancelled') {
+    const why = entry.changes.find((c) => c.field === 'endedWhy')?.new
+    const ending = typeof why === 'string' ? endings[why] : undefined
+    return [
+      ending
+        ? line(entry, null, { verb: 'Ended', subject: `the request for ${of}`, text: `– ${ending(person)}` })
+        : line(entry, null, { verb: 'Cancelled', subject: `the request for ${of}` }),
+    ]
+  }
+  return entry.changes
+    .filter((c) => c.field === 'message' || c.field === 'dueOn')
+    .map((c) =>
+      line(entry, c, { verb: 'Changed', subject: `the request for ${of}`, label: c.label, ...values(c, refs) }),
+    )
+}
+
 /** An entry without changes, or a create of something below the item, as one line. */
 function wholeLine(entry: HistoryEntry, refs: Refs): HistoryLine {
   const s = entry.subject ?? ''
@@ -201,6 +275,8 @@ function wholeLine(entry: HistoryEntry, refs: Refs): HistoryLine {
           verb: value?.type === 'rating' ? 'Rated' : 'Set',
           subject: s,
           ...(value ? (isLong(value) ? values(value, refs) : { to: formatValue(value, value.new, refs) }) : {}),
+          ...forRequest(entry),
+          ...restoreOf(entry, value),
         })
       }
       case 'assignments': {
@@ -243,7 +319,7 @@ function wholeLine(entry: HistoryEntry, refs: Refs): HistoryLine {
       case 'item_sections':
         return line(entry, null, { verb: 'Removed', subject: `Section ${s}` })
       case 'field_values':
-        return line(entry, null, { verb: 'Cleared', subject: s })
+        return line(entry, null, { verb: 'Cleared', subject: s, ...forRequest(entry) })
       case 'milestones':
         return line(entry, null, { verb: 'Removed', subject: `${kindOf(entry)} ${s}` })
       case 'dod_items':
@@ -299,11 +375,14 @@ function changeLine(entry: HistoryEntry, change: HistoryChange, refs: Refs): His
             verb: change.type === 'rating' ? 'Rated' : 'Changed',
             subject: s,
             ...values(change, refs),
+            ...forRequest(entry),
+            ...restoreOf(entry, change),
           })
         : line(entry, change, {
             verb: 'Changed',
             subject: `${s} – ${change.label.toLowerCase()}`,
             ...values(change, refs),
+            ...forRequest(entry),
           })
     case 'milestones':
       return field === 'decision'
@@ -351,6 +430,8 @@ function changeLine(entry: HistoryEntry, change: HistoryChange, refs: Refs): His
 
 /** An entry's lines: one per change, one for an entry without (an added section, a deleted file). */
 export function entryLines(entry: HistoryEntry, refs: Refs): HistoryLine[] {
+  if (entry.entity === 'form_requests' && entry.action !== 'conflict' && entry.action !== 'conflict_resolved')
+    return requestLines(entry, refs)
   if ((entry.action === 'create' && entry.entity !== 'items') || entry.changes.length === 0)
     return [wholeLine(entry, refs)]
   return entry.changes.map((c) => changeLine(entry, c, refs))
@@ -411,6 +492,8 @@ export function collapse(ops: readonly HistoryOperation[]): DisplayOperation[] {
           from: oldest.from,
           diff: newest.diff && oldest.diff ? { old: oldest.diff.old, new: newest.diff.new } : null,
           note: `${last.ops.length} changes`,
+          // Restoring the collapsed row brings back the value before the first of them.
+          restore: newest.restore && oldest.restore ? { ...newest.restore, old: oldest.restore.old } : newest.restore,
         },
       ]
       continue

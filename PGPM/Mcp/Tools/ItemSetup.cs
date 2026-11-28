@@ -245,13 +245,15 @@ public static class ItemSetup
 
     /// <summary>
     /// The <c>fields</c> argument (a field's key or label → its value) for an item of the type: fields the user sees, of
-    /// sections that apply to the type and that they may edit (<c>missing_access</c> otherwise), not scores nor archived.
+    /// sections that apply to the type and that they may edit (<c>missing_access</c> otherwise), not scores nor archived. With
+    /// <paramref name="itemId"/>, the item's question: a section an open form request names the user's person for is editable too
+    /// (doc 17 §4).
     /// </summary>
     public static async Task<List<(FieldDefinitionEntity Field, JsonNode? Value)>> FieldsArgAsync(JsonElement args, ToolContext ctx, PgpmDbContext db,
-        ItemType type, CancellationToken ct)
+        ItemType type, CancellationToken ct, Guid? itemId = null)
     {
         var result = new List<(FieldDefinitionEntity, JsonNode?)>();
-        foreach (var (field, arg, config) in await FieldArgsAsync(args, "fields", "its value", ctx, db, type, ct))
+        foreach (var (field, arg, config) in await FieldArgsAsync(args, "fields", "its value", ctx, db, type, itemId, ct))
         {
             result.Add((field, await config.ParseAsync(db, ctx, field, arg, ct)));
         }
@@ -264,10 +266,10 @@ public static class ItemSetup
     /// trimmed (empty: none).
     /// </summary>
     public static async Task<List<(FieldDefinitionEntity Field, string? Comment)>> CommentsArgAsync(JsonElement args, ToolContext ctx, PgpmDbContext db,
-        ItemType type, CancellationToken ct)
+        ItemType type, CancellationToken ct, Guid? itemId = null)
     {
         var result = new List<(FieldDefinitionEntity, string?)>();
-        foreach (var (field, arg, _) in await FieldArgsAsync(args, "field_comments", "its comment", ctx, db, type, ct))
+        foreach (var (field, arg, _) in await FieldArgsAsync(args, "field_comments", "its comment", ctx, db, type, itemId, ct))
         {
             if (!FieldValueRules.AllowsComment(JsonNode.Parse(field.Config) as JsonObject))
             {
@@ -290,7 +292,7 @@ public static class ItemSetup
 
     /// <summary>An object argument by field (key or label): each field once, visible for the type, not archived, in a section the user may edit.</summary>
     private static async Task<List<(FieldDefinitionEntity Field, JsonElement Arg, ToolConfig Config)>> FieldArgsAsync(JsonElement args, string name,
-        string what, ToolContext ctx, PgpmDbContext db, ItemType type, CancellationToken ct)
+        string what, ToolContext ctx, PgpmDbContext db, ItemType type, Guid? itemId, CancellationToken ct)
     {
         if (!ToolArgs.Has(args, name))
         {
@@ -306,6 +308,8 @@ public static class ItemSetup
             throw ToolException.Invalid($"A {ToolConfig.EnumText(type)} has no configured fields.");
         }
         var config = await ctx.ConfigAsync(db, ct);
+        IReadOnlySet<Guid> editable = itemId is { } item
+            ? await ctx.Access(db).EditableSectionsAsync(ctx.Viewer, item, [.. config.Sections.Keys], ct) : config.EditableSections;
         var result = new List<(FieldDefinitionEntity, JsonElement, ToolConfig)>();
         foreach (var property in given.EnumerateObject())
         {
@@ -314,7 +318,7 @@ public static class ItemSetup
             {
                 throw ToolException.Invalid($"{field.Key} is archived: it can't be changed.");
             }
-            if (!config.EditableSections.Contains(field.SectionId))
+            if (!editable.Contains(field.SectionId))
             {
                 throw new ToolException(SyncCodes.MissingAccess, $"{field.Key} is in the section {config.Sections[field.SectionId].Name}, which you may not edit.");
             }

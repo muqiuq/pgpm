@@ -365,7 +365,8 @@ public sealed class AccessService(PgpmDbContext db)
 
     /// <summary>
     /// Of these sections, those the user may edit (given edit on the item): visible to them (their level and groups), and
-    /// without <c>edit</c> rows all, else the groups with one.
+    /// without <c>edit</c> rows all, else the groups with one. The section's own rule (its <c>canEdit</c>); a value's writer asks
+    /// the item's question, <see cref="EditableSectionsAsync(Viewer, Guid, IReadOnlyCollection{Guid}, CancellationToken)"/>.
     /// </summary>
     public async Task<HashSet<Guid>> EditableSectionsAsync(Viewer viewer, IReadOnlyCollection<Guid> sectionIds, CancellationToken ct)
     {
@@ -385,6 +386,27 @@ public sealed class AccessService(PgpmDbContext db)
             var editRows = mine.Where(r => r.Access == SectionAccess.Edit).ToList();
             return visible && (editRows.Count == 0 || editRows.Any(r => groups.Contains(r.GroupId)));
         })];
+    }
+
+    /// <summary>
+    /// Of these sections, those whose values the user may change on this item – the one question every writer asks (sync, MCP,
+    /// files, presence): with <i>edit</i> on the item those of <see cref="EditableSectionsAsync(Viewer, IReadOnlyCollection{Guid}, CancellationToken)"/>;
+    /// with at least <i>report</i> also the sections an open form request names the user's person for (doc 17 §4), visible to
+    /// them – the section's <i>editable for groups</i> doesn't apply then (decision #3), its visibility always does.
+    /// </summary>
+    public async Task<HashSet<Guid>> EditableSectionsAsync(Viewer viewer, Guid itemId, IReadOnlyCollection<Guid> sectionIds, CancellationToken ct)
+    {
+        var access = await ItemAccessAsync(viewer, itemId, ct);
+        var editable = access >= ItemAccess.Edit ? await EditableSectionsAsync(viewer, sectionIds, ct) : [];
+        var others = sectionIds.Where(id => !editable.Contains(id)).Distinct().ToList();
+        if (access >= ItemAccess.Report && viewer.PersonId is { } person && others.Count > 0)
+        {
+            var requested = db.FormRequests.Where(r => r.ItemId == itemId && r.PersonId == person && r.State == Requests.FormRequestState.Open
+                && !r.Deleted && others.Contains(r.SectionId)).Select(r => r.SectionId);
+            editable.UnionWith(await VisibleSections(db.Sections.AsNoTracking(), viewer).Where(s => requested.Contains(s.Id)).Select(s => s.Id)
+                .ToListAsync(ct));
+        }
+        return editable;
     }
 
     /// <summary>

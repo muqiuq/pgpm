@@ -3,6 +3,7 @@ import { evaluateScore } from '@/domain/score'
 import type { Catalogue } from './catalogue'
 import type { PgpmDb } from './db'
 import { inTransaction, type RepoTransaction } from './repo'
+import { requestedOf } from './requests'
 import {
   allowsAccess,
   type FieldDefinitionRow,
@@ -115,9 +116,10 @@ export function sectionFits(section: SectionRow, type: ItemRow['type']): type is
   return (type === 'idea' || type === 'project') && !section.isArchived && section.appliesTo.includes(type)
 }
 
-function requireEdit(item: ItemRow | undefined): asserts item is ItemRow {
+function requireEdit(item: ItemRow | undefined, requested = false): asserts item is ItemRow {
   if (!item || item.deleted) throw new Error('The item is not on this device (any more).')
-  if (!allowsAccess(item.access, 'edit')) throw new Error('You can read this item, not change it.')
+  if (!allowsAccess(item.access, requested ? 'report' : 'edit'))
+    throw new Error('You can read this item, not change it.')
 }
 
 /**
@@ -211,22 +213,29 @@ async function remove(tx: RepoTransaction, itemSectionId: string): Promise<void>
   await tx.remove('item_sections', itemSectionId)
 }
 
-/** Why a field can't be changed here (read-only item, section not editable, a score), or null. */
+/**
+ * Why a field can't be changed here (read-only item, section not editable, a score), or null. `requested`: an open form
+ * request names the user's person for the field's section (doc 17 §4) – then *report* access suffices and the section's
+ * edit groups don't apply (decision #3).
+ */
 export function fieldReadOnly(
   item: ItemRow,
   section: SectionRow | undefined,
   field: FieldDefinitionRow,
+  requested = false,
 ): string | null {
   if (field.type === 'score') return 'Computed from other fields.'
-  if (item.deleted || !allowsAccess(item.access, 'edit')) return 'You can read this item, not change it.'
-  if (section && !section.canEdit) return `Only some groups may edit ${section.name}.`
+  if (item.deleted || !allowsAccess(item.access, requested ? 'report' : 'edit'))
+    return 'You can read this item, not change it.'
+  if (section && !section.canEdit && !requested) return `Only some groups may edit ${section.name}.`
   return null
 }
 
 /**
  * Sets a field's value on an item (inside the caller's transaction): the existing row is patched (`value`), or a row is
  * inserted. The value is checked as the server does; null clears it. `old`: the value the edit started from (a Markdown
- * field's text when editing began), so that someone else's change meanwhile becomes a conflict.
+ * field's text when editing began), so that someone else's change meanwhile becomes a conflict. With edit access – or
+ * report, while a form request names the user's person for the field's section (doc 17).
  */
 export function setFieldValue(
   tx: RepoTransaction,
@@ -246,8 +255,9 @@ async function set(
   options: { section?: SectionRow; old?: unknown },
 ): Promise<'inserted' | 'patched' | 'unchanged'> {
   const item = (await tx.db.synced('items').get(itemId)) as Stored<ItemRow> | undefined
-  requireEdit(item)
-  const readOnly = fieldReadOnly(item, options.section, field)
+  const requested = await requestedOf(tx.db, itemId, field.sectionId, tx.userId)
+  requireEdit(item, requested)
+  const readOnly = fieldReadOnly(item, options.section, field, requested)
   if (readOnly) throw new Error(readOnly)
   const next = isEmptyValue(value) ? null : value
   const error = valueError(field, next)
@@ -307,8 +317,9 @@ async function setComment(
   options: { section?: SectionRow; old?: string | null },
 ): Promise<'inserted' | 'patched' | 'unchanged'> {
   const item = (await tx.db.synced('items').get(itemId)) as Stored<ItemRow> | undefined
-  requireEdit(item)
-  const readOnly = fieldReadOnly(item, options.section, field)
+  const requested = await requestedOf(tx.db, itemId, field.sectionId, tx.userId)
+  requireEdit(item, requested)
+  const readOnly = fieldReadOnly(item, options.section, field, requested)
   if (readOnly) throw new Error(readOnly)
   if (!allowsComment(field)) throw new FieldValueError(`${field.label} takes no comment.`)
   const next = comment?.trim() || null

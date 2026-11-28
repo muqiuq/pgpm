@@ -2,18 +2,21 @@
 import Tag from 'primevue/tag'
 import type { MenuItem } from 'primevue/menuitem'
 import { computed } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
 import FieldComment from '@/components/fields/FieldComment.vue'
 import FieldEditor from '@/components/fields/FieldEditor.vue'
 import ScoreBadge from '@/components/fields/ScoreBadge.vue'
 import type { MarkdownFile } from '@/components/markdown/types'
 import MoreMenu from '@/components/MoreMenu.vue'
+import RequestBanner from '@/components/requests/RequestBanner.vue'
 import { levelTag } from '@/domain/confidentiality'
 import { commentPlacement, subheadingOf } from '@/domain/fields/fieldWidget'
 import { formatDate, timeboxPassed, type RenderContext } from '@/domain/fields/renderValue'
 import { scoreMax } from '@/domain/score'
 import type { Catalogue } from '@/local/catalogue'
 import { allowsComment, fieldReadOnly, fieldValue } from '@/local/fields'
-import type { FieldDefinitionRow, ItemRow, SectionRow } from '@/local/rows'
+import { isOverdue, mayChange, openRequest, progress, recentlySubmitted } from '@/local/requests'
+import type { FieldDefinitionRow, FormRequestRow, ItemRow, SectionRow } from '@/local/rows'
 
 /**
  * One section of an idea or project (docs/01 §6.1–§6.2): its fields in order (archived ones hidden, sub-headings where a
@@ -22,6 +25,11 @@ import type { FieldDefinitionRow, ItemRow, SectionRow } from '@/local/rows'
  * the values (hidden until the section is back). A field with comments on has its comment beside a compact value and
  * below a wide one (docs/08 §2.2). A section above *Normal* says so in its header (docs/14 §2.1): only users cleared for
  * it have it on their device, so the tag tells them what they see and nobody else anything.
+ *
+ * Form requests (doc 17): the header says the section's state to everyone who sees it (*Requested from Clara Roth · due
+ * 5 Dec · open*, then *Revision 2 submitted by Clara Roth on 2 Dec · History* for 14 days); the ⋯ menu asks (*Request from
+ * project owner…* where a role on the item receives requests, else *Request from…*), edits and cancels a request, and asks
+ * again after a submission; for the person asked, the banner with *Submit*, and the fields editable while it is open.
  */
 const props = defineProps<{
   item: ItemRow
@@ -40,8 +48,28 @@ const props = defineProps<{
   /** The comments by field key (docs/08), and how one is saved (none: read-only). */
   comments?: Readonly<Record<string, string>>
   saveComment?: (field: FieldDefinitionRow, comment: string | null) => Promise<unknown>
+  /** The section's form requests (doc 17), the user's person and user, and whether they may ask for it. */
+  requests?: readonly FormRequestRow[]
+  myPersonId?: string | null
+  userId?: string | null
+  canRequest?: boolean
+  /** The role that receives requests on the item, lower case (*project owner*): *Request from project owner…*. */
+  receives?: string | null
+  personName?: (id: string) => string
+  userName?: (id: string | null) => string
+  /** The History of the item's requests (with *History: View*). */
+  historyLink?: RouteLocationRaw | null
+  submitting?: boolean
 }>()
-const emit = defineEmits<{ toggle: []; remove: []; conflict: [] }>()
+const emit = defineEmits<{
+  toggle: []
+  remove: []
+  conflict: []
+  request: [personId: string | null]
+  editRequest: [request: FormRequestRow]
+  cancelRequest: [request: FormRequestRow]
+  submitRequest: [request: FormRequestRow]
+}>()
 
 const fields = computed(() =>
   (props.catalogue.fieldsBySection.get(props.section.id) ?? []).filter((f) => !f.isArchived),
@@ -65,7 +93,38 @@ const headings = computed(() => {
 const scoreFields = computed(() => fields.value.filter((f) => f.type === 'score'))
 const bodyId = computed(() => `section-${props.item.id}-${props.section.id}`)
 const level = computed(() => levelTag(props.section.level))
-const readOnlySection = computed(() => !props.section.canEdit)
+
+// --- form requests (doc 17) -----------------------------------------------------------------------------------------
+
+const requests = computed(() => (props.requests ?? []).filter((r) => r.sectionId === props.section.id))
+const forMe = computed(() => openRequest(requests.value, props.section.id, props.myPersonId))
+const open = computed(() => requests.value.filter((r) => r.state === 'open'))
+const lastSubmitted = computed(
+  () =>
+    [...requests.value]
+      .filter((r) => r.state === 'submitted')
+      .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))[0],
+)
+const nameOf = (id: string) => props.personName?.(id) ?? 'a person'
+const shortDate = (day: string) => formatDate(day)
+/** The header's state: the open requests, else the last revision for 14 days. */
+const state = computed(() => {
+  if (open.value.length)
+    return open.value
+      .map(
+        (r) =>
+          `Requested from ${nameOf(r.personId)}${r.dueOn ? ` · due ${shortDate(r.dueOn)}` : ''} · ${isOverdue(r, props.today) ? 'overdue' : 'open'}`,
+      )
+      .join('; ')
+  const last = lastSubmitted.value
+  if (!last || !recentlySubmitted(last)) return null
+  const on = last.submittedAt ? shortDate(last.submittedAt.slice(0, 10)) : ''
+  return `${last.revision ? `Revision ${last.revision} submitted` : 'Submitted'} by ${nameOf(last.personId)} on ${on}`
+})
+const progressOf = computed(() => progress(props.catalogue, props.section.id, props.values))
+const requester = computed(() => (forMe.value ? (props.userName?.(forMe.value.createdBy) ?? 'Someone') : ''))
+
+const readOnlySection = computed(() => !props.section.canEdit && !forMe.value)
 
 const valueOf = (field: FieldDefinitionRow) =>
   field.type === 'score' ? (props.scores.get(field.id) ?? null) : fieldValue(props.catalogue, field, props.values)
@@ -77,7 +136,11 @@ function overdue(field: FieldDefinitionRow): string | null {
 }
 
 const readOnly = (field: FieldDefinitionRow) =>
-  props.canEdit ? fieldReadOnly(props.item, props.section, field) : 'You can read this item, not change it.'
+  forMe.value
+    ? fieldReadOnly(props.item, props.section, field, true)
+    : props.canEdit
+      ? fieldReadOnly(props.item, props.section, field)
+      : 'You can read this item, not change it.'
 
 const commentOf = (field: FieldDefinitionRow) => props.comments?.[field.key] ?? null
 const commented = (field: FieldDefinitionRow) => allowsComment(field) && (!!commentOf(field) || !readOnly(field))
@@ -87,11 +150,30 @@ const saveCommentOf = (field: FieldDefinitionRow) =>
 const decimals = (field: FieldDefinitionRow) =>
   Number.isInteger(field.config?.decimals) ? (field.config!.decimals as number) : 0
 
-const menu = computed<MenuItem[]>(() =>
-  props.canEdit
-    ? [{ label: `Remove ${props.section.name}…`, icon: 'pi pi-minus-circle', command: () => emit('remove') }]
-    : [],
-)
+const menu = computed<MenuItem[]>(() => {
+  const items: MenuItem[] = []
+  if (props.canRequest) {
+    const several = open.value.length > 1
+    for (const r of open.value.filter((x) => mayChange(x, props.item, props.userId))) {
+      const of = several ? ` (${nameOf(r.personId)})` : ''
+      items.push(
+        { label: `Edit request${of}…`, icon: 'pi pi-pencil', command: () => emit('editRequest', r) },
+        { label: `Cancel request${of}`, icon: 'pi pi-times', command: () => emit('cancelRequest', r) },
+      )
+    }
+    const again = lastSubmitted.value
+    if (again && !open.value.some((r) => r.personId === again.personId))
+      items.push({ label: 'Request again…', icon: 'pi pi-replay', command: () => emit('request', again.personId) })
+    items.push({
+      label: props.receives ? `Request from ${props.receives}…` : 'Request from…',
+      icon: 'pi pi-envelope',
+      command: () => emit('request', null),
+    })
+  }
+  if (props.canEdit)
+    items.push({ label: `Remove ${props.section.name}…`, icon: 'pi pi-minus-circle', command: () => emit('remove') })
+  return items
+})
 </script>
 
 <template>
@@ -118,20 +200,37 @@ const menu = computed<MenuItem[]>(() =>
         data-testid="section-level"
       />
       <Tag v-if="section.isArchived" value="Archived" severity="secondary" />
-      <span class="scores">
-        <ScoreBadge
-          v-for="f in scoreFields"
-          :key="f.id"
-          v-tooltip.top="f.label"
-          :value="scores.get(f.id) ?? null"
-          :max="scoreMax(f)"
-          :decimals="decimals(f)"
-          :label="f.label"
-        />
+      <span class="aside">
+        <span v-if="state" class="request-state" data-testid="request-state"
+          >{{ state
+          }}<template v-if="!open.length && historyLink">
+            · <RouterLink :to="historyLink">History</RouterLink></template
+          ></span
+        >
+        <span class="scores">
+          <ScoreBadge
+            v-for="f in scoreFields"
+            :key="f.id"
+            v-tooltip.top="f.label"
+            :value="scores.get(f.id) ?? null"
+            :max="scoreMax(f)"
+            :decimals="decimals(f)"
+            :label="f.label"
+          />
+        </span>
       </span>
       <MoreMenu v-if="menu.length" :items="menu" :label="`More actions for ${section.name}`" />
     </div>
     <div v-show="!collapsed" :id="bodyId" class="panel-body">
+      <RequestBanner
+        v-if="forMe"
+        :request="forMe"
+        :requester="requester"
+        :progress="progressOf"
+        :overdue="isOverdue(forMe, today)"
+        :submitting="submitting"
+        @submit="emit('submitRequest', forMe)"
+      />
       <p v-if="section.description" class="muted description">{{ section.description }}</p>
       <p v-if="!fields.length" class="muted">This section has no fields yet.</p>
       <dl v-else class="facts">
@@ -207,8 +306,24 @@ const menu = computed<MenuItem[]>(() =>
   color: var(--pgpm-muted);
 }
 
-.scores {
+.aside {
   margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--pgpm-space-2);
+  min-width: 0;
+}
+
+.request-state {
+  font-size: 0.857rem;
+  font-weight: 400;
+  color: var(--pgpm-muted);
+  overflow-wrap: anywhere;
+}
+
+.scores {
   display: inline-flex;
   flex-wrap: wrap;
   gap: var(--pgpm-space-1);

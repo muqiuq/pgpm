@@ -218,6 +218,8 @@ export type AssignmentRoleRow = SyncedColumns & {
   isArchived: boolean
   /** The access an item assignment with the role gives (doc 15 §2.2); missing on rows a device got before: none. */
   grants?: RoleGrants
+  /** A section's ⋯ menu offers *Request from …* the persons with the role (doc 17 §3); missing on older rows: no. */
+  receivesRequests?: boolean
 }
 
 /** `project_templates` (data model §7.7); `defaultShares` are preselected in the create dialog. */
@@ -358,6 +360,30 @@ export type DodItemRow = SyncedColumns & {
   stateChangedAt: string | null
   /** Fractional index (data model §10). */
   sortOrder: string
+}
+
+export type FormRequestState = 'open' | 'submitted' | 'cancelled'
+
+/** Why a request was cancelled (doc 17 §2.5): by the requester or a manager, or by the system. */
+export type FormRequestEnding = 'cancelled' | 'access_lost' | 'section_removed' | 'section_hidden'
+
+/**
+ * `form_requests` (doc 17 §3): a request to fill out one section of an idea or project, for one person on it;
+ * `createdBy` is the requester. The server sets the state's stamps, the revision (1, 2, … per item and section) and keeps
+ * the snapshot of the values for the History.
+ */
+export type FormRequestRow = SyncedColumns & {
+  itemId: string
+  sectionId: string
+  personId: string
+  /** Plain text, at most 1,000 characters; null: none. */
+  message: string | null
+  dueOn: string | null
+  state: FormRequestState
+  submittedAt: string | null
+  submittedBy: string | null
+  endedWhy: FormRequestEnding | null
+  revision: number | null
 }
 
 /** A row as stored locally: the row and its bookkeeping. */

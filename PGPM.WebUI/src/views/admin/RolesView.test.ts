@@ -107,6 +107,7 @@ describe('Administration → Assignment roles (docs/03 §17)', () => {
       description: null,
       sortOrder: 30,
       grants: 'none',
+      receivesRequests: false,
     })
     await until(() => syncNow.mock.calls.length === 1, 'the sync')
     wrapper.unmount()
@@ -143,8 +144,42 @@ describe('Administration → Assignment roles (docs/03 §17)', () => {
     await until(() => rolesApi.update.mock.calls.length === 1, 'the update')
     expect(rolesApi.update.mock.calls[0]).toEqual([
       'r3',
-      { name: 'Project owner', description: null, sortOrder: 30, grants: 'report' },
+      { name: 'Project owner', description: null, sortOrder: 30, grants: 'report', receivesRequests: false },
     ])
+    wrapper.unmount()
+  })
+
+  it('shows and changes whether a role receives requests (doc 17 §3)', async () => {
+    await db.synced('assignment_roles').put({
+      ...synced,
+      id: 'r3',
+      name: 'Project owner',
+      sortOrder: 30,
+      isArchived: false,
+      grants: 'report',
+      receivesRequests: true,
+    })
+    const wrapper = mount(RolesView, {
+      attachTo: document.body,
+      global: {
+        plugins: [[PrimeVue, { unstyled: true }], ToastService, createPinia()] as never[],
+        directives: { tooltip: Tooltip },
+        stubs: { RouterLink: { template: '<a><slot /></a>' } },
+      },
+    })
+    await until(() => wrapper.findAll('[data-testid^="role-"]').length === 3, 'the roles')
+    expect(wrapper.findAll('[data-testid="receives-requests"]').map((n) => n.text())).toEqual(['Receives requests'])
+    rolesApi.update.mockResolvedValueOnce({})
+    await wrapper.find('[aria-label="Edit Project owner"]').trigger('click')
+    const dialog = () => document.body.querySelector('[role="dialog"]') as HTMLElement
+    await until(() => !!dialog(), 'the dialog')
+    const box = dialog().querySelector<HTMLInputElement>('#rl-requests')!
+    expect(box.checked).toBe(true)
+    box.click()
+    const submit = [...dialog().querySelectorAll('button')].find((b) => b.textContent?.includes('Save'))!
+    submit.click()
+    await until(() => rolesApi.update.mock.calls.length === 1, 'the update')
+    expect(rolesApi.update.mock.calls[0]![1]).toMatchObject({ grants: 'report', receivesRequests: false })
     wrapper.unmount()
   })
 })

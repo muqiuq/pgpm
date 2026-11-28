@@ -1,7 +1,7 @@
 # PGPM – Form requests (plan)
 
-> Status: proposed (2026-11-28) · package **P8** of [09](09-roadmap-1.x.md) · wish W6 · not built yet · needs the
-> *report* level and *My work* of P6 ([15](15-project-owners.md) steps 1 and 4)
+> Status: built (2026-11-28) · package **P8** of [09](09-roadmap-1.x.md) · wish W6 · needs the *report* level and
+> *My work* of P6 ([15](15-project-owners.md) steps 1 and 4)
 > Changes: [01](01-functional-overview.md) §6 (sections), new § *Form requests* · [02](02-data-model.md) new table,
 > §7.10 · [03](03-implementation-reference.md) (sync tables, field-value rules, MCP, client) · decisions to confirm:
 > §10
@@ -233,3 +233,23 @@ field-value rule. User and admin guides. Release notes.
 | 9 | Requests through MCP | List, create and submit, so an assistant can help a project owner fill out a form. |
 | 10 | *Restore this value* from the History | Yes, on every field line, for users who may edit the field. It makes "apply directly" safe to undo. |
 | 11 | What is a revision? | A snapshot of the section's values at each *Submit*, numbered per item and section, compared with the previous one. |
+
+## Deviations
+
+As built, steps 1, 2, 2b and 3 (the end-to-end test; the security review and the documentation of §9 are left to the
+final documentation pass), with decision #1 as confirmed and the others as recommended. Where it differs from the plan,
+or adds to it:
+
+| # | Plan | As built |
+|---|---|---|
+| 1 | §2.1: *the persons on the item*; §4: the person has an eligible user. | The server also checks that the person is assigned to the item (an item assignment, as the dialog lists them): requested persons are assigned persons, so every device that sees the request has the person (docs/18). Removing the assignment ends the request (`access_lost`), whatever access a share still gives. |
+| 2 | §2.1: online the dialog knows who qualifies. | `GET /api/v1/items/{id}/sections/{sectionId}/requestable` (edit on the item, the section editable for the user) answers per person on the item `no_account`, `no_access`, `hidden` or nothing; offline the dialog greys out only who has no account. |
+| 3 | §4: `EditableSectionsAsync(viewer, item, sections)` replaces the helper. | An overload: the item's question (edit, or *report* with an open request for the section) for every writer of values – sync, MCP's `update_item`, a section's embedded images (insert and upload), *… is editing* –; the item-less one stays the section's own rule (its `canEdit` in the pull). |
+| 4 | §2.5: endings in the services that evict, remove sections, reset. | Checked at once by shares, assignments with a role (and any removed assignment), a removed item section, group memberships and clearances, a section's groups and level, what a role grants, a user's admin flag, groups or active state, and the package importer; a sweep every ten minutes (`FormRequestEndingsTask`) catches the rest (a Microsoft sign-in's app roles, a person's link). The field-value rule asks the same at every write, so a request not ended yet never writes. |
+| 5 | §2.4: entries *marked with their request*. | Derived when the History is read: a value of the request's section changed by the requested person's user while the request was open is marked *for Anna Muster's request* (no column in `change_log`); the filter *Requests* selects the same rows in the database. |
+| 6 | §3: `submitted_values` `{ fieldId: value }`. | As planned: values only, not their comments. *Restore this value* is on value lines (not on comment lines) and isn't offered for a delete (*Cleared*); a create's line restores *none*. |
+| 7 | §2.3: *Submitted by Clara Roth on 2 Dec* for 14 days, and *Revision 2 submitted … · History*. | One text: *Revision 2 submitted by Clara Roth on 2 Dec · History* for 14 days (the link with *History: View*, to the filter *Requests*). |
+| 8 | §4: patches of `state`. | `state` is last-writer-wins: a change refused unless the request is still open (`validation_failed`), never a field conflict. No client deletes (`not_supported`): a request is cancelled; one the server hasn't seen yet is dropped from the device with its insert. *Submit* waits on the device until the request is on the server (an unsent insert would take the state into its row). |
+| 9 | §4: MCP `list_requests`. | Also for the read token (it reads). `get_item`'s sections carry `requests` and an item-aware `canEdit`. |
+| 10 | §5: `MyWorkView.vue`. | Two blocks of `views/home/blocks.ts` (`RequestsForMeBlock`, `RequestsISentBlock`, orders 10 and 40, nothing shown when empty) and the badge source `requests-for-me` (`views/home/myWork.ts`), as P6 prepared them. |
+| 11 | §3: `core` seeds *Project owner*. | `core` 1.3.0 sets `receivesRequests` on `role:project_owner`; the migration seeds nothing (an installation gets it with the package). Packages carry `receivesRequests` on roles; the checkers refuse it on a role granting *read*. |

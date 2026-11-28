@@ -20,11 +20,11 @@ public static class HistoryTools
         new("get_history", "Get an item's History",
             "What happened to an item you may see, newest first: one line per operation with when (UTC), who and what changed, in words " +
             "(status changes with how long the item was in the previous status, gate decisions, field values, persons, milestones, files, " +
-            "links, sharing). Narrow it with what and since.",
+            "links, sharing, form requests with their revisions). Narrow it with what and since.",
             Schema([
                 Text("id", ItemTools.ItemArg, required: true),
                 Choice("what", "Only these changes: content (title, description, status line), status, fields, persons, milestones (and gates), " +
-                    "files, links, sharing, conflicts", HistoryWhat.All),
+                    "files, links, sharing, conflicts, requests (form requests: asked, the values entered for them, submitted, cancelled)", HistoryWhat.All),
                 Text("since", "Only from this date (yyyy-MM-dd) or time (ISO 8601) on"),
                 .. PageArgs,
             ]),

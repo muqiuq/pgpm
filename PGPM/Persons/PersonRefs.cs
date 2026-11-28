@@ -208,7 +208,9 @@ public sealed class PersonRefsInterceptor : SaveChangesInterceptor
             }
             if (who is { } author && entry.State != EntityState.Deleted && (itemId is not null || mapId is not null))
             {
-                changes.Authors.Add((author, itemId, mapId, (entry.Entity as ItemSectionEntity)?.SectionId, (entry.Entity as FieldValueEntity)?.FieldId));
+                // A form request (doc 17) is seen with its section, as the section's values.
+                changes.Authors.Add((author, itemId, mapId, (entry.Entity as ItemSectionEntity)?.SectionId ?? (entry.Entity as Requests.FormRequestEntity)?.SectionId,
+                    (entry.Entity as FieldValueEntity)?.FieldId));
             }
         }
     }

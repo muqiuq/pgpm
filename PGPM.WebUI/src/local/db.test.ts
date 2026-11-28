@@ -44,6 +44,7 @@ describe('the table registry (data model §14)', () => {
         'map_shares',
         'map_layers',
         'map_elements',
+        'form_requests',
       ].sort(),
     )
     for (const table of tables) {
@@ -62,6 +63,7 @@ describe('the table registry (data model §14)', () => {
       'field_values',
       'item_sections',
       'milestones',
+      'form_requests',
     ])
     expect(childrenOf('milestones').map((c) => c.table)).toEqual(['assignments', 'dod_items'])
     expect(rootTable('item')?.name).toBe('items')

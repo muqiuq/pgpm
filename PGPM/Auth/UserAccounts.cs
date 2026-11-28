@@ -107,6 +107,7 @@ public sealed partial class UserAccounts(PgpmDbContext db, SessionCache? session
         v.ThrowIfInvalid();
         var groups = groupIds is null ? null : await GroupsAsync(groupIds, ct);
         await GuardLastAdminAsync(user, staysAdmin: (isAdmin ?? user.IsAdmin) && isActive, ct);
+        var (epoch, active) = (user.AccessEpoch, user.IsActive);
         user.DisplayName = displayName!.Trim();
         user.Email = CleanEmail(email);
         if (isAdmin is { } admin && user.IsAdmin != admin)
@@ -143,6 +144,11 @@ public sealed partial class UserAccounts(PgpmDbContext db, SessionCache? session
         }
         await UserPersons.FollowUserAsync(db, user, ct);
         await SaveAsync(ct);
+        if (user.AccessEpoch != epoch || user.IsActive != active)
+        {
+            // What the user may see, or whether they may sign in, changed: the requests they can't answer any more end (doc 17 §2.5).
+            await Requests.FormRequestEndings.CheckUsersAsync(db, [user.Id], ct);
+        }
         sessions?.Forget(user.Id);
         return user;
     }

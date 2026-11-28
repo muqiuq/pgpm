@@ -168,7 +168,7 @@ public sealed partial class PackageChecker
         CheckFields();
         CheckScores();
         CheckTemplates();
-        CheckUniqueNames("roles", "role name");
+        CheckRoles();
         CheckViews();
         CheckMapTemplates();
         CheckMatrixPresets();
@@ -224,6 +224,19 @@ public sealed partial class PackageChecker
                 Err(path + ".name", $"{label} '{Str(entity, "name")}' is already used by {other}");
             }
             names[n] = key;
+        }
+    }
+
+    private void CheckRoles()
+    {
+        CheckUniqueNames("roles", "role name");
+        // doc 17 §3: whoever receives requests fills out sections, which read access doesn't allow.
+        foreach (var (_, role, path) in Each("roles"))
+        {
+            if (role["receivesRequests"]?.GetValueKind() == JsonValueKind.True && Str(role, "grants") == "read")
+            {
+                Err(path + ".receivesRequests", "a role granting read receives no requests: grant report or more, or none");
+            }
         }
     }
 

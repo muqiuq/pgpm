@@ -17,7 +17,10 @@ public static class HistoryWhat
     public const string Sharing = "sharing";
     public const string Conflicts = "conflicts";
 
-    public static readonly IReadOnlyList<string> All = [Content, Status, Fields, Persons, Milestones, Files, Links, Sharing, Conflicts];
+    /// <summary>Form requests (doc 17 §2.4): asked, entered (the values a request's person entered for it), submitted, cancelled.</summary>
+    public const string Requests = "requests";
+
+    public static readonly IReadOnlyList<string> All = [Content, Status, Fields, Persons, Milestones, Files, Links, Sharing, Conflicts, Requests];
 }
 
 /// <summary>
@@ -43,6 +46,9 @@ public static class HistoryTypes
     public const string MilestoneStatus = "milestone_status";
     public const string GateDecision = "gate_decision";
     public const string DodState = "dod_state";
+    /// <summary>A form request's state (doc 17): open, submitted, cancelled; and why it ended.</summary>
+    public const string RequestState = "request_state";
+    public const string RequestEnding = "request_ending";
     /// <summary>A field value: <see cref="HistoryRefKinds"/> persons, the options from the change's <c>config</c>.</summary>
     public const string Field = "field";
 
@@ -92,6 +98,7 @@ public static class HistoryCatalog
         ["dod_items"] = HistoryWhat.Milestones,
         ["files"] = HistoryWhat.Files,
         ["item_links"] = HistoryWhat.Links,
+        ["form_requests"] = HistoryWhat.Requests,
     };
 
     /// <summary>The labelled keys of each table, by wire key.</summary>
@@ -149,6 +156,13 @@ public static class HistoryCatalog
                 ("note", new("Note", HistoryTypes.LongText))),
             ["files"] = Keys(("fileName", new("File name", HistoryTypes.Text))),
             ["item_links"] = Keys(),
+            // doc 17: the request's own keys; its section and person are the subject, who submitted when the entry's.
+            ["form_requests"] = Keys(
+                ("message", new("Message", HistoryTypes.LongText)),
+                ("dueOn", new("Due", HistoryTypes.Date)),
+                ("state", new("State", HistoryTypes.RequestState)),
+                ("revision", new("Revision", HistoryTypes.Number)),
+                ("endedWhy", new("Ended", HistoryTypes.RequestEnding))),
         };
 
     private static Dictionary<string, HistoryField> Keys(params (string Key, HistoryField Field)[] keys) =>

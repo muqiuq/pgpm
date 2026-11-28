@@ -2313,6 +2313,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/{id}/sections/{sectionId}/requestable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    sectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RequestablePerson"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{id}/shares": {
         parameters: {
             query?: never;
@@ -2621,6 +2659,43 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["HistoryOverview"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/history/revisions/{requestId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    requestId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HistoryRevision"];
                     };
                 };
             };
@@ -4265,6 +4340,9 @@ export interface components {
             subject: null | string;
             changes: components["schemas"]["HistoryChange"][];
             detail?: null | string;
+            /** Format: uuid */
+            fieldId?: null | string;
+            request?: null | components["schemas"]["HistoryRequest"];
         };
         HistoryEntryItem: {
             /** Format: int64 */
@@ -4310,6 +4388,28 @@ export interface components {
             name: string;
             archived: boolean;
             deleted: boolean;
+        };
+        HistoryRequest: {
+            /** Format: uuid */
+            id: string;
+            section: string;
+            person: string;
+            requester: string;
+            /** Format: int32 */
+            revision: null | number;
+        };
+        HistoryRevision: {
+            /** Format: uuid */
+            itemId: string;
+            /** Format: uuid */
+            sectionId: string;
+            section: string;
+            fields: components["schemas"]["RevisionField"][];
+            revision: components["schemas"]["RevisionItem"];
+            previous: null | components["schemas"]["RevisionItem"];
+            refs: {
+                [key: string]: components["schemas"]["HistoryRef"];
+            };
         };
         HistoryTimelineItem: {
             /** Format: date-time */
@@ -4701,6 +4801,35 @@ export interface components {
             id: string;
             name: string;
         };
+        RequestablePerson: {
+            /** Format: uuid */
+            personId: string;
+            reason: null | string;
+        };
+        RevisionField: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            label: string;
+            type: string;
+            config: null | components["schemas"]["JsonNode"];
+            /** Format: int32 */
+            sortOrder: number;
+            archived: boolean;
+            deleted: boolean;
+        };
+        RevisionItem: {
+            /** Format: uuid */
+            requestId: string;
+            /** Format: int32 */
+            revision: number;
+            /** Format: date-time */
+            submittedAt: string;
+            submittedBy: null | components["schemas"]["HistoryUser"];
+            person: string;
+            requester: string;
+            values: components["schemas"]["JsonObject"];
+        };
         RightsAreaItem: {
             area: components["schemas"]["Area"];
             label: string;
@@ -4721,6 +4850,7 @@ export interface components {
             /** Format: int32 */
             rev: number;
             grants: components["schemas"]["ItemAccess"];
+            receivesRequests: boolean;
         };
         RoleRequest: {
             name?: null | string;
@@ -4728,6 +4858,7 @@ export interface components {
             /** Format: int32 */
             sortOrder?: null | number;
             grants?: null | components["schemas"]["ItemAccess"];
+            receivesRequests?: null | boolean;
         };
         /** @enum {unknown} */
         SectionAccess: "view" | "edit";

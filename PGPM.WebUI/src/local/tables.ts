@@ -33,7 +33,7 @@ export interface TableDef {
 }
 
 /** The Dexie version of the schema; raise it with every change of {@link tables} or the local stores. */
-export const dbVersion = 3
+export const dbVersion = 4
 
 /** Members every synced row has that only the server sets (data model §1.1). */
 export const syncedColumns = [
@@ -214,6 +214,26 @@ export const tables: readonly TableDef[] = [
     since: 2,
     revised: 3,
     before: ['mapId', 'layerId', 'itemId'],
+  },
+  {
+    name: 'form_requests',
+    // doc 17 §3: an item's requests (its sections' state), a person's (*My work*).
+    indexes: ['itemId', 'personId'],
+    parents: [belowItem],
+    writes: 'all',
+    // The client inserts a request open and patches its state; who submitted when, the revision and why it ended the
+    // server sets.
+    serverOwned: ['state', 'submittedAt', 'submittedBy', 'endedWhy', 'revision'],
+    defaults: () => ({
+      message: null,
+      dueOn: null,
+      state: 'open',
+      submittedAt: null,
+      submittedBy: null,
+      endedWhy: null,
+      revision: null,
+    }),
+    since: 4,
   },
 ]
 

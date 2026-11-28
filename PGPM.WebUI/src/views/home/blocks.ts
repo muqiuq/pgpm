@@ -1,5 +1,7 @@
 import type { Component } from 'vue'
 import MyItemsBlock from './MyItemsBlock.vue'
+import RequestsForMeBlock from './RequestsForMeBlock.vue'
+import RequestsISentBlock from './RequestsISentBlock.vue'
 
 /**
  * The blocks of *My work* (doc 15 §2.4), shown in their `order`: P8's *Requests for me* (10), *My items* (20), P7's
@@ -12,7 +14,11 @@ export interface MyWorkBlock {
   component: Component
 }
 
-export const myWorkBlocks: MyWorkBlock[] = [{ key: 'my-items', order: 20, component: MyItemsBlock }]
+export const myWorkBlocks: MyWorkBlock[] = [
+  { key: 'requests-for-me', order: 10, component: RequestsForMeBlock },
+  { key: 'my-items', order: 20, component: MyItemsBlock },
+  { key: 'requests-i-sent', order: 40, component: RequestsISentBlock },
+]
 
 /** The blocks in their order. */
 export function orderedBlocks(blocks: readonly MyWorkBlock[] = myWorkBlocks): MyWorkBlock[] {

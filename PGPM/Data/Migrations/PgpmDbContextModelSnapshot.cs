@@ -413,6 +413,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("name");
 
+                    b.Property<bool>("ReceivesRequests")
+                        .HasColumnType("boolean")
+                        .HasColumnName("receives_requests");
+
                     b.Property<int>("Rev")
                         .HasColumnType("integer")
                         .HasColumnName("rev");
@@ -3297,6 +3301,124 @@ namespace PGPM.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PGPM.Requests.FormRequestEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<DateOnly?>("DueOn")
+                        .HasColumnType("date")
+                        .HasColumnName("due_on");
+
+                    b.Property<string>("EndedWhy")
+                        .HasColumnType("text")
+                        .HasColumnName("ended_why");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("text")
+                        .HasColumnName("message");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<int?>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<Guid>("SectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("section_id");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("state");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid?>("SubmittedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by");
+
+                    b.Property<string>("SubmittedValues")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("submitted_values");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_form_requests");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_form_requests_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_form_requests_person_id");
+
+                    b.HasIndex("SectionId")
+                        .HasDatabaseName("ix_form_requests_section_id");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_form_requests_seq");
+
+                    b.HasIndex("ItemId", "SectionId", "PersonId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_form_requests_open")
+                        .HasFilter("state = 'open' AND NOT deleted");
+
+                    b.ToTable("form_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_form_requests_ended_why", "ended_why IN ('cancelled', 'access_lost', 'section_removed', 'section_hidden')");
+
+                            t.HasCheckConstraint("ck_form_requests_message", "message IS NULL OR char_length(message) BETWEEN 1 AND 1000");
+
+                            t.HasCheckConstraint("ck_form_requests_revision", "revision IS NULL OR revision > 0");
+
+                            t.HasCheckConstraint("ck_form_requests_state", "state IN ('open', 'submitted', 'cancelled')");
+                        });
+                });
+
             modelBuilder.Entity("PGPM.Settings.UserSettingEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4095,6 +4217,30 @@ namespace PGPM.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_person_refs_users_user_id");
+                });
+
+            modelBuilder.Entity("PGPM.Requests.FormRequestEntity", b =>
+                {
+                    b.HasOne("PGPM.Items.ItemEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_form_requests_items_item_id");
+
+                    b.HasOne("PGPM.Persons.PersonEntity", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_form_requests_persons_person_id");
+
+                    b.HasOne("PGPM.Config.SectionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_form_requests_sections_section_id");
                 });
 
             modelBuilder.Entity("PGPM.Settings.UserSettingEntity", b =>

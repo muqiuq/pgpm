@@ -44,7 +44,7 @@ public sealed class SyncSecurityTests
     }
 
     /// <summary>
-    /// An owner's idea, project (milestone, DoD criterion, assignment, link, section, value, file), canvas map (share, layer,
+    /// An owner's idea, project (milestone, DoD criterion, assignment, link, section, value, file, form request), canvas map (share, layer,
     /// element, map image), saved view and setting; then a stranger – every create right, no share, no Persons: Edit – pushes
     /// an insert, a patch and a delete to every table of <see cref="SyncTables.All"/>. Each is refused with the expected code,
     /// nothing of the owner's changes, and the stranger's pull holds none of it.
@@ -65,6 +65,7 @@ public sealed class SyncSecurityTests
             (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
         var (file, map, mapShare, layer, element, mapImage, view, setting, itemShare) =
             (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        var (projectSection, request) = (Ids.New(), Ids.New());
         var batch = Ids.New();
         var mapBatch = Ids.New();
         var created = await ownerClient.SyncAllAsync(
@@ -78,6 +79,10 @@ public sealed class SyncSecurityTests
             Insert("milestones", milestone, Row(("itemId", project.ToString()), ("kind", "gate"), ("title", "G1"), ("sortOrder", "a0"))),
             Insert("dod_items", dod, Row(("milestoneId", milestone.ToString()), ("text", "Proof"), ("sortOrder", "a0"))),
             Insert("assignments", assignment, Row(("itemId", project.ToString()), ("personId", person.ToString()), ("sortOrder", "a0"))),
+            // doc 17: the owner asks themself to fill out the project's section.
+            Insert("item_sections", projectSection, Row(("itemId", project.ToString()), ("sectionId", section.ToString()), ("sortOrder", 10))),
+            Insert("form_requests", request, Row(("itemId", project.ToString()), ("sectionId", section.ToString()), ("personId", person.ToString()),
+                ("message", "Mine to fill out"))),
             Insert("item_links", link, Row(("fromItemId", project.ToString()), ("toItemId", idea.ToString()), ("relation", "related"))),
             Insert("files", file, Row(("itemId", idea.ToString()), ("purpose", "attachment"), ("fileName", "plan.txt"), ("contentType", "text/plain"),
                 ("sizeBytes", 3), ("sha256", new string('c', 64)))),
@@ -98,7 +103,7 @@ public sealed class SyncSecurityTests
             ("items", idea), ("item_shares", itemShare), ("items", project), ("item_sections", itemSection), ("field_values", value),
             ("milestones", milestone), ("dod_items", dod), ("assignments", assignment), ("item_links", link), ("files", file), ("maps", map),
             ("map_shares", mapShare), ("map_layers", layer), ("map_elements", element), ("files", mapImage), ("saved_views", view),
-            ("user_settings", setting), ("persons", person),
+            ("user_settings", setting), ("persons", person), ("item_sections", projectSection), ("form_requests", request),
         };
         var before = await StateAsync(owned);
 
@@ -183,6 +188,11 @@ public sealed class SyncSecurityTests
             (Insert("assignments", Ids.New(), Row(("milestoneId", milestone.ToString()), ("personId", person.ToString()), ("sortOrder", "a1"))), "parent_missing"),
             (PatchOf("assignments", assignment, "role", null, "Sponsor"), "missing_access"),
             (DeleteOf("assignments", assignment), "missing_access"),
+            (Insert("form_requests", Ids.New(), Row(("itemId", project.ToString()), ("sectionId", section.ToString()), ("personId", person.ToString()))),
+                "parent_missing"),
+            (PatchOf("form_requests", request, "state", "open", "submitted"), "missing_access"),
+            (PatchOf("form_requests", request, "message", "Mine to fill out", "Mine"), "missing_access"),
+            (DeleteOf("form_requests", request), "missing_access"),
             // A link from one's own note to the owner's idea: the target must be readable.
             (Insert("item_links", Ids.New(), Row(("fromItemId", myNote.ToString()), ("toItemId", idea.ToString()), ("relation", "related"))), "parent_missing"),
             (Insert("item_links", Ids.New(), Row(("fromItemId", project.ToString()), ("toItemId", myNote.ToString()), ("relation", "related"))), "parent_missing"),

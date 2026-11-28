@@ -34,6 +34,11 @@ public static class HistoryText
         var lines = new List<string>();
         foreach (var entry in entries)
         {
+            if (entry.Entity == "form_requests" && entry.Action is not (ChangeActions.Conflict or ChangeActions.ConflictResolved))
+            {
+                lines.AddRange(RequestLines(entry, refs));
+                continue;
+            }
             if (entry.Action == ChangeActions.Create && entry.Entity != "items" || entry.Changes.Count == 0)
             {
                 lines.Add(EntryLine(entry, refs));
@@ -44,6 +49,47 @@ public static class HistoryText
         return lines;
     }
 
+    /// <summary>
+    /// A form request's entry (doc 17 §2.4): <i>Requested Value from Clara Roth (due 2026-12-05)</i>, <i>Submitted Value · revision
+    /// 2 for Anna Muster's request</i>, <i>Cancelled the request for …</i> or why the system ended it, else one line per change.
+    /// </summary>
+    public static List<string> RequestLines(HistoryEntry e, IReadOnlyDictionary<string, HistoryRef> refs)
+    {
+        var section = e.Request?.Section ?? "A section";
+        var person = e.Request?.Person ?? "a person";
+        var state = Text(e.Changes.FirstOrDefault(c => c.Field == "state")?.New);
+        switch (e.Action)
+        {
+            case ChangeActions.Create:
+                return [$"Requested {section} from {person}"
+                    + (e.Changes.FirstOrDefault(c => c.Field == "dueOn") is { New: { } due } d ? $" (due {Value(d, due, refs)})" : "")];
+            case ChangeActions.Delete:
+                return [$"Request for {section} from {person} removed"];
+            case ChangeActions.Restore:
+                return [$"Request for {section} from {person} restored"];
+        }
+        if (state == "submitted")
+        {
+            return [$"Submitted {section}" + (e.Request?.Revision is { } n ? $" · revision {n}" : "") + $" for {e.Request?.Requester ?? "a"}'s request"];
+        }
+        if (state == "cancelled")
+        {
+            return [Text(e.Changes.FirstOrDefault(c => c.Field == "endedWhy")?.New) switch
+            {
+                "access_lost" => $"Request for {section} from {person} ended: {person} lost access to the item",
+                "section_removed" => $"Request for {section} from {person} ended: the section was removed",
+                "section_hidden" => $"Request for {section} from {person} ended: {person} can no longer see the section",
+                _ => $"Cancelled the request for {section} from {person}",
+            }];
+        }
+        return [.. e.Changes.Where(c => c.Field is "message" or "dueOn").Select(c => c.Field == "message"
+            ? $"Request for {section} from {person}: message {(c.Old is null ? "added" : c.New is null ? "removed" : "changed")}"
+            : $"Request for {section} from {person}: due {Value(c, c.Old, refs)} → {Value(c, c.New, refs)}")];
+    }
+
+    /// <summary><i> for Anna Muster's request</i>: a value entered for a form request (doc 17 §2.4).</summary>
+    private static string ForRequest(HistoryEntry e) => e.Entity == "field_values" && e.Request is { } r ? $" for {r.Requester}'s request" : "";
+
     /// <summary>An entry as one line: what was added, removed, restored.</summary>
     public static string EntryLine(HistoryEntry e, IReadOnlyDictionary<string, HistoryRef> refs)
     {
@@ -52,7 +98,7 @@ public static class HistoryText
         return (e.Action, e.Entity) switch
         {
             (ChangeActions.Create, "item_sections") => $"Section {s} added",
-            (ChangeActions.Create, "field_values") => change is null ? $"{s} set" : $"{s}: {Value(change, change.New, refs)}",
+            (ChangeActions.Create, "field_values") => (change is null ? $"{s} set" : $"{s}: {Value(change, change.New, refs)}") + ForRequest(e),
             (ChangeActions.Create, "assignments") => (e.Changes.FirstOrDefault(c => c.Field == "role") is { } role
                 ? $"{s} assigned as {Value(role, role.New, refs)}" : $"{s} assigned")
                 + (e.Changes.FirstOrDefault(c => c.Field == "roleId") is { New: { } level } ? $" → {Text(level)} access" : ""),
@@ -69,7 +115,7 @@ public static class HistoryText
             (ChangeActions.Create, _) => $"{s} added",
             (ChangeActions.Delete, "items") => "Deleted",
             (ChangeActions.Delete, "item_sections") => $"Section {s} removed",
-            (ChangeActions.Delete, "field_values") => $"{s} cleared",
+            (ChangeActions.Delete, "field_values") => $"{s} cleared{ForRequest(e)}",
             (ChangeActions.Delete, "assignments") => $"{s} removed",
             (ChangeActions.Delete, "milestones") => $"{Kind(e)} {s} removed",
             (ChangeActions.Delete, "dod_items") => $"Criterion {s} removed",
@@ -129,7 +175,7 @@ public static class HistoryText
         {
             text += $" ({late} day{(late == 1 ? "" : "s")} late)";
         }
-        return text;
+        return text + ForRequest(e);
     }
 
     private static string Kind(HistoryEntry e) => e.Detail == "gate" ? "Gate" : "Milestone";
@@ -163,7 +209,7 @@ public static class HistoryText
                 return $"{Text(value)} %";
             case HistoryTypes.Access:
                 return Text(value) ?? "no access";
-            case HistoryTypes.MilestoneStatus or HistoryTypes.GateDecision or HistoryTypes.DodState:
+            case HistoryTypes.MilestoneStatus or HistoryTypes.GateDecision or HistoryTypes.DodState or HistoryTypes.RequestState or HistoryTypes.RequestEnding:
                 return Choice(c.Type, Text(value) ?? "");
             case "select":
                 return Option(c.Config, Text(value));
@@ -209,6 +255,13 @@ public static class HistoryText
         (HistoryTypes.DodState, "open") => "Open",
         (HistoryTypes.DodState, "done") => "Done",
         (HistoryTypes.DodState, "na") => "n/a",
+        (HistoryTypes.RequestState, "open") => "Open",
+        (HistoryTypes.RequestState, "submitted") => "Submitted",
+        (HistoryTypes.RequestState, "cancelled") => "Cancelled",
+        (HistoryTypes.RequestEnding, "cancelled") => "Cancelled",
+        (HistoryTypes.RequestEnding, "access_lost") => "Access lost",
+        (HistoryTypes.RequestEnding, "section_removed") => "Section removed",
+        (HistoryTypes.RequestEnding, "section_hidden") => "Section hidden",
         _ => value,
     };
 

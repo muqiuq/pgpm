@@ -123,6 +123,8 @@ public sealed class PackageCheckTests
             ("role granting an unknown level", p => Core(p)["roles"]!["role:project_owner"]!["grants"] = "admin", "is not one of"),
             ("template sharing a grants level", p => Ai(p)["templates"]!["template:ai_use_case"]!["defaultShares"] =
                 new JsonArray(new JsonObject { ["group"] = "group:innovation_team", ["access"] = "none" }), "is not one of"),
+            ("role receiving requests not a boolean", p => Core(p)["roles"]!["role:project_owner"]!["receivesRequests"] = "yes", "boolean"),
+            ("read role receiving requests", p => Core(p)["roles"]!["role:project_owner"]!["grants"] = "read", "a role granting read receives no requests"),
         };
         var failures = new List<string>();
         foreach (var (name, mutate, expected) in cases)

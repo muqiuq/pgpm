@@ -158,12 +158,14 @@ public sealed class ProjectOwnerTests
     /// project owner (a role granting report) and a group with a report share push an insert, a patch and a delete to every
     /// table below an item; each is refused, nothing of the owner's changes. Every table of <see cref="SyncTables.All"/> is
     /// either covered here, or not below an item (its rules don't ask for an item's access: <see cref="SyncSecurityTests"/>), or
-    /// one <i>report</i> writes – none yet: P7 adds <c>status_reports</c>, P8 the requested sections' values.
+    /// one <i>report</i> writes – P7 adds <c>status_reports</c>; P8 <c>form_requests</c> (the requested person submits, doc 17)
+    /// and the requested section's values: <c>field_values</c> stay refused without a request, and are written with one (the
+    /// rest of the rule is <see cref="FormRequestTests"/>').
     /// </summary>
     [TestMethod]
     public async Task ReportWritesNothingBelowAnItemYet()
     {
-        string[] reportWritable = [];
+        string[] reportWritable = ["form_requests"];
         string[] notBelowAnItem =
         [
             "groups", "persons", "statuses", "sections", "field_definitions", "project_templates", "template_statuses", "template_sections",
@@ -263,6 +265,14 @@ public sealed class ProjectOwnerTests
         CollectionAssert.AreEquivalent(SyncTables.All.Select(t => t.Name).ToList(), covered.Concat(notBelowAnItem).Concat(reportWritable).ToList(),
             "every table is refused to report here, not below an item, or one report writes (P7, P8)");
         CollectionAssert.AreEqual(before, await StateAsync(project, idea), "nothing of the owner's changed");
+
+        // doc 17: with an open request for the project owner, the section's values are theirs to write – and only those.
+        var request = Ids.New();
+        var asked = await ownerClient.SyncAllAsync([Insert("form_requests", request, Row(("itemId", project.ToString()), ("sectionId", section.ToString()),
+            ("personId", reporterPerson.ToString())))]);
+        Assert.AreEqual("accepted", asked.Arr("results")[0].Str("status"), asked["results"]!.ToJsonString());
+        var requested = await reporterClient.SyncAllAsync([PatchOf("field_values", value, "value", "owner's", "mine"), PatchOf("items", project, "statusLine", null, "All fine")]);
+        Assert.AreEqual(("accepted", "missing_access"), (Result(requested), Result(requested, 1)));
     }
 
     /// <summary>The rows below two items, as stored: (table, id, rev, deleted).</summary>

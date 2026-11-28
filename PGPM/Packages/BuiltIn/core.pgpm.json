@@ -5,7 +5,7 @@
   "name": "core",
   "title": "Core",
   "description": "Base configuration of every PGPM installation: the status lists of ideas, leads and general projects, the groups Members and Viewers, the template General project, the base assignment roles and the shared view Learnings (docs/01 §4.7, §5, §10.2; docs/03 §6.2).",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "requires": [],
   "groups": {
     "group:members": {
@@ -165,7 +165,8 @@
       "name": "Project owner",
       "description": "Owns the project for the business: reads it and reports on it (status reports, requested sections).",
       "sortOrder": 40,
-      "grants": "report"
+      "grants": "report",
+      "receivesRequests": true
     }
   },
   "savedViews": {

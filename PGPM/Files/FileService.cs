@@ -24,12 +24,15 @@ public sealed partial class FileService(PgpmDbContext db, FileStore store, SyncW
     private async Task<FileEntity> FileAsync(Viewer viewer, Guid id, ItemAccess needed, CancellationToken ct)
     {
         var file = await db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id && !f.Deleted, ct) ?? throw ApiException.NotFound("File");
-        var access = await FilesTable.OwnerAccessAsync(new AccessService(db), viewer, file, ct);
+        var service = new AccessService(db);
+        var access = await FilesTable.OwnerAccessAsync(service, viewer, file, ct);
         if (access == ItemAccess.None)
         {
             throw ApiException.NotFound("File");
         }
-        if (access < needed)
+        // A section's image is uploaded by whoever may change the section's values: with a form request, report (doc 17).
+        if (access < needed && !(needed == ItemAccess.Edit && file is { ItemId: { } item, SectionId: { } section }
+            && (await service.EditableSectionsAsync(viewer, item, [section], ct)).Contains(section)))
         {
             throw AccessService.MissingAccess(needed);
         }

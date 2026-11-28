@@ -128,6 +128,12 @@ export type HistoryChange = Schemas['HistoryChange']
 export type HistoryRef = Schemas['HistoryRef']
 export type HistoryOverview = Schemas['HistoryOverview']
 export type HistoryTimelineItem = Schemas['HistoryTimelineItem']
+/** A form request an entry is, or a value was entered for (doc 17 §2.4): the requester's name and the revision. */
+export type HistoryRequest = Schemas['HistoryRequest']
+/** A submitted revision of a section and the one before it (doc 17 §2.4: *Show revision*, *Compare with …*). */
+export type HistoryRevision = Schemas['HistoryRevision']
+export type RevisionItem = Schemas['RevisionItem']
+export type RevisionField = Schemas['RevisionField']
 
 /** The filters of docs/11 §2.4: what (a category), who (a user), when (`from` inclusive, `to` exclusive, instants). */
 export interface HistoryFilters {
@@ -142,6 +148,24 @@ export const historyApi = {
     call(client.GET('/api/v1/history', { params: { query } })),
   /** Since when the item exists, who changed it, and the timeline strip's points. */
   overview: (itemId: string) => call(client.GET('/api/v1/history/overview', { params: { query: { itemId } } })),
+  /** A submitted revision of a form request's section and the one before it (doc 17 §2.4). */
+  revision: (requestId: string) =>
+    call(client.GET('/api/v1/history/revisions/{requestId}', { params: { path: { requestId } } })),
+}
+
+// --- form requests (doc 17) ----------------------------------------------------------------------------------------
+
+/** A person on the item and why they can't be asked to fill out a section (`no_account`, `no_access`, `hidden`), or null. */
+export type RequestablePerson = Schemas['RequestablePerson']
+
+export const requestsApi = {
+  /** The persons on the item and who may be asked to fill out the section (the dialog's online check, doc 17 §2.1). */
+  requestable: (itemId: string, sectionId: string) =>
+    call(
+      client.GET('/api/v1/items/{id}/sections/{sectionId}/requestable', {
+        params: { path: { id: itemId, sectionId } },
+      }),
+    ),
 }
 
 // --- who else is editing (docs/03 §18.6) ---------------------------------------------------------------------------

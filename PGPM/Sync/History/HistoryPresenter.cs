@@ -7,6 +7,7 @@ using PGPM.Config;
 using PGPM.Data;
 using PGPM.Items;
 using PGPM.Lib.Helper;
+using PGPM.Requests;
 using PGPM.Sharing;
 
 namespace PGPM.Sync.History;
@@ -27,9 +28,10 @@ internal sealed class OperationKey
 /// batch (<c>batch_id</c>), else of one request (<c>correlation_id</c>) –, paged over operations, newest first, with the
 /// filters run by the database. Each row becomes an entry with its subject in words and its changes with labels; ids in
 /// values are named by the operation's <c>refs</c>. Names are read now (renames show the current name, decision #4),
-/// deleted and archived ones marked, and only what the viewer may see: the rows of field values, item sections and a
-/// section's embedded files whose section they can't view – by its groups or its confidentiality level (docs/14) – are left
-/// out (docs/06 S-01), a link's target they can't read stays <i>a restricted item</i>.
+/// deleted and archived ones marked, and only what the viewer may see: the rows of field values, item sections, form requests
+/// (doc 17) and a section's embedded files whose section they can't view – by its groups or its confidentiality level
+/// (docs/14) – are left out (docs/06 S-01), a link's target they can't read stays <i>a restricted item</i>. A value entered for
+/// a form request is marked with it, and a submission carries its revision (doc 17 §2.4, <see cref="RevisionAsync"/>).
 /// The visibility rules of the History live here, for the tab and MCP alike; a new table's rows are filtered here too.
 /// </summary>
 public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
@@ -51,10 +53,12 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             .Where(c => c.Entity != "item_sections" || db.ItemSections.Any(s => s.Id == c.EntityId && sections.Any(x => x.Id == s.SectionId)))
             // A section's embedded images (docs/14 §2.6, gap 2) with the section.
             .Where(c => c.Entity != "files" || db.Files.Any(f => f.Id == c.EntityId && (f.SectionId == null || sections.Any(x => x.Id == f.SectionId))))
+            // Form requests (doc 17) with their section, as its values.
+            .Where(c => c.Entity != "form_requests" || db.FormRequests.Any(r => r.Id == c.EntityId && sections.Any(x => x.Id == r.SectionId)))
             .Where(HistoryCatalog.Shown(db));
         if (filter?.What is { } what)
         {
-            rows = rows.Where(HistoryCatalog.Filter(what));
+            rows = what == HistoryWhat.Requests ? RequestRows(rows, itemId) : rows.Where(HistoryCatalog.Filter(what));
         }
         if (filter?.UserId is { } user)
         {
@@ -71,6 +75,20 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             rows = rows.Where(c => c.At < end);
         }
         return rows;
+    }
+
+    /// <summary>
+    /// The filter <i>Requests</i> (doc 17 §2.4): the requests' own rows, and the values entered for one – a value of the request's
+    /// section changed by its person's user while it was open (from its creation to its submission or end).
+    /// </summary>
+    private IQueryable<ChangeLogEntity> RequestRows(IQueryable<ChangeLogEntity> rows, Guid itemId)
+    {
+        var requests = db.FormRequests.Where(r => r.ItemId == itemId);
+        return rows.Where(c => c.Action != ChangeActions.Conflict && c.Action != ChangeActions.ConflictResolved
+            && (c.Entity == "form_requests" || (c.Entity == "field_values" && requests.Any(r => c.At >= r.CreatedAt
+                && (r.State == FormRequestState.Open || c.At <= (r.SubmittedAt ?? r.UpdatedAt))
+                && db.Persons.Any(p => p.Id == r.PersonId && p.UserId == c.UserId)
+                && db.FieldValues.Any(v => v.Id == c.EntityId && db.FieldDefinitions.Any(f => f.Id == v.FieldId && f.SectionId == r.SectionId))))));
     }
 
     /// <summary>The operations of the rows: one per batch, else per request, else per row (the system's).</summary>
@@ -155,6 +173,48 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         return new HistoryOverview(item.CreatedAt, users, timeline);
     }
 
+    // --- revisions (doc 17 §2.4) --------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A submitted revision of a section and the one before it, of any request of the item and section (doc 17 §2.4, decision
+    /// #11), with the section's fields to show the values; null when the viewer may not see it – an item they can't read, a
+    /// section they can't see – or the request isn't submitted.
+    /// </summary>
+    public async Task<HistoryRevision?> RevisionAsync(Guid requestId, CancellationToken ct)
+    {
+        var request = await db.FormRequests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == requestId && r.Revision != null && r.SubmittedAt != null, ct);
+        if (request is null || await access.ItemAccessAsync(viewer, request.ItemId, ct) < ItemAccess.Read)
+        {
+            return null;
+        }
+        var section = await access.VisibleSections(db.Sections.AsNoTracking(), viewer).FirstOrDefaultAsync(s => s.Id == request.SectionId, ct);
+        if (section is null)
+        {
+            return null;
+        }
+        var previous = await db.FormRequests.AsNoTracking()
+            .Where(r => r.ItemId == request.ItemId && r.SectionId == request.SectionId && r.Revision < request.Revision && r.SubmittedAt != null)
+            .OrderByDescending(r => r.Revision).FirstOrDefaultAsync(ct);
+        FormRequestEntity[] both = previous is null ? [request] : [request, previous];
+        var values = both.ToDictionary(r => r.Id, r => JsonNode.Parse(r.SubmittedValues ?? "{}") as JsonObject ?? []);
+        var used = values.Values.SelectMany(v => v.Select(m => m.Key)).ToHashSet(StringComparer.Ordinal);
+        var fields = (await db.FieldDefinitions.AsNoTracking().Where(f => f.SectionId == section.Id && f.Type != FieldType.Score).ToListAsync(ct))
+            .Where(f => !f.Deleted || used.Contains(f.Id.ToString())).OrderBy(f => f.SortOrder).ToList();
+        var personFields = fields.Where(f => f.Type == FieldType.Person).Select(f => f.Id.ToString()).ToHashSet(StringComparer.Ordinal);
+        var personIds = values.Values.SelectMany(v => v.Where(m => personFields.Contains(m.Key)).SelectMany(m => IdsIn(m.Value))).Distinct().ToList();
+        personIds.AddRange(both.Select(r => r.PersonId));
+        var persons = await db.Persons.AsNoTracking().Where(p => personIds.Contains(p.Id)).Select(p => new { p.Id, p.DisplayName, p.Deleted }).ToListAsync(ct);
+        var users = await UserNamesAsync(both.SelectMany(r => new[] { r.CreatedBy, r.SubmittedBy }).OfType<Guid>(), ct);
+        string Person(Guid id) => persons.FirstOrDefault(p => p.Id == id) is { } p ? Mark(p.DisplayName, false, p.Deleted) : "A person";
+        RevisionItem Item(FormRequestEntity r) => new(r.Id, r.Revision!.Value, r.SubmittedAt!.Value,
+            r.SubmittedBy is { } by ? new HistoryUser(by, users.GetValueOrDefault(by, FormerUser)) : null, Person(r.PersonId),
+            r.CreatedBy is { } requester ? users.GetValueOrDefault(requester, FormerUser) : FormerUser, values[r.Id]);
+        return new HistoryRevision(request.ItemId, section.Id, section.Name,
+            [.. fields.Select(f => new RevisionField(f.Id, f.Key, f.Label, EnumText.Of(f.Type), JsonNode.Parse(f.Config), f.SortOrder, f.IsArchived, f.Deleted))],
+            Item(request), previous is null ? null : Item(previous),
+            persons.ToDictionary(p => p.Id.ToString(), p => new HistoryRef(HistoryRefKinds.Person, p.DisplayName, false, p.Deleted), StringComparer.Ordinal));
+    }
+
     private static Guid? NewOf(ChangeLogEntity row, string field) =>
         (JsonNode.Parse(row.Changes) as JsonArray)?.OfType<JsonObject>().FirstOrDefault(c => Field(c) == field)?["new"] is { } value
         && IdsIn(value).Select(id => (Guid?)id).FirstOrDefault() is { } id ? id : null;
@@ -196,6 +256,9 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
 
         public Dictionary<Guid, (Guid To, LinkRelation Relation)> Links { get; init; } = [];
 
+        /// <summary>The item's form requests (doc 17), each with its person's user and the requester's name.</summary>
+        public List<RequestInfo> Requests { get; init; } = [];
+
         public Dictionary<Guid, (string Name, bool Deleted)> Groups { get; set; } = [];
 
         public Dictionary<Guid, (string Name, bool Deleted)> Persons { get; set; } = [];
@@ -206,6 +269,13 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         public Dictionary<string, HistoryRef> Refs { get; } = new(StringComparer.Ordinal);
     }
 
+    /// <summary>A form request as the History marks entries with it: whose, for which section, while when it was open.</summary>
+    private sealed record RequestInfo(Guid Id, Guid SectionId, Guid PersonId, Guid? PersonUser, Guid? CreatedBy, DateTime From, DateTime? Until,
+        int? Revision)
+    {
+        public string Requester { get; set; } = FormerUser;
+    }
+
     private async Task<List<HistoryOperation>> PresentAsync(Guid itemId, List<ChangeLogEntity> rows, List<string> order, string? what, CancellationToken ct)
     {
         var item = await db.Items.AsNoTracking().Where(i => i.Id == itemId).Select(i => new { i.Type, i.Number, i.ProjectTemplateId, i.OriginItemId })
@@ -214,7 +284,7 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         var completed = item.ProjectTemplateId is not null ? "Added by the template" : item.OriginItemId is not null ? "Carried over by the conversion"
             : "Added by default";
         var parsed = rows.Select(r => new Parsed(r, JsonNode.Parse(r.Changes))).ToList();
-        var lookups = await LookupsAsync(parsed, ct);
+        var lookups = await LookupsAsync(itemId, parsed, ct);
         var durations = await StatusDurationsAsync(itemId, parsed, ct);
         var users = await UserNamesAsync(rows.Select(r => r.UserId).OfType<Guid>(), ct);
         var byKey = parsed.GroupBy(p => KeyOf(p.Row)).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -239,7 +309,7 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
     }
 
     /// <summary>Reads everything the page's subjects and values name, then the names of their references.</summary>
-    private async Task<Lookups> LookupsAsync(List<Parsed> parsed, CancellationToken ct)
+    private async Task<Lookups> LookupsAsync(Guid itemId, List<Parsed> parsed, CancellationToken ct)
     {
         List<Guid> Of(string table) => parsed.Where(p => p.Row.Entity == table).Select(p => p.Row.EntityId).Distinct().ToList();
         var valueIds = Of("field_values");
@@ -263,13 +333,28 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
                 .ToListAsync(ct)).ToDictionary(d => d.Id, d => (d.Text, d.MilestoneId, d.Deleted)),
             Links = (await db.ItemLinks.AsNoTracking().Where(l => linkIds.Contains(l.Id)).Select(l => new { l.Id, l.ToItemId, l.Relation })
                 .ToListAsync(ct)).ToDictionary(l => l.Id, l => (l.ToItemId, l.Relation)),
+            // Only when the page has requests or values (doc 17): a request's rows and the values entered for it.
+            Requests = !parsed.Any(p => p.Row.Entity is "form_requests" or "field_values") ? []
+                : (await db.FormRequests.AsNoTracking().Where(r => r.ItemId == itemId)
+                    .Select(r => new
+                    {
+                        r.Id, r.SectionId, r.PersonId, r.CreatedBy, r.CreatedAt, r.State, r.SubmittedAt, r.UpdatedAt, r.Revision,
+                        User = db.Persons.Where(p => p.Id == r.PersonId).Select(p => p.UserId).FirstOrDefault(),
+                    }).ToListAsync(ct))
+                .Select(r => new RequestInfo(r.Id, r.SectionId, r.PersonId, r.User, r.CreatedBy, r.CreatedAt,
+                    r.State == FormRequestState.Open ? null : r.SubmittedAt ?? r.UpdatedAt, r.Revision)).ToList(),
         };
+        foreach (var (id, name) in await UserNamesAsync(lookups.Requests.Select(r => r.CreatedBy).OfType<Guid>(), ct))
+        {
+            lookups.Requests.Where(r => r.CreatedBy == id).ToList().ForEach(r => r.Requester = name);
+        }
         var fieldIds = lookups.ValueFields.Values.Distinct().ToList();
         foreach (var field in await db.FieldDefinitions.AsNoTracking().Where(f => fieldIds.Contains(f.Id)).ToListAsync(ct))
         {
             lookups.Fields[field.Id] = field;
         }
-        var sectionIds = lookups.Fields.Values.Select(f => f.SectionId).Concat(lookups.ItemSections.Values).Distinct().ToList();
+        var sectionIds = lookups.Fields.Values.Select(f => f.SectionId).Concat(lookups.ItemSections.Values).Concat(lookups.Requests.Select(r => r.SectionId))
+            .Distinct().ToList();
         foreach (var s in await db.Sections.AsNoTracking().Where(s => sectionIds.Contains(s.Id)).Select(s => new { s.Id, s.Name, s.IsArchived, s.Deleted })
                      .ToListAsync(ct))
         {
@@ -331,6 +416,10 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         foreach (var a in lookups.Assignments.Values)
         {
             Add(HistoryRefKinds.Person, a.PersonId.ToString());
+        }
+        foreach (var r in lookups.Requests)
+        {
+            Add(HistoryRefKinds.Person, r.PersonId.ToString());
         }
         foreach (var l in lookups.Links.Values)
         {
@@ -498,8 +587,10 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             case ChangeActions.Update:
                 foreach (var c in p.List)
                 {
+                    // The filter Requests selects whole rows (the values entered for a request): their keys stay.
                     if (Field(c) is not { } field || hidden.Contains(field)
-                        || (what is not null && row.Action == ChangeActions.Update && HistoryCatalog.WhatOf(row.Entity, field) != what))
+                        || (what is not null && what != HistoryWhat.Requests && row.Action == ChangeActions.Update
+                            && HistoryCatalog.WhatOf(row.Entity, field) != what))
                     {
                         continue;
                     }
@@ -521,7 +612,38 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
                 }
                 break;
         }
-        return new HistoryEntry(row.Entity, row.EntityId, row.Action, Subject(row, lookups), changes) { Detail = Detail(row, lookups) };
+        return new HistoryEntry(row.Entity, row.EntityId, row.Action, Subject(row, lookups), changes)
+        {
+            Detail = Detail(row, lookups),
+            FieldId = row.Entity == "field_values" && lookups.ValueFields.TryGetValue(row.EntityId, out var fieldId) ? fieldId : null,
+            Request = RequestOf(row, lookups),
+        };
+    }
+
+    /// <summary>
+    /// The form request an entry is (doc 17 §2.4), or a value's was entered for: of the value's section, by the request's person's
+    /// user, while it was open – the newest such request.
+    /// </summary>
+    private static HistoryRequest? RequestOf(ChangeLogEntity row, Lookups lookups)
+    {
+        RequestInfo? request = null;
+        if (row.Entity == "form_requests")
+        {
+            request = lookups.Requests.FirstOrDefault(r => r.Id == row.EntityId);
+        }
+        else if (row.Entity == "field_values" && row.Action is not (ChangeActions.Conflict or ChangeActions.ConflictResolved) && row.UserId is { } user
+            && lookups.ValueFields.TryGetValue(row.EntityId, out var fieldId) && lookups.Fields.TryGetValue(fieldId, out var field))
+        {
+            request = lookups.Requests.Where(r => r.SectionId == field.SectionId && r.PersonUser == user && row.At >= r.From && (r.Until is null || row.At <= r.Until))
+                .MaxBy(r => r.From);
+        }
+        if (request is null)
+        {
+            return null;
+        }
+        var section = lookups.Sections.TryGetValue(request.SectionId, out var s) ? Mark(s.Name, s.Archived, false) : "A section";
+        var person = lookups.Persons.TryGetValue(request.PersonId, out var p) ? Mark(p.Name, false, p.Deleted) : "a person";
+        return new HistoryRequest(request.Id, section, person, request.Requester, request.Revision);
     }
 
     /// <summary>One key's change: label and type, a field value's configuration, an unknown key's id never shown.</summary>
@@ -581,6 +703,8 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             "files" => lookups.Files.TryGetValue(row.EntityId, out var file) ? Mark(file.Name, false, file.Deleted && !deleting) : "A file",
             "item_links" => lookups.Links.TryGetValue(row.EntityId, out var l)
                 ? $"{HistoryText.Relation(l.Relation)} {lookups.Refs.GetValueOrDefault(l.To.ToString())?.Name ?? RestrictedItem}" : "A link",
+            "form_requests" => lookups.Requests.FirstOrDefault(r => r.Id == row.EntityId) is { } r
+                ? $"{Section(r.SectionId)} from {Person(r.PersonId)}" : "A request",
             _ => HistoryCatalog.Humanize(row.Entity),
         };
     }

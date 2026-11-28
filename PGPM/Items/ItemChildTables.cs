@@ -175,11 +175,17 @@ public sealed class AssignmentsTable() : SyncTable<AssignmentEntity>("assignment
         return await WithAccessChangeAsync(w, stored?.ItemId, stored?.RoleId, role, () => base.PatchAsync(w, m, ct), ct);
     }
 
+    /// <summary>A person removed from the item ends the open form requests for them (doc 17 §2.5), whatever the role.</summary>
     public override async Task<SyncMutationResult> DeleteAsync(SyncWrite w, SyncMutationIn m, CancellationToken ct)
     {
         var stored = await w.Db.Assignments.AsNoTracking().Where(a => a.Id == m.Id && !a.Deleted).Select(a => new { a.ItemId, a.RoleId })
             .FirstOrDefaultAsync(ct);
-        return await WithAccessChangeAsync(w, stored?.ItemId, stored?.RoleId, null, () => base.DeleteAsync(w, m, ct), ct);
+        var result = await WithAccessChangeAsync(w, stored?.ItemId, stored?.RoleId, null, () => base.DeleteAsync(w, m, ct), ct);
+        if (stored?.ItemId is { } item && result.Status == SyncStatus.Accepted)
+        {
+            await Requests.FormRequestEndings.CheckItemAsync(w.Db, item, ct);
+        }
+        return result;
     }
 
     /// <summary>
@@ -202,6 +208,8 @@ public sealed class AssignmentsTable() : SyncTable<AssignmentEntity>("assignment
         var after = await w.Access.UsersWithItemAccessAsync(itemId.Value, ct);
         await w.Access.EvictAsync([.. before.Except(after)], DeleteRootKind.Item, itemId.Value, ct);
         await w.Db.SaveChangesAsync(ct);
+        // A role's access gone or lowered ends the requests its person can't answer any more (doc 17 §2.5).
+        await Requests.FormRequestEndings.CheckItemAsync(w.Db, itemId.Value, ct);
         return result;
     }
 
@@ -294,6 +302,18 @@ public sealed class ItemSectionsTable() : SyncTable<ItemSectionEntity>("item_sec
     protected override Task AuthorizeDeleteAsync(SyncWrite w, ItemSectionEntity row, CancellationToken ct) =>
         RequireItemAccessAsync(w, row, row.ItemId, ItemAccess.Edit, ct);
 
+    /// <summary>A removed section ends the open form requests for it (doc 17 §2.5, <c>section_removed</c>).</summary>
+    public override async Task<SyncMutationResult> DeleteAsync(SyncWrite w, SyncMutationIn m, CancellationToken ct)
+    {
+        var result = await base.DeleteAsync(w, m, ct);
+        if (result.Status == SyncStatus.Accepted
+            && await w.Db.ItemSections.AsNoTracking().Where(s => s.Id == m.Id && s.Deleted).Select(s => (Guid?)s.ItemId).FirstOrDefaultAsync(ct) is { } item)
+        {
+            await Requests.FormRequestEndings.CheckItemAsync(w.Db, item, ct);
+        }
+        return result;
+    }
+
     protected override Expression<Func<ItemSectionEntity, bool>> SamePair(ItemSectionEntity row) =>
         s => s.ItemId == row.ItemId && s.SectionId == row.SectionId;
 }
@@ -302,7 +322,9 @@ public sealed class ItemSectionsTable() : SyncTable<ItemSectionEntity>("item_sec
 /// <c>field_values</c> (docs/02 §7.5): a value of a field of an idea or project, in the shape of the field's type, and a
 /// one-line comment where the field allows one (docs/08) – two keys, so that a change of each is checked on its own; the
 /// field's section must be visible (to see it) and editable (to change it), as well as the item. A second insert of the
-/// same pair becomes a patch of the existing row's <c>value</c> and <c>comment</c> (old = null: may conflict).
+/// same pair becomes a patch of the existing row's <c>value</c> and <c>comment</c> (old = null: may conflict). Editable means
+/// the item's question (<see cref="AccessService.EditableSectionsAsync(Viewer, Guid, IReadOnlyCollection{Guid}, CancellationToken)"/>):
+/// with <i>edit</i>, or with <i>report</i> while an open form request names the user's person for the section (doc 17 §4).
 /// </summary>
 public sealed class FieldValuesTable() : SyncTable<FieldValueEntity>("field_values")
 {
@@ -333,17 +355,26 @@ public sealed class FieldValuesTable() : SyncTable<FieldValueEntity>("field_valu
         await w.Access.VisibleFields(w.Db.FieldDefinitions.AsNoTracking(), w.Viewer).FirstOrDefaultAsync(f => f.Id == fieldId && !f.Deleted, ct)
         ?? throw new SyncRejection(SyncCodes.ParentMissing, "The field doesn't exist (or you may not see it).");
 
-    private static async Task RequireSectionEditAsync(SyncWrite w, FieldDefinitionEntity field, JsonObject? current, CancellationToken ct)
+    /// <summary>
+    /// The field's section editable on the item for the user – with edit, or a request for them (doc 17): <c>missing_access</c>
+    /// otherwise, saying which of the two is missing.
+    /// </summary>
+    private static async Task RequireSectionEditAsync(SyncWrite w, Guid itemId, FieldDefinitionEntity field, JsonObject? current, CancellationToken ct)
     {
-        if (!(await w.Access.EditableSectionsAsync(w.Viewer, [field.SectionId], ct)).Contains(field.SectionId))
+        if (!(await w.Access.EditableSectionsAsync(w.Viewer, itemId, [field.SectionId], ct)).Contains(field.SectionId))
         {
-            throw new SyncRejection(SyncCodes.MissingAccess, "The field's section is not editable for you.", current);
+            throw new SyncRejection(SyncCodes.MissingAccess, await w.Access.ItemAccessAsync(w.Viewer, itemId, ct) < ItemAccess.Edit
+                ? "You need edit access to the item (or an open request for this section)." : "The field's section is not editable for you.", current);
         }
     }
 
     protected override async Task AuthorizeInsertAsync(SyncWrite w, FieldValueEntity row, SyncMutationIn m, CancellationToken ct)
     {
-        var item = await RequireParentItemAsync(w, row.ItemId, ItemAccess.Edit, ct);
+        var item = await RequireParentItemAsync(w, row.ItemId, ItemAccess.Read, ct);
+        if (await w.Access.ItemAccessAsync(w.Viewer, item.Id, ct) < ItemAccess.Report)
+        {
+            throw new SyncRejection(SyncCodes.MissingAccess, "You need edit access to the item.");
+        }
         var field = await FieldAsync(w, row.FieldId, ct);
         var section = await w.Db.Sections.AsNoTracking().FirstAsync(s => s.Id == field.SectionId, ct);
         if (field.Type == FieldType.Score)
@@ -354,20 +385,14 @@ public sealed class FieldValuesTable() : SyncTable<FieldValueEntity>("field_valu
         {
             throw Invalid("fieldId", $"The field's section doesn't apply to {item.Type.ToString().ToLowerInvariant()}s.");
         }
-        await RequireSectionEditAsync(w, field, null, ct);
+        await RequireSectionEditAsync(w, item.Id, field, null, ct);
     }
 
-    protected override async Task AuthorizePatchAsync(SyncWrite w, FieldValueEntity row, IReadOnlyCollection<string> keys, CancellationToken ct)
-    {
-        await RequireItemAccessAsync(w, row, row.ItemId, ItemAccess.Edit, ct);
-        await RequireSectionEditAsync(w, await FieldAsync(w, row.FieldId, ct), await CurrentAsync(w, row, ct), ct);
-    }
+    protected override async Task AuthorizePatchAsync(SyncWrite w, FieldValueEntity row, IReadOnlyCollection<string> keys, CancellationToken ct) =>
+        await RequireSectionEditAsync(w, row.ItemId, await FieldAsync(w, row.FieldId, ct), await CurrentAsync(w, row, ct), ct);
 
-    protected override async Task AuthorizeDeleteAsync(SyncWrite w, FieldValueEntity row, CancellationToken ct)
-    {
-        await RequireItemAccessAsync(w, row, row.ItemId, ItemAccess.Edit, ct);
-        await RequireSectionEditAsync(w, await FieldAsync(w, row.FieldId, ct), await CurrentAsync(w, row, ct), ct);
-    }
+    protected override async Task AuthorizeDeleteAsync(SyncWrite w, FieldValueEntity row, CancellationToken ct) =>
+        await RequireSectionEditAsync(w, row.ItemId, await FieldAsync(w, row.FieldId, ct), await CurrentAsync(w, row, ct), ct);
 
     protected override void Validate(FieldValueEntity row, ApiValidator v)
     {

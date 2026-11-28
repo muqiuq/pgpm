@@ -6,6 +6,7 @@ using PGPM.Items;
 using PGPM.Lib.Helper;
 using PGPM.Maps;
 using PGPM.Persons;
+using PGPM.Requests;
 using PGPM.Sync;
 using static PGPM.Tests.Sync.SyncKit;
 
@@ -111,6 +112,8 @@ public sealed class SyncRegistryTests
             db.DodItems.Add(new DodItemEntity { Id = f.Dod, MilestoneId = f.Gate, Text = "Criterion" });
             db.Assignments.Add(new AssignmentEntity { Id = f.Assignment, ItemId = project, PersonId = person });
             db.AssignmentRoles.Add(new AssignmentRoleEntity { Id = f.Role, Name = $"RT role {f.Tag}" });
+            // doc 17: a request of the owner's (written straight in: the rules' eligibility is FormRequestTests').
+            db.FormRequests.Add(new FormRequestEntity { Id = f.Request, ItemId = project, SectionId = f.Section, PersonId = person, CreatedBy = user });
             db.Files.Add(new FileEntity
             {
                 Id = f.Cover, ItemId = note, Purpose = FilePurpose.Cover, FileName = "cover.png", ContentType = "image/png", SizeBytes = 10,
@@ -146,6 +149,7 @@ public sealed class SyncRegistryTests
             ["maps"] = key => key.StartsWith("matrix", StringComparison.Ordinal) ? f.Matrix : f.Canvas,
             ["map_layers"] = _ => f.Layer,
             ["map_elements"] = _ => f.Line,
+            ["form_requests"] = _ => f.Request,
         };
         // Values the tables' rules want (a status of the type, a file of the item, a line's points …).
         var samples = new Dictionary<(string, string), JsonNode?>
@@ -164,6 +168,8 @@ public sealed class SyncRegistryTests
             [("map_elements", "startElementId")] = f.Rect.ToString(),
             [("map_elements", "endElementId")] = f.Rect.ToString(),
             [("assignments", "roleId")] = f.Role.ToString(),
+            // The last of its keys: a cancelled request changes no more.
+            [("form_requests", "state")] = "cancelled",
         };
         await using var model = app.NewDb();
         var failures = new List<string>();
@@ -222,6 +228,7 @@ public sealed class SyncRegistryTests
         public Guid Dod { get; } = Ids.New();
         public Guid Assignment { get; } = Ids.New();
         public Guid Role { get; } = Ids.New();
+        public Guid Request { get; } = Ids.New();
         public Guid Cover { get; } = Ids.New();
         public Guid Canvas { get; } = Ids.New();
         public Guid Matrix { get; } = Ids.New();
