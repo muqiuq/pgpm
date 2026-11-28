@@ -1,0 +1,740 @@
+# PGPM – Report on, menus by access, initiatives, assignment roles (plan)
+
+> Status: plan v0.2 (2026-11-29) – decisions confirmed (§11); building P10–P12, **P13 not built** (W18 answered by §2,
+> nothing to change, decided 2026-11-29) · packages **P10–P13** · wishes W14–W18 (§1) · builds on P5 ([14](14-confidentiality.md)),
+> P6 ([15](15-project-owners.md)), P7 ([16](16-status-reports.md)), P8 ([17](17-form-requests.md)) and the innovation method of
+> [04](04-innovation-methodology.md)
+> Changes: [01](01-functional-overview.md) §2, §3, §4.4, §4.6, §4.11, §4.12, §5, §6.1, §8, §11, §15.3, a new § *Initiatives* ·
+> [02](02-data-model.md) `items`, `statuses`, `sections`, `status_reports`, `report_types`, `assignment_roles`, `group_rights`, new
+> tables of §8 · [03](03-implementation-reference.md) item kinds, sync tables, navigation, MCP · [06](06-security-review.md) ·
+> decisions: §11 (all as recommended, 2026-11-29)
+
+## 1. The wishes
+
+As written on 2026-11-28 (second round), numbered on from doc 09:
+
+| # | Wish | Package |
+|---|---|---|
+| W14 | On the **Overview** and the **Milestones** tab, a user who may only report sees a button **Report on**, which lets them report on the item. On milestones they can also **select the milestones they completed**. | **P10** Report on |
+| W15 | A user without edit rights sees **only the menu entries they have access to**. | **P11** Menus by access |
+| W16 | A normal user sees a button to **submit an initiative**. It is configurable which sections and fields a user sees when submitting one, with a **preset after doc 04**. Submitters see only fields of the **lowest confidentiality level**. | **P12** Initiatives |
+| W17 | Initiatives get **their own menu entry**. They have a status and everything else items have, and can be **converted into an idea, a note or a project**. | **P12** Initiatives |
+| W18 | "How exactly do assignment roles work? I would expect I can assign them to persons on a project." | §2 (the answer). **P13** Roles that are easy to use: not built – the answer was enough (2026-11-29) |
+
+| Package | Size | Depends on |
+|---|---|---|
+| P10 Report on | M | – |
+| P11 Menus by access | S | – (P12 adds its entry) |
+| P12 Initiatives | L | P11's menu rule |
+| P13 Roles that are easy to use | M | – · **not built** (2026-11-29) |
+
+P10, P11 and P13 are independent and can be built in parallel. P12 is the largest; its first step (the item type) can run
+alongside them too (§10). P13 stays a proposal: the product owner found §2's answer enough (2026-11-29).
+
+---
+
+## 2. How assignment roles work today (W18)
+
+Your expectation is how it works: you assign a person to a project, and give the assignment a role. What gets in the
+way is that this is hard to find and gives little feedback.
+
+### 2.1 Step by step
+
+1. **Roles are defined** under *Administration → Statuses → tab Assignment roles* (right *Configuration: Manage*;
+   `views/admin/RolesView.vue`). There is no sidebar entry of its own. A role has a name, a description, **Grants
+   access** (*None*, *Read*, *Report*, *Edit*, *Manage*), **Receives requests** and an order.
+   - Seeded by `core`: *Responsible*, *Contact*, *Contributor* (granting nothing) and **Project owner** (grants
+     *report*, receives requests).
+   - Seeded by `innovation-ai`: *Innovation team*, *Review board*, *Domain expert*, *Delivery team*, *Sponsor*, *Data
+     owner*, *AI champion*. All grant nothing.
+2. **Persons are assigned on the item**:
+   - *Overview* tab → the **Persons** panel, the last panel of the right column (below *Details* and *Cover image*).
+     On screens narrower than 1200 px it comes after the description, every section and the attachments.
+   - **Assign person** (needs *edit*) opens an inline form with two unlabelled inputs, *Person…* and *Role
+     (optional)*, then **Assign**.
+   - The person comes from the device, or (online) from the whole directory. The picker cannot create a person.
+   - The role is a configured role, or free text (*Other: …*). Typed text that matches a role's name is that role.
+   - The pencil changes the role, ✕ removes the assignment. A person is on an item once.
+3. **What a role does:**
+   - **Grants access** to the item for the person's user, if the role grants something: the highest of owner, shares
+     and roles wins. The panel shows it after the role: *Project owner → report access*.
+   - Assigning, changing or removing a role that grants *read* or *report* needs *edit*. One that grants *edit* or
+     *manage* needs *manage*. MCP never assigns granting roles.
+   - **Receives requests**: the section menu then says *Request from project owner…* (P8).
+   - **My work → My items** groups the user's items by role. The History says *Anna Muster assigned as Project owner
+     → report access*.
+   - Free text and roles granting *None* are labels only.
+4. **Elsewhere:**
+   - **Milestones** have *Responsible* persons (*Deciders* on gates), with a role but no access.
+   - Item lists have a bulk action **Assign person…**.
+   - The person page lists all their assignments, read-only.
+
+### 2.2 What gets in the way
+
+| # | Problem |
+|---|---|
+| G1 | **Hard to find.** The panel is at the bottom of a side column, and below everything on smaller screens. Roles are configured under *Statuses*. |
+| G2 | **The inline form has no labels and no help.** The picker never shows a role's description or explains what a role does. |
+| G3 | **Free text is accepted silently.** A typo (*Project-owner*) becomes a role that grants nothing; the only clue is the missing *→ report access*. |
+| G4 | **Roles the user may not assign are just missing**, and the change and remove buttons vanish without a reason. The bulk dialog, by contrast, offers every role and skips items afterwards. |
+| G5 | **Renaming a role leaves the old name** on existing assignments. *My work* can then show two groups for the same role. |
+| G6 | **Roles can't be archived**, only deleted. Deleting one silently takes away the access it granted. |
+| G7 | **"No account yet: access at first sign-in" is wrong for manual persons.** Only Microsoft directory persons are linked at sign-in. A manual person is never linked to a user, so their role never grants anything. |
+| G8 | **One global list of roles.** *Contact* is offered on projects and *Project owner* on leads. A template can't say which roles a project needs. |
+| G9 | **On milestones the role can't be changed**, only removed and re-added. |
+| G10 | **Lists can't filter or show by role** ("all projects without a project owner", "the project owner" as a column). |
+
+P13 (§7) would fix these; it is not built (2026-11-29).
+
+---
+
+## 3. Who sees what, at a glance
+
+| User | P10 | P11 | P12 |
+|---|---|---|---|
+| Report only (e.g. a project owner in group *Project owners*, no rights) | *Report on this project* on the Overview, *Report on milestones* and *Report on this milestone* on the Milestones tab | only *My work*, the lists that hold something for them (e.g. *Projects*, *Reports*), *Initiatives* if they may submit, *Persons* | may submit initiatives (if granted, decision #8) |
+| Read only (e.g. *Viewers*) | nothing new (no report access) | only what holds something | may submit initiatives |
+| Member (creates everything) | *Report on* buttons too, as secondary buttons | everything, as today | submits; triages if given *Initiatives: Manage* |
+| Triage team (e.g. *Innovation team*) | – | – | sees every initiative routed to it, sets the status, converts |
+
+---
+
+## 4. P10 – Report on (W14)
+
+### 4.1 On the Overview
+
+- The Overview of ideas, leads and projects (and initiatives if they get reports, decision #11) shows a button
+  **Report on this project** (*idea*, *lead*). It sits at the top of the left column, beside the latest-report line
+  below the status line box.
+- It is shown to everyone who may write reports (`mayWriteReports`: *report* access or more, item not deleted):
+  - as the **primary** button for users with *report* access only;
+  - as a **secondary** text button for editors and managers (decision #1).
+- It opens the report editor (`…/reports/new`). *Back* returns to the Overview.
+- For a report-only user, the status line box no longer disappears when the project has no line. It says *No status line
+  yet* and offers the same button, because a report can set the line (P7 §2.4).
+- The map's side panel (`ItemQuickEdit.vue`) shows the same button.
+
+### 4.2 On the Milestones tab
+
+```
+Milestones   3 of 7 done                                   [ Report on milestones ]   + New milestone (editors)
+┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ ● Prototype built · due 3 Dec · in progress · Responsible: Olga Roth (you)                     │
+│   Definition of Done 2 / 4                                       [ Report on this milestone ]  │
+├────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ ◆ PoC decision · gate · due 17 Dec · pending                                                    │
+│   Definition of Done 0 / 6                                       [ Report on this milestone ]  │
+└────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Report on milestones** in the tab's header: the editor opens with the *Milestones* block (§4.3) unfolded.
+- **Report on this milestone** on every card that is not *done* or *cancelled*: the same, with that milestone already
+  selected.
+  - It is a button for report-only users. Editors find it in the card's ⋯ menu, since they can tick milestones
+    directly.
+- A pending report shows on the cards it completes: *Reported done – not synced yet*.
+
+### 4.3 The report editor's new block *Milestones*
+
+Projects only, on new reports only (like *Update the project's status line*), for everyone writing the report:
+
+```
+Milestones                                                                     ▾
+  ☑ Prototype built  (yours)                                         completed
+      Definition of Done   ☑ Test concept   ☑ Test data   ☑ Evaluation criteria   ☐ Prototype built
+      ⚠ 1 criterion still open – the milestone is marked done anyway; this is recorded.
+  ☐ MVP live with pilot group
+  ◆ PoC decision (gate)                                    criteria only – the deciders record the decision
+      Definition of Done   ☐ Goals and success criteria defined   ☑ Result documented   …
+```
+
+- **The list:** the project's milestones and gates that are not *done* or *cancelled*, by due date. Those the
+  user's person is responsible for come first, marked *yours* (decision #2).
+- **A plain milestone** has a checkbox **completed**. Ticking it shows the milestone's open criteria:
+  - the reporter ticks the ones met;
+  - criteria left open give the same override warning editors get today (docs/01 §11), and the History records it.
+- **A gate** can't be completed by a report, because the decision belongs to its deciders (decision #3). Its open
+  criteria can be ticked, so a report can say *ready for the decision*.
+- **Criteria of any open milestone** can be ticked without completing it, to report progress.
+- **Report type:** when the type is still empty and a milestone is ticked, the editor picks the type marked
+  **Suggested for milestone reports**. *Report on this milestone* does the same. Seeded: *Milestone reached*.
+  - An empty title becomes *Prototype built reached*.
+- **The report shows what it did:** *Completed: Prototype built · Criteria met: Test data, Evaluation criteria*, each
+  linking to the milestone.
+
+### 4.4 What happens at submission
+
+The server applies it while accepting the report, as it does the status line (P7 §2.4). The reporter can't patch
+milestones themselves: report access stays limited to the report rows.
+
+- Each completed milestone becomes **done**, *completed on* the report's **occurred on** date (decision #4).
+- Each criterion met becomes **done**, stamped with the reporter and the time.
+- **Stale entries are skipped, not refused**, because a report written offline should not bounce because a colleague
+  was faster:
+  - a milestone meanwhile done, cancelled or deleted;
+  - a gate;
+  - a criterion already done or *n/a*.
+
+  The server keeps in the report only what it applied.
+- **Foreign ids are refused** (`invalid`): a milestone of another project, or a criterion of another milestone.
+- **History:** one operation, as today's status line. *Report: Milestone reached – "…"*, then *Prototype built:
+  in progress → done (by report)* and *Criterion "Test data" done*.
+- **Live:** everyone with access sees the milestones change at once. An editor's concurrent offline change of the same
+  milestone becomes a sync conflict, as usual.
+- **Later edits** of the report don't touch milestones; the block is read-only there. **Deleting** the report doesn't
+  reopen anything; editors can.
+
+### 4.5 Data model
+
+| Table | Change |
+|---|---|
+| `status_reports` | `completes_milestones uuid[] not null default '{}'`, `meets_criteria uuid[] not null default '{}'`: insert-only (left out of *Patchable*, like `status_line`), at most 50 and 200 ids |
+| `report_types` | `for_milestones boolean not null default false`, at most one (unique partial index); `core` 1.4.0 sets it on *Milestone reached* |
+
+Both are new members without indexes, so the device needs no new Dexie version.
+
+### 4.6 Server, client, MCP
+
+**Server: `StatusReportsTable`** (`PGPM/Reports/ReportTables.cs`)
+- `Validate`: the sizes.
+- `ValidateAsync`: projects only; every id is a milestone of `row.ItemId`, or a criterion of one.
+- `AfterInsertAsync`, beside the status line:
+  - It changes the tracked milestone and DoD rows.
+  - It sets `Status = Done` and `CompletedAt` itself, because `MilestonesTable.AfterPatchAsync` doesn't run for
+    server-side changes.
+  - It stamps `StateChangedBy` and `StateChangedAt` on the criteria.
+  - It trims the arrays to what it applied.
+- `ProjectOwnerTests` stays as it is: direct writes to milestones and criteria still need *edit*.
+
+**Client**
+- `ItemOverview.vue`, `StatusLineBox.vue`, `ItemMilestones.vue`, `MilestoneCard.vue`, `ItemQuickEdit.vue`: the buttons.
+- `ReportEditView.vue`: the new block.
+- `local/reports.ts`: the form; `reportRow`, `validateReport` and `keepRefusedReport` keep the selection.
+- `views/admin/ReportTypesView.vue`: the flag.
+- The milestone card: the *by report* line and the pending marker, from the local reports.
+
+**MCP**
+- `create_report` gains `completes` and `meets` (milestone and criterion titles or ids), with the same rules.
+- `get_item` shows which report completed a milestone.
+
+### 4.7 Tests
+
+- **Server:**
+  - completion and criteria applied in the report's operation;
+  - stale entries skipped and trimmed;
+  - foreign ids refused;
+  - a gate never completed;
+  - *completed on* = occurred on;
+  - report-only users still refused on direct milestone writes;
+  - MCP.
+- **Client:**
+  - which button shows at which level;
+  - the block's list, order, *yours*, the override warning, the type preselection;
+  - a refused report keeps its selection as a draft.
+- **End-to-end:**
+  - a project owner (report only) opens *Report on this milestone*, ticks two criteria and *completed*, and submits
+    offline;
+  - back online, a colleague's Milestones tab shows the milestone done live, *by report*;
+  - axe audit of the block.
+
+---
+
+## 5. P11 – Menus by access (W15)
+
+### 5.1 The sidebar
+
+Today every *Work* entry is shown to everyone (`layouts/navigation.ts`). A report-only user sees *My work, Maps,
+Projects, Leads, Ideas, Notes, Reports, Trash* and *Persons*, most of them empty.
+
+**New rule: an entry is shown when the user may create there, or when it holds something for them.**
+
+| Entry | Shown when |
+|---|---|
+| My work | always |
+| Initiatives (P12) | *Initiatives: Create*, or at least one initiative readable |
+| Maps | *Maps: Create*, or at least one map (not a template) readable |
+| Projects · Leads · Ideas · Notes | the type's *Create* right, or at least one item of the type readable |
+| Reports | at least one readable idea, lead or project |
+| Trash | any *Create* right, or *manage* on at least one item or map |
+| Persons | always: everyone may look up colleagues (doc 15 §2.6; decision #5) |
+| Administration | by rights, as today |
+
+- **Decided on the device, live:**
+  - from the local data, offline too, through the existing `type` index of `items`;
+  - an entry appears when the first readable item of its kind arrives, and goes with the last one;
+  - during the very first sync the rights decide alone, and the data-based entries fill in as rows arrive.
+- **The routes stay reachable** (bookmarks, links in reports). A list that holds nothing says *Nothing of this kind is
+  shared with you.* The guard doesn't redirect: before the first sync it couldn't tell an empty list from one still
+  loading.
+- The landing page rule is unchanged: *Maps*, or *My work* for users without any *Create* right. *Initiatives:
+  Create* doesn't count here (P12).
+
+For the report-only project owner of doc 15 this leaves *My work, Projects, Reports, Persons* (plus *Initiatives*
+with P12).
+
+### 5.2 Actions on the pages
+
+The sweep found controls that are shown although they lead nowhere. They become hidden, not disabled:
+
+| Where | Today | Change |
+|---|---|---|
+| Item header **Share · …** | always; read-only dialog below *manage* | below *manage*: no button; the Overview's *Shared with* line stays (decision #6) |
+| Item tab *Maps* → **Add to map…** | always; the picker then says *No canvas map you can edit.* | only with *Maps: Create* or at least one editable canvas |
+| Maps list → row **Share…** | always | only with *manage* on the map |
+| Maps → tab **Templates** | always | only with *Maps: Create* |
+| Item lists → **selection column and bulk actions** | always | only when the user can edit at least one listed item |
+| PWA shortcuts **New note**, **New idea** | for everyone (static manifest), landing on *You can't create…* | **Submit an initiative** (P12) and **My work** |
+
+What already follows the rule stays: *New …* buttons, the item ⋯ menu (*manage*), section menus, attachments, field
+comments, milestones, the Administration entries.
+
+### 5.3 Client and tests
+
+**Client**
+- `layouts/navigation.ts`: an optional `shows(presence)` per entry beside `right`.
+- `useNavPresence()` (new, `local/lookups.ts`): live counts per item type, maps, and *manage* anywhere.
+- `AppLayout.vue`; the five places of §5.2; `vite.config.ts`.
+
+No server change: the server never relied on hidden entries.
+
+**Tests**
+- `navigation.test.ts`: the matrix of rights × presence.
+- **End-to-end, *no dead controls*:** a read-only and a report-only user walk every page they can reach. The spec
+  fails on any visible control whose action the device or server would refuse. It guards future pages too.
+
+---
+
+## 6. P12 – Initiatives (W16, W17)
+
+### 6.1 Goal
+
+Anyone in the organisation can **submit an initiative**: a proposal, a problem worth solving, an idea for a use case.
+They fill in a short **form** that an administrator configured. The form goes to a triage team, which gives the
+initiative a status and **converts** the promising ones into an idea, a project or a note.
+
+In doc 04's terms, initiatives are the raw ideas of step 3 (*collect and describe use-case ideas*, p. 32), collected
+from the whole organisation instead of a workshop. Triage turns the promising ones into ideas, which are then assessed
+(step 4) and prioritised (step 5).
+
+### 6.2 The item type *initiative*
+
+A fifth item type, beside note, idea, lead and project.
+
+| Attribute | |
+|---|---|
+| Key | `IN-12` (decision #12: keys get up to two letters; `I` is the ideas') |
+| Title, description, colour, image, attachments, links, persons, History | as every item |
+| Status | initiative statuses (§6.6), default from the form |
+| Sections | sections that apply to initiatives: those of its form, plus those *default for initiatives* (e.g. *Triage*) |
+| Form | the form it was submitted with, shown as a tag on the header (*AI use case proposal*) |
+| Submitted by, on | the owner and the creation time, labelled so |
+| Converted to | the idea, project or note it became (§6.7) |
+
+- Its own sidebar entry **Initiatives** (`/initiatives`, icon `pi-send`) after *My work*, shown by P11's rule.
+- **The list:** key, title, status, form, submitted by, submitted on, days in status, converted to.
+  - Quick filters *Submitted by me* and *Open*.
+  - Global search, saved views, maps (as cards) and field comments work as for ideas.
+- **Form requests (P8) work on initiatives.** *Request from submitter…* asks the submitter for more information in
+  a section. The request reaches them in *My work*.
+- **No status reports and no milestones** on initiatives (decision #11). Work and reporting start once an initiative
+  has become an idea or a project.
+
+### 6.3 Submitting
+
+```
+┌ Submit an initiative · AI use case proposal ──────────────────────────────────────────────────┐
+│ Describe a task where AI could help. The innovation team looks at every proposal within two   │
+│ weeks and tells you what happens next.                                                         │
+│                                                                                                 │
+│ Name of the use case *        [ Automated invoice recognition                               ]  │
+│ What should AI do?            [ Visual editor …                                             ]  │
+│ USE CASE PROFILE                                                                                │
+│  Which problem does it solve? *  [ …                                                         ]  │
+│  Expected output                 [ …                                                         ]  │
+│  Data basis                      [ …                                                         ]  │
+│  Impact field                    [ Process innovation & operating models ⌄ ]                    │
+│  Business unit                   [ Finance                                 ]                    │
+│ VALUE                                                                                           │
+│  Strategic advantages            [x] Reduced complexity  [x] Efficiency  [ ] …                  │
+│  Rough value per year (CHF)      [ 15,000 ]    Assumptions  [ … ]                               │
+│ RISK & RESPONSIBILITY                                                                           │
+│  Personal data involved          ( ) yes (•) no         Risk flags  [ ] ethical [ ] legal …    │
+│ Attachments                      [ Attach a file ]                                             │
+│                                                                                                 │
+│ Goes to: Innovation team                                              [ Cancel ] [ Submit ]     │
+└─────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **The button:** **Submit an initiative** for everyone with *Initiatives: Create* (decision #7 on the wording, #8
+  on who). It appears:
+  - in the **top bar**: icon and label on wide screens, the icon on phones;
+  - at the top of **My work**;
+  - on the **Initiatives** list;
+  - as the installed app's shortcut (P11).
+- **Choosing a form:** with one form available, the button opens it. With several, a chooser lists them with the first
+  line of their intro.
+- **The page** (`/initiatives/new/<form>`) shows:
+  - the intro, title and description with the form's labels;
+  - the form's fields, grouped under their sections' names;
+  - attachments, if the form allows them;
+  - *Goes to:* the groups the form shares with.
+- **Saving:** a crash-safe **draft** is kept on the device per form, as for reports.
+- **Submit:**
+  - checks the required fields and names those missing;
+  - creates, in one batch (offline too, with P0's red note while it can't get through):
+    - the initiative, with the form's default status;
+    - the form's shares;
+    - the sections and values;
+    - the *Submitter* assignment of the user's person (§6.5);
+    - the files.
+- **Afterwards:** the initiative's page with *Submitted. The Innovation team will look at it.* Its key reads *pending*
+  until the first sync.
+- **What the submitter sees and does later:**
+  - their initiatives under *Initiatives* (*Submitted by me*), and in *My work → My items* under the role
+    *Submitter*;
+  - the status and the triage feedback (§6.8);
+  - editing their initiative's fields, as its owner. They can't change the status (§6.5).
+
+### 6.4 Initiative forms: what a submitter sees
+
+*Administration → Initiative forms* (right *Configuration: Manage*), a list and an editor like the project templates:
+
+| Setting | |
+|---|---|
+| Name, intro | the intro is short Markdown (≤ 2,000 characters), shown at the top of the form |
+| Title label, description label | e.g. *Name of the use case*, *What should AI do?*; the description can be required |
+| Available to | everyone with *Initiatives: Create* (default), or chosen groups (the group picker of P3) (decision #14) |
+| Goes to | the shares every initiative of this form gets: groups with *read*, *report*, *edit* or *manage*; at least one with *edit* |
+| Default status | an initiative status |
+| Fields | chosen from the catalogue, in an order; each **asked**, **required**, or **preset** (set to a value without asking, e.g. `idea_source` = *Initiative form*) |
+| Attachments | allowed or not |
+| Order, archived | a form in use can only be archived |
+
+- **Only fields a submitter may fill.** The editor offers only fields of sections that:
+  - apply to initiatives;
+  - are at level **Normal**, the lowest (W16);
+  - have no group restriction for viewing or editing.
+
+  Score fields are left out (they are computed), and so are fields hidden by the editor's own clearance. The server
+  checks the same at saving and at package import.
+- **Changes that would break a form are refused, naming the forms:** raising such a section's level, restricting it
+  to groups, or removing *initiative* from its *applies to*. This is the rule matrix maps already follow (doc 14
+  §2.4).
+- **Packages** carry forms as `initiativeForms` (key `initiative_form:<slug>`), in the schema, the checker and
+  `tools/check-packages.py`.
+
+### 6.5 Who may do what
+
+| Who | May |
+|---|---|
+| Users with **Initiatives: Create** | submit with the forms available to them; they become the **owner** (decision #9) |
+| The submitter | read and edit their initiative; withdraw it (delete); answer requests; **not** change its status or convert it |
+| Users with access through the form's shares | as their level says, except the status and conversion |
+| Users with **Initiatives: Manage** and *edit* on the initiative | change the status; **convert** it (with the target type's *Create* right too) |
+
+- **The new rights area *Initiatives*:** levels *Create* < *Manage*, granted to groups like the other rights.
+  - Seeded: *Create* for every group (*Members*, *Viewers*, and on upgrade every existing group and the default group
+    of new Microsoft users; decision #8).
+  - *Manage*: *Members* (`core`) and *Innovation team* (`innovation-ai`).
+- **The role *Submitter*** (`core`):
+  - grants *report* and receives requests;
+  - offered on every item type (P13's *applies to* is not built);
+  - the submission assigns it to the submitter's person.
+
+  On the initiative it adds nothing to ownership, but it makes *Request from submitter…* work. Carried along by a
+  conversion, it lets the submitter follow what their initiative became (decision #10).
+- **The server enforces it** (`ItemsTable`):
+  - An initiative insert needs *Initiatives: Create* and a live form available to the user.
+  - The status is forced to the form's default.
+  - The shares in the batch must be exactly the form's: a submitter can't route it elsewhere. As its owner they can
+    share it further afterwards.
+  - A status patch on an initiative needs *Initiatives: Manage*.
+- **A limit against flooding:** everyone may now create items. `Initiatives:MaxPerUserPerDay` (default 20) caps
+  submissions per user; the next push is refused with a notice.
+
+### 6.6 Statuses
+
+Seeded by `core` (the *Statuses* admin page gets a tab *Initiative*):
+
+| Status | Category | |
+|---|---|---|
+| Submitted | open | default; max. 14 days, so lists mark initiatives waiting longer than the two weeks promised |
+| In review | open | |
+| Accepted | closed | **set on conversion** (§6.7) |
+| Declined | closed | with feedback (§6.8) |
+| Duplicate | closed | with a *related* link to the original |
+
+### 6.7 Converting into an idea, a project or a note
+
+**Convert…** on an initiative's header opens a dialog with:
+- the target: **Idea**, **Project** or **Note**, offering only types the user may create;
+- for a project: the template, as today;
+- the target's status;
+- what will be carried.
+
+| Target | Carried |
+|---|---|
+| Idea | title, description, colour, image, attachments, shares, links, persons with their roles, the values and comments of every section that applies to ideas, plus the idea's default sections |
+| Project | the same, for sections that apply to projects, plus the template's set-up (as idea → project today) |
+| Note | title; the content is the description followed by *From initiative IN-12* and the submitted values as a list (*Label: value*), because notes have no sections; attachments, shares, links, persons |
+
+- **What it needs:** *edit* on the initiative, *Initiatives: Manage*, and the target's *Create* right.
+- **One conversion per initiative** (decision #13), as for ideas and leads.
+- **The new item:**
+  - keeps *originated from initiative IN-12*;
+  - an idea converted further keeps its own origin, and the chain shows (*from idea I-43, from initiative IN-12*).
+- **The initiative:**
+  - gets *Converted to I-43*;
+  - moves to the status marked **Set on conversion** (seeded *Accepted*).
+
+  This flag replaces today's lookup by name (*Selected* for ideas, *Won* for leads). The migration sets it on those
+  statuses.
+- **Hidden sections:** sections the converting user can't see are carried by the server, as for idea → project
+  (doc 14 §2.4).
+- **MCP:** `convert_item(item, to: idea | project | note, template?, status?)`. `convert_to_project` stays as its
+  alias.
+
+### 6.8 The preset after doc 04
+
+**`innovation-ai` 1.3.0** adds a form **AI use case proposal**, built from the idea description and assessment
+template of doc 04 §2.4–§2.5 (playbook pp. 32–35). It keeps only what a submitter can answer without an assessment.
+
+| Section (doc 04 §4.2) | In the form | Not in the form, left to triage |
+|---|---|---|
+| *Use case profile* | `problem` (required, *Which problem does it solve?*), `expected_output`, `data_basis`, `impact_field`, `business_unit`; `idea_source` preset to a new option *Initiative form* | `transformation_level` |
+| *Value* | `strategic_advantages`, `business_value_chf` (*Rough value per year*), `value_assumptions` | `ambition_contribution`, the three impact ratings, `impact_score` |
+| *Risk & responsibility* | `personal_data`, `risk_flags` | `risk_analysis`, `eu_ai_act_class`, `is_ai_system`, `data_classification`, `external_models_allowed`, `human_oversight` |
+| *Feasibility*, *Compliance approval*, *Review board decision* | – | all: assessment work, or restricted to their groups |
+
+- **Labels:** the title is *Name of the use case*; the description is *What should AI do? (in your words)*;
+  attachments are allowed.
+- **Intro:** *Describe a task where AI could help. The innovation team looks at every proposal within two weeks and
+  tells you what happens next.* (the guiding questions of p. 33 as a short list below it).
+- **Goes to:** *Innovation team* at *edit*, *Review board* at *read*.
+- **Sections:** *Use case profile*, *Value* and *Risk & responsibility* gain *initiative* in *applies to*. All three
+  are *Normal* and unrestricted, so the form may use them. Converting then carries the values into the idea's
+  assessment: same fields, same values.
+- **A new section *Triage*:**
+  - applies to and default for initiatives; *Normal*; editable only by *Innovation team*;
+  - `triage_outcome` (select: *becomes an idea*, *becomes a project*, *kept as a note*, *declined*, *duplicate*,
+    *needs information*);
+  - `triage_feedback` (text area, *Visible to the submitter*: rejected ideas get short feedback, p. 46).
+- **A saved view *Initiatives to triage*:** status *Submitted* or *In review*, oldest first; columns form, submitted
+  by, days in status.
+
+**`core` 1.4.0** adds:
+- the form **General initiative**: title, description and attachments only, because `core` has no sections; goes to
+  *Members* at *edit*;
+- the statuses of §6.6, the role *Submitter* and the rights of §6.5.
+
+### 6.9 Data model
+
+| Table | Change |
+|---|---|
+| `items` | `type` gains `initiative`; `initiative_form_id uuid null` → `initiative_forms` (restrict), set exactly for initiatives (CHECK); origin allowed on ideas, projects and notes, from ideas, leads and initiatives |
+| `statuses` | `item_type` gains `initiative`; `on_convert boolean not null default false`, at most one per type (migration: idea *Selected*, lead *Won*) |
+| `sections` | `applies_to` / `default_for` gain `initiative` |
+| `initiative_forms` [S, ro] | `id, name, intro, title_label, description_label, description_required, allow_files, default_status_id, sort_order, is_archived` + sync columns |
+| `initiative_form_fields` [S, ro] | `form_id, field_id, mode (ask \| require \| preset), preset_value jsonb, sort_order`; unique (form, field) |
+| `initiative_form_shares` [S, ro] | `form_id, group_id, access`, the *goes to* |
+| `initiative_form_groups` [S, ro] | `form_id, group_id`, the *available to*; none = everyone with the right |
+| `group_rights` | `area` gains `Initiatives` |
+| `saved_views` | `item_type` gains `initiative` |
+| `form_requests` | allowed on initiatives |
+
+The device gets the four form tables: Dexie version 6.
+
+### 6.10 Server, client, MCP
+
+**Server**
+- `ItemType.Initiative`, with prefix `IN`. `ItemKinds.KeyPattern` takes one or two letters and matches whole
+  prefixes.
+- `ItemEntity.Prefix` and `ItemsTable.AreaOf` throw on an unknown type instead of falling back to the project's
+  values silently.
+- The idea-or-project checks become *types with sections*: `ItemCompletion`, `ck_sections_applies_to`,
+  `ItemKinds.HasSections`, `FormRequestsTable`.
+- `ItemsTable`: the insert and status rules of §6.5 and the daily limit.
+- `ConfigService`: form CRUD and the rules of §6.4, including the refusals on section changes.
+- Conversion:
+  - the origin rules;
+  - `on_convert`;
+  - `ItemCompletion` for every target with sections.
+- Rights: `Rights.cs`, `McpRights.Ceiling` and `SeedGroups`.
+
+**Client**
+- `domain/itemTypes.ts`: `initiative`, convertible to idea, project and note.
+- The navigation entry (P11).
+- `views/initiatives/SubmitInitiativeView.vue`, the form chooser, and the buttons in the top bar and *My work*.
+- `views/admin/InitiativeFormsView.vue` and its editor.
+- `ConvertDialog.vue` with a target type; `local/items.ts` generalises `convertToProject` into `convertItem`.
+- The binaries found in `ItemSections.vue`, `local/fields.ts` and `local/templates.ts`.
+- Statuses and sections admin: the new type.
+- `vite.config.ts`: the shortcut.
+
+**MCP**
+- `create_initiative(form, title, description, fields)`, which needs *Initiatives: Create*.
+- `convert_item`.
+- `list_config include=initiative_forms`.
+- `search_items type=initiative`.
+
+### 6.11 Tests
+
+- **Server:**
+  - the insert rules: right, form availability, forced status, exact shares, daily limit;
+  - status changes only with *Manage*;
+  - form rules and the refusals that name the forms;
+  - conversion to all three types, with hidden sections carried and `on_convert`;
+  - packages: import and checker;
+  - MCP;
+  - `SyncSecurityTests`: a submitter's pull holds their own initiatives, not others'.
+- **Client:**
+  - the form page: labels, required, preset values not shown, draft;
+  - the chooser;
+  - the convert dialog per target, including the note's text;
+  - the navigation entry.
+- **End-to-end:**
+  - a *Viewer* submits the *AI use case proposal* offline and sees the red note;
+  - back online, the innovation team sees it in *Initiatives to triage*, writes feedback and converts it into an
+    idea: the values are in the idea's *Use case profile* and *Value*;
+  - the submitter sees *Accepted*, the feedback, and the idea, through *Submitter*;
+  - axe audits of the form and the admin editor.
+
+---
+
+## 7. Assignment roles, revisited (P13, W18)
+
+> **Not built** (decided 2026-11-29): §2 answered W18 and nothing is to change. The fixes stay here as a proposal.
+
+The fixes for §2.2, with the problems they solve.
+
+| # | Change | Solves |
+|---|---|---|
+| R1 | The **Persons** panel moves to the top of the Overview's right column, above *Details*. On narrow screens it comes right after the status line. It is renamed *Persons and roles*. | G1 |
+| R2 | *Administration → **Roles*** gets a sidebar entry of its own. The tab under *Statuses* stays as a link. | G1 |
+| R3 | The assign form gets labels (*Person*, *Role*). Each role option shows its description and access (*Project owner – runs the project · report access*). Free text reads *Other: "…" – a label only, grants no access*. | G2, G3 |
+| R4 | Roles the user may not assign are listed greyed out, with the reason (*gives manage access: needs manage on the item*). The pencil and ✕ of such an assignment show the same reason as a tooltip instead of disappearing. The bulk dialog filters like the panel and names the items it skipped, and why. | G4 |
+| R5 | An assignment with a configured role always shows the role's **current name**; the stored text is used for free text only. | G5 |
+| R6 | Roles can be **archived** (UI, API, packages): no longer offered, still shown, still granting. Delete only while unused. | G6 |
+| R7 | The hint *No account yet: access at first sign-in* shows for Microsoft persons only. A manual person without a user shows *Manual person without an account: the role grants no access*. In the user drawer an admin can link a local user to a manual person (*Linked person*); this bumps the access epoch, as every link change does. | G7 |
+| R8 | Roles get **Applies to** (item types; empty = all). The picker offers only the roles of the item's type. Seeds: *Project owner* → ideas, projects; *Contact* → leads; *Submitter* → initiatives, ideas, projects; the innovation roles → ideas, projects. | G8 |
+| R9 | **Role slots on templates:** a project template lists the roles its projects need, each optionally *required*. The panel shows an open slot as *Project owner – nobody yet · Assign*. A required slot left open gives the item a marker in lists and on the side panel; it never blocks anything. Seeded on *AI use case*: *Project owner* (required), *Sponsor*, *Domain expert*, *Data owner*. | G8 |
+| R10 | Milestone persons get the pencil to change the role, as on items. | G9 |
+| R11 | Item lists get the filter **Assigned as** (role, optionally a person), with *nobody* for open slots, and a column per role (*Project owner: Anna Muster*) in the column chooser. | G10 |
+| R12 | MCP: `assign_person`'s description names the configured roles instead of the unseeded *Owner*; `list_config include=roles` shows *applies to*; template slots in `get_item`. | – |
+
+### 7.1 Data model
+
+| Table | Change |
+|---|---|
+| `assignment_roles` | `applies_to text[] not null default '{}'` (CHECK ⊆ the item types); `is_archived` gets its UI, API and package path |
+| `template_roles` [S, ro] (new) | `template_id, role_id, required, sort_order`; unique (template, role) |
+| `users` / `persons` | no change: R7 uses the existing `persons.user_id`, with the admin action and its epoch bump |
+
+### 7.2 Tests
+
+- **Server:**
+  - archive vs delete;
+  - *applies to* enforced on assignment (a role of another type is refused) and on package import;
+  - template slots in packages;
+  - the person-link admin action and its epoch bump.
+- **Client:**
+  - panel position;
+  - labels and option texts;
+  - greyed roles with reasons;
+  - current names;
+  - slots and the *missing role* marker;
+  - the list filter and column;
+  - milestone role change.
+- **End-to-end:**
+  - an editor creates an *AI use case* project; the panel shows the four slots;
+  - they assign *Project owner*; the slot fills and the marker goes;
+  - axe audit of the panel.
+
+---
+
+## 8. Data model, all packages
+
+| Table | P10 | P11 | P12 | P13 |
+|---|---|---|---|---|
+| `items` | | | `type` + initiative, `initiative_form_id`, origin rules | |
+| `statuses` | | | `item_type` + initiative, `on_convert` | |
+| `sections` | | | `applies_to` / `default_for` + initiative | |
+| `status_reports` | `completes_milestones`, `meets_criteria` | | | |
+| `report_types` | `for_milestones` | | | |
+| `assignment_roles` | | | seed *Submitter* | `applies_to`, archiving |
+| `group_rights` | | | area *Initiatives* | |
+| new | | | `initiative_forms`, `initiative_form_fields`, `initiative_form_shares`, `initiative_form_groups` | `template_roles` |
+
+One migration per package. The device's Dexie version 6 comes with P12 (and takes `template_roles` along if P13 lands
+first or together).
+
+---
+
+## 9. Security review
+
+New areas for [06](06-security-review.md):
+
+- **Writes through a report (P10).** A report-only user changes milestone and criterion states. The checks:
+  - only on the report's own project;
+  - only at insert, and only towards *done*;
+  - never on gates;
+  - in the History under the report;
+  - MCP only with a write token.
+- **Everyone creates items (P12).** This is new for *Viewers*.
+  - Forced status and shares, so a submission can't be routed to arbitrary groups at creation.
+  - Status and conversion need *Initiatives: Manage*.
+  - The daily limit.
+  - Form sections only at *Normal* and unrestricted, so a form can never ask for, or reveal, more than any submitter may
+    see.
+  - Forms are configuration and reach every device. They contain names of *Normal* sections and of groups only.
+- **The submitter as owner (P12).** They hold *manage* on their initiative: sharing, delete. They can't change the
+  status or convert it, and a triage section restricted to the triage team stays read-only for them. Decision #9 asks
+  whether that is acceptable.
+- **Menus by access (P11)** are presentation only. Every check stays on the server, and the counts come from data the
+  device already holds.
+- **Roles (P13).** *Applies to* is enforced on the server too, so a role can't be smuggled onto another type through
+  sync. Slots grant nothing until assigned.
+
+---
+
+## 10. Steps
+
+| Step | Package | Content | Size | Can start |
+|---|---|---|---|---|
+| 1 | P11 | the navigation rule, `useNavPresence`, the action sweep of §5.2, the *no dead controls* end-to-end spec | S | at once |
+| 2 | P10 | server: columns, validation, applying at insert, History, MCP; tests | M | at once |
+| 3 | P10 | client: the buttons, the editor block, the card markers, report type flag; tests, end-to-end | M | after 2 |
+| 4 | P13 | R1–R7, R10, R12: panel, labels, reasons, names, archiving, manual persons, milestone roles; tests | M | at once |
+| 5 | P13 | R8, R9, R11: *applies to*, template slots, list filter and columns; packages; tests | M | after 4 |
+| 6 | P12 | the item type end to end: enum, CHECKs, key prefix, statuses, sections, rights, list, item page, search, maps, MCP kind | L | at once |
+| 7 | P12 | initiative forms: tables, rules, admin editor, packages | M | after 6 |
+| 8 | P12 | submitting: the page, chooser, buttons, drafts, limit | M | after 7 |
+| 9 | P12 | converting to idea, project and note; `on_convert`; MCP `convert_item` | M | after 6 |
+| 10 | P12 | presets (`core` 1.4.0, `innovation-ai` 1.3.0), end-to-end, security review, documentation (01, 02, 03, guides, release notes) | M | after 8, 9 |
+
+Steps 1, 2, 4 and 6 run in parallel; 7 and 9 follow 6 in parallel.
+
+---
+
+## 11. Decisions
+
+All confirmed as recommended on 2026-11-29 (#15 and #16 concern P13, which is not built).
+
+| # | Question | Recommendation |
+|---|---|---|
+| 1 | Do editors see *Report on* too, or only report-only users? | Everyone who may report: primary for report-only users, secondary for editors. |
+| 2 | Which milestones can a report complete: every open one, or only those the reporter is responsible for? | Every open plain milestone of the project; the reporter's own listed first. |
+| 3 | Can a report complete a gate? | No. Its criteria yes, the decision stays with the deciders. |
+| 4 | *Completed on* of a milestone completed by a report | The report's *occurred on* date, so a milestone reached on Monday and reported on Wednesday says Monday. |
+| 5 | *Persons* in the sidebar of report-only users | Keep: everyone may look up colleagues (doc 15 §2.6). |
+| 6 | The item's *Share* button below *manage* | Hide it; the Overview's *Shared with* line keeps saying who has access. |
+| 7 | The button's wording: *Report an initiative* or *Submit an initiative*? | ***Submit** an initiative*: *report* already means status reports. |
+| 8 | Who may submit? | Everyone: *Initiatives: Create* for every group, on upgrade too; admins can take it away per group. |
+| 9 | Who owns an initiative? | The submitter, like every item. The status and conversion need *Initiatives: Manage* on top. |
+| 10 | Does the submitter follow their initiative after conversion? | Yes: the *Submitter* role (grants *report*, receives requests) is carried to the idea or project, so they see it and can be asked for details. Editors can remove it. |
+| 11 | Status reports and milestones on initiatives? | No: reporting starts once it is an idea or project. Questions go through form requests and the triage feedback. |
+| 12 | Key prefix | `IN-12`: keys get up to two letters. |
+| 13 | Several conversions per initiative (e.g. a note *and* a project)? | No, one, as for ideas and leads; a duplicate gets the status *Duplicate* and a link. |
+| 14 | Several forms, each available to chosen groups? | Yes; with none chosen, a form is for everyone who may submit. |
+| 15 | Free-text roles | Keep them, with the clear *grants no access* text of R3. |
+| 16 | Role slots on templates: may *required* block anything (e.g. a status change)? | No, a marker only. |
