@@ -623,8 +623,7 @@ than the viewer's shows without its arguments, result and changes.
   *Reset…* on a device makes it push what it has, wipe its local data and load everything again (at once when it is
   live, else at its next sync); the audit log records it as `system.client_reset`. Use it for a device that is stuck
   or far behind. Release 1.1 adds the task *form request endings* (every ten minutes: it ends the requests whose person
-  no longer qualifies after a Microsoft sign-in's app roles or a person's link changed); the page lists it after its
-  first run, without an *overdue* check.
+  no longer qualifies after a Microsoft sign-in's app roles or a person's link changed), listed with the others.
 - **Logs**: `docker compose logs -f pgpm` (console, rotated by Docker: 3 × 10 MB). The **audit log**
   (*Administration → Audit log*) has sign-ins, refusals and every administrative change.
 
