@@ -52,7 +52,18 @@ const authoredTables = new Set([
   'map_shares',
   'map_layers',
   'map_elements',
+  // doc 16: a report's author; doc 17: a request's requester.
+  'status_reports',
+  'form_requests',
 ])
+
+/** What was noted and not asked yet (meta `personsPending`, kept across reloads). */
+type PendingPersons = {
+  persons: string[]
+  users: string[]
+  values: { fieldId: string; value: unknown }[]
+  full: boolean
+}
 
 /** The members naming a user, per table (besides `createdBy` and `updatedBy`). */
 const userMembers: Record<string, readonly string[]> = {
@@ -60,12 +71,14 @@ const userMembers: Record<string, readonly string[]> = {
   maps: ['ownerUserId'],
   milestones: ['decidedBy'],
   dod_items: ['stateChangedBy'],
+  form_requests: ['submittedBy'],
 }
 
 /** The members naming a person, per table. */
 const personMembers: Record<string, readonly string[]> = {
   assignments: ['personId'],
   map_elements: ['personId'],
+  form_requests: ['personId'],
 }
 
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0
@@ -133,7 +146,27 @@ export class PersonsSync {
         }
       }
     }
-    if (this.persons.size || this.users.size || this.values.length || this.full) this.schedule()
+    if (this.persons.size || this.users.size || this.values.length || this.full) {
+      this.persist()
+      this.schedule()
+    }
+  }
+
+  /**
+   * What is noted and not asked yet, kept on the device: a reload or a closed tab within the debounce (or while offline)
+   * would lose it otherwise, and the pages that named those persons are applied already – nothing would name them again
+   * before the daily round.
+   */
+  private persist() {
+    const pending: PendingPersons = {
+      persons: [...this.persons],
+      users: [...this.users],
+      values: this.values,
+      full: this.full,
+    }
+    void this.db()
+      .setMeta('personsPending', pending)
+      .catch(() => undefined)
   }
 
   /** After a sync run (boot.ts): what was noted, and the daily round when it is due. */
@@ -176,6 +209,16 @@ export class PersonsSync {
   private async reconcile(): Promise<void> {
     if (!this.options.online()) return
     const db = this.db()
+    // What an earlier page of this device noted and didn't ask yet (persist).
+    const saved = await db.getMeta<PendingPersons | null>('personsPending', null)
+    if (saved) {
+      for (const id of saved.persons) this.persons.add(id)
+      for (const id of saved.users) this.users.add(id)
+      this.values.push(
+        ...saved.values.filter((v) => !this.values.some((w) => w.fieldId === v.fieldId && w.value === v.value)),
+      )
+      this.full ||= saved.full
+    }
     const now = this.now()
     const last = await db.getMeta<number>('personsReconciledAt', 0)
     const daily = now - last >= DAY
@@ -195,8 +238,11 @@ export class PersonsSync {
       for (const id of users) this.users.add(id)
       this.values.push(...values)
       this.full ||= full
+      this.persist()
       throw error
     }
+    // Asked: what is still pending is only what was noted meanwhile.
+    this.persist()
   }
 
   private async ask(

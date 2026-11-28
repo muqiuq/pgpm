@@ -278,7 +278,7 @@ public sealed class LiveSyncTests
             Assert.AreEqual(HttpStatusCode.OK, changed.StatusCode, await changed.Content.ReadAsStringAsync());
         }
         var message = await live.WaitForAsync(m => m.Str("type") == "session", Wait);
-        Assert.AreEqual("rights_changed", message.Str("state"));
+        Assert.AreEqual("rights_changed", message.Str("state"), message?.ToJsonString());
     }
 
     [TestMethod]

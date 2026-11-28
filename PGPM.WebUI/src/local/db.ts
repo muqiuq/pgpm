@@ -84,6 +84,7 @@ export type MetaKey =
   | 'resolved'
   | 'personsReconciledAt'
   | 'personsUnknown'
+  | 'personsPending'
 
 export class PgpmDb extends Dexie {
   declare outbox: Table<OutboxEntry, number>

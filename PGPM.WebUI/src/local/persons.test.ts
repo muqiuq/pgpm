@@ -76,6 +76,53 @@ describe('only the persons one works with on the device (docs/18 §6)', () => {
     expect(requests).toHaveLength(1)
   })
 
+  it('asks for a report’s author and a request’s requester, requested person and submitter (docs/16, docs/17)', async () => {
+    sync.noted({
+      status_reports: [{ id: 'r1', itemId: 'i1', createdBy: 'u-olga', updatedBy: 'u-olga' }],
+      form_requests: [
+        {
+          id: 'q1',
+          itemId: 'i1',
+          personId: 'p-clara',
+          createdBy: 'u-anna',
+          updatedBy: 'u-anna',
+          submittedBy: 'u-clara',
+        },
+      ],
+    })
+    await until(() => requests.length === 1, 'the reconcile')
+    expect(requests[0]!.need).toEqual(['p-clara'])
+    expect([...requests[0]!.needUsers!].sort()).toEqual(['u-anna', 'u-clara', 'u-olga'])
+  })
+
+  it('what was noted survives a reload before it was asked: the next instance asks for it', async () => {
+    online = false
+    sync.noted({ status_reports: [{ id: 'r1', itemId: 'i1', createdBy: 'u-olga', updatedBy: 'u-olga' }] })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(requests).toHaveLength(0)
+    // The tab reloads: a new instance, nothing noted in memory; the first sync run schedules it.
+    sync.stop()
+    online = true
+    sync = new PersonsSync({
+      db: () => db,
+      post: async (body) => {
+        requests.push(body)
+        return answer(body)
+      },
+      online: () => online,
+      delay: 1,
+      now: () => NOW,
+    })
+    sync.schedule()
+    await until(() => requests.length === 1, 'the reconcile after the reload')
+    expect(requests[0]!.needUsers).toEqual(['u-olga'])
+    // Asked: nothing pending any more.
+    await until(
+      async () => ((await db.getMeta('personsPending', null)) as { users: string[] } | null)?.users.length === 0,
+      'cleared',
+    )
+  })
+
   it('after a removal sends every person of the device; those gone leave it, unless the outbox still names them', async () => {
     await db.synced('persons').bulkPut([person('p-stays'), person('p-goes'), person('p-picked')])
     await db.outbox.add({

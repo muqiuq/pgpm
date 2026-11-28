@@ -76,6 +76,26 @@ public sealed class ReportTests
 
     private static string Outcome(JsonNode result) => result.Str("code") ?? result.Str("status")!;
 
+    /// <summary>The author is shown by name to the item's readers (docs/18 §3.1): their device gets the author's person on request.</summary>
+    [TestMethod]
+    public async Task AReportsAuthorIsVisibleToTheItemsReaders()
+    {
+        var s = await SetupAsync("rauthor");
+        var type = await Content.ReportKit.ReportTypeAsync(app, "project");
+        var report = Ids.New();
+        Assert.AreEqual("accepted", Outcome(await OneAsync(s.Reporter, Insert("status_reports", report, Content.ReportKit.Report(s.Project, type, "Late")))));
+        Guid person;
+        await using (var db = app.NewDb())
+        {
+            person = await db.Persons.Where(p => p.UserId == s.ReporterId).Select(p => p.Id).SingleAsync();
+            var kinds = await db.PersonRefs.Where(r => r.PersonId == person && r.ItemId == s.Project).Select(r => r.Kind).ToListAsync();
+            Assert.IsNotEmpty(kinds, "the report's author is a ref of the project");
+        }
+        using var response = await s.Reader.Http.PostAsJsonAsync("/api/v1/persons/reconcile", new { needUsers = new[] { s.ReporterId } });
+        var answer = await response.JsonAsync();
+        Assert.IsTrue(answer.Arr("rows").Any(r => r!.Str("id") == person.ToString()), answer.ToJsonString());
+    }
+
     [TestMethod]
     public async Task AReportNeedsReportAccessAndALiveTypeOfTheItemsType()
     {
