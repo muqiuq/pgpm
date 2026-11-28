@@ -204,7 +204,7 @@ Configuration packages: `reportTypes` with stable keys (`report_type:delay`), se
 - `list_config include=reportTypes`.
 - `list_reports { item?, type?, since?, attentionOnly?, limit? }`: reports on readable items, newest first.
 - `create_report { item, type, title, summary, body?, occurredOn?, statusLine? }`: needs a write token and *report*
-  access. The level is always *Normal* through MCP (decision #9).
+  access. `level` is optional, *Normal* by default, at most the user's clearance, as in the UI (decision #9).
 - `get_item`: the last three reports (type, title, date, author).
 - The tool descriptions name the seeded types and when to use which.
 
@@ -258,5 +258,5 @@ User guide: writing reports. Admin guide: report types, packages. Release notes.
 | 6 | Reports on ideas and leads too? | Yes, as asked: types say where they apply. |
 | 7 | A cross-item *Reports* list | Yes. It is the portfolio view of what happened. |
 | 8 | Reports in the global search | Titles and short descriptions, not the long text. |
-| 9 | Level of reports created through MCP | Always *Normal*. |
+| 9 | Level of reports created through MCP | As in the UI: *Normal* by default, up to the user's clearance. AI assistants act with the user's clearance (doc 14 decision #8). |
 | 10 | Shared drafts before submitting | No. Local crash-safe drafts only. |

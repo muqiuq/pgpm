@@ -1,8 +1,7 @@
 # PGPM – Only the persons one works with on the device (plan)
 
-> Status: proposed (2026-11-28) · package **P9** of [09](09-roadmap-1.x.md) · wish W12 · not built yet · independent;
-> takes over the directory right proposed in [15](15-project-owners.md) §2.6
-> Changes: [01](01-functional-overview.md) §4.6, §15.3, §16, §14.2 · [02](02-data-model.md) §5 `persons`, new table ·
+> Status: proposed (2026-11-28) · package **P9** of [09](09-roadmap-1.x.md) · wish W12 · not built yet · independent
+> Changes: [01](01-functional-overview.md) §4.6, §16, §14.2 · [02](02-data-model.md) §5 `persons`, new table ·
 > [03](03-implementation-reference.md) (pull, `PersonsTable`, person pickers, MCP) · [06](06-security-review.md) ·
 > decisions to confirm: §10
 
@@ -10,9 +9,9 @@
 
 A device stores **only the persons that appear in the data the user may see**: people assigned to their items, named
 in person fields, placed on their maps, owning or editing their items. It no longer stores the whole directory. Fewer
-personal data sit unencrypted in browsers, and external users don't receive the company's directory (doc 09 Q1).
+personal data sit unencrypted in browsers, and the first sync gets smaller.
 
-The whole directory stays searchable **online**, for those allowed to.
+The whole directory stays searchable **online**, for every user, as today all users see the directory (§3.3).
 
 ## 2. Today (1.0)
 
@@ -48,11 +47,9 @@ stays on the server, so the device has no e-mail, phone or department of people 
 
 - **Person pickers** (assign, milestones, person fields, P4's *Person* tool):
   - persons on the device first;
-  - online, a second block **From the directory**: a server search over name, e-mail and department, for users with
-    *Directory: View* (§3.3);
+  - online, a second block **From the directory**: a server search over name, e-mail and department;
   - picking one stores that person on the device right away, so the assignment shows the name at once, offline too;
-  - offline: only persons on the device, with the line *Offline: only persons already on this device. The whole
-    directory can be searched online.*
+  - offline: only persons on the device, **with a warning** (§3.6).
 - **Persons page** (*Directory → Persons*):
   - online, it searches the whole directory on the server with paging, filters and sorting, as P3 does for groups;
   - offline, it lists the persons on the device and says so;
@@ -64,12 +61,11 @@ stays on the server, so the device has no e-mail, phone or department of people 
 
 ### 3.3 Who may search the whole directory
 
-A new right level, **Directory: View** (below the existing *Directory: Manage*), seeded for *Members* (decision #2):
-- with it: the online directory search of §3.2, and the person page of anyone;
-- without it, for example for external project owners (P6) or *Viewers*: only the persons of §3.1, online and offline.
-  Their pickers offer only those.
+Every user, online (decision #2). Project owners are internal staff (doc 09 Q1), and all users see the directory
+today (docs/01 §16). The package changes what is **stored** on a device, not who may look someone up.
 
-This is the right proposed in doc 15 §2.6, which now points here.
+If external users come later, a right *Directory: View* can limit them to the persons of §3.1. The rule of §5 already
+draws that line.
 
 ### 3.4 When persons leave the device
 
@@ -81,11 +77,29 @@ removed or evicted rows, and once a day. The History doesn't need the person row
 
 A new job title or department from Microsoft Entra reaches only the devices that have the person.
 
-### 3.6 Offline
+### 3.6 Offline, with a warning
 
 Everything on the device keeps its names offline. What changes is **picking**: offline, one can only assign persons
 who are already on the device. This is the one offline feature that gets smaller in this package. It is the price of
-not storing the directory (decision #4).
+not storing the directory (decision #4, confirmed 2026-11-28 with a warning).
+
+The warning, in every person picker while offline:
+
+```
+ Assign person
+ ┌──────────────────────────────────────────────────────────────┐
+ │ ⚠ Offline: only people already on this device can be picked. │   orange, above the results,
+ │   The whole directory is searchable when you're online.      │   shown as soon as the picker opens
+ ├──────────────────────────────────────────────────────────────┤
+ │ Anna Muster        Head of Finance Ops                       │
+ │ Ben Keller         Data engineer                             │
+ └──────────────────────────────────────────────────────────────┘
+```
+
+- It shows as soon as the picker opens offline, not only when a search finds nothing.
+- A search without results says *Not on this device. Connect to search the whole directory.*
+- The Persons page and the global search show the same line when offline.
+- Screen readers hear it with the picker's label (`aria-describedby`).
 
 ## 4. Data model
 
@@ -118,8 +132,6 @@ Unique (`person_id`, `kind`, `item_id`, `map_id`, `section_id`, `user_id`) `NULL
 - **Backfill** in the migration: from assignments, person field values, owners, and the `created_by` / `updated_by` /
   `decided_by` / `state_changed_by` columns of items and their rows.
 
-`group_rights`: area `directory` gains level `view` below `manage`. `core` seeds it for *Members*.
-
 IndexedDB: no schema change.
 
 ## 5. Server
@@ -137,12 +149,11 @@ IndexedDB: no schema change.
 
   One request, a few hundred ids. Online only.
 - **`GET /api/v1/persons`** `?search=&source=&active=&userType=&department=&sort=&page=&pageSize=` and
-  **`GET /api/v1/persons/{id}`**: the whole directory with *Directory: View*. Without it, only visible persons. Wire
-  rows as in the pull, at most 50 per page.
-- **MCP:** person lookups by name (`ToolConfig.PersonIdAsync`, the person tools) search the whole directory only with
-  *Directory: View*; otherwise only visible persons.
-- **Writes:** assigning a person not visible to the writer is allowed with *Directory: View* (found by the search), and
-  refused without it (`missing_access`). P6's assign rules are unchanged.
+  **`GET /api/v1/persons/{id}`**: the whole directory, for every signed-in user. Wire rows as in the pull, at most 50
+  per page.
+- **MCP:** person lookups by name (`ToolConfig.PersonIdAsync`, the person tools) search the whole directory, as today.
+- **Writes:** assigning any active person of the directory is allowed, as today, also one not yet on the writer's
+  device. P6's assign rules are unchanged.
 - OpenAPI regenerated.
 
 ## 6. Client
@@ -171,13 +182,13 @@ device, except the persons of §3.1. There is no device reset and no new first s
   - `Visible` for each kind, including a person field in a hidden section (not visible) and a level-2 section for a
     clearance-1 user (P5);
   - `reconcile` `gone` and `rows` follow the predicate;
-  - the directory endpoints with and without *Directory: View*;
-  - assigning a directory person with and without the right;
+  - the directory endpoints (search, paging, filters);
+  - assigning a directory person who isn't on the writer's device;
   - MCP lookups;
   - `SyncSecurityTests`: a user's pull contains no person outside §3.1.
 - **Client:**
   - `reconcile` triggers (missing ids after a pull, removals, daily, upgrade) and its application;
-  - picker blocks online and offline, and storing a picked person;
+  - picker blocks online and offline, storing a picked person, and the offline warning when the picker opens;
   - Persons page online and offline;
   - no name falls back to *Someone* after a reconcile.
 - **End-to-end:**
@@ -186,7 +197,7 @@ device, except the persons of §3.1. There is no device reset and no new first s
   - assigning a person found in the directory search: the name shows at once, and a colleague's device receives the
     person live;
   - unsharing the item: after the next sync the person is gone from the colleague's device;
-  - offline: the picker shows the offline line.
+  - offline: the picker shows the warning at once, and a search for someone not on the device says so.
 - **Performance:** the first sync's size and time on doc 07's data sets, before and after (persons were a large part of
   it); `Visible`'s `EXISTS` within 10 % of the pull time.
 
@@ -195,17 +206,17 @@ device, except the persons of §3.1. There is no device reset and no new first s
 | Step | Content | Size |
 |---|---|---|
 | 1 | Server: `person_refs` with backfill and maintenance, `Visible`, `reconcile`; tests | M |
-| 2 | Server: directory endpoints, *Directory: View*, write rule, MCP lookups; tests | S |
-| 3 | Client: `reconcile`, pickers, Persons page, global search, owner transfer; tests | M |
-| 4 | End-to-end, performance, security review, docs (01 §4.6, §15.3, §16, §14.2; user guide: finding persons) | S |
+| 2 | Server: directory endpoints, write rule, MCP lookups; tests | S |
+| 3 | Client: `reconcile`, pickers with the offline warning, Persons page, global search, owner transfer; tests | M |
+| 4 | End-to-end, performance, security review, docs (01 §4.6, §16, §14.2; user guide: finding persons) | S |
 
 ## 10. Decisions to confirm
 
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | Which persons count as "assigned to some object"? | All reasons of §3.1, including owners and editors. With assignments only, every *Owner* and *Changed by* would show an empty name. |
-| 2 | Who may search the whole directory online? | *Directory: View*, seeded for *Members*. Not for *Viewers* and externals. |
-| 3 | Admins' devices | The same rule. Admins search the directory online like everybody with the right. |
-| 4 | Assigning offline | Only persons already on the device. The alternative, keeping the whole directory on the device, is what this package removes. |
+| 2 | Who may search the whole directory online? | **Decided 2026-11-28:** everyone. Project owners are internal staff (doc 09 Q1). No new right. |
+| 3 | Admins' devices | The same rule. Admins search the directory online like everybody. |
+| 4 | Assigning offline | **Confirmed 2026-11-28:** only persons already on the device, with a warning in the picker (§3.6). |
 | 5 | Editors' persons with all details, or name only? | All details. They work on the same items. A name-only class of person would need a second row type. |
 | 6 | Manual persons one created but hasn't assigned yet | Kept on one's own device (`self` ref). |

@@ -112,6 +112,6 @@ configuration package)
 0 Bootstrap → 1 Identity & rights → **2 Sync core** → 3 Items & lists →
 4 Configuration & method → 5 Maps → 6 Directory & MCP → 7 Hardening & release.
 Later: KPI tracking, dashboard, MCP assessment drafts, export, tags, presence.
-Planned: a red "not synced" warning (1.0.1); for 1.x: status line, readable history, groups at scale,
+Planned: a red "not synced" warning (1.0.1); for 1.x: status line, readable history with a right to see it, groups at scale,
 persons and videos on maps, confidentiality levels, only the persons one works with on the device,
 project owners with status reports and form requests ([09](09-roadmap-1.x.md)).

@@ -29,7 +29,7 @@ Two new element kinds on canvas maps:
 - **Adding:**
   - the toolbar gets a **Person** tool: click on the canvas, then pick a person (name, e-mail, department). Until P9,
     the whole directory is on the device. With P9 the picker offers the persons on the device, and online the whole
-    directory for users with *Directory: View* (doc 18 §3.2);
+    directory; offline it warns that only persons on the device can be picked (doc 18 §3.6);
   - the library panel gets a **Persons** tab;
   - an item's side panel offers *Place on map* next to each assigned person.
   

@@ -131,7 +131,7 @@ No server change.
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Red only with pending changes, or whenever offline? | Only with pending changes. Offline without changes stays grey: nothing is at risk, and a permanent red note would soon be ignored. |
+| 1 | Red only with pending changes, or whenever offline? | **Confirmed 2026-11-28:** only with pending changes. Offline without changes stays grey: nothing is at risk, and a permanent red note would soon be ignored. |
 | 2 | Wording | *Offline · 3 changes not synced*, *Sign in to sync · …*, *Not syncing · …* (§3.1). |
 | 3 | The 5 s rule | Yes. Without it a silent network loss shows *Live* for up to a minute. |
 | 4 | A confirmation after reconnecting | Yes, *3 changes synced*, only if the note was red. |

@@ -1,8 +1,7 @@
 # PGPM – Project owners: roles that grant access (plan)
 
 > Status: proposed (2026-11-28) · package **P6** of [09](09-roadmap-1.x.md) · wishes W3, W4, W5 (access) · not built
-> yet · needs P5 ([14](14-confidentiality.md)) to show "only parts", and P9 ([18](18-persons-on-device.md)) before
-> external project owners use it
+> yet · needs P5 ([14](14-confidentiality.md)) to show "only parts"
 > Changes: [01](01-functional-overview.md) §2, §4.1–§4.2, §4.6 · [02](02-data-model.md) §4.1, §5, §6
 > `assignments`, §7.10, §11.5 · [03](03-implementation-reference.md) (`AccessService`, pull, MCP) ·
 > [06](06-security-review.md) · decisions to confirm: §10
@@ -15,6 +14,7 @@
   requested from one (P8). Nothing else can be changed.
 - **People who only report** see only the items they are assigned to, and only the parts their clearance allows (P5).
   They get a home page, **My work**, listing what is theirs and what is asked of them.
+- Project owners are **internal staff** (doc 09 Q1, answered 2026-11-28). They sign in with Microsoft like everyone.
 
 ```
 Persons                                                          + Assign person
@@ -68,7 +68,7 @@ none < read < report < edit < manage
 ### 2.3 People who only report
 
 A typical set-up:
-- a group **Project owners** with no rights and clearance *Normal*;
+- a group **Project owners** with no rights (so no History either) and clearance *Normal*;
 - staff groups with clearance *Confidential*;
 - the sections only staff should see at level *Confidential* (P5);
 - each project owner assigned to their projects as *Project owner* (*report*).
@@ -79,7 +79,7 @@ What a report-only user then has:
 |---|---|
 | Item lists, global search, maps | only what they may read: their items, and maps shared with their groups |
 | Item page | title, status, status line, description, persons, sections within their clearance, attachments, milestones: all read-only |
-| Tabs | *Overview*, *Reports* (P7, with *New report*), *Milestones*, *Links* (unreadable targets *restricted*), *Maps*, *History* (filtered, decision #6) |
+| Tabs | *Overview*, *Reports* (P7, with *New report*), *Milestones*, *Links* (unreadable targets *restricted*), *Maps*; *History* only if their group has *History: View* (P2, decision #6) |
 | Requests | sections requested from them become editable until submitted (P8) |
 | Create | nothing, unless their groups grant a *create* right |
 | Sidebar | *My work* first; other entries as today (only by rights, empty groups disappear) |
@@ -109,14 +109,14 @@ As for shares (docs/02 §11.5):
 
 ### 2.6 The directory for report-only users (decision #7)
 
-Moved to its own package, **P9** ([18](18-persons-on-device.md)), because it now applies to everyone: no device stores
-the whole directory any more, only the persons of the data its user may see. The right *Directory: View* decides who
-may search the whole directory online. Report-only users without it see only the persons of their own items.
+Nothing special: project owners are internal staff and may look up colleagues like everyone. What a device stores of
+the directory is P9's rule, for everyone ([18](18-persons-on-device.md)): only the persons of the data its user may
+see.
 
 ### 2.7 Not part of this change
 
 - Status reports (P7) and requests (P8): their own plans, built on the *report* level.
-- Inviting externals by e-mail. Guests come through Entra (B2B) or as local users (doc 09 Q1).
+- External project owners and inviting them by e-mail (doc 09 Q1: project owners are internal staff).
 - Roles on maps.
 
 ## 3. Data model
@@ -220,13 +220,13 @@ Step 1 unblocks P7 and P8: they need only the *report* level, not granting roles
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | *Report* as an access level between read and edit, or a separate flag? | A level: one order, shares can grant it, and every existing check keeps working. |
-| 2 | Who may assign a role that grants access? | *Edit* for roles granting read or report; *manage* for edit or manage. |
+| 1 | *Report* as an access level between read and edit, or a separate flag? | **Confirmed 2026-11-28:** a level: one order, shares can grant it, and every existing check keeps working. |
+| 2 | Who may assign a role that grants access? | **Confirmed 2026-11-28:** *edit* for roles granting read or report; *manage* for edit or manage. |
 | 3 | Free-text roles | Kept for display. Access only through configured roles. |
 | 4 | Seeds | *Project owner* (report) in `core`; all other roles *None*, so the upgrade changes nobody's access. |
 | 5 | *My work* as landing page | For users without any *create* right; in everyone's sidebar. |
-| 6 | History for report-only users (and doc 09 Q2) | Shown, filtered by their level and groups like everything else. |
-| 7 | Directory for report-only users (doc 09 Q1) | Moved to P9 ([18](18-persons-on-device.md)): only the persons of one's own data on every device, the whole directory online with *Directory: View*. |
+| 6 | History for report-only users (and doc 09 Q2) | **Decided 2026-11-28:** only with the right *History: View* (P2, doc 11 §2.5), filtered by level and groups. The seeded set-up gives project owners' groups no such right. |
+| 7 | Directory for report-only users (doc 09 Q1) | **Settled 2026-11-28:** as for everyone. Project owners are internal staff; devices store only the persons of their data (P9, [18](18-persons-on-device.md)). |
 | 8 | Do milestone assignments grant access? | No. |
 | 9 | *Report* on maps (map shares) | No: maps have nothing to report. The map share CHECK stays read / edit / manage. |
 | 10 | Persons without an account | Granted at their first sign-in. The panel says so. |

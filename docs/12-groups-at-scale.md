@@ -160,7 +160,7 @@ No other change. Rows of deleted groups are already hidden (docs/02 §3), so the
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Default sharing of new items (also docs/01 §18.2 #1) | Template defaults, then the personal default, then groups flagged *Preselect for new items*, otherwise private (§3.3). |
+| 1 | Default sharing of new items (also docs/01 §18.2 #1) | **Confirmed 2026-11-28:** template defaults, then the personal default, then groups flagged *Preselect for new items*, otherwise private (§3.3). |
 | 2 | Show the number of people with access in the *Share* dialog | Yes. It makes over-sharing visible. |
 | 3 | Target size | 2,000 groups and 10,000 users. Beyond that, measure again. |
 | 4 | Group categories (department, team, project …) or nested groups | Not now. Search and ranking first. Categories are cheap to add later as a filter in the picker. |

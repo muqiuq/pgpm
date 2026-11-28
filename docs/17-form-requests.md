@@ -10,7 +10,7 @@
 
 From a section of a project or idea, ask the project owner (or another person on the item) to **fill the section
 out**. The person sees the request in *My work*. They may edit that section's fields, even with only *report* access,
-until they **submit** it. The requester sees the state and every value in the History.
+until they **submit** it. The requester sees the state, every value, and each submission as a revision in the History.
 
 ```
 Value                                     Requested from Clara Roth · due 5 Dec 2026 · open   ⋯
@@ -62,21 +62,42 @@ Value                                     Requested from Clara Roth · due 5 Dec
   - after submitting, *Submitted by Clara Roth on 2 Dec*, for 14 days.
 - The ⋯ menu: *Edit request…* (message, due date), *Cancel request*, and after submission *Request again…*.
 - **My work → Requests I sent:** open and recently submitted ones.
-- **History** (P2):
-  - *Requested Value from Clara Roth (due 5 Dec)*;
-  - the values she entered, each as usual;
-  - *Clara Roth submitted Value*.
-- What she enters applies **directly** (doc 09 Q6). There is no approval step. The requester reviews in the section and
-  the History, and can request again.
+- What she enters applies **directly** (doc 09 Q6, confirmed 2026-11-28). There is no approval step. Instead, the
+  existing History keeps a **revision history** of the section (§2.4).
 
-### 2.4 Automatic endings
+### 2.4 Revision history
+
+Everything is in the item's History (P2), for users with *History: View*:
+
+```
+Wednesday, 2 December 2026
+  16:40  Clara Roth   Submitted Value · revision 2 for Anna Muster's request        Show revision · Compare with 1
+  16:38  Clara Roth   Value › Expected annual savings (CHF)   90,000 → 120,000      Restore this value
+  16:35  Clara Roth   Value › Affected FTE                    – → 4                  Restore this value
+Monday, 30 November 2026
+  09:12  Anna Muster  Requested Value from Clara Roth (due 5 Dec)
+```
+
+- **Every value entered** is a line with old → new, as for any field. It is marked *for Anna Muster's request* and
+  grouped by P2's operation rule.
+- **Each submission is a revision.** The server keeps a snapshot of the section's values at the moment of *Submit*.
+  - *Show revision* shows the whole section as submitted.
+  - *Compare with 1* shows what changed since the previous submission, of any person, as P2's diff.
+  - Revisions are numbered per item and section.
+- **Restore this value**, on any field line of the History, not only request ones, for users who may edit that field:
+  writes the old value back as a normal change, which is itself a line in the History. A value changed again since then
+  asks first: *This field was changed after this entry. Restore anyway?*
+- The section header links its revisions: *Revision 2 submitted by Clara Roth on 2 Dec · History*.
+- P2's History filter *Requests* shows only the lines of requests: asked, entered, submitted, cancelled.
+
+### 2.5 Automatic endings
 
 A request is cancelled by the system, with a History line, when:
 - the person loses *report* access to the item (assignment removed, share removed);
 - the section is removed from the item;
 - the person can no longer see the section (level or group change).
 
-### 2.5 Not part of this change
+### 2.6 Not part of this change
 
 - Notifications by e-mail (doc 09 Q7) and reminders. Overdue requests are marked in *My work* and on the section.
 - Requests covering several sections at once, and request templates (decision #4).
@@ -99,6 +120,8 @@ A request is cancelled by the system, with a History line, when:
 | `submitted_at` | timestamptz null | set by the server |
 | `submitted_by` | uuid null | the user |
 | `ended_why` | text null | `cancelled` \| `access_lost` \| `section_removed` \| `section_hidden` |
+| `revision` | int null | set by the server at submit: 1, 2, … per item and section |
+| `submitted_values` | jsonb null | set by the server at submit: `{ fieldId: value }` of the section; never patched; server only (not delivered), read through the History |
 | + synced-row columns | | `created_by` is the requester |
 
 Unique (`item_id`, `section_id`, `person_id`) where `state = 'open'` and not deleted. Visible like the section's field
@@ -114,12 +137,16 @@ IndexedDB: store `form_requests` (indexes `item_id`, `person_id`). This is a Dex
   - insert: the requester has *edit* and the section is editable for them. The person has a user with at least
     *report* who sees the section, and the section is on the item.
   - patch: message and due date by the requester (or *manage*) while open; `state → submitted` by the requested user
-    only, with the required-field check, setting `submitted_at/by`; `state → cancelled` by the requester or *manage*.
+    only, with the required-field check, setting `submitted_at/by`, `revision` and `submitted_values`; `state →
+    cancelled` by the requester or *manage*.
+- **History** (P2's `HistoryPresenter`): request lines; field lines marked with their request; the submission line with
+  its revision; `GET /api/v1/history/revisions/{requestId}` returns a revision and the previous one, for *Show revision*
+  and *Compare*. Both need *History: View* and the section visible.
 - **Field-value rule:** `FieldValuesTable` accepts a write from a user with *report* access when an open request names
   their person for that item and section. The section's *editable for groups* restriction doesn't apply to them while
   it is open (decision #3). Visibility always does. One helper, `AccessService.EditableSectionsAsync(viewer, item,
   sections)`, now takes the item, so that every writer (sync, MCP) asks the same question.
-- **Automatic endings (§2.4):** in the services that evict, remove item sections and reset for level or group changes.
+- **Automatic endings (§2.5):** in the services that evict, remove item sections and reset for level or group changes.
 - **MCP:** `list_requests { mine?, sent?, state? }`, `create_request { item, section, person, message?, dueOn? }` and
   `submit_request { id }` (write token). `update_item` with `fields` fills a requested section under the same rule.
   `get_item` lists open requests per section.
@@ -138,7 +165,8 @@ IndexedDB: store `form_requests` (indexes `item_id`, `person_id`). This is a Dex
 | `views/maps/MapItemSections.vue` | the banner and the editability in the side panel |
 | `views/home/MyWorkView.vue` (P6) | *Requests for me*, *Requests I sent*; the sidebar badge counts open requests for me |
 | `views/admin/RolesView.vue` | *Receives requests* |
-| `views/items/ItemHistory.vue` (P2's `historyText`) | the request lines |
+| `views/items/ItemHistory.vue` (P2's `historyText`) | the request lines, *Show revision*, *Compare with …* (P2's diff), and *Restore this value* on field lines (a normal field write through the outbox, with the *changed since* question) |
+| `components/requests/RevisionView.vue` (new) | a submitted revision of the section, and the comparison with the previous one |
 
 ## 6. Tests
 
@@ -149,7 +177,9 @@ IndexedDB: store `form_requests` (indexes `item_id`, `person_id`). This is a Dex
     refused after submission;
   - the section's edit groups bypassed but its visibility not;
   - submit with missing required fields refused;
-  - automatic endings for each case of §2.4;
+  - submit stores `revision` and `submitted_values`; revisions numbered per item and section; the revision endpoint
+    with and without *History: View*, and for a hidden section;
+  - automatic endings for each case of §2.5;
   - MCP tools;
   - `SyncSecurityTests` for the table.
 - **Client:**
@@ -157,11 +187,13 @@ IndexedDB: store `form_requests` (indexes `item_id`, `person_id`). This is a Dex
   - banner progress and submit;
   - editability with and without a request;
   - *My work* blocks and badge;
-  - offline fill and submit.
+  - offline fill and submit;
+  - *Restore this value*: allowed only where the field is editable; the *changed since* question.
 - **End-to-end:**
   - Anna requests *Value* from project owner Clara (report access);
   - Clara sees it in *My work*, fills two fields offline, reconnects and submits;
-  - Anna sees *Submitted*, and the History lists Clara's values;
+  - Anna sees *Submitted*, and the History lists Clara's values and *revision 1*;
+  - Anna restores one old value from the History; a second request and submission show *Compare with 1*;
   - Clara can no longer edit the section;
   - axe audit of the banner and dialog.
 
@@ -176,8 +208,9 @@ In [06](06-security-review.md):
 
 | Step | Content | Size |
 |---|---|---|
-| 1 | Server: table, rules, the request-aware field-value check, automatic endings, MCP; tests | M |
+| 1 | Server: table, rules, the request-aware field-value check, automatic endings, revisions in the History, MCP; tests | M |
 | 2 | Client: dialog, header state, banner, editability, *My work* blocks, badge, roles flag; tests | M |
+| 2b | Client: revision view, comparison, *Restore this value*; tests | S |
 | 3 | End-to-end, security review, docs (01, 02, user guide: answering requests; admin guide: the role flag) | S |
 
 ## 9. Documentation
@@ -189,7 +222,7 @@ field-value rule. User and admin guides. Release notes.
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Entries apply directly, or after approval? (doc 09 Q6) | Directly. The History shows everything, and *Request again* reopens. |
+| 1 | Entries apply directly, or after approval? (doc 09 Q6) | **Confirmed 2026-11-28:** directly, with a revision history in the existing History (§2.4). |
 | 2 | May a request make a hidden section visible to the requested person? | No. Only persons who see the section can be asked. |
 | 3 | Does a request override the section's *editable for groups*? | Yes, for the requested person while it is open. The requester could edit it, and delegates. |
 | 4 | Several sections in one request | Later. One request per section keeps state and progress simple. |
@@ -198,3 +231,5 @@ field-value rule. User and admin guides. Release notes.
 | 7 | Reminders | In the app only (overdue markers); e-mail with P10. |
 | 8 | Submitting with required fields empty | Refused, naming the fields. |
 | 9 | Requests through MCP | List, create and submit, so an assistant can help a project owner fill out a form. |
+| 10 | *Restore this value* from the History | Yes, on every field line, for users who may edit the field. It makes "apply directly" safe to undo. |
+| 11 | What is a revision? | A snapshot of the section's values at each *Submit*, numbered per item and section, compared with the previous one. |

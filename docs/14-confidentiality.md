@@ -47,8 +47,8 @@ Three levels (question Q3 of doc 09):
 - A user's clearance is the **highest of their groups'**. Users without groups have *Normal*.
 - **Admins are cleared for everything** (Q5). Users with *Configuration: Manage* see every section's **definition** in
   the administration (they configure them), but values only by their clearance.
-- An MCP token acts with its user's clearance, capped at *Confidential*: level 3 never reaches an AI assistant (Q10,
-  decision #8).
+- An MCP token acts with its user's clearance (Q10, decision #8): an AI assistant may read what its user may read,
+  every level included. The MCP log keeps the clearance of each call (§2.4).
 
 ### 2.3 What a level covers
 
@@ -120,7 +120,7 @@ checked by `check-packages.py`. The built-in packages stay at level 1 (decision 
 
 ## 4. Server
 
-- **`Viewer`** gains `Clearance` (max of the groups'; 3 for admins; capped at 2 for MCP tokens). It comes from
+- **`Viewer`** gains `Clearance` (max of the groups'; 3 for admins; the user's for MCP tokens). It comes from
   `SessionCache`, like the group ids.
 - **`AccessService.VisibleSections` / `VisibleFields` / `EditableSectionsAsync`:** `s.Level <= viewer.Clearance` in
   addition to the group rule. These are the predicates of the pull, History, MCP, `ConfigTables` and the field-value
@@ -196,13 +196,13 @@ users with *Configuration: Manage*, and to nobody else (decision #7).
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | Which levels are online only? | **Decided 2026-11-28: none.** Every level is stored and works offline on the devices of cleared users, and never reaches other devices. |
-| 2 | Names of the levels; configurable? | *Normal*, *Confidential*, *Strictly confidential*; fixed (English only, docs/01 §18.1 #8). |
-| 3 | Admins cleared for everything? (doc 09 Q5) | Yes. |
+| 2 | Names of the levels; configurable? | **Confirmed 2026-11-28:** three levels, *Normal*, *Confidential*, *Strictly confidential*; fixed (English only, docs/01 §18.1 #8). |
+| 3 | Admins cleared for everything? (doc 09 Q5) | **Confirmed 2026-11-28:** yes. |
 | 4 | Levels also for attachments, milestones, whole items? | Not now. Sharing hides items; attachments could get a level later with the same `files` rule as embedded files. |
 | 5 | Score inputs from higher levels: refuse, or compute on the server and deliver the result? | Refuse. A delivered result would be a trace, and scores computed on the server would no longer work offline. |
 | 6 | Seed levels in the built-in packages? | No. Everything Normal. Installations decide. |
 | 7 | Who sees which section has which level? | Cleared users (the tag), and configuration managers in the administration. |
-| 8 | MCP and levels (doc 09 Q10) | Up to *Confidential* by the user's clearance; *Strictly confidential* never. |
+| 8 | MCP and levels (doc 09 Q10) | **Decided 2026-11-28:** by the user's clearance, every level included. The AI reads what its user may read. |
 | 9 | Status reports of level 3 | Allowed, stored like level-3 sections: only on cleared users' devices. |
 | 10 | Are field labels and options of a level's sections themselves secret? | Yes, like the values: they reach only cleared users' devices (and configuration managers, §2.2). |
 | 11 | Users of *Configuration: Manage* without clearance | They see definitions, not values (§2.2). |
