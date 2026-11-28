@@ -125,7 +125,7 @@ const sharingOpen = computed({
 async function setTemplate(map: MapRecord, flag: boolean) {
   try {
     await repo.patch('maps', map.id, { isTemplate: flag })
-    notify.success(flag ? `${map.name} is a template now` : `${map.name} is a map again`)
+    notify.saved(flag ? `${map.name} is a template now` : `${map.name} is a map again`)
   } catch (e) {
     notify.error(e, 'Not changed')
   }
@@ -135,7 +135,7 @@ async function remove(map: MapRecord) {
   if (!(await ask(`Delete ${map.name}?`, 'It goes to the Trash, from where it can be restored.', 'Delete'))) return
   try {
     await repo.remove('maps', map.id)
-    notify.success('Map deleted', 'It is in the Trash.')
+    notify.saved('Map deleted', 'It is in the Trash.')
   } catch (e) {
     notify.error(e, 'Not deleted')
   }

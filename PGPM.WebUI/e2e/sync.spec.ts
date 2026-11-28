@@ -604,7 +604,7 @@ test.describe('sync between two browsers', () => {
     expectNoProblems(ana, ben)
   })
 
-  test('(k) the sync indicator: Live, Offline with the pending count, a conflict count, Live again', async ({
+  test('(k) the sync indicator: Live, Offline, red with the change waiting, a conflict count, Live again', async ({
     browser,
   }) => {
     const [anaUser, benUser] = team.users
@@ -617,7 +617,9 @@ test.describe('sync between two browsers', () => {
     await ben.context.setOffline(true)
     await expect(indicator(ben.page)).toHaveAttribute('aria-label', 'Sync: Offline')
     await editTitle(ben.page, 'Indicator, offline')
-    await expect(indicator(ben.page)).toHaveAttribute('aria-label', 'Sync: Offline, 1 pending')
+    // A change waiting offline: the red note (docs/19).
+    await expect(indicator(ben.page)).toHaveAttribute('aria-label', 'Sync: Offline, 1 change not synced')
+    await expect(indicator(ben.page)).toHaveClass(/not-synced/)
     await editTitle(ana.page, 'Indicator, online')
     await sent(ana.page)
     await ben.context.setOffline(false)

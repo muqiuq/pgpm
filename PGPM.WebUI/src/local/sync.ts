@@ -23,6 +23,9 @@ import { uuidv7 } from './uuid'
  *   `pgpm-sync`. HTTP errors back off 5 s → 15 s → 60 s → 5 min.
  * - **Reset** (response `reset`, a `reset` message, close 4409): push what is left, empty the synced stores (the
  *   conflicts stay), pull from 0.
+ * - **Not getting through** (docs/19 §4): the browser's `offline` switches to *Offline* at once; every request sets
+ *   `pushWaitingSince` until its answer, a failed one `lastPushFailed` until the next answer – the sync indicator turns
+ *   red by them when changes are waiting (stores/sync.ts).
  * - `sync()` answers a {@link SyncResult} and never throws.
  */
 
@@ -40,6 +43,14 @@ export interface SyncStatus {
   error: string | null
   /** The live channel refused for good (origin): polling only. */
   liveRefused: boolean
+  /**
+   * Since when (Date.now()) the request to the server under way – a push, with a pull or without – waits for its
+   * answer; null between requests. Waiting longer than 5 s turns the sync indicator red (docs/19 §3.1), even while the
+   * live channel still looks open.
+   */
+  pushWaitingSince: number | null
+  /** The last request got an error answer or none (offline, a timeout); cleared by the next answer (docs/19 §3.1). */
+  lastPushFailed: boolean
 }
 
 export interface SyncResult {
@@ -174,6 +185,8 @@ export class SyncEngine {
     lastSyncAt: null,
     error: null,
     liveRefused: false,
+    pushWaitingSince: null,
+    lastPushFailed: false,
   })
 
   private readonly options: EngineOptions
@@ -232,6 +245,8 @@ export class SyncEngine {
     this.running = true
     this.status.connection = 'starting'
     this.status.error = null
+    this.status.pushWaitingSince = null
+    this.status.lastPushFailed = false
     this.channel = this.options.channel !== undefined ? this.options.channel : defaultChannel()
     if (this.channel) this.channel.onmessage = (event) => this.onTabMessage(event.data)
     if (this.options.listen !== false) this.listen()
@@ -263,7 +278,9 @@ export class SyncEngine {
     await this.current
     await this.next?.promise
     // Started again meanwhile (a quick sign-in): that run's status stays.
-    if (!this.running) Object.assign(this.status, { leader: false, connection: 'stopped', syncing: false })
+    if (!this.running) {
+      Object.assign(this.status, { leader: false, connection: 'stopped', syncing: false, pushWaitingSince: null })
+    }
   }
 
   private async lead() {
@@ -477,7 +494,7 @@ export class SyncEngine {
           pending: await db.outbox.count(),
           conflicts: await db.conflicts.count(),
         }
-        const response = await this.options.post(body, abort.signal)
+        const response = await this.push(body, abort.signal)
         requests++
         result.pushed += sent.length
         const summary: ResultSummary = await db.transaction('rw', syncScope(db), async () => {
@@ -562,6 +579,28 @@ export class SyncEngine {
     } finally {
       if (this.abort === abort) this.abort = null
       this.status.syncing = false
+      this.broadcast()
+    }
+  }
+
+  /**
+   * One request, with the flags the sync indicator turns red by (docs/19 §3.1): since when it waits, and whether it
+   * failed. An answer means the server is reachable: *Offline* (the browser's `offline`) ends with the first one, so
+   * the catch-up after `online` shows *Syncing*, not the red note. A stop (sign-out) aborting it is no failure.
+   */
+  private async push(body: SyncRequest, signal: AbortSignal): Promise<SyncResponse> {
+    this.status.pushWaitingSince = Date.now()
+    this.broadcast()
+    try {
+      const response = await this.options.post(body, signal)
+      this.status.lastPushFailed = false
+      if (this.status.connection === 'offline') this.status.connection = 'online'
+      return response
+    } catch (error) {
+      if (!signal.aborted) this.status.lastPushFailed = true
+      throw error
+    } finally {
+      this.status.pushWaitingSince = null
       this.broadcast()
     }
   }

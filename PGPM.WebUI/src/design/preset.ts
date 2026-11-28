@@ -202,6 +202,10 @@ export const PgpmPreset = definePreset(Aura, {
             simple: { color: '{surface.700}' },
           },
         },
+        // Aura's red 500 text on its tint is 4:1 in the dark; the sync dialog's red block (docs/19 §3.2) needs AA.
+        dark: {
+          error: { color: '{red.300}' },
+        },
       },
     },
     togglebutton: {

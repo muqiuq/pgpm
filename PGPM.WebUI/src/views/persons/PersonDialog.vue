@@ -111,14 +111,14 @@ async function save() {
   try {
     if (!props.person) {
       const created = await repo.create('persons', { source: 'manual', isActive: true, ...next })
-      notify.success('Person created')
+      notify.saved('Person created')
       visible.value = false
       emit('saved', created.id)
       return
     }
     const changes = Object.fromEntries(Object.entries(next).filter(([key]) => !locked(key as Field)))
     await repo.patch('persons', props.person.id, changes)
-    notify.success('Person saved')
+    notify.saved('Person saved')
     visible.value = false
     emit('saved', props.person.id)
   } catch (e) {

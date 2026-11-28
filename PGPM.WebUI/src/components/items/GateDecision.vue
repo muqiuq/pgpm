@@ -79,7 +79,7 @@ async function record() {
     const chosen = decision.value
     await decideGate(writer.value, props.milestone.id, chosen, note.value)
     offer.value = suggestedStatus(props.milestone, chosen, props.project, statuses.byId.value, allowed.value.value)
-    notify.success(`Decision recorded: ${decisionLabels[chosen]}`)
+    notify.saved(`Decision recorded: ${decisionLabels[chosen]}`)
   } catch (e) {
     notify.error(e, 'Decision not recorded')
   } finally {
@@ -93,7 +93,7 @@ async function accept() {
   try {
     await applySuggestedStatus(writer.value, props.project.id, status.id)
     offer.value = null
-    notify.success(`The project is ${status.name} now`)
+    notify.saved(`The project is ${status.name} now`)
   } catch (e) {
     notify.error(e, 'Status not changed')
   }

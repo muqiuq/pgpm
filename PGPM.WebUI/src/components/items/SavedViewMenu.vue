@@ -104,7 +104,7 @@ async function update() {
   if (!current.value) return
   try {
     await updateView(repo, current.value, props.state, user.value)
-    notify.success(`“${current.value.name}” updated`)
+    notify.saved(`“${current.value.name}” updated`)
   } catch (e) {
     notify.error(e, 'View not updated')
   }

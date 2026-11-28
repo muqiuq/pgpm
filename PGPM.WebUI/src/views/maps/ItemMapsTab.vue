@@ -104,7 +104,7 @@ async function addTo(map: MapRecord) {
   try {
     await repo.transaction((tx) => addCardToMap(tx, map.id, props.item.id))
     adding.value = false
-    notify.success(`Added to ${map.name}`)
+    notify.saved(`Added to ${map.name}`)
   } catch (e) {
     notify.error(e, 'Not added')
   }

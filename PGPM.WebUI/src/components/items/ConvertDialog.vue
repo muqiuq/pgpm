@@ -75,7 +75,7 @@ async function convert() {
       startDate: startDate.value || null,
     })
     visible.value = false
-    notify.success(
+    notify.saved(
       'Converted to a project',
       result.sourceStatus ? `${itemKey(props.source)} is now ${result.sourceStatus.name}.` : undefined,
     )

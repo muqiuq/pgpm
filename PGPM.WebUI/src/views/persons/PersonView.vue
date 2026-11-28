@@ -94,7 +94,7 @@ const facts = computed(() => {
 async function setActive(isActive: boolean) {
   try {
     await repo.patch('persons', props.id, { isActive })
-    notify.success(isActive ? 'Person activated' : 'Person deactivated')
+    notify.saved(isActive ? 'Person activated' : 'Person deactivated')
   } catch (e) {
     notify.error(e, 'Not changed')
   }

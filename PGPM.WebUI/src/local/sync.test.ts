@@ -472,4 +472,86 @@ describe('the sync engine against the contract (docs/03 §11.4–§11.8)', () =>
     await until(async () => (await ben.db.synced('items').get(note.id))?.title === 'While Ben reconnected', 'caught up')
     await live(ben)
   })
+
+  it('tells the indicator since when a request waits and whether one failed, until the next answer (docs/19 §4)', async () => {
+    let hold = false
+    let release: (() => void) | null = null
+    let failWith = 0
+    const ana = client(ANA, {
+      live: false,
+      engine: {
+        post: async (body, signal) => {
+          if (hold) {
+            await new Promise<void>((resolve, reject) => {
+              release = resolve
+              signal?.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')))
+            })
+          }
+          if (failWith) throw new ApiError(failWith, { title: 'Internal error' })
+          return server.sync(ANA, body)
+        },
+      },
+    })
+    await ana.repo.create<ItemRow>('items', { type: 'note', title: 'Waiting' })
+    hold = true
+    const before = Date.now()
+    const run = ana.engine.sync({ pull: true })
+    await until(() => release !== null, 'the request under way')
+    expect(ana.engine.status.pushWaitingSince).toBeGreaterThanOrEqual(before)
+    hold = false
+    release!()
+    expect(await run).toMatchObject({ ok: true, pushed: 1 })
+    expect(ana.engine.status).toMatchObject({ pushWaitingSince: null, lastPushFailed: false })
+
+    // An error answer: failed until a request is answered; the connection stays what it was.
+    await ana.repo.create<ItemRow>('items', { type: 'note', title: 'Refused for now' })
+    failWith = 500
+    expect(await ana.engine.sync({ pull: true })).toMatchObject({ ok: false, status: 500 })
+    expect(ana.engine.status).toMatchObject({ pushWaitingSince: null, lastPushFailed: true, connection: 'stopped' })
+    failWith = 0
+    expect(await ana.engine.sync({ pull: true })).toMatchObject({ ok: true, pushed: 1 })
+    expect(ana.engine.status.lastPushFailed).toBe(false)
+
+    // A stop (signing out) aborting a waiting request is no failure.
+    ana.engine.start()
+    await until(() => ana.engine.status.connection === 'online', 'online')
+    await ana.repo.create<ItemRow>('items', { type: 'note', title: 'Cut off' })
+    release = null
+    hold = true
+    await until(() => release !== null, 'the push under way')
+    expect(ana.engine.status.pushWaitingSince).not.toBeNull()
+    await ana.engine.stop()
+    expect(ana.engine.status).toMatchObject({ connection: 'stopped', pushWaitingSince: null, lastPushFailed: false })
+  })
+
+  it('back online, the first answer ends Offline: the catch-up shows Syncing, not the red note (docs/19 §3.4)', async () => {
+    for (let i = 0; i < 5; i++) server.seed('persons', { id: `p${i}`, displayName: `Person ${i}`, isActive: true })
+    const seen: string[] = []
+    const ben: TestClient = client(BEN, {
+      live: false,
+      engine: {
+        pageLimit: 2,
+        post: async (body) => {
+          seen.push(`${ben.engine.status.connection}${ben.engine.status.syncing ? ', syncing' : ''}`)
+          if (!ben.network) throw new ApiError(0, undefined)
+          return server.sync(BEN, body)
+        },
+      },
+    })
+    ben.network = false
+    ben.engine.start()
+    await until(() => ben.engine.status.connection === 'offline', 'offline')
+    expect(ben.engine.status.lastPushFailed).toBe(true)
+    await ben.repo.create<ItemRow>('items', { type: 'note', title: 'Written offline' })
+
+    seen.length = 0
+    ben.goOnline()
+    await until(async () => (await ben.db.synced('persons').count()) === 6, 'caught up')
+    await until(() => ben.engine.status.connection === 'online' && !ben.engine.status.syncing, 'done')
+    // The first request still started offline; the pages after its answer are online, the catch-up still running.
+    expect(seen[0]).toBe('offline, syncing')
+    expect(seen.slice(1, 3)).toEqual(['online, syncing', 'online, syncing'])
+    expect(ben.engine.status.lastPushFailed).toBe(false)
+    expect(await ben.db.outbox.count()).toBe(0)
+  })
 })

@@ -21,7 +21,8 @@ import ConflictResolver from './ConflictResolver.vue'
 /**
  * The sync details (docs/03 §12.6, docs/01 §14.3): the state of the live channel, the cursor, the last sync, the
  * changes waiting to go out, *Sync now*, and the conflicts. *Flush local cache* (docs/01 §14.5) removes PGPM from this
- * browser and signs out, for a stored version that misbehaves.
+ * browser and signs out, for a stored version that misbehaves. While changes don't get through (the red note,
+ * docs/19 §3.2), a red block on top says what that means.
  */
 const sync = useSyncStore()
 const session = useSession()
@@ -68,17 +69,19 @@ const tabs = computed(() => [
   { label: sync.conflictCount ? `Conflicts (${sync.conflictCount})` : 'Conflicts', value: 'conflicts' },
 ])
 
-const stateText = computed(
-  () =>
-    ({
-      live: 'Live: changes of others arrive within a second; yours go out right away.',
-      syncing: 'Catching up with the server.',
-      online: 'Connected, without the live channel: changes are fetched every 30 seconds.',
-      offline: 'Offline: your changes are kept on this device and sent when the connection is back.',
-      starting: 'Connecting…',
-      'signed-out': 'Signed out: sign in again to send your changes.',
-      stopped: 'Not syncing.',
-    })[sync.state],
+const stateText = computed(() =>
+  // Connected as far as the live channel tells, but the requests fail or go unanswered (docs/19 §3.1).
+  sync.stuck === 'not-syncing'
+    ? 'Not syncing: the server answered with an error or not in time. The sync tries again by itself.'
+    : {
+        live: 'Live: changes of others arrive within a second; yours go out right away.',
+        syncing: 'Catching up with the server.',
+        online: 'Connected, without the live channel: changes are fetched every 30 seconds.',
+        offline: 'Offline: your changes are kept on this device and sent when the connection is back.',
+        starting: 'Connecting…',
+        'signed-out': 'Signed out: sign in again to send your changes.',
+        stopped: 'Not syncing.',
+      }[sync.state],
 )
 
 const tables: Record<string, string> = {
@@ -105,6 +108,13 @@ function what(entry: OutboxEntry): string {
     :style="{ width: 'min(46rem, 100vw)' }"
     data-testid="sync-dialog"
   >
+    <Message v-if="sync.notSynced" severity="error" :closable="false" class="not-synced" data-testid="sync-not-synced">
+      <strong>{{ sync.notSyncedText }}</strong>
+      <p>
+        Your changes are saved on this device only. They are sent automatically when the connection is back; until then
+        nobody else sees them. Don’t sign out, flush the cache or clear the browser’s data on this device.
+      </p>
+    </Message>
     <SelectButton
       v-model="sync.dialogTab"
       :options="tabs"
@@ -116,7 +126,12 @@ function what(entry: OutboxEntry): string {
       class="tabs"
     />
     <div v-if="sync.dialogTab === 'status'" class="status">
-      <Message v-if="sync.status.error && sync.state !== 'live'" severity="warn" size="small" :closable="false">
+      <Message
+        v-if="sync.status.error && (sync.state !== 'live' || sync.notSynced)"
+        severity="warn"
+        size="small"
+        :closable="false"
+      >
         {{ sync.status.error }}
       </Message>
       <p class="muted">{{ stateText }}</p>
@@ -180,6 +195,14 @@ function what(entry: OutboxEntry): string {
 </template>
 
 <style scoped>
+.not-synced {
+  margin-bottom: var(--pgpm-space-3);
+}
+
+.not-synced p {
+  margin: var(--pgpm-space-1) 0 0;
+}
+
 .tabs {
   margin-bottom: var(--pgpm-space-3);
 }

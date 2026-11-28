@@ -53,7 +53,7 @@ function report(result: BulkResult, done: string) {
       ? 'no access, or the project’s template doesn’t allow the status'
       : 'no access, or nothing to change'
   if (result.changed)
-    notify.success(`${done}: ${result.changed}`, result.skipped ? `${result.skipped} not changed (${why}).` : undefined)
+    notify.saved(`${done}: ${result.changed}`, result.skipped ? `${result.skipped} not changed (${why}).` : undefined)
   else notify.info('Nothing changed', `${result.skipped} not changed (${why}).`)
 }
 
@@ -86,7 +86,7 @@ async function addToMap(map: MapRecord) {
   try {
     const ids = await repo.transaction((tx) => addCardsToMap(tx, map.id, props.ids))
     placing.value = false
-    notify.success(`Added to ${map.name}`, ids.length === 1 ? '1 card' : `${ids.length} cards, side by side.`)
+    notify.saved(`Added to ${map.name}`, ids.length === 1 ? '1 card' : `${ids.length} cards, side by side.`)
     emit('done')
   } catch (e) {
     notify.error(e, 'Not added')

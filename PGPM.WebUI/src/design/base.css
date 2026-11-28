@@ -297,6 +297,12 @@ code,
   border: 0;
 }
 
+/* A toast's detail keeps its lines: a local action's confirmation adds *Saved on this device – sent when online* as a
+   line of its own (useNotify's saved, docs/19 §3.3). */
+.p-toast-detail {
+  white-space: pre-line;
+}
+
 /* Visible keyboard focus (WCAG 2.4.7) where PrimeVue draws none of its own – links, plain buttons, focusable rows:
    no specificity of its own (:where), so every component's focus ring wins over it. */
 :where(a, button, summary, [tabindex]:not([tabindex='-1'])):focus-visible {

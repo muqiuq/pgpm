@@ -1,7 +1,7 @@
 # PGPM – Unmistakable "not synced" warning (plan)
 
-> Status: proposed (2026-11-28) · package **P0** of [09](09-roadmap-1.x.md) · wish W13 · not built yet · independent
-> of every other package; proposed as release 1.0.1
+> Status: built (2026-11-28) · package **P0** of [09](09-roadmap-1.x.md) · wish W13 · independent of every other
+> package; proposed as release 1.0.1
 > Changes: [01](01-functional-overview.md) §14.3 (sync indicator) · [03](03-implementation-reference.md) §12.6 ·
 > decisions to confirm: §8
 
@@ -136,3 +136,28 @@ No server change.
 | 3 | The 5 s rule | Yes. Without it a silent network loss shows *Live* for up to a minute. |
 | 4 | A confirmation after reconnecting | Yes, *3 changes synced*, only if the note was red. |
 | 5 | Ship it alone as 1.0.1, before wave 1 | Yes. It is small, touches no data, and fixes a real risk of 1.0. |
+
+## Deviations
+
+- **`role="status"`** is on a visually hidden live region beside the indicator, not on the button itself: the button
+  keeps its role, and the region's text is set only as the note turns red, so it is announced once and not with every
+  count.
+- **The flags** are set for every sync request (a push, with a pull or without): a pull that hangs holds the waiting
+  changes back as well. `lastPushFailed` is also set when the request fails without an answer: the client can't tell a
+  timeout from a network error (both are status 0). A stop (sign-out) aborting a request is no failure.
+- **Offline ends with the first answer**: the engine switches from *Offline* to *Online* as soon as a request is
+  answered, not after the whole run, so the catch-up after reconnecting shows *Syncing*, not the red note.
+- **Stopped** (the engine not running) says *Sign in to sync*, like *signed out*.
+- **The pulse** follows the latest change time in the outbox, read only while red, so a change coalesced into a waiting
+  entry pulses too.
+- **`saved()`** is used by every local action's confirmation, not only the ones listed in §3.3: also deleting an item,
+  the bulk actions, updating a saved view, recording a gate decision and its status offer, and creating, saving and
+  (de)activating a person. With the second line the toast stays 5 s instead of 3 s; a toast's detail keeps its line
+  breaks (base.css).
+- **The confirmation** counts the most changes waiting while red; changes that come back as a conflict or are refused
+  count in it too (they reached the server; their own notices follow).
+- **The dialog** also shows the last error while live when the note is red, and its status line says *Not syncing* then.
+  Its red block is PrimeVue's error message; in the dark theme its text is red 300 now (preset.ts): Aura's red 500 on
+  the tint failed the contrast check (4:1).
+- **The documentation** (docs/01 §14.3, the user guide's offline section with a screenshot, release notes 1.0.1) is
+  left to the documentation pass over all packages.

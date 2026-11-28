@@ -1,4 +1,5 @@
 import { flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDatabase } from '@/local/db'
 import { createItem } from '@/local/items'
@@ -55,6 +56,8 @@ describe('GateDecision (docs/01 §11)', () => {
   beforeEach(async () => {
     db = memoryDb()
     useDatabase(db)
+    // The confirmations ask the sync store whether the change gets through (docs/19 §3.3).
+    setActivePinia(createPinia())
     repo = new Repo({ db: () => db, userId: () => ANA })
     for (const s of [
       status('s-poc', 'Prototype / PoC'),

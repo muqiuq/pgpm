@@ -117,7 +117,7 @@ async function remove() {
     return
   try {
     await repo.remove('items', props.id)
-    notify.success(`${info.value.title} deleted`, 'It is in the Trash.')
+    notify.saved(`${info.value.title} deleted`, 'It is in the Trash.')
     await router.push({ name: info.value.list })
   } catch (e) {
     notify.error(e, 'Not deleted')

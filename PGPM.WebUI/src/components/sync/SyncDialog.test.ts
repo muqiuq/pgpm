@@ -20,14 +20,14 @@ const { ask, flushLocalCache } = vi.hoisted(() => ({
 vi.mock('@/composables/useActions', () => ({ useActions: () => ({ ask }) }))
 vi.mock('@/pwa/flush', () => ({ flushLocalCache }))
 
-describe('the sync dialog’s Flush local cache (docs/01 §14.5)', () => {
+describe('the sync dialog: Flush local cache (docs/01 §14.5), the red block (docs/19 §3.2)', () => {
   let db: PgpmDb
   beforeEach(() => {
     db = memoryDb()
     useDatabase(db)
   })
   afterEach(async () => {
-    engine.status.connection = 'stopped'
+    Object.assign(engine.status, { connection: 'stopped', lastPushFailed: false, error: null })
     document.body.innerHTML = ''
     useDatabase(null)
     await db.delete()
@@ -116,6 +116,36 @@ describe('the sync dialog’s Flush local cache (docs/01 §14.5)', () => {
     await flushPromises()
     expect(button()!.disabled).toBe(true)
     expect(document.body.textContent).toContain('Flushing the local cache needs a connection')
+    wrapper.unmount()
+  })
+
+  it('says on top, in red, that the changes are on this device only – and why, when the server said', async () => {
+    engine.status.connection = 'live'
+    const { wrapper, sync } = open()
+    const block = () => document.body.querySelector('[data-testid="sync-not-synced"]')
+    await pending(1)
+    await until(() => sync.pendingCount === 1, 'the pending change')
+    await flushPromises()
+    expect(block()).toBeNull()
+
+    Object.assign(engine.status, { lastPushFailed: true, error: 'Request failed (500).' })
+    await flushPromises()
+    expect(block()?.textContent).toContain('Not syncing · 1 change not synced')
+    expect(block()?.textContent).toContain('Your changes are saved on this device only.')
+    expect(block()?.textContent).toContain(
+      'Don’t sign out, flush the cache or clear the browser’s data on this device.',
+    )
+    // Live, but the push failed: the reason shows too.
+    expect(document.body.textContent).toContain('Request failed (500).')
+    expect(document.body.textContent).toContain('Not syncing: the server answered with an error or not in time.')
+    expect(document.body.textContent).not.toContain('yours go out right away')
+    // The block comes first, the pending changes below it.
+    const text = document.body.textContent!
+    expect(text.indexOf('Your changes are saved')).toBeLessThan(text.indexOf('Pending'))
+
+    Object.assign(engine.status, { lastPushFailed: false, error: null })
+    await flushPromises()
+    expect(block()).toBeNull()
     wrapper.unmount()
   })
 })
