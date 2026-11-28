@@ -6,7 +6,7 @@ namespace PGPM.Mcp.Tools;
 /// Every tool, in one list (docs/03 §7.2–7.3, PNMTD's ToolCatalog). The rules about who gets what are here and nowhere else:
 /// the read token only reads; nothing outside the token's capped rights (<see cref="McpRights"/>). One list of specs per
 /// area: items (with <c>create_{kind}</c> per <see cref="ItemKinds"/>), their History, form requests, persons, links, milestones and
-/// gates, maps, the conversion, the lookups.
+/// gates, status reports, maps, the conversion, the lookups.
 /// </summary>
 public static class ToolCatalog
 {
@@ -18,6 +18,7 @@ public static class ToolCatalog
         .. PersonTools.All,
         .. LinkTools.All,
         .. MilestoneTools.All,
+        .. ReportTools.All,
         .. MapTools.All,
         .. ConvertTools.All,
         .. LookupTools.All,

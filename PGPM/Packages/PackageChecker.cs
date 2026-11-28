@@ -9,17 +9,18 @@ namespace PGPM.Packages;
 /// <c>Checker</c> (same rules, same wording, so its self-test cases hold here too): keys unique across packages, references
 /// resolvable within a package and what it requires, score inputs numeric and without cycles, derivable rescale/normalise
 /// maxima, default statuses, template statuses, section <c>defaultFor</c> ⊆ <c>appliesTo</c>, gate suggestions, map elements
-/// on existing layers, views, matrix presets and field defaults fitting their fields, icons in PrimeIcons; score inputs of no
+/// on existing layers, views, matrix presets and field defaults fitting their fields, icons in PrimeIcons, report type names; score inputs of no
 /// higher confidentiality level than the score, matrix axes of Normal sections (docs/14 §2.4).
 /// </summary>
 public sealed partial class PackageChecker
 {
-    public static readonly string[] Collections = ["groups", "statuses", "sections", "fields", "templates", "roles", "savedViews", "mapTemplates", "matrixPresets"];
+    public static readonly string[] Collections =
+        ["groups", "statuses", "sections", "fields", "templates", "roles", "reportTypes", "savedViews", "mapTemplates", "matrixPresets"];
 
     private static readonly Dictionary<string, string> Entity = new()
     {
         ["groups"] = "group", ["statuses"] = "status", ["sections"] = "section", ["fields"] = "field", ["templates"] = "template", ["roles"] = "role",
-        ["savedViews"] = "view", ["mapTemplates"] = "map template", ["matrixPresets"] = "matrix preset",
+        ["reportTypes"] = "report type", ["savedViews"] = "view", ["mapTemplates"] = "map template", ["matrixPresets"] = "matrix preset",
     };
 
     private static readonly HashSet<string> NumericTypes = ["number", "rating", "select", "multiselect", "score"];
@@ -27,13 +28,16 @@ public sealed partial class PackageChecker
 
     private static readonly HashSet<string> CommonColumns = ["key", "title", "status", "owner", "persons", "color", "created_at", "updated_at"];
 
+    /// <summary>The status reports' columns of ideas, leads and projects (doc 16 §2.6).</summary>
+    private static readonly HashSet<string> ReportColumns = ["last_report", "attention_reports"];
+
     /// <summary>Built-in list columns a saved view may name besides <c>field:&lt;key&gt;</c> (tools/check-packages.py COLUMNS).</summary>
     public static readonly Dictionary<string, HashSet<string>> Columns = new()
     {
         ["note"] = [.. CommonColumns.Where(c => c != "status"), "pinned", "links"],
-        ["idea"] = [.. CommonColumns, "days_in_status", "links"],
-        ["lead"] = [.. CommonColumns, "days_in_status", "organisation", "value", "probability", "decision_date", "next_action", "next_action_due", "source"],
-        ["project"] = [.. CommonColumns, "days_in_status", "links", "template", "start_date", "end_date", "status_line", "status_line_updated"],
+        ["idea"] = [.. CommonColumns, .. ReportColumns, "days_in_status", "links"],
+        ["lead"] = [.. CommonColumns, .. ReportColumns, "days_in_status", "organisation", "value", "probability", "decision_date", "next_action", "next_action_due", "source"],
+        ["project"] = [.. CommonColumns, .. ReportColumns, "days_in_status", "links", "template", "start_date", "end_date", "status_line", "status_line_updated"],
         ["gate"] = ["project", "title", "status", "due_date", "decision", "decided_at", "decided_by", "dod_progress", "persons"],
     };
 
@@ -169,6 +173,7 @@ public sealed partial class PackageChecker
         CheckScores();
         CheckTemplates();
         CheckRoles();
+        CheckReportTypes();
         CheckViews();
         CheckMapTemplates();
         CheckMatrixPresets();
@@ -237,6 +242,16 @@ public sealed partial class PackageChecker
             {
                 Err(path + ".receivesRequests", "a role granting read receives no requests: grant report or more, or none");
             }
+        }
+    }
+
+    /// <summary>Report types (doc 16 §2.3): names unique, ignoring case; icons of PrimeIcons.</summary>
+    private void CheckReportTypes()
+    {
+        CheckUniqueNames("reportTypes", "report type name");
+        foreach (var (_, entity, path) in Each("reportTypes"))
+        {
+            CheckIcon(entity, path);
         }
     }
 

@@ -72,12 +72,13 @@ const label = computed(
     :href="target ?? href"
     :download="file?.name ?? shownName"
     :title="label"
-    :aria-label="label"
     :aria-busy="target === undefined || undefined"
   >
     <i :class="icon" aria-hidden="true" />
+    <!-- The name from the text, so that it holds what is shown (WCAG 2.5.3, axe's label-content-name-mismatch). -->
+    <span class="sr-only">Download </span>
     <span class="name">{{ shownName }}</span>
-    <span v-if="file" class="meta">{{ fileSize(file.size) }}</span>
+    <span v-if="file" class="meta"><span class="sr-only">, </span>{{ fileSize(file.size) }}</span>
     <span v-if="pending" class="meta pending-note"
       ><i class="pi pi-cloud-upload" aria-hidden="true" /> Pending upload</span
     >

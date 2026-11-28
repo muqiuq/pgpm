@@ -15,7 +15,7 @@ public sealed record ItemDetailPart(string Key, Func<ItemEntity, ToolContext, Pg
 /// <summary>
 /// The parts of an item's detail beyond its own columns (docs/03 §7.3 <c>get_item</c>): shares, assigned persons, links,
 /// attachments; for ideas and projects the sections with their fields, values and computed scores – visible sections only –;
-/// for projects the milestones and gates with their DoD criteria and decisions.
+/// for projects the milestones and gates with their DoD criteria and decisions; the last three status reports (doc 16 §6).
 /// </summary>
 public static class ItemDetails
 {
@@ -50,7 +50,8 @@ public static class ItemDetails
 
     public static readonly ItemDetailPart Attachments = new("attachments", async (item, ctx, db, ct) =>
     {
-        var files = await db.Files.AsNoTracking().Where(f => f.ItemId == item.Id && !f.Deleted && f.Purpose != FilePurpose.Embedded)
+        // A report's files are the report's (doc 16 §3), not the item's attachments.
+        var files = await db.Files.AsNoTracking().Where(f => f.ItemId == item.Id && !f.Deleted && f.Purpose != FilePurpose.Embedded && f.ReportId == null)
             .OrderBy(f => f.CreatedAt).ToListAsync(ct);
         return new JsonArray([.. files.Select(f => (JsonNode)new JsonObject
         {
@@ -112,7 +113,7 @@ public static class ItemDetails
     public static readonly ItemDetailPart Milestones = new("milestones", async (item, ctx, db, ct) =>
         item.Type == ItemType.Project ? await MilestonesAsync(db, ctx, item.Id, null, ct) : null);
 
-    public static readonly IReadOnlyList<ItemDetailPart> Parts = [Shares, Persons, Links, Attachments, Sections, Milestones];
+    public static readonly IReadOnlyList<ItemDetailPart> Parts = [Shares, Persons, Links, Attachments, Sections, Milestones, ReportTools.Recent];
 
     /// <summary>A project's milestones and gates (or one of them), in order, with DoD criteria, progress, decision and persons.</summary>
     public static async Task<JsonArray> MilestonesAsync(PgpmDbContext db, ToolContext ctx, Guid projectId, Guid? only, CancellationToken ct)

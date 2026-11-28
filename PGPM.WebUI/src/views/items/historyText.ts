@@ -1,4 +1,5 @@
 import type { HistoryChange, HistoryEntry, HistoryOperation, HistoryRef } from '@/api/sync'
+import { levelName } from '@/domain/confidentiality'
 import { formatDate, renderValue } from '@/domain/fields/renderValue'
 import { isEmptyValue, type FieldLike } from '@/domain/fields/fieldWidget'
 import { presetColors } from '@/domain/itemTypes'
@@ -16,7 +17,7 @@ import type { OutboxEntry } from '@/local/outbox'
 
 export type Refs = Record<string, HistoryRef>
 
-/** The filters' *What* (docs/11 §2.4), as the server knows them. P7 adds *Reports*; *Requests* is P8's (doc 17 §2.4). */
+/** The filters' *What* (docs/11 §2.4), as the server knows them: *Requests* (doc 17 §2.4), *Reports* (doc 16). */
 export const whatOptions: readonly { value: string; label: string }[] = [
   { value: 'content', label: 'Content' },
   { value: 'status', label: 'Status' },
@@ -28,6 +29,7 @@ export const whatOptions: readonly { value: string; label: string }[] = [
   { value: 'sharing', label: 'Sharing' },
   { value: 'conflicts', label: 'Conflicts' },
   { value: 'requests', label: 'Requests' },
+  { value: 'reports', label: 'Reports' },
 ]
 
 /** One line of an operation. */
@@ -130,10 +132,13 @@ export function formatValue(change: HistoryChange, value: unknown, refs: Refs): 
       return decisionLabels[value as keyof typeof decisionLabels] ?? asText(value)
     case 'dod_state':
       return dodStateLabels[value as keyof typeof dodStateLabels] ?? asText(value)
+    case 'level':
+      return typeof value === 'number' ? levelName(value) : asText(value)
     case 'status':
     case 'user':
     case 'template':
     case 'item':
+    case 'report_type':
       return refName(refs, value)
     default:
       return short(asText(value))
@@ -308,6 +313,9 @@ function wholeLine(entry: HistoryEntry, refs: Refs): HistoryLine {
             : line(entry, null, { verb: 'Attached', subject: s })
       case 'item_links':
         return line(entry, null, { verb: 'Linked', subject: s })
+      // doc 16 §2.6: *Report: Delay – "Vendor contract signed two weeks late"*.
+      case 'status_reports':
+        return line(entry, null, { verb: 'Report', subject: s })
       default:
         return line(entry, null, { verb: 'Added', subject: s })
     }
@@ -328,6 +336,8 @@ function wholeLine(entry: HistoryEntry, refs: Refs): HistoryLine {
         return line(entry, null, { verb: 'Unlinked', subject: s })
       case 'assignments':
         return line(entry, null, { verb: 'Removed', subject: s })
+      case 'status_reports':
+        return line(entry, null, { verb: 'Deleted', subject: `Report ${s}` })
       default:
         return line(entry, null, { verb: 'Deleted', subject: s })
     }
@@ -423,6 +433,13 @@ function changeLine(entry: HistoryEntry, change: HistoryChange, refs: Refs): His
             text: `to ${formatValue(change, change.new, refs)}`,
           })
         : line(entry, change, { verb: 'Changed', subject: s, label: change.label, ...values(change, refs) })
+    case 'status_reports':
+      return line(entry, change, {
+        verb: 'Changed',
+        subject: s ? `Report ${s}` : 'Report',
+        label: change.label,
+        ...values(change, refs),
+      })
     default:
       return line(entry, change, { verb: 'Changed', subject: s, label: change.label, ...values(change, refs) })
   }

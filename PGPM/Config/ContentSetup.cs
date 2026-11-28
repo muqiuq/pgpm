@@ -22,6 +22,7 @@ public static class ContentSetup
         services.AddSingleton<UploadGuard>();
         services.AddScoped<FileService>();
         services.AddScoped<ConfigService>();
+        services.AddScoped<Reports.ReportTypeService>();
         services.AddScoped<MapSharingService>();
         services.AddScoped<PackageImporter>();
         return services;

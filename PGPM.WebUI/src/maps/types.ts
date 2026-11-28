@@ -21,7 +21,10 @@ export interface MapSettings {
   grid?: boolean
   snap?: boolean
   gridSize?: number
-  /** Field keys whose values the item cards show as badges (scores, ratings, numbers). */
+  /**
+   * What the item cards show as badges, in this order: field keys (scores, ratings, numbers) and `report:last`, the
+   * item's last status report (doc 16 §2.6, cards.ts `LAST_REPORT_BADGE`).
+   */
   cardBadges?: string[]
   /** The cards show projects' status lines (doc 10); absent: yes. */
   cardStatusLine?: boolean
@@ -246,6 +249,26 @@ export interface FieldValueRow {
   item_id: string
   field_id: string
   value: unknown
+  [column: string]: unknown
+}
+
+/** `report_types` (doc 16 §3) as a card's *Last report* badge shows it. `icon`: a PrimeIcons name (`pi-clock`). */
+export interface ReportTypeRow {
+  id: string
+  name: string
+  icon?: string | null
+  needs_attention: boolean
+  [column: string]: unknown
+}
+
+/** `status_reports` (doc 16 §3): an item's report, as a card's *Last report* badge reads it. */
+export interface StatusReportRow {
+  id: string
+  item_id: string
+  type_id: string
+  /** When it happened (`YYYY-MM-DD`). */
+  occurred_on: string
+  created_at?: string | null
   [column: string]: unknown
 }
 

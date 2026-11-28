@@ -1,4 +1,5 @@
 import { evaluateScore, scoreMax, DEFAULT_RATING_MAX, type FieldDef } from '@/domain/score'
+import { attentionDays, daysBefore } from '@/local/reports'
 import type {
   DodItemRow,
   FieldDefinitionRow,
@@ -8,14 +9,16 @@ import type {
   MilestoneRow,
   MilestoneStatus,
   PersonRow,
+  ReportTypeRow,
+  StatusReportRow,
   StatusRow,
 } from './types'
 
 /**
  * What an item card shows (doc 01 §12.3, docs/03 §13.1): type icon, key, title, color, cover image, status with the
  * *overdue* marker, a project's status line (doc 10, unless the map hides them: `maps.settings.cardStatusLine`),
- * persons, milestone progress and the map's configured badges (`maps.settings.cardBadges`). Every card of an item shows
- * the same model, built from the item's rows; pure functions.
+ * persons, milestone progress and the map's configured badges (`maps.settings.cardBadges`: fields, and the last status
+ * report, doc 16 §2.6). Every card of an item shows the same model, built from the item's rows; pure functions.
  */
 
 export const TYPE_ICONS: Readonly<Record<ItemType, string>> = {
@@ -85,7 +88,16 @@ export interface CardBadge {
   key: string
   label: string
   text: string
+  /** The *Last report* badge (doc 16 §2.6): the type's icon (`pi pi-clock`). */
+  icon?: string
+  /** The *Last report* badge: the long text (`Delay, 3 days ago`) – the tooltip, screen readers, the side panel. */
+  detail?: string
+  /** The *Last report* badge: a type that needs attention, within `attentionDays.card` days – the warning colour. */
+  warn?: boolean
 }
+
+/** The `maps.settings.cardBadges` key of the *Last report* badge (doc 16 §2.6); every other key is a field's. */
+export const LAST_REPORT_BADGE = 'report:last'
 
 export interface CardStatus {
   name: string
@@ -137,6 +149,9 @@ export interface CardContext {
   badgeKeys: readonly string[]
   /** `maps.settings.cardStatusLine`: false hides the projects' status lines. */
   statusLines?: boolean
+  /** Each item's newest status report by item id, and the report types by id: the `report:last` badge. */
+  lastReports?: ReadonlyMap<string, StatusReportRow>
+  reportTypesById?: ReadonlyMap<string, ReportTypeRow>
   now: number
 }
 
@@ -232,6 +247,71 @@ export function dodProgress(items: readonly DodItemRow[]): { done: number; total
   return { done: counted.filter((d) => d.state === 'done').length, total: counted.length }
 }
 
+// --- the last status report (doc 16 §2.6) -------------------------------------------------------------------------------
+
+/** Newest first, as the Reports tab orders them (doc 16 §2.1): by *occurred on*, then by creation, then by id. */
+function newerReport(a: StatusReportRow, b: StatusReportRow): boolean {
+  if (a.occurred_on !== b.occurred_on) return a.occurred_on > b.occurred_on
+  const [x, y] = [a.created_at ?? '', b.created_at ?? '']
+  return x !== y ? x > y : a.id > b.id
+}
+
+/** The newest report of each item, by item id. */
+export function newestReports(reports: readonly StatusReportRow[]): Map<string, StatusReportRow> {
+  const newest = new Map<string, StatusReportRow>()
+  for (const r of reports) {
+    const known = newest.get(r.item_id)
+    if (!known || newerReport(r, known)) newest.set(r.item_id, r)
+  }
+  return newest
+}
+
+/** Whole days from a day (`YYYY-MM-DD`) to today in the browser's zone; a day ahead counts as today. */
+export function daysSince(day: string, now: number): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(day)
+  if (!match) return 0
+  const d = new Date(now)
+  const diff = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(+match[1]!, +match[2]! - 1, +match[3]!)
+  return Math.max(0, Math.round(diff / DAY))
+}
+
+/**
+ * An age in days, short (`today`, `3 d`, `2 wk`, `4 mo`, `2 y`: the badge) and long (`today`, `yesterday`,
+ * `3 days ago`, `2 weeks ago`, `4 months ago`, `2 years ago`), cut at the same steps: days below 2 weeks, weeks below
+ * 60 days, months below a year.
+ */
+export function reportAge(days: number): { short: string; long: string } {
+  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'} ago`
+  if (days < 1) return { short: 'today', long: 'today' }
+  if (days < 14) return { short: `${days} d`, long: days === 1 ? 'yesterday' : plural(days, 'day') }
+  if (days < 60) return { short: `${Math.floor(days / 7)} wk`, long: plural(Math.floor(days / 7), 'week') }
+  if (days < 365) return { short: `${Math.floor(days / 30)} mo`, long: plural(Math.floor(days / 30), 'month') }
+  return { short: `${Math.floor(days / 365)} y`, long: plural(Math.floor(days / 365), 'year') }
+}
+
+/**
+ * The *Last report* badge: the type's icon and the report's age; a type that needs attention within
+ * `attentionDays.card` (14) days is `warn` (the warning colour). Null without a report.
+ */
+export function lastReportBadge(
+  report: StatusReportRow | undefined,
+  types: ReadonlyMap<string, ReportTypeRow> | undefined,
+  now: number,
+): CardBadge | null {
+  if (!report) return null
+  const type = types?.get(report.type_id)
+  const age = reportAge(daysSince(report.occurred_on, now))
+  const warn = !!type?.needs_attention && report.occurred_on >= daysBefore(attentionDays.card, now)
+  return {
+    key: LAST_REPORT_BADGE,
+    label: 'Last report',
+    text: age.short,
+    icon: `pi ${type?.icon || 'pi-megaphone'}`,
+    detail: `${type?.name ?? 'Report'}, ${age.long}${warn ? ', needs attention' : ''}`,
+    warn,
+  }
+}
+
 const NO_VALUES: Readonly<Record<string, unknown>> = Object.freeze({})
 
 export function cardModel(item: ItemRow, ctx: CardContext): CardModel {
@@ -239,6 +319,11 @@ export function cardModel(item: ItemRow, ctx: CardContext): CardModel {
   const values = ctx.valuesByItem.get(item.id) ?? NO_VALUES
   const badges: CardBadge[] = []
   for (const key of ctx.badgeKeys) {
+    if (key === LAST_REPORT_BADGE) {
+      const badge = lastReportBadge(ctx.lastReports?.get(item.id), ctx.reportTypesById, ctx.now)
+      if (badge) badges.push(badge)
+      continue
+    }
     const def = ctx.defsByKey[key]
     if (!def || (item.type !== 'idea' && item.type !== 'project')) continue
     badges.push({ key, label: def.label, text: badgeText(def, ctx.defsByKey, values) })

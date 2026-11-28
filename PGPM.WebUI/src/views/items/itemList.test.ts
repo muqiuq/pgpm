@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { matchRows, normalise } from '@/composables/useLocalTable'
-import type { AssignmentRow, ItemLinkRow, ItemRow, ItemShareRow, ItemType, StatusRow } from '@/local/rows'
+import { attentionCounts, attentionDays, daysBefore } from '@/local/reports'
+import type {
+  AssignmentRow,
+  ItemLinkRow,
+  ItemRow,
+  ItemShareRow,
+  ItemType,
+  ReportTypeRow,
+  StatusReportRow,
+  StatusRow,
+} from '@/local/rows'
 import {
   cleanFilters,
   columnsFor,
@@ -9,8 +19,10 @@ import {
   emptyContext,
   groupBy,
   itemText,
+  lastReportOf,
   linkSummary,
   matchItem,
+  newestReports,
   readFilters,
   sortValue,
   visibleColumns,
@@ -293,5 +305,83 @@ describe('item lists (docs/01 §4.3): filters, columns, sorting', () => {
       keys: ['key'],
     })
     expect(found.map((i) => i.id)).toEqual([pilot.id])
+  })
+
+  it('offers an item’s last report and its attention reports of 30 days as columns (doc 16 §2.6), sorted', () => {
+    for (const type of ['idea', 'lead', 'project'] as const) {
+      expect(columnsFor(type).map((c) => c.id)).toEqual(expect.arrayContaining(['last_report', 'attention_reports']))
+      expect(defaultColumns(type)).not.toContain('last_report')
+      expect(defaultColumns(type)).not.toContain('attention_reports')
+    }
+    expect(columnsFor('note').map((c) => c.id)).not.toContain('last_report')
+    expect(visibleColumns('lead', ['last_report', 'attention_reports']).map((c) => c.label)).toEqual([
+      'Key',
+      'Title',
+      'Last report',
+      'Attention reports (30 days)',
+    ])
+    const type = (id: string, name: string, needsAttention: boolean): ReportTypeRow => ({
+      ...synced,
+      id,
+      name,
+      description: null,
+      icon: 'pi-clock',
+      color: '#d97706',
+      appliesTo: ['idea', 'lead', 'project'],
+      needsAttention,
+      bodyTemplate: null,
+      sortOrder: 10,
+      isArchived: false,
+    })
+    const report = (id: string, itemId: string, typeId: string, ago: number, extra: Partial<StatusReportRow> = {}) =>
+      ({
+        ...synced,
+        id,
+        itemId,
+        typeId,
+        title: `Report ${id}`,
+        summary: 'What happened',
+        body: null,
+        occurredOn: daysBefore(ago, now),
+        level: 1,
+        statusLine: null,
+        createdAt: days(ago),
+        ...extra,
+      }) as StatusReportRow
+    const types = [type('t-delay', 'Delay', true), type('t-progress', 'Progress update', false)]
+    const reports = [
+      report('r1', poc.id, 't-progress', 2),
+      report('r2', poc.id, 't-delay', 10),
+      report('r3', poc.id, 't-delay', 40),
+      report('r4', fresh.id, 't-delay', 1, { deleted: true }),
+      report('r5', fresh.id, 't-delay', 20),
+      report('r6', fresh.id, 't-delay', 25),
+    ]
+    const withReports: ListContext = {
+      ...ctx,
+      lastReports: newestReports(reports),
+      attentionReports: attentionCounts(reports, types, attentionDays.list, now),
+      reportTypes: new Map(types.map((t) => [t.id, t])),
+    }
+    // The newest live one, with its type; none for an item without reports.
+    expect(lastReportOf(poc, withReports)).toMatchObject({ report: { id: 'r1' }, type: { name: 'Progress update' } })
+    expect(lastReportOf(fresh, withReports)?.report.id).toBe('r5')
+    expect(lastReportOf(closed, withReports)).toBeNull()
+    expect(sortValue(poc, 'last_report', withReports)).toBe(daysBefore(2, now))
+    expect(sortValue(closed, 'last_report', withReports)).toBeNull()
+    // Needing attention, in the last 30 days, live: the delay of 40 days ago and the deleted one don't count.
+    expect(sortValue(poc, 'attention_reports', withReports)).toBe(1)
+    expect(sortValue(fresh, 'attention_reports', withReports)).toBe(2)
+    expect(sortValue(closed, 'attention_reports', withReports)).toBeNull()
+    const sorted = (key: string) =>
+      matchRows([closed, poc, fresh], {
+        words: [],
+        filters: {},
+        text: (i) => itemText(i, withReports),
+        keys: [key],
+        sortValue: (i, field) => sortValue(i, field, withReports),
+      }).map((i) => i.id)
+    expect(sorted('last_report')).toEqual([fresh.id, poc.id, closed.id])
+    expect(sorted('attention_reports')).toEqual([poc.id, fresh.id, closed.id])
   })
 })

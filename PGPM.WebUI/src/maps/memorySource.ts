@@ -17,6 +17,8 @@ import type {
   MapViewSettings,
   MilestoneRow,
   PersonRow,
+  ReportTypeRow,
+  StatusReportRow,
   StatusRow,
 } from './types'
 
@@ -39,6 +41,9 @@ export interface MemorySeed {
   persons?: PersonRow[]
   fieldDefinitions?: FieldDefinitionRow[]
   fieldValues?: FieldValueRow[]
+  /** As given: the model takes each item's newest. */
+  statusReports?: StatusReportRow[]
+  reportTypes?: ReportTypeRow[]
   /** Default: the map row's `access`, else edit. */
   access?: Access
   viewSettings?: MapViewSettings | null
@@ -70,6 +75,8 @@ type ReadTables = {
   persons: PersonRow
   field_definitions: FieldDefinitionRow
   field_values: FieldValueRow
+  status_reports: StatusReportRow
+  report_types: ReportTypeRow
 }
 export type ReadTable = keyof ReadTables
 
@@ -117,6 +124,8 @@ export function createMemorySource(seed: MemorySeed): MemorySource {
     persons: new Table(seed.persons),
     field_definitions: new Table(seed.fieldDefinitions),
     field_values: new Table(seed.fieldValues),
+    status_reports: new Table(seed.statusReports),
+    report_types: new Table(seed.reportTypes),
   }
   const access = shallowRef<Access>(seed.access ?? seed.map.access ?? 'edit')
   const viewSettings = shallowRef<MapViewSettings | null>(seed.viewSettings ?? null)
@@ -230,6 +239,8 @@ export function createMemorySource(seed: MemorySeed): MemorySource {
     persons: read.persons.published,
     fieldDefinitions: read.field_definitions.published,
     fieldValues: read.field_values.published,
+    statusReports: read.status_reports.published,
+    reportTypes: read.report_types.published,
     access: computed(() => access.value),
     viewSettings,
     log,

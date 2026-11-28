@@ -21,6 +21,9 @@ import { overdueReason, today } from '@/local/items'
 import { useGroups, useStatuses } from '@/local/lookups'
 import { useEditors } from '@/local/presence'
 import { repo } from '@/local/repo'
+import { reportsOf } from '@/local/reports'
+import { localDb } from '@/local/db'
+import { useLive } from '@/local/useLive'
 import { itemKey, type ItemType } from '@/local/rows'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
@@ -28,18 +31,20 @@ import ItemMapsTab from '@/views/maps/ItemMapsTab.vue'
 import ItemHistory from './ItemHistory.vue'
 import ItemLinks from './ItemLinks.vue'
 import ItemOverview from './ItemOverview.vue'
+import ItemReports from './ItemReports.vue'
 import ItemMilestones from './milestones/ItemMilestones.vue'
 import { useItem } from './useItem'
 import { useItemFields } from './useItemFields'
 
 /**
  * An item's page (docs/01 §4.4): the header line with type icon, key, title, status (with *overdue*), *Share* and the
- * ⋯ menu (delete); the tabs Overview · Milestones (projects: ItemMilestones) · Links · Maps · History (with *History:
- * View*), each with its own route (`/<list>/:id/<tab>`). Ideas and leads offer *Convert to project*. Everything is written to the local data
+ * ⋯ menu (delete); the tabs Overview · Reports (ideas, leads, projects: ItemReports, with their number; doc 16) ·
+ * Milestones (projects: ItemMilestones) · Links · Maps · History (with *History: View*), each with its own route
+ * (`/<list>/:id/<tab>`; a report's `…/reports/<id>`). Ideas and leads offer *Convert to project*. Everything is written to the local data
  * and synced; with *read* access the page is read-only, with *report* too (doc 15 §2.1: the header says the user may
  * read it and report on it).
  */
-const props = defineProps<{ type: ItemType; id: string; tab?: string }>()
+const props = defineProps<{ type: ItemType; id: string; tab?: string; reportId?: string }>()
 const router = useRouter()
 const session = useSession()
 const sync = useSyncStore()
@@ -60,6 +65,7 @@ const sharing = ref(false)
 const converting = ref(false)
 const tabLabels: Record<ItemTab, string> = {
   overview: 'Overview',
+  reports: 'Reports',
   milestones: 'Milestones',
   links: 'Links',
   maps: 'Maps',
@@ -72,10 +78,17 @@ const activeTab = computed<ItemTab>(() => {
   const tabs = itemTabs(props.type, tabOptions.value)
   return tabs.includes(props.tab as ItemTab) ? (props.tab as ItemTab) : 'overview'
 })
+// The Reports tab shows how many there are (doc 16 §2.1).
+const reportCount = useLive(
+  async () => (props.type === 'note' ? 0 : (await reportsOf(localDb(), props.id)).length),
+  0,
+  () => props.id,
+)
 const tabs = computed(() =>
   itemTabs(props.type, tabOptions.value).map((key) => ({
     key,
-    label: tabLabels[key],
+    label:
+      key === 'reports' && reportCount.value.value ? `${tabLabels[key]} (${reportCount.value.value})` : tabLabels[key],
     to: itemRoute({ type: props.type, id: props.id }, key === 'overview' ? undefined : key),
   })),
 )
@@ -234,6 +247,7 @@ const more = computed<MenuItem[]>(() =>
         :converted="converted"
         :origin="origin"
       />
+      <ItemReports v-else-if="activeTab === 'reports'" :item="item" :report-id="reportId" />
       <ItemLinks v-else-if="activeTab === 'links'" :item="item" :can-edit="canEdit" />
       <ItemMilestones v-else-if="activeTab === 'milestones'" :item="item" :can-edit="canEdit" />
       <ItemMapsTab v-else-if="activeTab === 'maps'" :item="item" />

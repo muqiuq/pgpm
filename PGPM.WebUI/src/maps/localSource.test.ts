@@ -156,6 +156,59 @@ describe('the local database’s data source', () => {
     await until(() => source.items.value.length === 2, 'the shared project')
   })
 
+  it('reads each item’s newest report while the cards show Last report, and the report types (doc 16 §2.6)', async () => {
+    const type = { id: uid('7a1'), name: 'Delay', icon: 'pi-clock', color: '#d97706', needs_attention: true }
+    const report = (n: string, item_id: string, title: string, occurred_on: string) => ({
+      id: uid(`7b${n}`),
+      item_id,
+      type_id: type.id,
+      title,
+      occurred_on,
+    })
+    const { db, source } = await open(
+      seed({
+        reportTypes: [type],
+        statusReports: [
+          report('1', PROJECT, 'Older', '2026-11-01'),
+          report('2', PROJECT, 'Newest', '2026-11-20'),
+          report('3', IDEA, 'The idea’s', '2026-11-02'),
+          report('4', uid('999'), 'Not on the map', '2026-11-25'),
+        ],
+      }),
+    )
+    await until(() => source.items.value.length === 2 && source.reportTypes.value.length === 1, 'the items and types')
+    expect(source.reportTypes.value[0]).toMatchObject({ name: 'Delay', icon: 'pi-clock', needs_attention: true })
+    // The map's cards don't show the badge: no reports read.
+    await new Promise((r) => setTimeout(r, 40))
+    expect(source.statusReports.value).toEqual([])
+
+    await source.patch('maps', MAP_ID, { 'settings.cardBadges': { old: undefined, new: ['report:last'] } })
+    await until(() => source.statusReports.value.length === 2, 'the newest reports')
+    expect(source.statusReports.value.map((r) => r.title).sort()).toEqual(['Newest', 'The idea’s'])
+    expect(source.statusReports.value.find((r) => r.item_id === PROJECT)).toMatchObject({
+      type_id: type.id,
+      occurred_on: '2026-11-20',
+    })
+    const idea = source.statusReports.value.find((r) => r.item_id === IDEA)
+    // A newer report replaces the project's; the idea's keeps its object.
+    await db.synced('status_reports').put({
+      id: uid('7b5'),
+      itemId: PROJECT,
+      typeId: type.id,
+      title: 'Newer',
+      occurredOn: '2026-11-26',
+      createdAt: '2026-11-26T10:00:00Z',
+      seq: 900,
+      rev: 1,
+      deleted: false,
+    })
+    await until(() => source.statusReports.value.some((r) => r.title === 'Newer'), 'the newer report')
+    expect(source.statusReports.value.find((r) => r.item_id === IDEA)).toBe(idea)
+
+    await source.patch('maps', MAP_ID, { 'settings.cardBadges': { old: ['report:last'], new: [] } })
+    await until(() => source.statusReports.value.length === 0, 'no reports')
+  })
+
   it('keeps row objects by id, seq and rev; a pending local change or a re-stamp gives a new one', async () => {
     const { db, repo, source } = await open()
     await until(() => source.items.value.length === 2, 'the items')

@@ -66,14 +66,15 @@ export const itemTypes: Record<ItemType, ItemTypeInfo> = {
 
 export const itemTypeList: readonly ItemType[] = ['note', 'idea', 'lead', 'project']
 
-export type ItemTab = 'overview' | 'milestones' | 'links' | 'maps' | 'history'
+export type ItemTab = 'overview' | 'reports' | 'milestones' | 'links' | 'maps' | 'history'
 
 /**
  * Which tab an item page has, in their order: for some types only, only with *History: View*, only from an access level
- * up. P7 adds its *Reports* after the overview: `{ tab: 'reports', types: ['project'], access: 'report' }`.
+ * up. *Reports* (doc 16 §2.1) on ideas, leads and projects, for every reader: those who may report write them there.
  */
 const tabRules: readonly { tab: ItemTab; types?: readonly ItemType[]; history?: true; access?: Access }[] = [
   { tab: 'overview' },
+  { tab: 'reports', types: ['idea', 'lead', 'project'] },
   { tab: 'milestones', types: ['project'] },
   { tab: 'links' },
   { tab: 'maps' },
@@ -98,6 +99,11 @@ export function itemTabs(
 /** The type a route path segment names (`ideas` → idea); undefined for any other. */
 export function typeOfList(segment: string): ItemType | undefined {
   return itemTypeList.find((t) => itemTypes[t].list === segment)
+}
+
+/** A report on an item (doc 16 §2.1: `…/reports/<id>`, the tab with the report open) as a router location. */
+export function reportRoute(item: { type: ItemType; id: string }, reportId: string) {
+  return { name: `${itemTypes[item.type].page}-report`, params: { id: item.id, rid: reportId } }
 }
 
 /** An item's page as a router location. */

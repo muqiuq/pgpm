@@ -2,7 +2,7 @@
 import Button from 'primevue/button'
 import Tag from 'primevue/tag'
 import { useConfirm } from 'primevue/useconfirm'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { ApiError } from '@/api/client'
 import InlineField from '@/components/InlineField.vue'
 import { fileIcon, fileSize } from '@/components/markdown/files'
@@ -20,16 +20,21 @@ import FilePreviewDialog from './FilePreviewDialog.vue'
  * PDFs, rename, delete. Files come by the picker, by drag and drop onto the panel or by pasting (while no text field
  * has the focus), several at once. Everything works offline: a new file is stored on this device and shown as
  * *Pending upload* until the sync has sent it (*Server storage full* while the server's disk can't take it: it stays
- * queued); a file never downloaded is *Not available offline*. Read-only without edit access.
+ * queued); a file never downloaded is *Not available offline*. Read-only without edit access. With `reportId`, a status
+ * report's attachments (doc 16 §2.1, on its card); an item's own leave them out.
  */
-const props = defineProps<{ itemId?: string; mapId?: string; canEdit: boolean }>()
+const props = defineProps<{ itemId?: string; mapId?: string; reportId?: string; canEdit: boolean }>()
 
 const files = useFilePipeline()
 const notify = useNotify()
 const confirm = useConfirm()
 const people = useUserPersons()
 
-const owner = computed<FileOwner>(() => (props.itemId ? { itemId: props.itemId } : { mapId: props.mapId ?? '' }))
+const owner = computed<FileOwner>(() =>
+  props.itemId ? { itemId: props.itemId, reportId: props.reportId ?? null } : { mapId: props.mapId ?? '' },
+)
+// Several panels on one page (a report's cards): ids of their own.
+const titleId = useId()
 const rows = useFileRows(owner, 'attachment', () => files.db())
 const states = useFileStates(files, rows)
 
@@ -203,14 +208,14 @@ async function retry(row: Stored<FileRow>) {
   <section
     class="panel attachments"
     :class="{ dragging }"
-    aria-labelledby="attachments-title"
+    :aria-labelledby="titleId"
     data-testid="attachments"
     @dragover.prevent="onDragOver"
     @dragleave="dragging = false"
     @drop.prevent="onDrop"
   >
     <div class="panel-header with-action">
-      <span id="attachments-title">
+      <span :id="titleId">
         Attachments<span v-if="rows.length" class="muted count"> ({{ rows.length }})</span>
       </span>
       <template v-if="canEdit">

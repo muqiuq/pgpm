@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { memoryDb } from '@/test/memoryDb'
 import type { PgpmDb } from './db'
-import { itemRank, personRank, searchLocal } from './search'
+import { itemRank, personRank, reportRank, searchLocal } from './search'
 
 describe('the global search (docs/01 §3): items and persons, locally', () => {
   let db: PgpmDb
@@ -84,6 +84,69 @@ describe('the global search (docs/01 §3): items and persons, locally', () => {
     const [found] = await searchLocal(db, 'vendor waiting')
     expect(found).toMatchObject({ id: 'p6', subtitle: 'Waiting for the vendor' })
     expect((await searchLocal(db, 'invoice'))[0]).toMatchObject({ id: 'p6', subtitle: 'Reading invoices' })
+  })
+
+  it('finds status reports by title and short description, not the long one, on the items on this device', async () => {
+    // doc 16 §2.6, decision #8.
+    expect(reportRank({ title: 'Vendor contract signed late', summary: 'The PoC moves' }, 'vendor contract')).toBe(1)
+    expect(reportRank({ title: 'Contract with the vendor', summary: '' }, 'vendor')).toBe(2)
+    expect(reportRank({ title: 'Contract with the vendor', summary: '' }, 'vendor contract')).toBe(3)
+    expect(reportRank({ title: 'Kick-off', summary: 'Vendor contract on the agenda' }, 'vendor')).toBe(4)
+    expect(reportRank({ title: 'Kick-off', summary: 'On the agenda' }, 'vendor')).toBeNull()
+    const report = (
+      id: string,
+      itemId: string,
+      title: string,
+      summary: string,
+      extra: Record<string, unknown> = {},
+    ) => ({
+      id,
+      itemId,
+      typeId: 't-delay',
+      title,
+      summary,
+      body: null,
+      occurredOn: '2026-11-20',
+      level: 1,
+      statusLine: null,
+      deleted: false,
+      createdAt: '2026-11-20T10:00:00Z',
+      ...extra,
+    })
+    await db.synced('report_types').put({ id: 't-delay', name: 'Delay', icon: 'pi-clock', color: '#d97706' })
+    await db.synced('status_reports').bulkPut([
+      report('r1', 'p6', 'Vendor contract signed late', 'The PoC start moves to December.', {
+        body: 'Escalated to the steering board',
+      }),
+      report('r2', 'p2', 'Kick-off held', 'Vendor contract on the agenda', { typeId: 't-unknown' }),
+      report('r3', 'i1', 'Vendor meeting in Zürich', 'Went well', { occurredOn: '2026-11-26' }),
+      report('r4', 'p6', 'Vendor gone', 'Deleted', { deleted: true }),
+      report('r5', 'x9', 'Vendor elsewhere', 'Its item isn’t on this device'),
+      report('r6', 'n5', 'Vendor on a deleted item', 'Gone with it'),
+    ])
+    const reports = async (query: string) => (await searchLocal(db, query)).filter((r) => r.kind === 'report')
+    const vendor = await searchLocal(db, 'vendor')
+    // Items first, then reports (equal ranks newest first), then persons.
+    expect(vendor.map((r) => `${r.kind}:${r.id}`)).toEqual(['item:p6', 'report:r3', 'report:r1', 'report:r2'])
+    expect(vendor[2]).toMatchObject({
+      kind: 'report',
+      icon: 'pi pi-clock',
+      key: 'P-0008',
+      title: 'Vendor contract signed late',
+      subtitle: 'Invoice capture',
+      to: { name: 'project-report', params: { id: 'p6', rid: 'r1' } },
+    })
+    // Found by the short description: it is the subtitle, after the item.
+    expect(vendor[3]).toMatchObject({
+      icon: 'pi pi-megaphone',
+      key: 'P-0007',
+      subtitle: 'Relaunch of the website · Vendor contract on the agenda',
+      to: { name: 'project-report', params: { id: 'p2', rid: 'r2' } },
+    })
+    expect((await reports('zurich')).map((r) => r.id)).toEqual(['r3'])
+    expect((await reports('december')).map((r) => r.id)).toEqual(['r1'])
+    expect(await reports('steering')).toEqual([])
+    expect((await searchLocal(db, 'vendor', { limit: 1 })).filter((r) => r.kind === 'report')).toHaveLength(1)
   })
 
   it('limits each kind', async () => {

@@ -66,6 +66,8 @@ public sealed class SyncSecurityTests
         var (file, map, mapShare, layer, element, mapImage, view, setting, itemShare) =
             (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
         var (projectSection, request) = (Ids.New(), Ids.New());
+        var (report, reportFile) = (Ids.New(), Ids.New());
+        var reportType = await Content.ReportKit.ReportTypeAsync(app, "project");
         var batch = Ids.New();
         var mapBatch = Ids.New();
         var created = await ownerClient.SyncAllAsync(
@@ -95,6 +97,9 @@ public sealed class SyncSecurityTests
                 ("sizeBytes", 3), ("sha256", new string('d', 64)))),
             Insert("saved_views", view, Row(("itemType", "idea"), ("name", "Mine"), ("definition", new JsonObject()), ("isShared", false), ("sortOrder", 1))),
             Insert("user_settings", setting, Row(("key", "list.ideas"), ("value", new JsonObject { ["sort"] = "title" }))),
+            Insert("status_reports", report, Content.ReportKit.Report(project, reportType, "The owner's report")),
+            Insert("files", reportFile, Row(("itemId", project.ToString()), ("reportId", report.ToString()), ("purpose", "attachment"), ("fileName", "r.txt"),
+                ("contentType", "text/plain"), ("sizeBytes", 3), ("sha256", new string('e', 64)))),
         ]);
         Assert.IsTrue(created.Arr("results").All(r => r.Str("status") == "accepted"), created["results"]!.ToJsonString());
         await ownerClient.SyncAllAsync();
@@ -104,6 +109,7 @@ public sealed class SyncSecurityTests
             ("milestones", milestone), ("dod_items", dod), ("assignments", assignment), ("item_links", link), ("files", file), ("maps", map),
             ("map_shares", mapShare), ("map_layers", layer), ("map_elements", element), ("files", mapImage), ("saved_views", view),
             ("user_settings", setting), ("persons", person), ("item_sections", projectSection), ("form_requests", request),
+            ("status_reports", report), ("files", reportFile),
         };
         var before = await StateAsync(owned);
 
@@ -136,10 +142,13 @@ public sealed class SyncSecurityTests
         foreach (var table in new[]
                  {
                      "statuses", "sections", "field_definitions", "project_templates", "template_statuses", "template_sections", "template_field_defaults",
-                     "template_milestones", "assignment_roles",
+                     "template_milestones", "assignment_roles", "report_types",
                  })
         {
-            var configId = table switch { "statuses" => ideaStatus, "sections" => section, "field_definitions" => field.Id, _ => random };
+            var configId = table switch
+            {
+                "statuses" => ideaStatus, "sections" => section, "field_definitions" => field.Id, "report_types" => reportType, _ => random,
+            };
             cases.Add((Insert(table, Ids.New(), Row(("name", "x"))), "not_supported"));
             cases.Add((PatchOf(table, configId, "name", null, "x"), "not_patchable"));
             cases.Add((DeleteOf(table, configId), "not_supported"));
@@ -209,6 +218,13 @@ public sealed class SyncSecurityTests
                 ("y", 0), ("width", 10), ("height", 10), ("style", new JsonObject()), ("itemId", idea.ToString()))), "parent_missing"),
             (Rev("map_elements", element), "missing_access"),
             (DeleteOf("map_elements", element), "missing_access"),
+            // doc 16: the owner's status report and its file.
+            (Insert("status_reports", Ids.New(), Content.ReportKit.Report(project, reportType, "Mine")), "parent_missing"),
+            (PatchOf("status_reports", report, "title", "The owner's report", "Mine"), "missing_access"),
+            (DeleteOf("status_reports", report), "missing_access"),
+            (Insert("files", Ids.New(), Row(("itemId", project.ToString()), ("reportId", report.ToString()), ("purpose", "attachment"), ("fileName", "x.txt"),
+                ("contentType", "text/plain"), ("sizeBytes", 3), ("sha256", new string('e', 64)))), "parent_missing"),
+            (PatchOf("files", reportFile, "fileName", "r.txt", "x.txt"), "missing_access"),
             (PatchOf("user_settings", setting, "value", new JsonObject { ["sort"] = "title" }, new JsonObject()), "missing_access"),
             (DeleteOf("user_settings", setting), "missing_access"),
         ]);

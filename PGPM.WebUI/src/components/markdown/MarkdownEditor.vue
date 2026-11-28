@@ -55,6 +55,8 @@
  * - `dirty` (boolean): unsaved changes, in the text or (`detailsDirty`) the details.
  * - `take-theirs` (string): the conflict's *Take theirs*. The editor already shows theirs, with nothing unsaved.
  * - `restored` (Draft): a draft was restored; the view may compare its base with the synced text.
+ * - `discarded`: Cancel or leaving with changes, confirmed – the changes are dropped (a view keeping drafts of its own
+ *   drops them too).
  *
  * ## Methods (template ref)
  *
@@ -138,6 +140,7 @@ const emit = defineEmits<{
   dirty: [dirty: boolean]
   takeTheirs: [theirs: string]
   restored: [draft: Draft]
+  discarded: []
 }>()
 
 const preferences = usePreferences()
@@ -417,6 +420,7 @@ function discard() {
   removeDraft()
   visualPending.value = false
   pristine.value = current()
+  emit('discarded')
 }
 
 /** The tab is hidden or closed: the draft is written now, not after the pause (PLM's flushDraft, docs/03 §11.11). */

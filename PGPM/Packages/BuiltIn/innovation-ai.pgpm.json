@@ -4,8 +4,8 @@
   "formatVersion": 1,
   "name": "innovation-ai",
   "title": "Innovation – AI use cases",
-  "description": "The use-case method of the digitalswitzerland AI playbook (docs/04): assessment sections and fields with the impact score and the feasibility index, the project statuses and templates AI use case (gates G0–G3 with the playbook checklists) and AI ambition, the groups Innovation team, Review board and Compliance, assignment roles, saved views, workshop map templates and the prioritization matrix.",
-  "version": "1.1.0",
+  "description": "The use-case method of the digitalswitzerland AI playbook (docs/04): assessment sections and fields with the impact score and the feasibility index, the project statuses and templates AI use case (gates G0–G3 with the playbook checklists) and AI ambition, the groups Innovation team, Review board and Compliance, assignment roles, the report type Experiment result, saved views, workshop map templates and the prioritization matrix.",
+  "version": "1.2.0",
   "requires": ["core"],
   "groups": {
     "group:innovation_team": {
@@ -1141,6 +1141,17 @@
       "name": "AI champion",
       "description": "Promotes adoption in the target group and is the first contact for its users.",
       "sortOrder": 170
+    }
+  },
+  "reportTypes": {
+    "report_type:experiment_result": {
+      "name": "Experiment result",
+      "description": "The result of an experiment or proof of concept, and the decision it proposes for the next gate.",
+      "icon": "pi-sparkles",
+      "color": "#9333ea",
+      "appliesTo": ["project"],
+      "bodyTemplate": "## Hypothesis\n\n## Set-up\n\n## Result\n\n## Decision proposed for the gate\n",
+      "sortOrder": 200
     }
   },
   "savedViews": {

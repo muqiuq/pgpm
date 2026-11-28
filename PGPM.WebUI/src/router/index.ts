@@ -29,6 +29,7 @@ const placeholder = () => import('@/views/PlaceholderView.vue')
 const itemList = () => import('@/views/items/ItemsView.vue')
 const itemPage = () => import('@/views/items/ItemView.vue')
 const itemEdit = () => import('@/views/items/ItemEditView.vue')
+const reportEdit = () => import('@/views/items/ReportEditView.vue')
 
 /** The menu entries that are pages already; the others show their placeholder. */
 const views: Record<string, () => Promise<RouteComponent>> = {
@@ -40,6 +41,7 @@ const views: Record<string, () => Promise<RouteComponent>> = {
   microsoft: () => import('@/views/admin/MicrosoftView.vue'),
   ...Object.fromEntries(itemTypeList.map((t) => [itemTypes[t].list, itemList])),
   trash: () => import('@/views/trash/TrashView.vue'),
+  reports: () => import('@/views/reports/ReportsView.vue'),
   persons: () => import('@/views/persons/PersonsView.vue'),
   statuses: () => import('@/views/admin/StatusesView.vue'),
   sections: () => import('@/views/admin/sections/SectionsView.vue'),
@@ -101,6 +103,33 @@ export const routes: RouteRecordRaw[] = [
             } satisfies RouteRecordRaw,
           ]
         : []),
+      // Status reports (doc 16 §2.1–§2.2): writing a new one and editing one on pages of their own, and a deep link
+      // that opens one in the Reports tab.
+      ...(type !== 'note'
+        ? ([
+            {
+              path: `/${info.list}/:id/reports/new`,
+              name: `${type}-report-new`,
+              component: reportEdit,
+              props: (route) => ({ type, id: route.params.id }),
+              meta: { title: 'New report', icon: 'pi pi-megaphone' },
+            },
+            {
+              path: `/${info.list}/:id/reports/:rid/edit`,
+              name: `${type}-report-edit`,
+              component: reportEdit,
+              props: (route) => ({ type, id: route.params.id, reportId: route.params.rid }),
+              meta: { title: 'Edit report', icon: 'pi pi-megaphone' },
+            },
+            {
+              path: `/${info.list}/:id/reports/:rid`,
+              name: `${type}-report`,
+              component: itemPage,
+              props: (route) => ({ type, id: route.params.id, tab: 'reports', reportId: route.params.rid }),
+              meta: { title: info.title, icon: info.icon, crumbs: [{ label: info.plural, to: `/${info.list}` }] },
+            },
+          ] satisfies RouteRecordRaw[])
+        : []),
       ...(type === 'project'
         ? [
             {
@@ -146,6 +175,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'roles',
     component: () => import('@/views/admin/RolesView.vue'),
     meta: { title: 'Assignment roles', right: configuration, icon: 'pi pi-id-card', crumbs: adminCrumbs },
+  },
+  {
+    path: '/admin/report-types',
+    name: 'report-types',
+    component: () => import('@/views/admin/ReportTypesView.vue'),
+    meta: { title: 'Report types', right: configuration, icon: 'pi pi-megaphone', crumbs: adminCrumbs },
   },
   // A map (docs/01 §12): the canvas or matrix host, `?focus=item:<id>` (docs/03 §13.1).
   {

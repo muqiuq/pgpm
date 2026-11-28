@@ -3,6 +3,7 @@ import type { Eviction, FieldConflict, MutationResult } from '@/api/sync'
 import type { ConflictEntry, ConflictField } from './conflicts'
 import { withoutLocal, type PgpmDb, type StoredRow } from './db'
 import { applyPatch, rebase, type Changes, type OutboxEntry, type Row } from './outbox'
+import { keepRefusedReport } from './reports'
 import { metaOf } from './repo'
 import { childrenOf, rootTable, syncedColumns, tableDef } from './tables'
 import { uuidv7 } from './uuid'
@@ -200,7 +201,8 @@ export async function clearSyncedTables(db: PgpmDb): Promise<void> {
 export interface ResultSummary {
   accepted: number
   conflicts: number
-  rejected: { table: string; id: string; title: string | null; code: string; message: string }[]
+  /** `kept`: a new status report kept as a draft (doc 16 §2.2). */
+  rejected: { table: string; id: string; title: string | null; code: string; message: string; kept?: boolean }[]
 }
 
 function replaceDeep(value: unknown, from: string, to: string): unknown {
@@ -307,12 +309,16 @@ export async function applyResults(
     }
 
     if (result.status === 'rejected') {
+      const message = result.message ?? 'The server refused the change.'
+      // A new status report refused (doc 16 §2.2: its author lost access meanwhile) stays a draft on this device.
+      const kept = table === 'status_reports' && entry.op === 'insert' && !result.current
       summary.rejected.push({
         table,
         id,
         title: await title(),
         code: result.code ?? 'rejected',
-        message: result.message ?? 'The server refused the change.',
+        message,
+        ...(kept ? { kept } : {}),
       })
       const current = result.current
       if (current && typeof current === 'object') {
@@ -321,7 +327,9 @@ export async function applyResults(
         await settle(db, table, { ...server, id }, currentRev)
       } else {
         // A refused insert, or a row the user can't see (any more): it goes with what hangs below it.
+        const restore = kept ? await keepRefusedReport(db, entry, message) : null
         await removeTree(db, table, id)
+        await restore?.()
       }
       continue
     }

@@ -14,6 +14,7 @@ import { metaOf, type Repo, type RepoTransaction } from './repo'
 import type { FilePurpose, FileRow, ItemRow, Stored } from './rows'
 import { defaultTiming } from './sync'
 import { useLive } from './useLive'
+import { uuidv7 } from './uuid'
 import { browserVideos, type VideoTools } from './videos'
 
 /**
@@ -43,11 +44,28 @@ import { browserVideos, type VideoTools } from './videos'
 
 /**
  * Whose a file is: an item's or a map's. An embedded image of a Markdown field also names the field's section (docs/14
- * §2.6): only who sees the section gets the file.
+ * §2.6): only who sees the section gets the file; a status report's files name the report (doc 16 §3).
  */
 export type FileOwner =
-  | { itemId: string; mapId?: undefined; sectionId?: string | null }
-  | { mapId: string; itemId?: undefined; sectionId?: undefined }
+  | { itemId: string; mapId?: undefined; sectionId?: string | null; reportId?: string | null }
+  | { mapId: string; itemId?: undefined; sectionId?: undefined; reportId?: undefined }
+
+/**
+ * A file of a report not submitted yet (doc 16 §2.2): its bytes wait in `blobs`, held for the report's draft, and its
+ * metadata is in the draft; the `files` row is made when the report is submitted – after the report, in its outbox
+ * batch –, so no upload starts before the server has the report.
+ */
+export interface HeldFile {
+  id: string
+  fileName: string
+  contentType: string
+  sizeBytes: number
+  sha256: string
+  width: number | null
+  height: number | null
+  thumbnail: string | null
+  purpose: FilePurpose
+}
 
 /** Offline (or the server never had it) and not on this device: *Not available offline*. */
 export class NotDownloaded extends Error {
@@ -388,6 +406,7 @@ export class FilePipeline {
       itemId: owner.itemId ?? null,
       mapId: owner.mapId ?? null,
       ...(owner.sectionId && prepared.purpose === 'embedded' ? { sectionId: owner.sectionId } : {}),
+      ...(owner.reportId ? { reportId: owner.reportId } : {}),
       purpose: prepared.purpose,
       fileName: prepared.name,
       contentType: prepared.contentType,
@@ -564,13 +583,13 @@ export class FilePipeline {
 
   /**
    * The editor's FileSink (docs/03 §18.4): images become `embedded` files of the item – of a Markdown field also of its
-   * section (docs/14 §2.6) –, other files attachments.
+   * section (docs/14 §2.6), of a submitted status report also of the report (doc 16 §3) –, other files attachments.
    */
-  sink(itemId: string, sectionId: string | null = null): FileSink {
+  sink(itemId: string, sectionId: string | null = null, reportId: string | null = null): FileSink {
     return {
       store: async (file, kind, onProgress): Promise<StoredFile> => {
         const purpose: FilePurpose = kind === 'image' ? 'embedded' : 'attachment'
-        const row = await this.attachFile({ itemId, sectionId }, file, purpose, { prepared: true })
+        const row = await this.attachFile({ itemId, sectionId, reportId }, file, purpose, { prepared: true })
         onProgress?.(1)
         return {
           id: row.id,
@@ -583,6 +602,83 @@ export class FilePipeline {
         }
       },
     }
+  }
+
+  // --- a new report's files (doc 16 §2.2) ---------------------------------------------------------------------------
+
+  /**
+   * The FileSink of a report not submitted yet: each file is prepared as any other, its bytes stored here held for the
+   * draft `key`, its metadata handed to `held` (the draft keeps it). Works offline.
+   */
+  heldSink(key: string, held: (file: HeldFile) => void): FileSink {
+    return {
+      store: async (file, kind, onProgress): Promise<StoredFile> => {
+        const prepared = await this.prepare(file, kind === 'image' ? 'embedded' : 'attachment', { prepared: true })
+        const id = uuidv7()
+        await this.db().blobs.put({
+          id,
+          bytes: prepared.bytes,
+          type: prepared.contentType,
+          size: prepared.bytes.byteLength,
+          cachedAt: nowIso(),
+          origin: 'local',
+          uploaded: false,
+          purpose: prepared.purpose,
+          error: null,
+          held: key,
+        })
+        const meta: HeldFile = {
+          id,
+          fileName: prepared.name,
+          contentType: prepared.contentType,
+          sizeBytes: prepared.bytes.byteLength,
+          sha256: prepared.sha256,
+          width: prepared.info.width,
+          height: prepared.info.height,
+          thumbnail: prepared.info.thumbnail,
+          purpose: prepared.purpose,
+        }
+        held(meta)
+        onProgress?.(1)
+        return {
+          id,
+          url: fileUrl(id, meta.fileName),
+          name: meta.fileName,
+          contentType: meta.contentType,
+          size: meta.sizeBytes,
+          ...(meta.width !== null ? { width: meta.width } : {}),
+          ...(meta.height !== null ? { height: meta.height } : {}),
+        }
+      },
+    }
+  }
+
+  /**
+   * Inside the submit's repository transaction, after the report's insert: the `files` rows of its held files (one
+   * outbox entry each, so they follow the report), their bytes no longer held.
+   */
+  async releaseHeld(
+    tx: RepoTransaction,
+    owner: { itemId: string; reportId: string },
+    files: readonly HeldFile[],
+  ): Promise<void> {
+    for (const file of files) {
+      await tx.create<FileRow>('files', { ...file, itemId: owner.itemId, mapId: null, reportId: owner.reportId })
+      const blob = await tx.db.blobs.get(file.id)
+      if (blob) {
+        const released = { ...blob }
+        delete released.held
+        await tx.db.blobs.put(released)
+      }
+    }
+  }
+
+  /** The bytes a draft holds go (the draft was discarded, or submitted without them). */
+  async dropHeld(key: string, keep: ReadonlySet<string> = new Set()): Promise<void> {
+    const db = this.db()
+    const ids = (await db.blobs.where('held').equals(key).primaryKeys()).filter((id) => !keep.has(id))
+    if (ids.length) await db.blobs.bulkDelete(ids)
+    for (const id of ids) this.forgetUrl(id)
   }
 
   // --- uploading ----------------------------------------------------------------------------------------------------
@@ -686,13 +782,26 @@ export class FilePipeline {
     return summary
   }
 
-  /** Removes bytes nobody needs: of rows that are gone, or deleted with the server's confirmation. */
+  /**
+   * Removes bytes nobody needs: of rows that are gone, or deleted with the server's confirmation – not the files a
+   * report's draft holds (doc 16 §2.2), unless the draft is gone too.
+   */
   async sweep(): Promise<number> {
     const db = this.db()
     const ids = await db.blobs.toCollection().primaryKeys()
     const rows = (await db.synced('files').bulkGet(ids)) as (Stored<FileRow> | undefined)[]
-    const orphans = ids.filter((_, i) => {
+    const holders = new Map((await db.blobs.where('held').above('').toArray()).map((b) => [b.id, b.held!]))
+    const drafts = new Set(
+      holders.size
+        ? await db.drafts
+            .where('key')
+            .anyOf([...new Set(holders.values())])
+            .primaryKeys()
+        : [],
+    )
+    const orphans = ids.filter((id, i) => {
       const row = rows[i]
+      if (!row && holders.has(id)) return !drafts.has(holders.get(id)!)
       return !row || (row.deleted === true && !row._local?.pending)
     })
     if (orphans.length) await db.blobs.bulkDelete(orphans)
@@ -1176,7 +1285,10 @@ export function useMarkdownFiles(
   return live.value
 }
 
-/** The files of an item or map, live, by purpose (not deleted), oldest first. */
+/**
+ * The files of an item or map, live, by purpose (not deleted), oldest first: an item's own, without its reports' (doc
+ * 16 §3); with `reportId`, a report's.
+ */
 export function useFileRows(
   owner: MaybeRefOrGetter<FileOwner>,
   purpose: FilePurpose | null,
@@ -1185,11 +1297,13 @@ export function useFileRows(
   const live = useLive(
     async () => {
       const o = toValue(owner)
-      const rows = (o.itemId
-        ? await db().synced('files').where('itemId').equals(o.itemId).toArray()
-        : await db().synced('files').where('mapId').equals(o.mapId!).toArray()) as unknown as Stored<FileRow>[]
+      const rows = (o.reportId
+        ? await db().synced('files').where('reportId').equals(o.reportId).toArray()
+        : o.itemId
+          ? await db().synced('files').where('itemId').equals(o.itemId).toArray()
+          : await db().synced('files').where('mapId').equals(o.mapId!).toArray()) as unknown as Stored<FileRow>[]
       return rows
-        .filter((r) => !r.deleted && (!purpose || r.purpose === purpose))
+        .filter((r) => !r.deleted && (!purpose || r.purpose === purpose) && (o.reportId ? true : !r.reportId))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.id < b.id ? -1 : 1))
     },
     [] as Stored<FileRow>[],

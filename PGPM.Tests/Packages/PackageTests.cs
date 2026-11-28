@@ -125,6 +125,11 @@ public sealed class PackageCheckTests
                 new JsonArray(new JsonObject { ["group"] = "group:innovation_team", ["access"] = "none" }), "is not one of"),
             ("role receiving requests not a boolean", p => Core(p)["roles"]!["role:project_owner"]!["receivesRequests"] = "yes", "boolean"),
             ("read role receiving requests", p => Core(p)["roles"]!["role:project_owner"]!["grants"] = "read", "a role granting read receives no requests"),
+            ("report type for notes", p => Core(p)["reportTypes"]!["report_type:delay"]!["appliesTo"] = new JsonArray("note"), "is not one of"),
+            ("report type applying to nothing", p => Core(p)["reportTypes"]!["report_type:delay"]!["appliesTo"] = new JsonArray(), "at least 1"),
+            ("report type name twice", p => Ai(p)["reportTypes"]!["report_type:experiment_result"]!["name"] = "delay",
+                "report type name 'delay' is already used"),
+            ("report type unknown icon", p => Core(p)["reportTypes"]!["report_type:delay"]!["icon"] = "pi-snail", "not a PrimeIcons"),
         };
         var failures = new List<string>();
         foreach (var (name, mutate, expected) in cases)
@@ -208,6 +213,9 @@ public sealed class PackageImportTests
         Assert.AreEqual(Count("fields"), await db.FieldDefinitions.CountAsync(f => !f.Deleted));
         Assert.AreEqual(Count("templates"), await db.ProjectTemplates.CountAsync(t => !t.Deleted));
         Assert.IsTrue(await db.AssignmentRoles.CountAsync(r => !r.Deleted) >= Count("roles"), "the packages' roles");
+        Assert.AreEqual(Count("reportTypes"), await db.ConfigKeys.CountAsync(k => k.Entity == "report_types" && (k.Package == "core" || k.Package == "innovation-ai")),
+            "the packages' report types (doc 16)");
+        Assert.IsTrue(await db.ReportTypes.AnyAsync(t => t.Name == "Delay" && t.NeedsAttention && t.AppliesTo.Contains("project") && t.BodyTemplate!.Contains("## Why")));
         Assert.AreEqual(Count("savedViews"), await db.SavedViews.CountAsync(v => !v.Deleted && v.IsShared));
         Assert.AreEqual(Count("mapTemplates") + Count("matrixPresets"), await db.Maps.CountAsync(m => m.IsTemplate && !m.Deleted));
         Assert.AreEqual(1, await db.Maps.CountAsync(m => m.IsTemplate && m.Kind == MapKind.Matrix));

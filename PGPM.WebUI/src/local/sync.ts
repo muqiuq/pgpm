@@ -630,6 +630,14 @@ export class SyncEngine {
 
   private reportRejected(rejected: ResultSummary['rejected']) {
     for (const r of rejected) {
+      if (r.kept) {
+        this.notify({
+          severity: 'error',
+          summary: 'Report not submitted',
+          detail: `${r.title ? `${r.title}: ` : ''}${r.message} It is kept as a draft on this device.`,
+        })
+        continue
+      }
       this.notify({
         severity: 'error',
         summary: 'Change undone',

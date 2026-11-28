@@ -1,11 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { useDatabase } from '@/local/db'
-import type { AssignmentRoleRow, AssignmentRow, ItemRow, StatusRow } from '@/local/rows'
+import { daysBefore } from '@/local/reports'
+import type {
+  AssignmentRoleRow,
+  AssignmentRow,
+  ItemRow,
+  PersonRow,
+  ReportTypeRow,
+  StatusReportRow,
+  StatusRow,
+} from '@/local/rows'
 import { memoryDb, until } from '@/test/memoryDb'
 import { mountPage } from '@/test/mountPage'
+import { formatDay } from '@/views/items/itemList'
 import { myWorkBlocks, orderedBlocks } from './blocks'
-import { myItemGroups, myItemsExtras, noRole } from './myWork'
+import { lastReportExtra, myItemGroups, myItemsExtras, noRole, recentReports } from './myWork'
 import MyWorkView from './MyWorkView.vue'
 
 const synced = {
@@ -59,6 +69,38 @@ const status = {
   maxDays: null,
   isArchived: false,
 } as StatusRow
+const reportType = (id: string, name: string, needsAttention = false) =>
+  ({
+    ...synced,
+    id,
+    name,
+    description: null,
+    icon: needsAttention ? 'pi-clock' : 'pi-chart-line',
+    color: needsAttention ? '#d97706' : '#2563eb',
+    appliesTo: ['idea', 'lead', 'project'],
+    needsAttention,
+    bodyTemplate: null,
+    sortOrder: needsAttention ? 2 : 1,
+    isArchived: false,
+  }) as ReportTypeRow
+const delay = reportType('t-delay', 'Delay', true)
+const progress = reportType('t-progress', 'Progress update')
+const report = (id: string, itemId: string, typeId: string, occurredOn: string, extra: Partial<StatusReportRow> = {}) =>
+  ({
+    ...synced,
+    id,
+    itemId,
+    typeId,
+    title: `Report ${id}`,
+    summary: 'What happened.',
+    body: null,
+    occurredOn,
+    level: 1,
+    statusLine: null,
+    createdBy: 'u-ben',
+    createdAt: `${occurredOn}T09:00:00Z`,
+    ...extra,
+  }) as StatusReportRow
 
 describe('My work (doc 15 §2.4)', () => {
   it('groups my items by role – configured ones in their order, free text, then none – projects first', () => {
@@ -103,12 +145,42 @@ describe('My work (doc 15 §2.4)', () => {
     expect(groups[0]!.items[0]!.level).toBeNull()
   })
 
-  it('shows its blocks in their order: P8’s requests around My items, the later packages’ blocks between', () => {
-    expect(orderedBlocks().map((b) => b.key)).toEqual(['requests-for-me', 'my-items', 'requests-i-sent'])
+  it('shows its blocks in their order: the requests for me, My items, the recent reports, the requests I sent', () => {
+    expect(orderedBlocks().map((b) => b.key)).toEqual([
+      'requests-for-me',
+      'my-items',
+      'recent-reports',
+      'requests-i-sent',
+    ])
     const Stub = defineComponent({ render: () => h('div') })
-    expect(
-      orderedBlocks([...myWorkBlocks, { key: 'recent-reports', order: 30, component: Stub }]).map((b) => b.key),
-    ).toEqual(['requests-for-me', 'my-items', 'recent-reports', 'requests-i-sent'])
+    expect(orderedBlocks([...myWorkBlocks, { key: 'later', order: 35, component: Stub }]).map((b) => b.key)).toEqual([
+      'requests-for-me',
+      'my-items',
+      'recent-reports',
+      'later',
+      'requests-i-sent',
+    ])
+    expect(myItemsExtras).toEqual([lastReportExtra])
+  })
+
+  it('takes the recent reports of my items: since the day given, newest first, at most so many', () => {
+    const items = new Map([item('p1', 'project', 'Website'), item('i2', 'idea', 'Chat bot')].map((i) => [i.id, i]))
+    const types = new Map([delay, progress].map((t) => [t.id, t]))
+    const reports = [
+      report('r1', 'p1', 't-progress', '2026-11-20'),
+      report('r2', 'i2', 't-delay', '2026-11-26'),
+      report('r3', 'p1', 't-delay', '2026-11-26', { createdAt: '2026-11-27T08:00:00Z' }),
+      report('r4', 'p1', 't-progress', '2026-10-27'),
+      report('r5', 'p9', 't-progress', '2026-11-27'),
+      report('r6', 'p1', 't-progress', '2026-11-27', { deleted: true }),
+      report('r7', 'p1', 't-gone', '2026-11-21'),
+    ]
+    const recent = recentReports(reports, items, types, '2026-10-28')
+    // Newest first, by *occurred on*, then by creation; not too old, not another item's, not deleted.
+    expect(recent.map((r) => r.report.id)).toEqual(['r3', 'r2', 'r7', 'r1'])
+    expect(recent[0]).toMatchObject({ item: { id: 'p1' }, type: { name: 'Delay', needsAttention: true } })
+    expect(recent[2]!.type).toBeNull()
+    expect(recentReports(reports, items, types, '2026-10-28', 2).map((r) => r.report.id)).toEqual(['r3', 'r2'])
   })
 
   describe('the page', () => {
@@ -140,18 +212,16 @@ describe('My work (doc 15 §2.4)', () => {
     })
     afterEach(async () => {
       document.body.innerHTML = ''
-      myItemsExtras.splice(0)
       vi.unstubAllGlobals()
       useDatabase(null)
       await db.delete()
     })
 
     it('lists the items of my person by role, from the local data, with status, status line and the extras', async () => {
-      myItemsExtras.push({
-        key: 'last-report',
-        label: 'Last report',
-        read: async () => new Map([['p7', '3 Nov 2026']]),
-      })
+      await db.synced('report_types').bulkPut([delay, progress])
+      await db
+        .synced('status_reports')
+        .bulkPut([report('r1', 'p7', 't-progress', '2026-10-30'), report('r2', 'p7', 't-delay', '2026-11-03')])
       const wrapper = mountPage(MyWorkView, {}, { personId: 'me' })
       const block = () => wrapper.find('[data-testid="my-items"]')
       await until(() => block().text().includes('Invoice capture'), 'my item')
@@ -162,7 +232,7 @@ describe('My work (doc 15 §2.4)', () => {
       expect(text).toContain('Prototype')
       expect(text).toContain('Pilot in two branches')
       expect(text).toContain('report access')
-      expect(text).toContain('Last report: 3 Nov 2026')
+      expect(text).toContain(`Last report: ${formatDay('2026-11-03')} · Delay`)
       expect(text).not.toContain('Someone else’s')
       expect(block().find('a').attributes('data-to')).toContain('"id":"p7"')
       wrapper.unmount()
@@ -178,6 +248,69 @@ describe('My work (doc 15 §2.4)', () => {
       await db.synced('items').delete('p7')
       await until(() => mine.text().includes('Nothing is assigned to you yet.'), 'the item gone')
       mine.unmount()
+    })
+
+    it('shows the recent reports on my items: type, title to the report, item, date and author, live', async () => {
+      await db.synced('report_types').bulkPut([delay, progress])
+      await db
+        .synced('persons')
+        .put({ ...synced, id: 'pe-ben', userId: 'u-ben', displayName: 'Ben Keller' } as PersonRow)
+      const [two, five] = [daysBefore(2), daysBefore(5)]
+      await db
+        .synced('status_reports')
+        .bulkPut([
+          report('r1', 'p7', 't-delay', two, { title: 'Vendor contract signed late' }),
+          report('r2', 'p7', 't-progress', five, { title: 'Pilot started' }),
+          report('r3', 'p7', 't-progress', daysBefore(40), { title: 'Too old' }),
+          report('r4', 'p8', 't-progress', two, { title: 'Not mine' }),
+          report('r5', 'p7', 't-progress', two, { title: 'Deleted', deleted: true }),
+        ])
+      const wrapper = mountPage(MyWorkView, {}, { personId: 'me' })
+      const block = () => wrapper.find('[data-testid="recent-reports"]')
+      await until(() => block().exists() && block().findAll('li').length === 2, 'the recent reports')
+      // After My items.
+      expect(wrapper.findAll('section.panel').map((s) => s.attributes('data-testid'))).toEqual([
+        'my-items',
+        'recent-reports',
+      ])
+      const [first, second] = block().findAll('li')
+      expect(first!.attributes('data-report')).toBe('r1')
+      expect(first!.find('a').text()).toBe('Vendor contract signed late')
+      expect(JSON.parse(first!.find('a').attributes('data-to')!)).toEqual({
+        name: 'project-report',
+        params: { id: 'p7', rid: 'r1' },
+      })
+      expect(first!.find('.type').text()).toBe('Delay')
+      expect(first!.find('.type').classes()).toContain('attention')
+      expect(first!.find('[aria-label="Needs attention"]').exists()).toBe(true)
+      expect(first!.find('.type-icon').classes()).toContain('pi-clock')
+      const text = first!.text()
+      expect(text).toContain('P-0007')
+      expect(text).toContain('Invoice capture')
+      expect(text).toContain(formatDay(two))
+      expect(text).toContain('Ben Keller')
+      expect(second!.text()).toContain('Pilot started')
+      expect(second!.find('.type').classes()).not.toContain('attention')
+      expect(second!.find('[aria-label="Needs attention"]').exists()).toBe(false)
+      expect(block().text()).not.toContain('Too old')
+      expect(block().text()).not.toContain('Not mine')
+      expect(block().text()).not.toContain('Deleted')
+      // A new report on my item comes at once, newest first.
+      await db.synced('status_reports').put(report('r6', 'p7', 't-progress', daysBefore(0), { title: 'Go-live' }))
+      await until(() => block().findAll('li').length === 3, 'the new report')
+      expect(block().find('li').text()).toContain('Go-live')
+      wrapper.unmount()
+    })
+
+    it('says so when my items have no recent reports, and shows nothing without items', async () => {
+      await db.synced('status_reports').put(report('r1', 'p8', 't-progress', daysBefore(1)))
+      const mine = mountPage(MyWorkView, {}, { personId: 'me' })
+      await until(() => mine.text().includes('No reports on your items in the last 30 days.'), 'the empty line')
+      mine.unmount()
+      const nobody = mountPage(MyWorkView, {}, { personId: 'nobody' })
+      await until(() => nobody.text().includes('Nothing is assigned to you yet.'), 'the empty state')
+      expect(nobody.find('[data-testid="recent-reports"]').exists()).toBe(false)
+      nobody.unmount()
     })
   })
 })

@@ -55,6 +55,11 @@ export interface BlobRow {
    * upload stays queued; *Retry* clears it, so does an accepted chunk.
    */
   waiting?: { reason: string; retryAt: string } | null
+  /**
+   * A file of a status report not submitted yet (doc 16 §2.2): the key of the draft that holds it. No `files` row yet –
+   * the sweep keeps it while the draft is there; the submit makes the row and ends the hold.
+   */
+  held?: string
 }
 
 /**

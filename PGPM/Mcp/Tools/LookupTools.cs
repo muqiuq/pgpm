@@ -33,7 +33,9 @@ public static class LookupTools
             "What PGPM is configured with: the groups items are shared with; the item types with their fields and whether this token may " +
             "create them; the statuses per type; the sections you may see with their fields (keys, types, options, rating scales, score " +
             "definitions, whether they take a comment) and whether you may edit them; the project templates with their statuses, sections, milestones and gates; the " +
-            "assignment roles with the access each grants to the persons assigned with it (assign_person can't assign one that grants any). include narrows it to some of these. There may be thousands of groups: search them with groupQuery; at most " +
+            "assignment roles with the access each grants to the persons assigned with it (assign_person can't assign one that grants any); the " +
+            "status report types (where each applies, whether it needs attention, its template). include narrows it to some of these. There " +
+            "may be thousands of groups: search them with groupQuery; at most " +
             $"{ConfigParts.MaxGroups} are listed, and groupsTruncated says when there are more.",
             ToolArgs.Schema([
                 Texts("include", "Only these parts", ConfigParts.All.Select(p => p.Key)),
@@ -248,5 +250,5 @@ public static class ConfigParts
         })]);
     });
 
-    public static readonly IReadOnlyList<ConfigPart> All = [Groups, ItemTypes, Statuses, Sections, Templates, Roles];
+    public static readonly IReadOnlyList<ConfigPart> All = [Groups, ItemTypes, Statuses, Sections, Templates, Roles, ReportTools.Types];
 }

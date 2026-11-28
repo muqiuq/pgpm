@@ -14,6 +14,8 @@ import type {
   MapViewSettings,
   MilestoneRow,
   PersonRow,
+  ReportTypeRow,
+  StatusReportRow,
   StatusRow,
 } from './types'
 import type { VideoUpload } from './sceneTypes'
@@ -59,6 +61,14 @@ export interface MapDataSource {
   readonly fieldDefinitions: Readonly<Ref<readonly FieldDefinitionRow[]>>
   /** The field values of `items`. */
   readonly fieldValues: Readonly<Ref<readonly FieldValueRow[]>>
+  /**
+   * The status reports of `items` the cards' *Last report* badge needs (doc 16 §2.6): the local database's source reads
+   * each item's newest, and only while the map's cards show the badge (`report:last` among `settings.cardBadges`);
+   * given more, the model takes each item's newest.
+   */
+  readonly statusReports: Readonly<Ref<readonly StatusReportRow[]>>
+  /** All report types (archived ones too: old reports keep theirs). */
+  readonly reportTypes: Readonly<Ref<readonly ReportTypeRow[]>>
   /** The current user's access to the map (`maps.access`): read can look, edit and manage can change. */
   readonly access: Readonly<Ref<Access>>
   /** `user_settings` `map:<id>`: the personal view (filter, hidden layers, links, viewport); null: none saved. */

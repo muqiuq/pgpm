@@ -19,7 +19,7 @@ import {
  * and assigns a fresh user's person to a staff project with it in the persons panel. That user – no create right –
  * lands on *My work* with exactly that project; its page is read-only with the report tag and without the section only
  * staff may see. Removing the assignment takes the project from their device live. axe-core's WCAG 2.1 A and AA rules
- * (as a11y.spec.ts) check *My work*. (The *Reports* tab is P7's.)
+ * (as a11y.spec.ts) check *My work*. The *Reports* tab offers *New report* (doc 16; reports.spec.ts writes one).
  */
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
@@ -174,6 +174,9 @@ test('a project owner reports on their project only: My work, read-only, no staf
   await expect(page.getByText(project.sectionName)).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'History' })).toHaveCount(0)
   expect((await localRows(page, 'field_values')).filter((v) => v.fieldId === project.fieldId)).toEqual([])
+  // Her Reports tab: she may write a report (doc 16 §2.2).
+  await page.getByRole('main').getByRole('link', { name: 'Reports', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'New report' })).toBeVisible()
 
   // Unassigned by the admin: the project leaves her device live.
   await page.goto('/my-work')

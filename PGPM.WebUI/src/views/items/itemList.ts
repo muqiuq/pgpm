@@ -5,6 +5,7 @@ import { evaluateScore } from '@/domain/score'
 import { emptyCatalogue, type Catalogue } from '@/local/catalogue'
 import { allowsComment } from '@/local/fields'
 import { isOverdue, overdueReason, daysInStatus, relations, today } from '@/local/items'
+import { sortReports } from '@/local/reports'
 import {
   itemKey,
   type FieldDefinitionRow,
@@ -15,7 +16,9 @@ import {
   type ItemType,
   type LinkRelation,
   type PersonRow,
+  type ReportTypeRow,
   type StatusCategory,
+  type StatusReportRow,
   type StatusRow,
 } from '@/local/rows'
 import type { Quadrant } from '@/maps/matrixLayout'
@@ -25,8 +28,9 @@ import type { Quadrant } from '@/maps/matrixLayout'
  * vocabulary of docs/03 §17 (`spec/config-package.schema.json` `viewFilters`, with ids instead of keys, field filters by
  * `field:<key>`) plus the list's own –, the columns per type (the ids of `COLUMNS` in tools/check-packages.py and a
  * `field:<key>` column for every field of the sections that apply to the type, scores included, and a `comment:<key>`
- * column for every one of them with comments on, docs/08 §2.4), and what each column sorts by. Further columns (phase 5's
- * matrix *quadrant*) come in through {@link registerColumns}.
+ * column for every one of them with comments on, docs/08 §2.4), and what each column sorts by – ideas, leads and projects
+ * with their *Last report* and *Attention reports (30 days)* (doc 16 §2.6). Further columns (phase 5's matrix
+ * *quadrant*) come in through {@link registerColumns}.
  */
 
 /** A dynamic field filter (`viewFilters.fields`): `field` is `field:<key>`. */
@@ -107,6 +111,12 @@ export interface ListContext {
   fieldValues: ReadonlyMap<string, Readonly<Record<string, unknown>>>
   /** Their comments by key, of the fields with comments on (docs/08), by item id. */
   fieldComments?: ReadonlyMap<string, Readonly<Record<string, string>>>
+  /** The newest status report of each item, by item id (doc 16 §2.6: the *Last report* column). */
+  lastReports?: ReadonlyMap<string, StatusReportRow>
+  /** Per item id: its reports of types that need attention in the last 30 days (*Attention reports*). */
+  attentionReports?: ReadonlyMap<string, number>
+  /** The report types by id: the *Last report* column's type. */
+  reportTypes?: ReadonlyMap<string, ReportTypeRow>
   /** Scores computed for this context, by item id then field key (filled as they are asked for). */
   scoreCache: Map<string, Map<string, number | null>>
   /** Columns beyond the type's own (a matrix map's quadrant): the value shown and sorted by. */
@@ -446,6 +456,9 @@ const common = {
   color: column('color', 'Colour', '5rem'),
   created_at: column('created_at', 'Created', '8rem'),
   updated_at: column('updated_at', 'Modified', '8rem'),
+  // doc 16 §2.6: ideas, leads and projects have status reports.
+  last_report: column('last_report', 'Last report', '13rem'),
+  attention_reports: column('attention_reports', 'Attention reports (30 days)', '9rem', { align: 'right' }),
 }
 
 const byType: Record<ItemType, ColumnDef[]> = {
@@ -465,6 +478,8 @@ const byType: Record<ItemType, ColumnDef[]> = {
     common.title,
     common.status,
     column('days_in_status', 'Days in status', '7rem', { align: 'right' }),
+    common.last_report,
+    common.attention_reports,
     common.owner,
     common.persons,
     column('links', 'Links', '9rem'),
@@ -484,6 +499,8 @@ const byType: Record<ItemType, ColumnDef[]> = {
     column('next_action', 'Next action', '12rem'),
     column('next_action_due', 'Due', '7.5rem'),
     column('source', 'Source', '9rem'),
+    common.last_report,
+    common.attention_reports,
     common.owner,
     common.persons,
     common.color,
@@ -500,6 +517,8 @@ const byType: Record<ItemType, ColumnDef[]> = {
     column('end_date', 'End', '7.5rem'),
     column('status_line', 'Status line', '18rem'),
     column('status_line_updated', 'Status line updated', '9rem'),
+    common.last_report,
+    common.attention_reports,
     common.owner,
     common.persons,
     column('links', 'Links', '9rem'),
@@ -656,6 +675,10 @@ export function sortValue(item: ItemRow, id: string, ctx: ListContext): unknown 
       return item.statusLine || null
     case 'status_line_updated':
       return item.statusLine ? item.statusLineChangedAt : null
+    case 'last_report':
+      return lastReportOf(item, ctx)?.report.occurredOn ?? null
+    case 'attention_reports':
+      return ctx.attentionReports?.get(item.id) || null
     default: {
       if (id.startsWith(COMMENT)) return itemComment(item, id, ctx)
       const field = fieldOfColumn(id, ctx)
@@ -670,6 +693,22 @@ export function sortValue(item: ItemRow, id: string, ctx: ListContext): unknown 
       return ctx.columnValue?.(item, id)
     }
   }
+}
+
+/** The newest live report of each item, by item id: the list's {@link ListContext.lastReports}. */
+export function newestReports(reports: readonly StatusReportRow[]): Map<string, StatusReportRow> {
+  const last = new Map<string, StatusReportRow>()
+  for (const report of sortReports(reports)) if (!last.has(report.itemId)) last.set(report.itemId, report)
+  return last
+}
+
+/** The *Last report* of an item (doc 16 §2.6): its newest report and the report's type, or null. */
+export function lastReportOf(
+  item: Pick<ItemRow, 'id'>,
+  ctx: Pick<ListContext, 'lastReports' | 'reportTypes'>,
+): { report: StatusReportRow; type: ReportTypeRow | undefined } | null {
+  const report = ctx.lastReports?.get(item.id)
+  return report ? { report, type: ctx.reportTypes?.get(report.typeId) } : null
 }
 
 /** The item's status and why it is overdue (status aging, a lead's next action, a timebox date), for the status cell. */

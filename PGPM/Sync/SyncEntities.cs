@@ -17,8 +17,11 @@ public sealed class SyncStateEntity
     public long TombstoneHorizonSeq { get; set; }
 }
 
-/// <summary>What a delete batch's root is (docs/02 §11.3): items and maps are restorable from the Trash.</summary>
-public enum DeleteRootKind { Item, Map, Other }
+/// <summary>
+/// What a delete batch's root is (docs/02 §11.3): items and maps are restorable from the Trash. <see cref="Report"/> is an
+/// eviction's only (doc 16 §2.5): a status report whose level was raised above a reader's clearance leaves their devices.
+/// </summary>
+public enum DeleteRootKind { Item, Map, Other, Report }
 
 /// <summary>Rows deleted in one operation (docs/02 §11.3): the restore unit.</summary>
 public sealed class DeleteBatchEntity
@@ -101,7 +104,10 @@ public sealed class SyncClientEntity
     public long HorizonSeq { get; set; }
 }
 
-/// <summary>A user lost access to an item or map (docs/02 §11.4): their clients delete the root and everything below it.</summary>
+/// <summary>
+/// A user lost access to an item or map (docs/02 §11.4), or to a status report (its level raised, doc 16): their clients
+/// delete the root and everything below it.
+/// </summary>
 public sealed class SyncEvictionEntity
 {
     public long Id { get; set; }

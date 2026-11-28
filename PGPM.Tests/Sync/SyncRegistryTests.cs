@@ -83,7 +83,10 @@ public sealed class SyncRegistryTests
     [TestMethod]
     public async Task EveryWhitelistedKeyRoundTrips()
     {
-        var user = await UserAsync(app, "whitelist");
+        // Cleared for Confidential: a status report's level is patched up to it (doc 16).
+        var cleared = await GroupAsync(app, "whitelist");
+        await Content.ContentKit.ClearanceAsync(app, cleared, Sharing.Confidentiality.Confidential);
+        var user = await UserAsync(app, "whitelist", cleared);
         var client = new SyncClient(app.ClientFor(user, "Notes:Create,Persons:Edit,Configuration:Manage,Maps:Create"));
         var note = Ids.New();
         var person = Ids.New();
@@ -129,6 +132,13 @@ public sealed class SyncRegistryTests
                 Id = f.Line, MapId = f.Canvas, LayerId = f.Layer, Kind = ElementKind.Line, Width = 10, Height = 10, Points = "[[0,0],[1,1]]", Z = "a3",
             });
             db.SavedViews.Add(new SavedViewEntity { Id = f.View, OwnerUserId = user, ItemType = ViewItemType.Idea, Name = "Mine" });
+            db.ReportTypes.Add(new Reports.ReportTypeEntity { Id = f.ReportType, Name = $"RT type {f.Tag}", AppliesTo = ["project"] });
+            db.ReportTypes.Add(new Reports.ReportTypeEntity { Id = f.ReportType2, Name = $"RT type 2 {f.Tag}", AppliesTo = ["idea", "project"] });
+            db.StatusReports.Add(new Reports.StatusReportEntity
+            {
+                Id = f.Report, ItemId = project, TypeId = f.ReportType, Title = "Report", Summary = "What happened", OccurredOn = new DateOnly(2026, 11, 2),
+                CreatedBy = user,
+            });
             await db.SaveChangesAsync();
         }
         await client.SyncAllAsync();
@@ -150,6 +160,7 @@ public sealed class SyncRegistryTests
             ["map_layers"] = _ => f.Layer,
             ["map_elements"] = _ => f.Line,
             ["form_requests"] = _ => f.Request,
+            ["status_reports"] = _ => f.Report,
         };
         // Values the tables' rules want (a status of the type, a file of the item, a line's points …).
         var samples = new Dictionary<(string, string), JsonNode?>
@@ -170,6 +181,8 @@ public sealed class SyncRegistryTests
             [("assignments", "roleId")] = f.Role.ToString(),
             // The last of its keys: a cancelled request changes no more.
             [("form_requests", "state")] = "cancelled",
+            [("status_reports", "typeId")] = f.ReportType2.ToString(),
+            [("status_reports", "level")] = 2,
         };
         await using var model = app.NewDb();
         var failures = new List<string>();
@@ -236,6 +249,9 @@ public sealed class SyncRegistryTests
         public Guid Layer2 { get; } = Ids.New();
         public Guid Rect { get; } = Ids.New();
         public Guid Line { get; } = Ids.New();
+        public Guid ReportType { get; } = Ids.New();
+        public Guid ReportType2 { get; } = Ids.New();
+        public Guid Report { get; } = Ids.New();
         public Guid View { get; } = Ids.New();
     }
 }

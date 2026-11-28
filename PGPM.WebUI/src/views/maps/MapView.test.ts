@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { useDatabase, type PgpmDb } from '@/local/db'
 import { repo, setRepoContext } from '@/local/repo'
+import { daysBefore } from '@/local/reports'
 import { SETTLE_MS } from '@/maps/culling'
 import MapCanvas from '@/maps/MapCanvas.vue'
 import type { MemorySeed } from '@/maps/memorySource'
@@ -12,6 +13,7 @@ import type { ItemRequest } from '@/maps/tools'
 import { storeMapSeed } from '@/test/mapSeed'
 import { memoryDb, until } from '@/test/memoryDb'
 import { button, mountPage } from '@/test/mountPage'
+import ItemQuickEdit from './ItemQuickEdit.vue'
 import { ITEM_DRAG_TYPE } from './mapList'
 import MapView from './MapView.vue'
 
@@ -186,6 +188,27 @@ describe('a map’s page (doc 01 §12, docs/03 §13)', () => {
     expect(
       document.querySelector('[data-testid="item-quick-edit"] [data-field="feasibility"] .field-comment'),
     ).toBeNull()
+  })
+
+  it('shows the cards’ Last report from the device, not among the quick edit’s fields (doc 16 §2.6)', async () => {
+    route.query = { focus: `item:${PROJECT}` }
+    const base = seed()
+    const delay = { id: uid('7a1'), name: 'Delay', icon: 'pi-clock', color: '#d97706', needs_attention: true }
+    const w = await open({
+      ...base,
+      map: { ...base.map, settings: { ...base.map.settings, cardBadges: ['report:last', 'impact'] } },
+      reportTypes: [delay],
+      statusReports: [
+        { id: uid('7b1'), item_id: PROJECT, type_id: delay.id, title: 'Vendor late', occurred_on: daysBefore(3) },
+      ],
+    })
+    await until(() => !!document.querySelector('[data-testid="item-quick-edit"]'), 'the quick edit')
+    expect(w.findComponent(ItemQuickEdit).props('fieldKeys')).toEqual(['impact'])
+    canvasOf(w).setView({ x: 0, y: 0, k: 1 })
+    await until(() => !!document.querySelector('.item-card .badge.report'), 'the badge')
+    const badge = document.querySelector('.item-card .badge.report')!
+    expect(badge.textContent).toBe('3 d')
+    expect(badge.classList.contains('warn')).toBe(true)
   })
 
   it('is read-only with read access: no tools, nothing added by the library', async () => {

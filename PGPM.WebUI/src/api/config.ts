@@ -168,6 +168,36 @@ export const rolesApi = {
   remove: (roleId: string) => call(client.DELETE('/api/v1/config/roles/{id}', id(roleId))),
 }
 
+/**
+ * Report types (doc 16 §2.3, *Administration → Statuses → Report types*): the list with how many reports each has, and
+ * the changes; 409 `duplicate_name`, `report_type_in_use` (delete: archive it instead).
+ */
+export type ReportTypeItem = Schemas['ReportTypeItem']
+
+export interface ReportTypeInput {
+  name: string
+  description: string | null
+  /** A PrimeIcons name as stored: `pi-clock`. */
+  icon: string | null
+  color: string
+  appliesTo: ('idea' | 'lead' | 'project')[]
+  needsAttention: boolean
+  bodyTemplate: string | null
+}
+
+export const reportTypesApi = {
+  list: () => call<ReportTypeItem[]>(client.GET('/api/v1/config/report-types')),
+  create: (body: ReportTypeInput) => call<ReportTypeItem>(client.POST('/api/v1/config/report-types', { body })),
+  update: (typeId: string, body: ReportTypeInput) =>
+    call<ReportTypeItem>(client.PUT('/api/v1/config/report-types/{id}', { ...id(typeId), body })),
+  archive: (typeId: string) =>
+    call<ReportTypeItem>(client.POST('/api/v1/config/report-types/{id}/archive', id(typeId))),
+  unarchive: (typeId: string) =>
+    call<ReportTypeItem>(client.POST('/api/v1/config/report-types/{id}/unarchive', id(typeId))),
+  order: (ids: string[]) => call<ReportTypeItem[]>(client.PUT('/api/v1/config/report-types/order', { body: { ids } })),
+  remove: (typeId: string) => call(client.DELETE('/api/v1/config/report-types/{id}', id(typeId))),
+}
+
 export const packagesApi = {
   list: () => call(client.GET('/api/v1/config/packages')),
   dryRun: (source: PackageSource, overwrite: string[] = []) =>

@@ -25,7 +25,8 @@ public enum FileStatus
 
 /// <summary>
 /// A file's metadata (docs/02 §6 <c>files</c>) [S]: created by the client with <c>status: pending</c> (offline too), the
-/// bytes come through <c>PUT /api/v1/files/{id}/chunks/{n}</c> and <c>POST …/commit</c>. Belongs to an item or a map.
+/// bytes come through <c>PUT /api/v1/files/{id}/chunks/{n}</c> and <c>POST …/commit</c>. Belongs to an item or a map; an
+/// item's file may also belong to a section or a status report of it.
 /// <see cref="StoragePath"/> and <see cref="UnreferencedSince"/> are the server's and never sent.
 /// </summary>
 public sealed class FileEntity : SyncedEntity
@@ -39,6 +40,12 @@ public sealed class FileEntity : SyncedEntity
     /// only with the section.
     /// </summary>
     public Guid? SectionId { get; set; }
+
+    /// <summary>
+    /// A status report's attachment or embedded image (doc 16 §3): seen and downloaded only with the report (its level), added
+    /// by whoever may change the report. <see cref="ItemId"/> stays the report's item (access, deletion, eviction).
+    /// </summary>
+    public Guid? ReportId { get; set; }
 
     public FilePurpose Purpose { get; set; }
 

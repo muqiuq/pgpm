@@ -11,13 +11,13 @@ import { searchLocal, type SearchResult } from '@/local/search'
 import { useLive } from '@/local/useLive'
 
 /**
- * The global search in the app bar (docs/01 §3): Ctrl/⌘ K focuses it; it searches every item type and the persons in
- * the local data (local/search.ts) – instant, offline, following changes live – and lists the results grouped *Items* /
- * *Persons* below the field; online a last entry, *Search the directory for "…"*, opens the Persons page with the search
- * (the device holds only the persons one works with, docs/18 §3.2), offline a line says so. ↑/↓ move, Enter opens, Esc
- * closes; a click opens too. A combobox with its listbox (`aria-activedescendant`), closed on blur and after a navigation.
- * On a phone the app bar opens it on demand (`autofocus`); `done` tells it to fold again (a result chosen, Esc on the
- * empty field, left empty).
+ * The global search in the app bar (docs/01 §3): Ctrl/⌘ K focuses it; it searches every item type, the status reports
+ * (doc 16 §2.6) and the persons in the local data (local/search.ts) – instant, offline, following changes live – and
+ * lists the results grouped *Items* / *Reports* / *Persons* below the field; online a last entry, *Search the directory
+ * for "…"*, opens the Persons page with the search (the device holds only the persons one works with, docs/18 §3.2),
+ * offline a line says so. ↑/↓ move, Enter opens, Esc closes; a click opens too. A combobox with its listbox
+ * (`aria-activedescendant`), closed on blur and after a navigation. On a phone the app bar opens it on demand
+ * (`autofocus`); `done` tells it to fold again (a result chosen, Esc on the empty field, left empty).
  */
 const props = defineProps<{ autofocus?: boolean }>()
 const emit = defineEmits<{ done: [] }>()
@@ -70,6 +70,7 @@ const groups = computed(() => {
   const list = results.value.map((result, index) => ({ result, index }))
   return [
     { label: 'Items', entries: list.filter((e) => e.result.kind === 'item') },
+    { label: 'Reports', entries: list.filter((e) => e.result.kind === 'report') },
     { label: 'Persons', entries: list.filter((e) => e.result.kind === 'person' || e.result.kind === 'directory') },
   ].filter((g) => g.entries.length)
 })

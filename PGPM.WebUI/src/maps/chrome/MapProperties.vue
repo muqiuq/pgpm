@@ -4,14 +4,16 @@ import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
 import Textarea from 'primevue/textarea'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { LAST_REPORT_BADGE } from '../cards'
 import type { MapRow } from '../types'
 import ColorField from './ColorField.vue'
 
 /**
  * Nothing selected → the map's properties (doc 01 §12.5): name, description, background, grid, snap, the cards'
- * badges and whether they show projects' status lines (doc 10, on unless switched off); sharing for managers is the
- * host's (`#map-sharing`). Saved at once; read access shows them only.
+ * badges – *Last report* (doc 16 §2.6) on every map, and the fields – and whether they show projects' status lines
+ * (doc 10, on unless switched off); sharing for managers is the host's (`#map-sharing`). Saved at once; read access
+ * shows them only.
  */
 const props = defineProps<{
   map: MapRow
@@ -42,6 +44,7 @@ function commitDescription() {
 }
 
 const s = () => props.map.settings ?? {}
+const badgeOptions = computed(() => [{ value: LAST_REPORT_BADGE, label: 'Last report' }, ...props.badgeFields])
 </script>
 
 <template>
@@ -113,11 +116,11 @@ const s = () => props.map.settings ?? {}
         />
       </label>
     </div>
-    <div v-if="badgeFields.length" class="field">
+    <div class="field">
       <label id="map-badges-label" for="map-badges">Badges on cards</label>
       <MultiSelect
         :model-value="s().cardBadges ?? []"
-        :options="badgeFields"
+        :options="badgeOptions"
         option-label="label"
         option-value="value"
         input-id="map-badges"
@@ -125,7 +128,7 @@ const s = () => props.map.settings ?? {}
         size="small"
         display="chip"
         filter
-        placeholder="Scores, ratings, numbers"
+        placeholder="Last report, scores, ratings, numbers"
         :disabled="!canEdit"
         @update:model-value="(v: string[]) => emit('patch', { 'settings.cardBadges': v })"
       />

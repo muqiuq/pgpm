@@ -15,7 +15,8 @@ import type { ItemRow, LinkRelation, LinkRow, MilestoneRow } from '../types'
 
 /**
  * An item card's summary in the side panel (doc 01 §12.5), below the host's quick edit (`#item-panel`): status,
- * persons, milestones, scores, description, links, and how often the item is on this map.
+ * persons, milestones, the badges (scores, the last report: doc 16 §2.6), description, links, and how often the item is
+ * on this map.
  */
 const props = defineProps<{
   item: ItemRow
@@ -76,7 +77,7 @@ const linkRows = computed(() =>
       <dd :class="{ muted: !card.persons }">{{ card.persons || 'None assigned' }}</dd>
       <template v-for="b in card.badges" :key="b.key">
         <dt>{{ b.label }}</dt>
-        <dd>{{ b.text }}</dd>
+        <dd :class="{ warn: b.warn }">{{ b.detail ?? b.text }}</dd>
       </template>
       <template v-if="card.progress">
         <dt>Milestones</dt>
@@ -133,6 +134,11 @@ const linkRows = computed(() =>
   color: var(--pgpm-fail);
   background: var(--pgpm-fail-soft);
   font-size: 0.857rem;
+  font-weight: 600;
+}
+
+.warn {
+  color: var(--pgpm-warn);
   font-weight: 600;
 }
 

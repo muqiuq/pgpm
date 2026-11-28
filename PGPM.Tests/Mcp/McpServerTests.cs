@@ -53,13 +53,15 @@ public sealed class McpServerTests
             "get_map", "add_item_to_map", "add_person_to_map", "convert_to_project", "search_persons", "list_config",
             // doc 17: form requests.
             "list_requests", "create_request", "submit_request",
+            // doc 16 §6: status reports.
+            "list_reports", "create_report",
         }, all.Select(t => t.Name).ToList());
         Assert.AreEqual(Area.Notes, ToolCatalog.Find("create_note")!.Area, "creating needs the type's right");
         Assert.AreEqual(Area.Projects, ToolCatalog.Find("create_project")!.Area);
         Assert.IsFalse(ToolCatalog.KindAllows(ToolCatalog.Find("update_item")!, McpTokenKind.Read));
         var convert = ToolCatalog.Find("convert_to_project")!;
         Assert.AreEqual((ToolKind.Action, Area.Projects, Level.Create), (convert.Kind, convert.Requires.Single().Area, convert.Requires.Single().Level));
-        CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "list_maps", "get_map", "search_persons", "list_config", "list_requests" },
+        CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "list_maps", "get_map", "search_persons", "list_config", "list_requests", "list_reports" },
             all.Where(t => ToolCatalog.KindAllows(t, McpTokenKind.Read)).Select(t => t.Name).ToList(), "the read token reads, nothing else");
         Assert.AreEqual((Area.History, Level.View), (ToolCatalog.Find("get_history")!.Area, ToolCatalog.Find("get_history")!.Level),
             "the History needs its right (docs/11 §2.5)");
@@ -79,7 +81,7 @@ public sealed class McpServerTests
         await using var client = await ClientAsync(app, token);
 
         var tools = (await client.ListToolsAsync()).Select(t => t.ProtocolTool).ToList();
-        CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "search_persons", "list_config", "list_maps", "get_map", "list_requests" },
+        CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "search_persons", "list_config", "list_maps", "get_map", "list_requests", "list_reports" },
             tools.Select(t => t.Name).ToList());
         Assert.IsTrue(tools.All(t => t.Annotations!.ReadOnlyHint == true));
         StringAssert.Contains(client.ServerInstructions, "PGPM");

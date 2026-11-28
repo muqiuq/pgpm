@@ -35,4 +35,6 @@ export async function storeMapSeed(db: PgpmDb, data: MemorySeed) {
   await put('persons', data.persons)
   await put('field_definitions', data.fieldDefinitions)
   await put('field_values', data.fieldValues)
+  await put('status_reports', data.statusReports)
+  await put('report_types', data.reportTypes)
 }

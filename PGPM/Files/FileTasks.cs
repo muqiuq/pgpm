@@ -17,8 +17,8 @@ namespace PGPM.Files;
 /// <summary>
 /// The files' cleanup (docs/03 §9, PNMTD + PLM), hourly: uploads not committed within 24 h (and leftovers in <c>.tmp/</c>),
 /// stored bytes no row names any more (the rows were purged, or their tombstones pruned), and <c>embedded</c> images no
-/// text of their item references for 30 days (Markdig over the description, the <c>markdown</c> field values and the
-/// milestones' descriptions) – tombstoned through a <see cref="SyncWrite"/>, so every device drops them. The delay keeps
+/// text of their item references for 30 days (Markdig over the description, the <c>markdown</c> field values, the
+/// milestones' descriptions and the status reports' long descriptions) – tombstoned through a <see cref="SyncWrite"/>, so every device drops them. The delay keeps
 /// History restores working.
 /// </summary>
 public static partial class FileCleanup
@@ -106,6 +106,7 @@ public static partial class FileCleanup
                 await db.Items.AsNoTracking().Where(i => i.Id == group.Key).Select(i => i.Description).FirstOrDefaultAsync(ct),
             };
             texts.AddRange(await db.Milestones.AsNoTracking().Where(m => m.ItemId == group.Key && !m.Deleted).Select(m => m.Description).ToListAsync(ct));
+            texts.AddRange(await db.StatusReports.AsNoTracking().Where(r => r.ItemId == group.Key && !r.Deleted).Select(r => r.Body).ToListAsync(ct));
             texts.AddRange((await db.FieldValues.AsNoTracking().Where(v => v.ItemId == group.Key && !v.Deleted && markdownFields.Contains(v.FieldId))
                 .Select(v => v.Value).ToListAsync(ct)).Select(TextOf));
             var referenced = ReferencedFiles(texts);

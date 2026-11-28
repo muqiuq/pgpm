@@ -6,11 +6,11 @@ import FirstSyncNotice from '@/components/sync/FirstSyncNotice.vue'
 import { itemRoute, itemTypes } from '@/domain/itemTypes'
 import { localDb } from '@/local/db'
 import { loadRoles } from '@/local/roles'
-import type { AssignmentRow, ItemRow, StatusRow, Stored } from '@/local/rows'
+import type { StatusRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
-import { myItemGroups, myItemsExtras, type MyItemGroup } from './myWork'
+import { myItemGroups, myItemsExtras, readMyItems, type MyItemGroup } from './myWork'
 
 /**
  * *My items* (doc 15 §2.4): the items my person is assigned to, grouped by my role, each with its key and title (to its
@@ -25,17 +25,7 @@ const groups = useLive(
     const personId = session.personId
     if (!personId) return [] as MyItemGroup[]
     const db = localDb()
-    const assignments = (
-      (await db
-        .synced('assignments')
-        .where('personId')
-        .equals(personId)
-        .toArray()) as unknown as Stored<AssignmentRow>[]
-    ).filter((a) => !a.deleted && !!a.itemId)
-    const ids = [...new Set(assignments.map((a) => a.itemId!))]
-    const items = ((await db.synced('items').bulkGet(ids)) as (Stored<ItemRow> | undefined)[]).filter(
-      (i): i is Stored<ItemRow> => !!i && !i.deleted,
-    )
+    const { assignments, items } = await readMyItems(db, personId)
     const statuses = (await db.synced('statuses').toArray()) as unknown as StatusRow[]
     const live = items.map((i) => i.id)
     const extras = Object.fromEntries(

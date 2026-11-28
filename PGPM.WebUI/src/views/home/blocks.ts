@@ -1,5 +1,6 @@
 import type { Component } from 'vue'
 import MyItemsBlock from './MyItemsBlock.vue'
+import RecentReportsBlock from './RecentReportsBlock.vue'
 import RequestsForMeBlock from './RequestsForMeBlock.vue'
 import RequestsISentBlock from './RequestsISentBlock.vue'
 
@@ -17,6 +18,7 @@ export interface MyWorkBlock {
 export const myWorkBlocks: MyWorkBlock[] = [
   { key: 'requests-for-me', order: 10, component: RequestsForMeBlock },
   { key: 'my-items', order: 20, component: MyItemsBlock },
+  { key: 'recent-reports', order: 30, component: RecentReportsBlock },
   { key: 'requests-i-sent', order: 40, component: RequestsISentBlock },
 ]
 

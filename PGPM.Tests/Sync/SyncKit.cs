@@ -179,6 +179,16 @@ internal sealed class SyncClient(HttpClient http)
         foreach (var eviction in evictions)
         {
             var id = Guid.Parse(eviction.Str("id")!);
+            if (eviction.Str("kind") == "report")
+            {
+                // A status report whose level was raised (doc 16): the report and its files.
+                Store.GetValueOrDefault("status_reports")?.Remove(id);
+                foreach (var file in Rows("files").Where(f => f.Str("reportId") == id.ToString()).ToList())
+                {
+                    Store["files"].Remove(Guid.Parse(file.Str("id")!));
+                }
+                continue;
+            }
             Store.GetValueOrDefault("items")?.Remove(id);
             foreach (var (_, rows) in Store)
             {

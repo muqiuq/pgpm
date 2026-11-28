@@ -1,9 +1,20 @@
 import { computed, type ComputedRef } from 'vue'
 import { localDb, type PgpmDb } from '@/local/db'
+import { lastReports, reportTypes, sortReports } from '@/local/reports'
 import { assignmentGrants, grantsLabel } from '@/local/roles'
-import { itemKey, type AssignmentRoleRow, type AssignmentRow, type ItemRow, type StatusRow } from '@/local/rows'
+import {
+  itemKey,
+  type AssignmentRoleRow,
+  type AssignmentRow,
+  type ItemRow,
+  type ReportTypeRow,
+  type StatusReportRow,
+  type StatusRow,
+  type Stored,
+} from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
+import { formatDay } from '@/views/items/itemList'
 import { openForMeCount } from './requests'
 
 /**
@@ -14,9 +25,8 @@ import { openForMeCount } from './requests'
  * - **P8 (doc 17)**: blocks `requests-for-me` (order 10) and `requests-i-sent` (order 40) in `blocks.ts`, and a badge
  *   source `{ key: 'requests-for-me', count: (db, me) => <open requests for me.personId> }` in
  *   {@link myWorkBadgeSources}.
- * - **P7 (doc 16)**: the block `recent-reports` (order 30) in `blocks.ts`, and an extra
- *   `{ key: 'last-report', label: 'Last report', read: (db, itemIds) => <itemId → formatted date> }` in
- *   {@link myItemsExtras}.
+ * - **P7 (doc 16 §2.6)**, built: the block `recent-reports` (order 30, RecentReportsBlock.vue) in `blocks.ts`, and the
+ *   extra {@link lastReportExtra} in {@link myItemsExtras}.
  *
  * A block is a component without props: a `<section class="panel">` of its own with its title, which reads what it
  * shows itself (`useSession()` for the user and person, `localDb()`), and shows nothing at all when it has nothing.
@@ -46,8 +56,21 @@ export interface MyItemsExtra {
   read: (db: PgpmDb, itemIds: readonly string[]) => Promise<ReadonlyMap<string, string>>
 }
 
-/** *My items*' extra columns; none yet. */
-export const myItemsExtras: MyItemsExtra[] = []
+/** P7's *Last report* (doc 16 §2.6): the date and type of each item's newest status report – `12 Nov 2026 · Delay`. */
+export const lastReportExtra: MyItemsExtra = {
+  key: 'last-report',
+  label: 'Last report',
+  read: async (db, itemIds) => {
+    const last = await lastReports(db, itemIds)
+    const types = new Map((await reportTypes(db)).map((t) => [t.id, t]))
+    return new Map(
+      [...last].map(([itemId, r]) => [itemId, `${formatDay(r.occurredOn)} · ${types.get(r.typeId)?.name ?? 'Report'}`]),
+    )
+  },
+}
+
+/** *My items*' extra columns: P7's last report. */
+export const myItemsExtras: MyItemsExtra[] = [lastReportExtra]
 
 /** The badge on the sidebar's *My work*: the sources' sum, live; 0 (no badge) without sources. */
 export function useMyWorkBadge(): ComputedRef<number> {
@@ -84,6 +107,24 @@ export interface MyItemGroup {
 
 /** The group of assignments without a role. */
 export const noRole = 'No role'
+
+/**
+ * My items on this device: my person's live item assignments and the live items they name – what *My items* lists and
+ * *Recent reports* reads the reports of.
+ */
+export async function readMyItems(
+  db: PgpmDb,
+  personId: string,
+): Promise<{ assignments: Stored<AssignmentRow>[]; items: Stored<ItemRow>[] }> {
+  const assignments = (
+    (await db.synced('assignments').where('personId').equals(personId).toArray()) as unknown as Stored<AssignmentRow>[]
+  ).filter((a) => !a.deleted && !!a.itemId)
+  const ids = [...new Set(assignments.map((a) => a.itemId!))]
+  const items = ((await db.synced('items').bulkGet(ids)) as (Stored<ItemRow> | undefined)[]).filter(
+    (i): i is Stored<ItemRow> => !!i && !i.deleted,
+  )
+  return { assignments, items }
+}
 
 /**
  * *My items* from the local rows (pure): the items my person is assigned to (item assignments, live items on the
@@ -127,4 +168,48 @@ export function myItemGroups(
           typeOrder.indexOf(a.item.type) - typeOrder.indexOf(b.item.type) || a.item.title.localeCompare(b.item.title),
       ),
     }))
+}
+
+// --- recent reports (P7, doc 16 §2.6) ------------------------------------------------------------------------------
+
+/** *Recent reports* shows the reports of the last this many days (by *occurred on*)… */
+export const recentReportDays = 30
+/** …at most this many: the newest. The list of every report is *Work → Reports*. */
+export const recentReportMax = 10
+
+/** A line of *Recent reports*: the report, its item and its type (null: not on the device). */
+export interface RecentReport {
+  report: StatusReportRow
+  item: ItemRow
+  type: ReportTypeRow | null
+}
+
+/**
+ * *Recent reports* from the local rows (pure): the live reports on the items given that occurred on `since`
+ * (`yyyy-mm-dd`) or later, newest first (by *occurred on*, then by creation), at most `max`.
+ */
+export function recentReports(
+  reports: readonly StatusReportRow[],
+  items: ReadonlyMap<string, ItemRow>,
+  types: ReadonlyMap<string, ReportTypeRow>,
+  since: string,
+  max = recentReportMax,
+): RecentReport[] {
+  return sortReports(reports)
+    .filter((r) => r.occurredOn >= since && items.has(r.itemId))
+    .slice(0, max)
+    .map((report) => ({ report, item: items.get(report.itemId)!, type: types.get(report.typeId) ?? null }))
+}
+
+/** The recent reports on my items since `since`; null when nothing is mine (the block shows nothing then). */
+export async function readRecentReports(db: PgpmDb, personId: string, since: string): Promise<RecentReport[] | null> {
+  const { items } = await readMyItems(db, personId)
+  if (!items.length) return null
+  const reports = (await db
+    .synced('status_reports')
+    .where('itemId')
+    .anyOf(items.map((i) => i.id))
+    .toArray()) as unknown as StatusReportRow[]
+  const types = new Map((await reportTypes(db)).map((t) => [t.id, t]))
+  return recentReports(reports, new Map(items.map((i) => [i.id, i])), types, since)
 }

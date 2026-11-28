@@ -1400,6 +1400,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("purpose");
 
+                    b.Property<Guid?>("ReportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("report_id");
+
                     b.Property<int>("Rev")
                         .HasColumnType("integer")
                         .HasColumnName("rev");
@@ -1463,6 +1467,9 @@ namespace PGPM.Data.Migrations
                     b.HasIndex("MapId")
                         .HasDatabaseName("ix_files_map_id");
 
+                    b.HasIndex("ReportId")
+                        .HasDatabaseName("ix_files_report_id");
+
                     b.HasIndex("SectionId")
                         .HasDatabaseName("ix_files_section_id");
 
@@ -1481,6 +1488,8 @@ namespace PGPM.Data.Migrations
                             t.HasCheckConstraint("ck_files_owner", "num_nonnulls(item_id, map_id) = 1");
 
                             t.HasCheckConstraint("ck_files_purpose", "purpose IN ('attachment', 'cover', 'map_image', 'embedded', 'map_video')");
+
+                            t.HasCheckConstraint("ck_files_report", "report_id IS NULL OR (item_id IS NOT NULL AND section_id IS NULL AND purpose IN ('attachment', 'embedded'))");
 
                             t.HasCheckConstraint("ck_files_section", "section_id IS NULL OR (purpose = 'embedded' AND item_id IS NOT NULL)");
 
@@ -3301,6 +3310,217 @@ namespace PGPM.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PGPM.Reports.ReportTypeEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.PrimitiveCollection<List<string>>("AppliesTo")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("applies_to");
+
+                    b.Property<string>("BodyTemplate")
+                        .HasColumnType("text")
+                        .HasColumnName("body_template");
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("color");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Icon")
+                        .HasColumnType("text")
+                        .HasColumnName("icon");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_archived");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<bool>("NeedsAttention")
+                        .HasColumnType("boolean")
+                        .HasColumnName("needs_attention");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_report_types");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_report_types_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_report_types_name")
+                        .HasFilter("NOT is_archived AND NOT deleted");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_report_types_seq");
+
+                    b.ToTable("report_types", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_report_types_applies_to", "cardinality(applies_to) > 0 AND applies_to <@ ARRAY['idea', 'lead', 'project']::text[]");
+
+                            t.HasCheckConstraint("ck_report_types_body_template", "body_template IS NULL OR char_length(body_template) <= 10000");
+
+                            t.HasCheckConstraint("ck_report_types_description", "description IS NULL OR char_length(description) <= 500");
+
+                            t.HasCheckConstraint("ck_report_types_name", "char_length(name) BETWEEN 1 AND 100");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Reports.StatusReportEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .HasColumnType("text")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<short>("Level")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("level");
+
+                    b.Property<DateOnly>("OccurredOn")
+                        .HasColumnType("date")
+                        .HasColumnName("occurred_on");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<string>("StatusLine")
+                        .HasColumnType("text")
+                        .HasColumnName("status_line");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("summary");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("title");
+
+                    b.Property<Guid>("TypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("type_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_status_reports");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_status_reports_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_status_reports_seq");
+
+                    b.HasIndex("TypeId")
+                        .HasDatabaseName("ix_status_reports_type_id");
+
+                    b.HasIndex("ItemId", "OccurredOn")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_status_reports_item_id_occurred_on");
+
+                    b.ToTable("status_reports", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_status_reports_level", "level BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("ck_status_reports_status_line", "status_line IS NULL OR char_length(status_line) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("ck_status_reports_summary", "char_length(summary) BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("ck_status_reports_title", "char_length(title) BETWEEN 1 AND 200");
+                        });
+                });
+
             modelBuilder.Entity("PGPM.Requests.FormRequestEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3745,7 +3965,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("sync_evictions", null, t =>
                         {
-                            t.HasCheckConstraint("ck_sync_evictions_root_kind", "root_kind IN ('item', 'map')");
+                            t.HasCheckConstraint("ck_sync_evictions_root_kind", "root_kind IN ('item', 'map', 'report')");
                         });
                 });
 
@@ -3958,6 +4178,12 @@ namespace PGPM.Data.Migrations
                         .HasForeignKey("MapId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_files_maps_map_id");
+
+                    b.HasOne("PGPM.Reports.StatusReportEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_files_status_reports_report_id");
 
                     b.HasOne("PGPM.Config.SectionEntity", null)
                         .WithMany()
@@ -4217,6 +4443,23 @@ namespace PGPM.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_person_refs_users_user_id");
+                });
+
+            modelBuilder.Entity("PGPM.Reports.StatusReportEntity", b =>
+                {
+                    b.HasOne("PGPM.Items.ItemEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_status_reports_items_item_id");
+
+                    b.HasOne("PGPM.Reports.ReportTypeEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_status_reports_report_types_type_id");
                 });
 
             modelBuilder.Entity("PGPM.Requests.FormRequestEntity", b =>

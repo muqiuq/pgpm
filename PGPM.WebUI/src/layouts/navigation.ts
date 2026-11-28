@@ -35,6 +35,8 @@ export const navigation: NavGroup[] = [
       { label: 'Leads', icon: 'pi pi-flag', to: '/leads', name: 'leads' },
       { label: 'Ideas', icon: 'pi pi-lightbulb', to: '/ideas', name: 'ideas' },
       { label: 'Notes', icon: 'pi pi-file-edit', to: '/notes', name: 'notes' },
+      // doc 16 §2.6: the status reports on every item one reads.
+      { label: 'Reports', icon: 'pi pi-megaphone', to: '/reports', name: 'reports' },
       { label: 'Trash', icon: 'pi pi-trash', to: '/trash', name: 'trash' },
     ],
   },

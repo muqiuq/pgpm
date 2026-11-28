@@ -11,6 +11,7 @@ using PGPM.Data;
 using PGPM.Items;
 using PGPM.Lib.Helper;
 using PGPM.Maps;
+using PGPM.Reports;
 using PGPM.Sharing;
 using PGPM.Sync;
 
@@ -39,19 +40,21 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
     /// <summary>The package being applied (the children's <c>config_keys.package</c>).</summary>
     private string? importing;
 
-    private static readonly string[] Order = ["groups", "statuses", "sections", "fields", "templates", "roles", "savedViews", "mapTemplates", "matrixPresets"];
+    private static readonly string[] Order =
+        ["groups", "statuses", "sections", "fields", "templates", "roles", "reportTypes", "savedViews", "mapTemplates", "matrixPresets"];
 
     /// <summary>The <c>config_keys.entity</c> of a package collection (its table's wire name).</summary>
     private static readonly Dictionary<string, string> Tables = new()
     {
         ["groups"] = "groups", ["statuses"] = "statuses", ["sections"] = "sections", ["fields"] = "field_definitions", ["templates"] = "project_templates",
-        ["roles"] = "assignment_roles", ["savedViews"] = "saved_views", ["mapTemplates"] = "maps", ["matrixPresets"] = "maps",
+        ["roles"] = "assignment_roles", ["reportTypes"] = "report_types", ["savedViews"] = "saved_views", ["mapTemplates"] = "maps",
+        ["matrixPresets"] = "maps",
     };
 
     private static readonly Dictionary<string, string> Labels = new()
     {
         ["groups"] = "group", ["statuses"] = "status", ["sections"] = "section", ["fields"] = "field", ["templates"] = "template", ["roles"] = "role",
-        ["savedViews"] = "view", ["mapTemplates"] = "map template", ["matrixPresets"] = "matrix preset",
+        ["reportTypes"] = "report type", ["savedViews"] = "view", ["mapTemplates"] = "map template", ["matrixPresets"] = "matrix preset",
     };
 
     // --- the list ----------------------------------------------------------------------------------------------------
@@ -244,6 +247,10 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 var name = Str(entry, "name")!.Trim().ToLower();
                 return await db.Statuses.Where(s => s.ItemType == type && !s.Deleted && !s.IsArchived && s.Name.ToLower() == name && !keyed.Contains(s.Id))
                     .Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
+            case "reportTypes":
+                var typeName = Str(entry, "name")!.Trim().ToLower();
+                return await db.ReportTypes.Where(t => !t.Deleted && !t.IsArchived && t.Name.ToLower() == typeName && !keyed.Contains(t.Id))
+                    .Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
             case "fields":
                 var fieldKey = key["field:".Length..];
                 return await db.FieldDefinitions.Where(f => f.Key == fieldKey && !f.Deleted && !keyed.Contains(f.Id)).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
@@ -317,6 +324,13 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 }
                 return role;
             }
+            case "reportTypes":
+                return new JsonObject
+                {
+                    ["name"] = Opt("name"), ["description"] = Opt("description"), ["icon"] = Opt("icon"), ["color"] = Opt("color"),
+                    ["appliesTo"] = SortedStrings(Arr(e, "appliesTo")), ["needsAttention"] = Bool(e, "needsAttention"),
+                    ["bodyTemplate"] = Opt("bodyTemplate"), ["sortOrder"] = Opt("sortOrder") ?? 0,
+                };
             case "savedViews":
                 return new JsonObject
                 {
@@ -480,6 +494,16 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                     role["receivesRequests"] = true;
                 }
                 return role;
+            }
+            case "reportTypes":
+            {
+                var t = await db.ReportTypes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && !x.Deleted, ct);
+                return t is null ? null : new JsonObject
+                {
+                    ["name"] = t.Name, ["description"] = t.Description, ["icon"] = t.Icon, ["color"] = t.Color,
+                    ["appliesTo"] = Strings(t.AppliesTo.Order(StringComparer.Ordinal)), ["needsAttention"] = t.NeedsAttention, ["bodyTemplate"] = t.BodyTemplate,
+                    ["sortOrder"] = t.SortOrder,
+                };
             }
             case "savedViews":
             {
@@ -800,6 +824,24 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                     // What the role grants changed (doc 15 §2.5): its holders reset.
                     await db.SaveChangesAsync(ct);
                     await config.RoleHoldersResetAsync(role.Id, ct);
+                }
+                break;
+            }
+            case "reportTypes":
+            {
+                var type = create ? new ReportTypeEntity { Id = id } : await db.ReportTypes.FirstAsync(t => t.Id == id, ct);
+                type.Name = Str(e, "name")!.Trim();
+                type.Description = Str(e, "description");
+                type.Icon = Str(e, "icon");
+                type.Color = Str(e, "color")!;
+                type.AppliesTo = [.. ReportTypeService.ItemTypes.Where(t => Arr(e, "appliesTo").Any(a => a!.GetValue<string>() == t))];
+                type.NeedsAttention = Bool(e, "needsAttention");
+                type.BodyTemplate = Str(e, "bodyTemplate");
+                type.SortOrder = (int)(Num(e, "sortOrder") ?? 0);
+                type.IsArchived = false;
+                if (create)
+                {
+                    db.ReportTypes.Add(type);
                 }
                 break;
             }
@@ -1141,6 +1183,12 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
         await AddAsync("templates", await db.ProjectTemplates.AsNoTracking().Where(t => !t.Deleted && !t.IsArchived).OrderBy(t => t.SortOrder).Select(t => t.Id)
             .ToListAsync(ct));
         await AddAsync("roles", await db.AssignmentRoles.AsNoTracking().Where(r => !r.Deleted && !r.IsArchived).OrderBy(r => r.SortOrder).Select(r => r.Id)
+            .ToListAsync(ct));
+        foreach (var t in await db.ReportTypes.AsNoTracking().Where(t => !t.Deleted).ToListAsync(ct))
+        {
+            keys.Ensure("report_types", t.Id, "report_type:" + Slug(t.Name));
+        }
+        await AddAsync("reportTypes", await db.ReportTypes.AsNoTracking().Where(t => !t.Deleted && !t.IsArchived).OrderBy(t => t.SortOrder).Select(t => t.Id)
             .ToListAsync(ct));
         await AddAsync("savedViews", await db.SavedViews.AsNoTracking().Where(v => !v.Deleted && v.IsShared).OrderBy(v => v.SortOrder).Select(v => v.Id)
             .ToListAsync(ct));

@@ -45,6 +45,8 @@ describe('the table registry (data model §14)', () => {
         'map_layers',
         'map_elements',
         'form_requests',
+        'report_types',
+        'status_reports',
       ].sort(),
     )
     for (const table of tables) {
@@ -64,11 +66,22 @@ describe('the table registry (data model §14)', () => {
       'item_sections',
       'milestones',
       'form_requests',
+      'status_reports',
     ])
     expect(childrenOf('milestones').map((c) => c.table)).toEqual(['assignments', 'dod_items'])
+    expect(childrenOf('status_reports').map((c) => c.table)).toEqual(['files'])
     expect(rootTable('item')?.name).toBe('items')
     expect(rootTable('map')?.name).toBe('maps')
-    for (const ro of ['groups', 'statuses', 'sections', 'field_definitions', 'project_templates', 'assignment_roles']) {
+    expect(rootTable('report')?.name).toBe('status_reports')
+    for (const ro of [
+      'groups',
+      'statuses',
+      'sections',
+      'field_definitions',
+      'project_templates',
+      'assignment_roles',
+      'report_types',
+    ]) {
       expect(tableDef(ro)?.writes, ro).toBe('none')
     }
     expect(tableDef('item_shares')?.writes).toBe('insert')
@@ -88,6 +101,15 @@ describe('the table registry (data model §14)', () => {
     expect(versions[2]!.stores).toEqual({
       ...localStoreRevisions[3],
       map_elements: 'id, mapId, layerId, itemId, personId',
+    })
+    // 4 (doc 17): form requests.
+    expect(versions[3]!.stores).toEqual({ form_requests: 'id, itemId, personId' })
+    // 5 (doc 16): status reports, their types, a report's files.
+    expect(versions[4]!.stores).toEqual({
+      ...localStoreRevisions[5],
+      files: 'id, itemId, mapId, reportId',
+      report_types: 'id',
+      status_reports: 'id, itemId, typeId',
     })
     const declared = new Set(versions.flatMap((v) => Object.keys(v.stores)))
     for (const table of tables) expect(declared).toContain(table.name)
@@ -156,6 +178,20 @@ describe('the local database', () => {
     expect(await db.blobs.count()).toBe(1)
     await db.uploads.put({ id: 'f1', nextChunk: 3, error: 'Refused' })
     expect(await db.uploads.where('error').above('').primaryKeys()).toEqual(['f1'])
+  })
+
+  it('upgrades a version 3 database: the files stay and are found by report, the reports are there', async () => {
+    const name = `upgrade-${uuidv7()}`
+    const { indexedDB, IDBKeyRange } = await import('fake-indexeddb')
+    const old = new Dexie(name, { indexedDB, IDBKeyRange })
+    for (const v of schemaVersions().slice(0, 3)) old.version(v.version).stores(v.stores)
+    await old.table('files').put({ id: 'f1', itemId: 'p1', mapId: null, reportId: 'r1', purpose: 'attachment' })
+    old.close()
+    const db = memoryDb(name)
+    dbs.push(db)
+    expect(await db.synced('files').where('reportId').equals('r1').primaryKeys()).toEqual(['f1'])
+    await db.synced('status_reports').put({ id: 'r1', itemId: 'p1', typeId: 't1' })
+    expect(await db.synced('status_reports').where('itemId').equals('p1').primaryKeys()).toEqual(['r1'])
   })
 
   it('strips the bookkeeping from a row', () => {

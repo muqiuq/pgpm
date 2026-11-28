@@ -1,6 +1,6 @@
 # PGPM – Status reports (plan)
 
-> Status: proposed (2026-11-28) · package **P7** of [09](09-roadmap-1.x.md) · wish W5 (reports) · not built yet ·
+> Status: built (2026-11-28) · package **P7** of [09](09-roadmap-1.x.md) · wish W5 (reports) ·
 > needs the *report* level of P6 ([15](15-project-owners.md) step 1); uses P1 (status line) and P5 (levels) where built
 > Changes: [01](01-functional-overview.md) §4.4, new § *Status reports* · [02](02-data-model.md) new tables, §6 `files` ·
 > [03](03-implementation-reference.md) (sync tables, MCP, client) · decisions to confirm: §10
@@ -260,3 +260,24 @@ User guide: writing reports. Admin guide: report types, packages. Release notes.
 | 8 | Reports in the global search | Titles and short descriptions, not the long text. |
 | 9 | Level of reports created through MCP | As in the UI: *Normal* by default, up to the user's clearance. AI assistants act with the user's clearance (doc 14 decision #8). |
 | 10 | Shared drafts before submitting | No. Local crash-safe drafts only. |
+
+## Deviations
+
+As built, steps 1–4 with the recommendations of §10 and decision #9 as amended (MCP takes `level` like the UI: Normal by
+default, at most the user's clearance); the documentation of §8 (01, 02, 03, the guides, release notes) is left to the
+final documentation pass. Where it differs from the plan, or adds to it:
+
+| # | Plan | As built |
+|---|---|---|
+| 1 | §2.5: the author edits all fields. | All but the status line: it went to the project when the report was accepted, and the project's may have changed since. `statusLine` is not patchable; the editor offers *Update the status line* for new reports only. |
+| 2 | §3: visible with the item and the level. | A level raised by a patch takes the report (and its files) from the devices of the item's readers no longer cleared: an eviction of the new kind `report` each (`sync_evictions.root_kind` allows `report`; `delete_batches` keeps its three kinds), not a reset. Lowered, the patch's new seq delivers it. |
+| 3 | §2.2: files queued offline. | A new report's pasted images and attached documents wait on the device held for its draft (`blobs.held`, Dexie 4) and get their `files` rows when the report is submitted, in its outbox batch after the report – no upload starts before the server has the report. Files of a submitted report are added as any item's, with `reportId`. Only the files the long description still names are submitted. |
+| 4 | §2.2: refused at push, kept as a draft. | The refused insert becomes the item's draft again with the server's answer (*Report not submitted … kept as a draft on this device*), its files held for it; the Reports tab lists the drafts on the device (*Continue*, *Discard*), *New report* opens the newest. |
+| 5 | §2.5: the History keeps deleted reports. | It does as long as the report's tombstone exists; after `Sync:TombstoneDays` (pruned, as a deleted field value) its entries go, since nothing tells their level any more. |
+| 6 | §2.3: names unique among live types. | Unique among live, not archived types (as statuses), ignoring case; *in use* (delete refused, 409 `report_type_in_use`) counts every report, deleted ones too. `GET /api/v1/config/report-types` lists the types with how many reports each has. |
+| 7 | §4: files with `reportId` of the same item. | A report's file is changed (renamed, deleted, uploaded) by whoever may change the report; its other readers read it. CHECK: attachments and embedded images of an item, never a section's. |
+| 8 | §2.6: *My work*, recent reports on my items. | The reports of the last 30 days, at most 10, newest first; *My items* gets the column *Last report*. |
+| 9 | §2.6: list columns. | Saved views and packages know them as `last_report` and `attention_reports` (ideas, leads, projects). |
+| 10 | §2.2: the status line with a confidential report. | The editor says that every reader of the project sees the status line, whatever the report's level. |
+| 11 | §6: `list_reports { limit }`. | With the tools' paging (`limit`, `cursor`, `total`); `create_report` takes `level` as 1–3. |
+

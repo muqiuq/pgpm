@@ -193,6 +193,11 @@ export type FileRow = SyncedColumns & {
   status: 'pending' | 'available'
   /** An embedded image of a Markdown field: the field's section (docs/14 §2.6); the file is seen only with it. */
   sectionId?: string | null
+  /**
+   * A status report's attachment or embedded image (doc 16 §3): seen with the report, added by whoever may change it; the
+   * item's attachments leave it out. Missing on rows a device got before.
+   */
+  reportId?: string | null
 }
 
 /** `saved_views` (data model §7.8): own views and the shared ones. */
@@ -384,6 +389,46 @@ export type FormRequestRow = SyncedColumns & {
   submittedBy: string | null
   endedWhy: FormRequestEnding | null
   revision: number | null
+}
+
+/** The item types a report type applies to (doc 16 §3): notes have no reports. */
+export type ReportItemType = Exclude<ItemType, 'note'>
+
+/** `report_types` (doc 16 §3): read-only configuration, every user's. `icon`: a PrimeIcons name (`pi-clock`). */
+export type ReportTypeRow = SyncedColumns & {
+  name: string
+  /** The help in the type picker. */
+  description: string | null
+  icon: string | null
+  color: string
+  appliesTo: ReportItemType[]
+  /** Highlighted, counted and filterable. */
+  needsAttention: boolean
+  /** Markdown filled into an empty long description when the type is picked. */
+  bodyTemplate: string | null
+  sortOrder: number
+  isArchived: boolean
+}
+
+/**
+ * `status_reports` (doc 16 §3): a report on an idea, lead or project; `createdBy` is its author. Seen with the item and
+ * the level (docs/14): a device holds only those its user is cleared for.
+ */
+export type StatusReportRow = SyncedColumns & {
+  itemId: string
+  typeId: string
+  /** One line, 1–200 characters. */
+  title: string
+  /** The short description: plain text, 1–500 characters. */
+  summary: string
+  /** The long description: Markdown. */
+  body: string | null
+  /** When it happened (`yyyy-mm-dd`), not when it was written. */
+  occurredOn: string
+  /** 1 Normal, 2 Confidential, 3 Strictly confidential. */
+  level: number
+  /** A project's status line set with the report: the server copies it to the project. */
+  statusLine: string | null
 }
 
 /** A row as stored locally: the row and its bookkeeping. */

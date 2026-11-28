@@ -20,7 +20,10 @@ public static class HistoryWhat
     /// <summary>Form requests (doc 17 §2.4): asked, entered (the values a request's person entered for it), submitted, cancelled.</summary>
     public const string Requests = "requests";
 
-    public static readonly IReadOnlyList<string> All = [Content, Status, Fields, Persons, Milestones, Files, Links, Sharing, Conflicts, Requests];
+    /// <summary>Status reports (doc 16 §2.6): written, changed, deleted.</summary>
+    public const string Reports = "reports";
+
+    public static readonly IReadOnlyList<string> All = [Content, Status, Fields, Persons, Milestones, Files, Links, Sharing, Conflicts, Requests, Reports];
 }
 
 /// <summary>
@@ -52,11 +55,15 @@ public static class HistoryTypes
     /// <summary>A field value: <see cref="HistoryRefKinds"/> persons, the options from the change's <c>config</c>.</summary>
     public const string Field = "field";
 
+    /// <summary>A confidentiality level (docs/14): 1 Normal, 2 Confidential, 3 Strictly confidential.</summary>
+    public const string Level = "level";
+
     /// <summary>References: the value is an id, named by the operation's <c>refs</c>.</summary>
     public const string Status = HistoryRefKinds.Status;
     public const string User = HistoryRefKinds.User;
     public const string Template = HistoryRefKinds.Template;
     public const string Item = HistoryRefKinds.Item;
+    public const string ReportType = HistoryRefKinds.ReportType;
 
     /// <summary>A key the catalog doesn't know: its value as text, or <see cref="Changed"/> when it holds an id.</summary>
     public const string Raw = "raw";
@@ -73,6 +80,7 @@ public static class HistoryRefKinds
     public const string Group = "group";
     public const string File = "file";
     public const string Milestone = "milestone";
+    public const string ReportType = "report_type";
 }
 
 /// <summary>A key in the History: its label, how its values are shown, and its filter when not its table's.</summary>
@@ -99,6 +107,7 @@ public static class HistoryCatalog
         ["files"] = HistoryWhat.Files,
         ["item_links"] = HistoryWhat.Links,
         ["form_requests"] = HistoryWhat.Requests,
+        ["status_reports"] = HistoryWhat.Reports,
     };
 
     /// <summary>The labelled keys of each table, by wire key.</summary>
@@ -163,6 +172,15 @@ public static class HistoryCatalog
                 ("state", new("State", HistoryTypes.RequestState)),
                 ("revision", new("Revision", HistoryTypes.Number)),
                 ("endedWhy", new("Ended", HistoryTypes.RequestEnding))),
+            // doc 16: a status report; its type and title are the subject.
+            ["status_reports"] = Keys(
+                ("typeId", new("Type", HistoryTypes.ReportType)),
+                ("title", new("Title", HistoryTypes.Text)),
+                ("summary", new("Short description", HistoryTypes.LongText)),
+                ("body", new("Long description", HistoryTypes.Markdown)),
+                ("occurredOn", new("Occurred on", HistoryTypes.Date)),
+                ("level", new("Confidentiality", HistoryTypes.Level)),
+                ("statusLine", new("Status line", HistoryTypes.Text))),
         };
 
     private static Dictionary<string, HistoryField> Keys(params (string Key, HistoryField Field)[] keys) =>

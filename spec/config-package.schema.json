@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:pgpm:config-package:1",
   "title": "PGPM configuration package",
-  "description": "Seed and exchange format for PGPM's configuration (docs/03 §17): statuses, sections, fields, templates, groups, assignment roles, saved views, map templates and matrix presets. Every entity sits in its collection under a stable key '<entity>:<slug>'; references between entities use these keys, never database ids. Checked by tools/check-packages.py, which evaluates this schema and adds the semantic rules (references, scores, defaults) listed in docs/03 §17.",
+  "description": "Seed and exchange format for PGPM's configuration (docs/03 §17): statuses, sections, fields, templates, groups, assignment roles, status report types, saved views, map templates and matrix presets. Every entity sits in its collection under a stable key '<entity>:<slug>'; references between entities use these keys, never database ids. Checked by tools/check-packages.py, which evaluates this schema and adds the semantic rules (references, scores, defaults) listed in docs/03 §17.",
   "type": "object",
   "required": ["format", "formatVersion", "name", "title", "version"],
   "additionalProperties": false,
@@ -51,6 +51,11 @@
       "propertyNames": { "$ref": "#/$defs/roleKey" },
       "additionalProperties": { "$ref": "#/$defs/role" }
     },
+    "reportTypes": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/reportTypeKey" },
+      "additionalProperties": { "$ref": "#/$defs/reportType" }
+    },
     "savedViews": {
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/viewKey" },
@@ -83,6 +88,7 @@
     "sectionKey": { "type": "string", "pattern": "^section:[a-z0-9][a-z0-9_.-]*$" },
     "templateKey": { "type": "string", "pattern": "^template:[a-z0-9][a-z0-9_.-]*$" },
     "roleKey": { "type": "string", "pattern": "^role:[a-z0-9][a-z0-9_.-]*$" },
+    "reportTypeKey": { "type": "string", "pattern": "^report_type:[a-z0-9][a-z0-9_.-]*$" },
     "viewKey": { "type": "string", "pattern": "^view:[a-z0-9][a-z0-9_.-]*$" },
     "mapTemplateKey": { "type": "string", "pattern": "^maptemplate:[a-z0-9][a-z0-9_.-]*$" },
     "matrixPresetKey": { "type": "string", "pattern": "^matrixpreset:[a-z0-9][a-z0-9_.-]*$" },
@@ -438,6 +444,28 @@
         "sortOrder": { "$ref": "#/$defs/sortOrder" },
         "grants": { "$ref": "#/$defs/grants" },
         "receivesRequests": { "type": "boolean" }
+      }
+    },
+
+    "reportType": {
+      "type": "object",
+      "description": "report_types (doc 16 §2.3): a type of status report – where it applies, whether it needs attention (highlighted, counted, filterable), and the Markdown template filled into a new report's empty long description. Names unique, ignoring case.",
+      "required": ["name", "color", "appliesTo"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500, "description": "The help in the type picker." },
+        "icon": { "$ref": "#/$defs/icon" },
+        "color": { "$ref": "#/$defs/color" },
+        "appliesTo": {
+          "type": "array",
+          "items": { "enum": ["idea", "lead", "project"] },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "needsAttention": { "type": "boolean", "default": false },
+        "bodyTemplate": { "type": "string", "maxLength": 10000 },
+        "sortOrder": { "$ref": "#/$defs/sortOrder" }
       }
     },
 

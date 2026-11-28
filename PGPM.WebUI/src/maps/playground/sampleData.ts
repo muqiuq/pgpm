@@ -1,4 +1,5 @@
 import { keysBetween } from '@/domain/fractional'
+import { today } from '../cards'
 import type { MemorySeed } from '../memorySource'
 import { lineRow } from '../scene'
 import type {
@@ -13,6 +14,8 @@ import type {
   LinkRow,
   MilestoneRow,
   PersonRow,
+  ReportTypeRow,
+  StatusReportRow,
   StatusRow,
 } from '../types'
 
@@ -131,6 +134,22 @@ const IDEAS = [
   'Translation hub',
 ]
 
+const reportType = (name: string, icon: string, color: string, needs_attention = false): ReportTypeRow => ({
+  id: sampleId(23),
+  name,
+  icon,
+  color,
+  needs_attention,
+})
+
+/** A few of `core`'s report types (doc 16 §2.3), two of them needing attention. */
+export const REPORT_TYPES: ReportTypeRow[] = [
+  reportType('Progress update', 'pi-chart-line', '#2563eb'),
+  reportType('Milestone reached', 'pi-flag-fill', '#16a34a'),
+  reportType('Delay', 'pi-clock', '#d97706', true),
+  reportType('Blocker – help needed', 'pi-ban', '#dc2626', true),
+]
+
 export interface SampleData {
   items: ItemRow[]
   milestones: MilestoneRow[]
@@ -138,6 +157,7 @@ export interface SampleData {
   assignments: AssignmentRow[]
   fieldValues: FieldValueRow[]
   links: LinkRow[]
+  statusReports: StatusReportRow[]
 }
 
 /** Items of every type with values, persons, milestones and links. */
@@ -148,7 +168,15 @@ export function sampleItems(
 ): SampleData {
   const r = random(seed)
   const pick = <T>(list: readonly T[]) => list[Math.floor(r() * list.length)]!
-  const data: SampleData = { items: [], milestones: [], dodItems: [], assignments: [], fieldValues: [], links: [] }
+  const data: SampleData = {
+    items: [],
+    milestones: [],
+    dodItems: [],
+    assignments: [],
+    fieldValues: [],
+    links: [],
+    statusReports: [],
+  }
   const numbers: Record<ItemType, number> = { note: 0, idea: 0, lead: 0, project: 0 }
   for (let i = 0; i < count; i++) {
     const type = types[i % types.length]!
@@ -242,6 +270,22 @@ export function sampleItems(
       to_item_id: pick(projects).id,
       relation: item.type === 'note' ? 'learning_of' : 'contributes_to',
     })
+  }
+  // Status reports (doc 16): half of the ideas, leads and projects have one to three of the last 60 days – with a
+  // generator of their own, so that everything else draws as before.
+  const rr = random(seed + 1000)
+  for (const item of data.items) {
+    if (item.type === 'note' || rr() < 0.5) continue
+    for (let k = 1 + Math.floor(rr() * 3); k > 0; k--) {
+      const type = REPORT_TYPES[Math.floor(rr() * REPORT_TYPES.length)]!
+      data.statusReports.push({
+        id: sampleId(24),
+        item_id: item.id,
+        type_id: type.id,
+        title: `${type.name} on ${item.title}`,
+        occurred_on: today(Date.now() - Math.floor(rr() * 60) * 86_400_000),
+      })
+    }
   }
   return data
 }
@@ -493,7 +537,12 @@ export function demoCanvas(): MemorySeed {
       id: mapId,
       kind: 'canvas',
       name: 'Demo canvas',
-      settings: { grid: true, snap: false, gridSize: 20, cardBadges: ['feasibility_index', 'impact_score'] },
+      settings: {
+        grid: true,
+        snap: false,
+        gridSize: 20,
+        cardBadges: ['feasibility_index', 'impact_score', 'report:last'],
+      },
       access: 'manage',
     },
     layers: [background, main, notes],
@@ -502,6 +551,7 @@ export function demoCanvas(): MemorySeed {
     statuses: STATUSES,
     persons: PERSONS,
     fieldDefinitions: FIELDS,
+    reportTypes: REPORT_TYPES,
     files: { [imageId]: sampleImage('Team photo', 200) },
   }
 }
@@ -589,6 +639,7 @@ export function stressMap(count = 1000): MemorySeed {
     statuses: STATUSES,
     persons: PERSONS,
     fieldDefinitions: FIELDS,
+    reportTypes: REPORT_TYPES,
   }
 }
 
@@ -630,5 +681,6 @@ export function matrixMap(count = 60): MemorySeed {
     statuses: STATUSES,
     persons: PERSONS,
     fieldDefinitions: FIELDS,
+    reportTypes: REPORT_TYPES,
   }
 }

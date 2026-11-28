@@ -64,13 +64,15 @@ volume-off volume-up wallet warehouse wave-pulse whatsapp wifi window-maximize w
 
 # Built-in list columns a saved view may name besides field:<key> (docs/03 §17); sort uses the same ids.
 COLUMNS_COMMON = {"key", "title", "status", "owner", "persons", "color", "created_at", "updated_at"}
+# The status reports' columns of ideas, leads and projects (doc 16 §2.6).
+COLUMNS_REPORTS = {"last_report", "attention_reports"}
 COLUMNS = {
     "note": COLUMNS_COMMON - {"status"} | {"pinned", "links"},
-    "idea": COLUMNS_COMMON | {"days_in_status", "links"},
-    "lead": COLUMNS_COMMON | {"days_in_status", "organisation", "value", "probability", "decision_date",
-                              "next_action", "next_action_due", "source"},
-    "project": COLUMNS_COMMON | {"days_in_status", "links", "template", "start_date", "end_date", "status_line",
-                                 "status_line_updated"},
+    "idea": COLUMNS_COMMON | COLUMNS_REPORTS | {"days_in_status", "links"},
+    "lead": COLUMNS_COMMON | COLUMNS_REPORTS | {"days_in_status", "organisation", "value", "probability",
+                                                "decision_date", "next_action", "next_action_due", "source"},
+    "project": COLUMNS_COMMON | COLUMNS_REPORTS | {"days_in_status", "links", "template", "start_date", "end_date",
+                                                   "status_line", "status_line_updated"},
     "gate": {"project", "title", "status", "due_date", "decision", "decided_at", "decided_by", "dod_progress",
              "persons"},
 }
@@ -302,10 +304,11 @@ def join(path, name):
 
 # --- Semantics -------------------------------------------------------------------------------------------------------
 
-COLLECTIONS = ["groups", "statuses", "sections", "fields", "templates", "roles", "savedViews", "mapTemplates",
+COLLECTIONS = ["groups", "statuses", "sections", "fields", "templates", "roles", "reportTypes", "savedViews", "mapTemplates",
                "matrixPresets"]
 ENTITY = {"groups": "group", "statuses": "status", "sections": "section", "fields": "field", "templates": "template",
-          "roles": "role", "savedViews": "view", "mapTemplates": "map template", "matrixPresets": "matrix preset"}
+          "roles": "role", "reportTypes": "report type", "savedViews": "view", "mapTemplates": "map template",
+          "matrixPresets": "matrix preset"}
 
 
 class Checker:
@@ -387,6 +390,7 @@ class Checker:
         self.check_scores()
         self.check_templates()
         self.check_roles()
+        self.check_report_types()
         self.check_views()
         self.check_map_templates()
         self.check_matrix_presets()
@@ -676,6 +680,12 @@ class Checker:
             if role.get("receivesRequests") and role.get("grants") == "read":
                 self.err(path + ".receivesRequests", "a role granting read receives no requests: grant report or more, or none")
 
+    def check_report_types(self):
+        """Report types (doc 16 §2.3): names unique, ignoring case; icons of PrimeIcons."""
+        self.check_unique_names("reportTypes", "report type name")
+        for _, rt, path in self.each("reportTypes"):
+            self.check_icon(rt, path)
+
     def check_view_field(self, view_type, ref, path):
         if view_type not in ("idea", "project"):
             self.err(path, "%s views have no fields" % view_type)
@@ -865,6 +875,8 @@ def summary(data):
         "%d roles (%d granting access, %d receiving requests)" % (
             len(data.get("roles", {})), sum(r.get("grants", "none") != "none" for r in data.get("roles", {}).values()),
             sum(bool(r.get("receivesRequests")) for r in data.get("roles", {}).values())),
+        "%d report types (%d needing attention)" % (
+            len(data.get("reportTypes", {})), sum(t.get("needsAttention", False) for t in data.get("reportTypes", {}).values())),
         "%d saved views" % len(data.get("savedViews", {})),
         "%d map templates (%d elements)" % (
             len(data.get("mapTemplates", {})), sum(len(m["elements"]) for m in data.get("mapTemplates", {}).values())),
@@ -960,6 +972,14 @@ def self_test(schema, packages):
          "boolean"),
         ("read role receiving requests", lambda p: p[core]["roles"]["role:project_owner"].update(grants="read"),
          "a role granting read receives no requests"),
+        ("report type for notes", lambda p: p[core]["reportTypes"]["report_type:delay"].update(appliesTo=["note"]),
+         "is not one of"),
+        ("report type applying to nothing", lambda p: p[core]["reportTypes"]["report_type:delay"].update(appliesTo=[]),
+         "at least 1"),
+        ("report type name twice", lambda p: p[ai]["reportTypes"]["report_type:experiment_result"].update(name="delay"),
+         "report type name 'delay' is already used"),
+        ("report type unknown icon", lambda p: p[core]["reportTypes"]["report_type:delay"].update(icon="pi-snail"),
+         "not a PrimeIcons"),
     ]
     failures = []
     base = check(schema, packages)

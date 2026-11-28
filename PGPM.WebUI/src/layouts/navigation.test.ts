@@ -25,6 +25,7 @@ describe('the menu (docs/01 §3)', () => {
       'Leads',
       'Ideas',
       'Notes',
+      'Reports',
       'Trash',
     ])
     expect(navigation[1]!.items.map((i) => i.label)).toEqual(['Persons'])
@@ -49,7 +50,17 @@ describe('the menu (docs/01 §3)', () => {
     const groups = visibleNavigation(holding({}))
     expect(groups.map((g) => g.label)).toEqual(['Work', 'Directory'])
     // My work is everyone's (doc 15 §2.4), first.
-    expect(names(groups)).toEqual(['my-work', 'maps', 'projects', 'leads', 'ideas', 'notes', 'trash', 'persons'])
+    expect(names(groups)).toEqual([
+      'my-work',
+      'maps',
+      'projects',
+      'leads',
+      'ideas',
+      'notes',
+      'reports',
+      'trash',
+      'persons',
+    ])
   })
 
   it('opens the configuration pages with Configuration: Manage, and users and groups to admins only', () => {
@@ -76,6 +87,7 @@ describe('the menu (docs/01 §3)', () => {
       'leads',
       'ideas',
       'notes',
+      'reports',
       'trash',
       'persons',
       'statuses',

@@ -112,6 +112,8 @@ public static class HistoryText
                 _ => $"{s} attached",
             },
             (ChangeActions.Create, "item_links") => $"Link {s} added",
+            // doc 16 §2.6: Report: Delay – "Vendor contract signed two weeks late".
+            (ChangeActions.Create, "status_reports") => $"Report: {s}",
             (ChangeActions.Create, _) => $"{s} added",
             (ChangeActions.Delete, "items") => "Deleted",
             (ChangeActions.Delete, "item_sections") => $"Section {s} removed",
@@ -120,8 +122,10 @@ public static class HistoryText
             (ChangeActions.Delete, "milestones") => $"{Kind(e)} {s} removed",
             (ChangeActions.Delete, "dod_items") => $"Criterion {s} removed",
             (ChangeActions.Delete, "item_links") => $"Link {s} removed",
+            (ChangeActions.Delete, "status_reports") => $"Report {s} deleted",
             (ChangeActions.Delete, _) => $"{s} deleted",
             (ChangeActions.Restore, "items") => "Restored",
+            (ChangeActions.Restore, "status_reports") => $"Report {s} restored",
             (ChangeActions.Restore, _) => $"{s} restored",
             _ => $"{s} changed",
         };
@@ -152,6 +156,7 @@ public static class HistoryText
             "items" => c.Label,
             "milestones" => $"{Kind(e)} {on}{c.Label.ToLowerInvariant()}",
             "dod_items" when c.Field == "state" => e.Subject ?? c.Label,
+            "status_reports" => $"Report {on}{c.Label.ToLowerInvariant()}",
             _ => $"{on}{c.Label.ToLowerInvariant()}",
         };
         if (what is null)
@@ -194,8 +199,10 @@ public static class HistoryText
             ? r.Deleted ? $"{r.Name} (deleted)" : r.Archived ? $"{r.Name} (archived)" : r.Name : "–";
         switch (c.Type)
         {
-            case HistoryTypes.Status or HistoryTypes.User or HistoryTypes.Template or HistoryTypes.Item:
+            case HistoryTypes.Status or HistoryTypes.User or HistoryTypes.Template or HistoryTypes.Item or HistoryTypes.ReportType:
                 return Ref(value);
+            case HistoryTypes.Level:
+                return value.GetValueKind() == JsonValueKind.Number && value.GetValue<short>() is var level ? Sharing.Confidentiality.Name(level) : "–";
             case "person":
                 return string.Join(", ", (value as JsonArray ?? [value]).Select(Ref));
             case HistoryTypes.Markdown:

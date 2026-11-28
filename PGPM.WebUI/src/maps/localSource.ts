@@ -6,7 +6,9 @@ import type { ObjectUrls } from '@/local/files'
 import { fromBase64 } from '@/local/images'
 import { jsonEqual, type Changes, type Row } from '@/local/outbox'
 import { LocalWriteError, repo as appRepo, type Repo, type RepoTransaction } from '@/local/repo'
+import { lastReports } from '@/local/reports'
 import { uuidv7 } from '@/local/uuid'
+import { LAST_REPORT_BADGE } from './cards'
 import type { MapDataSource, MapTable } from './dataSource'
 import { fromMapRow, Reconciler, repoPatch, sameStored, toMapRow } from './mapRows'
 import type { VideoUpload } from './sceneTypes'
@@ -25,6 +27,8 @@ import type {
   MatrixSettings,
   MilestoneRow,
   PersonRow,
+  ReportTypeRow,
+  StatusReportRow,
   StatusRow,
 } from './types'
 
@@ -38,7 +42,9 @@ import type {
  *   milestone's project) and, on a matrix map, the candidates of `maps.matrix.filter` (types, statuses, templates, and
  *   the shares for `groupIds`); the milestones of the projects among them and the placed ones, their DoD items; links
  *   with both ends among the items; the assignments of the items and milestones, the persons they name and those of the
- *   person cards; the items' field values; all statuses and field definitions; the map's computed `access`;
+ *   person cards; the items' field values; all statuses and field definitions; each item's newest status report while
+ *   the cards show *Last report* (doc 16 §2.6: `report:last` among `settings.cardBadges`) and all report types; the
+ *   map's computed `access`;
  *   `user_settings` `map:<id>`; how the map's uploaded videos stand on this device (`videoStates`: their rows, their
  *   bytes, the pipeline's transfers – nothing from the network).
  * - **Writes**: `create`/`patch`/`remove` on the map's layers and elements (and `patch` on the map), refused with read
@@ -212,6 +218,8 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
   const persons = shallowRef<readonly PersonRow[]>([])
   const fieldDefinitions = shallowRef<readonly FieldDefinitionRow[]>([])
   const fieldValues = shallowRef<readonly FieldValueRow[]>([])
+  const statusReports = shallowRef<readonly StatusReportRow[]>([])
+  const reportTypes = shallowRef<readonly ReportTypeRow[]>([])
   const viewSettings = shallowRef<MapViewSettings | null>(null)
   const writes = ref(0)
   const answered = { map: false, layers: false, elements: false }
@@ -229,6 +237,8 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
     persons: new Reconciler<PersonRow>(toMapRow),
     fieldDefinitions: new Reconciler<FieldDefinitionRow>(toMapRow),
     fieldValues: new Reconciler<FieldValueRow>(toMapRow),
+    statusReports: new Reconciler<StatusReportRow>(toMapRow),
+    reportTypes: new Reconciler<ReportTypeRow>(toMapRow),
   }
 
   function follow<T>(query: () => Promise<T>, next: (value: T) => void): Subscription {
@@ -282,6 +292,10 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
       (rows) => (fieldDefinitions.value = reconcilers.fieldDefinitions.next(rows)),
     )
     follow(
+      async () => liveRows(await db().synced('report_types').toArray()),
+      (rows) => (reportTypes.value = reconcilers.reportTypes.next(rows)),
+    )
+    follow(
       async () =>
         (liveRows(await db().synced('user_settings').where('key').equals(settingsKey).toArray())[0]?.value ??
           null) as MapViewSettings | null,
@@ -330,6 +344,38 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
             persons.value = reconcilers.persons.next(r.persons)
             fieldValues.value = reconcilers.fieldValues.next(r.fieldValues)
           },
+        )
+      },
+      { immediate: true },
+    )
+
+    // The cards' *Last report* (doc 16 §2.6): each item's newest report, read only while the cards show the badge – a
+    // query of its own, so that a new report doesn't read the other related rows again (nor they the reports).
+    const reportsKey = computed(() =>
+      map.value?.settings?.cardBadges?.includes(LAST_REPORT_BADGE)
+        ? items.value
+            .map((i) => i.id)
+            .sort()
+            .join(',')
+        : '',
+    )
+    let reports: Subscription | null = null
+    watch(
+      reportsKey,
+      (key) => {
+        if (reports) {
+          reports.unsubscribe()
+          subscriptions.delete(reports)
+          reports = null
+        }
+        if (!key) {
+          statusReports.value = reconcilers.statusReports.next([])
+          return
+        }
+        const ids = key.split(',')
+        reports = follow(
+          async () => [...(await Dexie.Promise.resolve(lastReports(db(), ids))).values()] as unknown as StoredRow[],
+          (rows) => (statusReports.value = reconcilers.statusReports.next(rows)),
         )
       },
       { immediate: true },
@@ -619,6 +665,8 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
     persons,
     fieldDefinitions,
     fieldValues,
+    statusReports,
+    reportTypes,
     access,
     viewSettings,
     loaded,

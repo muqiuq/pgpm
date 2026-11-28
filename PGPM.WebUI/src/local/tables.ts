@@ -11,7 +11,8 @@ import type { Row } from './outbox'
  * - `parents`: the rows this table's rows hang below, by which member; evicting or purging a parent removes them.
  * - `writes`: what the client may push – every operation, inserts only (`item_shares`, with a new item), or nothing
  *   (read-only configuration and `groups`).
- * - `root`: the eviction kind whose root lives in this table (`item`, `map`).
+ * - `root`: the eviction kind whose root lives in this table (`item`, `map`; `report`: a status report whose level was
+ *   raised above the user's clearance, doc 16).
  * - `serverOwned`: members only the server sets; never pushed in an insert.
  * - `defaults`: the members a new local row starts with before the server has seen it.
  * - `blobs`: the row's id keys file bytes in `blobs` (`files`, phase 3), removed with the row.
@@ -23,7 +24,7 @@ export interface TableDef {
   indexes: readonly string[]
   parents: readonly { table: string; key: string }[]
   writes: 'all' | 'insert' | 'none'
-  root?: 'item' | 'map'
+  root?: 'item' | 'map' | 'report'
   serverOwned?: readonly string[]
   defaults?: (context: { userId: string | null }) => Row
   blobs?: boolean
@@ -33,7 +34,7 @@ export interface TableDef {
 }
 
 /** The Dexie version of the schema; raise it with every change of {@link tables} or the local stores. */
-export const dbVersion = 4
+export const dbVersion = 5
 
 /** Members every synced row has that only the server sets (data model §1.1). */
 export const syncedColumns = [
@@ -52,6 +53,7 @@ const belowItem = { table: 'items', key: 'itemId' } as const
 const belowMap = { table: 'maps', key: 'mapId' } as const
 const belowMilestone = { table: 'milestones', key: 'milestoneId' } as const
 const belowTemplate = { table: 'project_templates', key: 'templateId' } as const
+const belowReport = { table: 'status_reports', key: 'reportId' } as const
 
 /** Read-only configuration (data model §7), written online through admin endpoints: synced, never pushed. */
 function config(name: string, indexes: readonly string[] = [], parents: TableDef['parents'] = []): TableDef {
@@ -135,14 +137,17 @@ export const tables: readonly TableDef[] = [
   },
   {
     name: 'files',
-    indexes: ['itemId', 'mapId'],
-    parents: [belowItem, belowMap],
+    // `reportId` (doc 16 §3): a status report's files – the report's card, its eviction.
+    indexes: ['itemId', 'mapId', 'reportId'],
+    parents: [belowItem, belowMap, belowReport],
     writes: 'all',
     // `status` becomes `available` when the server has the bytes (the commit, docs/03 §10.2).
     serverOwned: ['status'],
     defaults: () => ({ itemId: null, mapId: null, width: null, height: null, thumbnail: null, status: 'pending' }),
     blobs: true,
     since: 2,
+    revised: 5,
+    before: ['itemId', 'mapId'],
   },
   config('sections'),
   config('field_definitions', ['sectionId'], [{ table: 'sections', key: 'sectionId' }]),
@@ -235,6 +240,18 @@ export const tables: readonly TableDef[] = [
     }),
     since: 4,
   },
+  // --- 5 (doc 16): status reports and their types ---
+  { name: 'report_types', indexes: [], parents: [], writes: 'none', since: 5 },
+  {
+    name: 'status_reports',
+    indexes: ['itemId', 'typeId'],
+    parents: [belowItem],
+    writes: 'all',
+    // A report whose level was raised above the user's clearance is evicted, its files with it.
+    root: 'report',
+    defaults: () => ({ body: null, level: 1, statusLine: null }),
+    since: 5,
+  },
 ]
 
 const byName = new Map(tables.map((t) => [t.name, t]))
@@ -265,10 +282,12 @@ export const localStores = {
 
 /**
  * Later versions' local stores. 3: `uploads`, the bookkeeping of map videos' uploads beside their bytes (doc 13 §2.3: a
- * chunk's progress or the video's state never reads or rewrites hundreds of megabytes), refused ones by `error`.
+ * chunk's progress or the video's state never reads or rewrites hundreds of megabytes), refused ones by `error`. 5:
+ * `blobs` by `held`, the files of status reports not submitted yet (doc 16 §2.2).
  */
 export const localStoreRevisions: Readonly<Record<number, Readonly<Record<string, string>>>> = {
   3: { uploads: 'id, error' },
+  5: { blobs: 'id, cachedAt, held' },
 }
 
 /** A table's Dexie schema string: the key, then the indexes. */

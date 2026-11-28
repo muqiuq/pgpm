@@ -3,6 +3,7 @@ import { compareKeyThenId } from '@/domain/fractional'
 import { jsonEqual, type Row } from '@/local/outbox'
 import {
   cardModel,
+  newestReports,
   numericValue,
   personCardModel,
   type CardModel,
@@ -20,15 +21,16 @@ import type {
   MapSettings,
   MilestoneRow,
   PersonRow,
+  ReportTypeRow,
   StatusRow,
 } from './types'
 
 /**
  * The map's rows looked up and derived (the canvas', the side panel's and the editor's shared view of a data source):
- * layers in order, elements by layer in z order, items, statuses, milestones, field values by key, persons, and the
- * card models of items and persons – rebuilt when their rows change, each kept as the same object while it shows the
- * same, so that only the cards that changed re-render. `virtual`: elements without rows (a matrix map's cards) on
- * layers of their own.
+ * layers in order, elements by layer in z order, items, statuses, milestones, field values by key, persons, each item's
+ * last status report and the report types (doc 16 §2.6), and the card models of items and persons – rebuilt when their
+ * rows change, each kept as the same object while it shows the same, so that only the cards that changed re-render.
+ * `virtual`: elements without rows (a matrix map's cards) on layers of their own.
  */
 
 export interface VirtualLayer {
@@ -139,6 +141,9 @@ export function createMapModel(
   })
   const personsById = computed(() => new Map<string, PersonRow>(source.persons.value.map((p) => [p.id, p])))
   const links = computed(() => source.links.value)
+  /** Each item's newest status report, and the report types by id (the cards' *Last report*, doc 16 §2.6). */
+  const lastReports = computed(() => newestReports(source.statusReports.value))
+  const reportTypesById = computed(() => new Map<string, ReportTypeRow>(source.reportTypes.value.map((t) => [t.id, t])))
 
   /** An item's numeric field value (the filter's score range, the matrix axes). */
   function valueOf(itemId: string, key: string): number | null {
@@ -157,6 +162,8 @@ export function createMapModel(
       milestonesByProject: milestonesByProject.value,
       badgeKeys: settings.value.cardBadges ?? [],
       statusLines: settings.value.cardStatusLine !== false,
+      lastReports: lastReports.value,
+      reportTypesById: reportTypesById.value,
       now: options.now.value,
     }
     const next = new Map<string, CardModel>()
@@ -254,6 +261,8 @@ export function createMapModel(
     personsByItem,
     personsById,
     links,
+    lastReports,
+    reportTypesById,
     cards,
     cardsOfItem,
     personCards,

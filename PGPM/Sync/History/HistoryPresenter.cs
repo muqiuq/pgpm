@@ -30,8 +30,9 @@ internal sealed class OperationKey
 /// values are named by the operation's <c>refs</c>. Names are read now (renames show the current name, decision #4),
 /// deleted and archived ones marked, and only what the viewer may see: the rows of field values, item sections, form requests
 /// (doc 17) and a section's embedded files whose section they can't view – by its groups or its confidentiality level
-/// (docs/14) – are left out (docs/06 S-01), a link's target they can't read stays <i>a restricted item</i>. A value entered for
-/// a form request is marked with it, and a submission carries its revision (doc 17 §2.4, <see cref="RevisionAsync"/>).
+/// (docs/14) – are left out (docs/06 S-01), and so are the status reports above their clearance with their files (doc 16); a
+/// link's target they can't read stays <i>a restricted item</i>. A value entered for a form request is marked with it, and a
+/// submission carries its revision (doc 17 §2.4, <see cref="RevisionAsync"/>).
 /// The visibility rules of the History live here, for the tab and MCP alike; a new table's rows are filtered here too.
 /// </summary>
 public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
@@ -48,13 +49,18 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
     {
         var fields = access.VisibleFields(db.FieldDefinitions, viewer);
         var sections = access.VisibleSections(db.Sections, viewer);
+        var clearance = viewer.Clearance;
+        var reports = db.StatusReports.Where(r => r.Level <= clearance);
         var rows = db.ChangeLog.AsNoTracking().Where(c => c.ItemId == itemId)
             .Where(c => c.Entity != "field_values" || db.FieldValues.Any(v => v.Id == c.EntityId && fields.Any(f => f.Id == v.FieldId)))
             .Where(c => c.Entity != "item_sections" || db.ItemSections.Any(s => s.Id == c.EntityId && sections.Any(x => x.Id == s.SectionId)))
             // A section's embedded images (docs/14 §2.6, gap 2) with the section.
-            .Where(c => c.Entity != "files" || db.Files.Any(f => f.Id == c.EntityId && (f.SectionId == null || sections.Any(x => x.Id == f.SectionId))))
+            .Where(c => c.Entity != "files" || db.Files.Any(f => f.Id == c.EntityId && (f.SectionId == null || sections.Any(x => x.Id == f.SectionId))
+                && (f.ReportId == null || reports.Any(r => r.Id == f.ReportId))))
             // Form requests (doc 17) with their section, as its values.
             .Where(c => c.Entity != "form_requests" || db.FormRequests.Any(r => r.Id == c.EntityId && sections.Any(x => x.Id == r.SectionId)))
+            // A status report (doc 16) at a level the viewer is cleared for; its row decides, as long as it exists.
+            .Where(c => c.Entity != "status_reports" || reports.Any(r => r.Id == c.EntityId))
             .Where(HistoryCatalog.Shown(db));
         if (filter?.What is { } what)
         {
@@ -259,6 +265,9 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         /// <summary>The item's form requests (doc 17), each with its person's user and the requester's name.</summary>
         public List<RequestInfo> Requests { get; init; } = [];
 
+        /// <summary>The page's status reports (doc 16): their type's name and their title.</summary>
+        public Dictionary<Guid, (string Type, string Title, bool Deleted)> Reports { get; set; } = [];
+
         public Dictionary<Guid, (string Name, bool Deleted)> Groups { get; set; } = [];
 
         public Dictionary<Guid, (string Name, bool Deleted)> Persons { get; set; } = [];
@@ -317,6 +326,7 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         var assignmentIds = Of("assignments");
         var dodIds = Of("dod_items");
         var linkIds = Of("item_links");
+        var reportIds = Of("status_reports");
         var roleIds = parsed.Where(p => p.Row.Entity == "assignments").SelectMany(p => p.List).Where(c => Field(c) == "roleId")
             .SelectMany(c => IdsIn(c["old"]).Concat(IdsIn(c["new"]))).Distinct().ToList();
         var lookups = new Lookups
@@ -374,6 +384,12 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             lookups.Files[f.Id] = (f.FileName, f.Purpose, f.Deleted);
         }
 
+        var reports = await db.StatusReports.AsNoTracking().Where(r => reportIds.Contains(r.Id)).Select(r => new { r.Id, r.TypeId, r.Title, r.Deleted })
+            .ToListAsync(ct);
+        var reportTypeIds = reports.Select(r => r.TypeId).Distinct().ToList();
+        var reportTypes = await db.ReportTypes.AsNoTracking().Where(t => reportTypeIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+        lookups.Reports = reports.ToDictionary(r => r.Id, r => (reportTypes.GetValueOrDefault(r.TypeId, "Report"), r.Title, r.Deleted));
+
         // The ids in values, by what they name.
         var ids = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal);
         void Add(string kind, JsonNode? value)
@@ -400,7 +416,7 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
                 var type = TypeOf(p.Row, field, lookups);
                 var kind = type switch
                 {
-                    HistoryTypes.Status or HistoryTypes.User or HistoryTypes.Template or HistoryTypes.Item => type,
+                    HistoryTypes.Status or HistoryTypes.User or HistoryTypes.Template or HistoryTypes.Item or HistoryTypes.ReportType => type,
                     "person" => HistoryRefKinds.Person,
                     _ => null,
                 };
@@ -432,6 +448,12 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
                      .ToListAsync(ct))
         {
             lookups.Refs[s.Id.ToString()] = new HistoryRef(HistoryRefKinds.Status, s.Name, s.IsArchived, s.Deleted);
+        }
+        var typeIds = Ids(HistoryRefKinds.ReportType);
+        foreach (var t in await db.ReportTypes.AsNoTracking().Where(t => typeIds.Contains(t.Id)).Select(t => new { t.Id, t.Name, t.IsArchived, t.Deleted })
+                     .ToListAsync(ct))
+        {
+            lookups.Refs[t.Id.ToString()] = new HistoryRef(HistoryRefKinds.ReportType, t.Name, t.IsArchived, t.Deleted);
         }
         var templateIds = Ids(HistoryRefKinds.Template);
         foreach (var t in await db.ProjectTemplates.AsNoTracking().Where(t => templateIds.Contains(t.Id))
@@ -705,6 +727,9 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
                 ? $"{HistoryText.Relation(l.Relation)} {lookups.Refs.GetValueOrDefault(l.To.ToString())?.Name ?? RestrictedItem}" : "A link",
             "form_requests" => lookups.Requests.FirstOrDefault(r => r.Id == row.EntityId) is { } r
                 ? $"{Section(r.SectionId)} from {Person(r.PersonId)}" : "A request",
+            // doc 16 §2.6: Delay – "Vendor contract signed two weeks late".
+            "status_reports" => lookups.Reports.TryGetValue(row.EntityId, out var r)
+                ? Mark($"{r.Type} – \"{r.Title}\"", false, r.Deleted && !deleting) : "A report",
             _ => HistoryCatalog.Humanize(row.Entity),
         };
     }

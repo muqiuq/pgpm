@@ -62,7 +62,8 @@ public static class ItemTools
             "statusLineChangedAt), owner, who changed it when, its shares and your access; its assigned persons, links and " +
             "attachments; for ideas and projects its sections with fields, values (with their comments) and computed scores; for projects " +
             "its milestones and gates " +
-            "with their DoD criteria and decisions. Pass rev back as expectedRev to update_item.",
+            "with their DoD criteria and decisions; the last three status reports (list_reports has all). Pass rev back as expectedRev to " +
+            "update_item.",
             Schema([Text("id", ItemArg, required: true)]), null, Level.None, ToolKind.Read, GetAsync),
         .. ItemKinds.All.Where(k => k.Creatable).Select(Create),
         new("update_item", "Update an item",

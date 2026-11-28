@@ -5,6 +5,7 @@ using PGPM.Files;
 using PGPM.Items;
 using PGPM.Maps;
 using PGPM.Persons;
+using PGPM.Reports;
 using PGPM.Settings;
 using PGPM.Sharing;
 
@@ -59,12 +60,15 @@ public static class SyncTables
         new TemplateFieldDefaultsTable(),
         new TemplateMilestonesTable(),
         new AssignmentRolesTable(),
+        new ReportTypesTable(),
         new SavedViewsTable(),
         // Items and what hangs below them (docs/02 §6–§8).
         new ItemsTable(),
         new ItemSharesTable(),
         new MapsTable(),
         new MapSharesTable(),
+        // Status reports (doc 16) before files: a report's files hang below it.
+        new StatusReportsTable(),
         new FilesTable(),
         new ItemSectionsTable(),
         new FieldValuesTable(),

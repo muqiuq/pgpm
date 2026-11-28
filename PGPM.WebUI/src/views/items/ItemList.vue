@@ -21,12 +21,13 @@ import { useLocalTable, type ViewState } from '@/composables/useLocalTable'
 import { useNotify } from '@/composables/useNotify'
 import { useNow } from '@/composables/useNow'
 import { timeboxPassed } from '@/domain/fields/renderValue'
-import { itemRoute, itemTypes } from '@/domain/itemTypes'
+import { itemRoute, itemTypes, reportRoute } from '@/domain/itemTypes'
 import { useCatalogue } from '@/local/catalogue'
 import { localDb } from '@/local/db'
 import { allowsComment, oneValuePerField } from '@/local/fields'
 import { selectableStatuses, today } from '@/local/items'
 import { usePersons, useStatuses, useUserPersons } from '@/local/lookups'
+import { attentionCounts, attentionDays, reportTypes } from '@/local/reports'
 import {
   itemKey,
   type AssignmentRow,
@@ -37,7 +38,9 @@ import {
   type ItemShareRow,
   type ItemType,
   type ProjectTemplateRow,
+  type ReportTypeRow,
   type SavedViewRow,
+  type StatusReportRow,
   type Stored,
 } from '@/local/rows'
 import { useLive } from '@/local/useLive'
@@ -57,8 +60,10 @@ import {
   groupBy,
   itemFieldValue,
   itemText,
+  lastReportOf,
   linkSummary,
   matchItem,
+  newestReports,
   personNames,
   readFilters,
   sortValue,
@@ -140,6 +145,19 @@ const fieldComments = computed(() => {
   return byItem
 })
 
+// The status reports (doc 16 §2.6): an item's last one and its reports needing attention, as columns.
+const hasReports = props.type !== 'note'
+const reportRows = useLive(
+  async () => (hasReports ? await all<StatusReportRow>('status_reports')() : []),
+  [] as StatusReportRow[],
+)
+const reportTypeRows = useLive(async () => (hasReports ? await reportTypes(localDb()) : []), [] as ReportTypeRow[])
+const reportTypesById = computed(() => new Map(reportTypeRows.value.value.map((t) => [t.id, t])))
+const lastReports = computed(() => newestReports(reportRows.value.value))
+const attentionReports = computed(() =>
+  attentionCounts(reportRows.value.value, reportTypesById.value, attentionDays.list, now.value),
+)
+
 const context = computed<ListContext>(() => ({
   statuses: statuses.byId.value,
   assignments: groupBy(
@@ -158,6 +176,9 @@ const context = computed<ListContext>(() => ({
   catalogue: catalogue.value,
   fieldValues: fieldValues.value,
   fieldComments: fieldComments.value,
+  lastReports: lastReports.value,
+  attentionReports: attentionReports.value,
+  reportTypes: reportTypesById.value,
   scoreCache: new Map(),
   columnValue: quadrants.columnValue,
   quadrantOf: quadrants.quadrantOf,
@@ -473,6 +494,21 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
               {{ linkSummary(data, context).count }} · {{ linkSummary(data, context).text }}
             </template>
           </span>
+          <span
+            v-else-if="col.id === 'last_report' && lastReportOf(data, context)"
+            class="report-cell"
+            :title="lastReportOf(data, context)!.report.title"
+          >
+            <i
+              :class="`pi ${lastReportOf(data, context)!.type?.icon || 'pi-megaphone'}`"
+              :style="{ color: lastReportOf(data, context)!.type?.color }"
+              aria-hidden="true"
+            />
+            <RouterLink :to="reportRoute(data, lastReportOf(data, context)!.report.id)" class="ellipsis" @click.stop>
+              {{ formatDay(lastReportOf(data, context)!.report.occurredOn) }} ·
+              {{ lastReportOf(data, context)!.type?.name ?? 'Report' }}
+            </RouterLink>
+          </span>
           <span v-else-if="col.id === 'days_in_status'">{{ sortValue(data, 'days_in_status', context) ?? '' }}</span>
           <span v-else-if="col.id === 'value'">{{ formatValue(data.leadValue, data.leadCurrency) }}</span>
           <span v-else-if="col.id === 'probability'">{{
@@ -519,6 +555,13 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
   display: flex;
   align-items: center;
   gap: var(--pgpm-space-2);
+  min-width: 0;
+}
+
+.report-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--pgpm-space-1);
   min-width: 0;
 }
 

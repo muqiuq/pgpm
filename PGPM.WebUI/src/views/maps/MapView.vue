@@ -15,6 +15,7 @@ import { useGroups, useOnline, useUserPersons } from '@/local/lookups'
 import { repo } from '@/local/repo'
 import type { ItemShareRow, ProjectTemplateRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
+import { LAST_REPORT_BADGE } from '@/maps/cards'
 import { createLocalSource, type LocalMapSource } from '@/maps/localSource'
 import MapCanvas from '@/maps/MapCanvas.vue'
 import { mapMedia } from '@/maps/media'
@@ -129,10 +130,10 @@ const personCounts = computed(() => {
   }
   return out
 })
-/** The quick edit's key fields: the card badges, the matrix' axes and size. */
+/** The quick edit's key fields: the card badges' fields (not *Last report*, doc 16 §2.6), the matrix' axes and size. */
 const fieldKeys = computed(() => {
   const m = map.value
-  const keys = [...(m?.settings?.cardBadges ?? [])]
+  const keys = (m?.settings?.cardBadges ?? []).filter((k) => k !== LAST_REPORT_BADGE)
   if (m?.matrix)
     keys.unshift(...[m.matrix.x?.field, m.matrix.y?.field, m.matrix.size?.field].filter((k): k is string => !!k))
   return [...new Set(keys)]

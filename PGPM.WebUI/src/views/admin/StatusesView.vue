@@ -33,10 +33,11 @@ const router = useRouter()
 const notify = useNotify()
 const online = useOnline()
 
-/** The statuses and the assignment roles (phase 4) share the page's tabs. */
+/** The statuses, the assignment roles (phase 4) and the report types (doc 16) share the page's tabs. */
 const tabs = [
   { key: 'statuses', label: 'Statuses', to: { name: 'statuses' } },
   { key: 'roles', label: 'Assignment roles', to: { name: 'roles' } },
+  { key: 'report-types', label: 'Report types', to: { name: 'report-types' } },
 ]
 
 const types: { label: string; value: ItemType }[] = [
@@ -146,7 +147,7 @@ function openDialog(status: StatusRow | null) {
         <Button label="New status" icon="pi pi-plus" size="small" :disabled="!online" @click="openDialog(null)" />
       </template>
     </PageHeader>
-    <TabNav :items="tabs" active="statuses" label="Statuses and roles" />
+    <TabNav :items="tabs" active="statuses" label="Statuses, roles and report types" />
     <Message v-if="!online" severity="secondary" :closable="false" data-testid="offline-hint">
       Available online only: statuses can be changed with a connection.
     </Message>

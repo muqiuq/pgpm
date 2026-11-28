@@ -2,7 +2,7 @@
 import { computed, inject } from 'vue'
 import MarkdownView from '@/components/markdown/MarkdownView.vue'
 import { formatDayTime } from '@/format'
-import type { CardModel } from '../cards'
+import { LAST_REPORT_BADGE, type CardModel } from '../cards'
 import type { Detail } from '../culling'
 import type { Rect } from '../geometry'
 import { userNameKey } from '../names'
@@ -14,7 +14,8 @@ import type { ElementRow } from '../types'
  * type icon, key, status (+ overdue), title, a project's status line (doc 10: one muted line, the whole text with who
  * wrote it when in the tooltip; the title gets one line on a compact card then, and the excerpt gives way on an
  * expanded one), the cover image and description when expanded (a note's text always, as a compact Markdown excerpt),
- * persons, milestone progress, the map's badges and a matrix map's quadrant. A low card (a matrix map's) has no status
+ * persons, milestone progress, the map's badges (the last status report as its type's icon and age, doc 16 §2.6, in
+ * the warning colour while it needs attention) and a matrix map's quadrant. A low card (a matrix map's) has no status
  * line. Below the level-of-detail zoom: a coloured rectangle with the title in plain SVG. Without a card model the item
  * isn't readable: *restricted*.
  */
@@ -71,8 +72,11 @@ const lodTitle = computed(() => {
 const label = computed(() => {
   const c = props.card
   if (!c) return 'Restricted item'
-  const name = `${c.key} ${c.title}${c.overdue ? ' (overdue)' : ''}`
-  return statusLine.value ? `${name}, status line: ${statusLine.value.text}` : name
+  const parts = [`${c.key} ${c.title}${c.overdue ? ' (overdue)' : ''}`]
+  if (statusLine.value) parts.push(`status line: ${statusLine.value.text}`)
+  const report = c.badges.find((b) => b.key === LAST_REPORT_BADGE)
+  if (report) parts.push(`last report: ${report.detail}`)
+  return parts.join(', ')
 })
 </script>
 
@@ -131,9 +135,14 @@ const label = computed(() => {
             <span v-if="card.progress" class="badge" title="Milestones done"
               ><i class="pi pi-flag-fill" aria-hidden="true" />{{ card.progress.done }}/{{ card.progress.total }}</span
             >
-            <span v-for="b in card.badges" :key="b.key" class="badge score" :title="b.label"
-              ><span class="badge-label">{{ b.label }}</span> {{ b.text }}</span
-            >
+            <template v-for="b in card.badges" :key="b.key">
+              <span v-if="b.icon" class="badge report" :class="{ warn: b.warn }" :title="`${b.label}: ${b.detail}`"
+                ><i :class="b.icon" aria-hidden="true" />{{ b.text }}</span
+              >
+              <span v-else class="badge score" :title="b.label"
+                ><span class="badge-label">{{ b.label }}</span> {{ b.text }}</span
+              >
+            </template>
             <span v-if="quadrant" class="badge quadrant">{{ quadrant }}</span>
           </div>
         </div>
@@ -307,6 +316,13 @@ const label = computed(() => {
 
 .badge-label {
   color: var(--pgpm-muted);
+}
+
+/* The last status report of a type that needs attention, within 14 days (doc 16 §2.6). */
+.badge.warn {
+  color: var(--pgpm-warn);
+  background: var(--pgpm-warn-soft);
+  font-weight: 600;
 }
 
 .quadrant {

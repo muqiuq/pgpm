@@ -13,6 +13,7 @@ import {
   operationLines,
   pendingOperation,
   timeOf,
+  whatOptions,
   type Refs,
 } from './historyText'
 
@@ -23,6 +24,8 @@ const refs: Refs = {
   't-ai': { kind: 'template', name: 'AI use case', archived: false, deleted: true },
   'i-12': { kind: 'item', name: 'P-0012 AI ambition', archived: false, deleted: false },
   'p-anna': { kind: 'person', name: 'Anna Muster', archived: false, deleted: false },
+  'rt-delay': { kind: 'report_type', name: 'Delay', archived: false, deleted: false },
+  'rt-risk': { kind: 'report_type', name: 'Risk identified', archived: true, deleted: false },
 }
 
 const change = (type: string, old: unknown, value: unknown, extra: Partial<HistoryChange> = {}): HistoryChange => ({
@@ -91,6 +94,14 @@ describe('historyText: values as the user knows them (docs/11 §2.2)', () => {
     expect(formatValue(change('user', null, 'u-ben'), 'u-ben', refs)).toBe('Ben Keller')
     expect(formatValue(change('item', null, 'i-12'), 'i-12', refs)).toBe('P-0012 AI ambition')
     expect(formatValue(change('status', null, 'unknown-id'), 'unknown-id', refs)).toBe('–')
+    expect(formatValue(change('report_type', null, 'rt-risk'), 'rt-risk', refs)).toBe('Risk identified (archived)')
+  })
+
+  it('names confidentiality levels (docs/14)', () => {
+    expect(formatValue(change('level', null, 1), 1, refs)).toBe('Normal')
+    expect(formatValue(change('level', null, 2), 2, refs)).toBe('Confidential')
+    expect(formatValue(change('level', null, 3), 3, refs)).toBe('Strictly confidential')
+    expect(formatValue(change('level', 2, null), null, refs)).toBe('–')
   })
 
   it('reads a field value by its field type and configuration', () => {
@@ -255,6 +266,60 @@ describe('historyText: one line per change', () => {
       'Changed Anna Muster Access report → no access',
       'Changed Ben Keller Access no access → edit',
     ])
+  })
+
+  it('says a status report’s write, edits and delete (doc 16 §2.6)', () => {
+    const subject = 'Delay – "Vendor contract signed two weeks late"'
+    const lines = [
+      entry('status_reports', 'create', subject, [
+        change('report_type', null, 'rt-delay', { field: 'typeId', label: 'Type' }),
+        change('text', null, 'Vendor contract signed two weeks late', { field: 'title', label: 'Title' }),
+      ]),
+      entry('status_reports', 'update', subject, [
+        change('text', 'Vendor contract late', 'Vendor contract signed two weeks late', {
+          field: 'title',
+          label: 'Title',
+        }),
+        change('level', 1, 2, { field: 'level', label: 'Confidentiality' }),
+      ]),
+      entry('status_reports', 'update', 'Risk identified – "Vendor contract signed two weeks late"', [
+        change('report_type', 'rt-delay', 'rt-risk', { field: 'typeId', label: 'Type' }),
+      ]),
+      entry('status_reports', 'update', subject, [
+        change('markdown', '## What is late', '## What is late\nThe contract', {
+          field: 'body',
+          label: 'Long description',
+        }),
+      ]),
+      entry('status_reports', 'delete', subject, []),
+      entry('status_reports', 'restore', subject, []),
+    ].flatMap((e) => entryLines(e, refs).map(text))
+    expect(lines).toEqual([
+      `Report ${subject}`,
+      `Changed Report ${subject} Title Vendor contract late → Vendor contract signed two weeks late`,
+      `Changed Report ${subject} Confidentiality Normal → Confidential`,
+      'Changed Report Risk identified – "Vendor contract signed two weeks late" Type Delay → Risk identified (archived)',
+      `Changed Report ${subject} Long description changed`,
+      `Deleted Report ${subject}`,
+      `Restored ${subject}`,
+    ])
+  })
+
+  it('filters by *Requests* and *Reports*, last as on the server', () => {
+    expect(whatOptions.map((o) => o.value)).toEqual([
+      'content',
+      'status',
+      'fields',
+      'persons',
+      'milestones',
+      'files',
+      'links',
+      'sharing',
+      'conflicts',
+      'requests',
+      'reports',
+    ])
+    expect(whatOptions.at(-1)!.label).toBe('Reports')
   })
 
   it('lists a create of the item key by key, for *Show details*', () => {

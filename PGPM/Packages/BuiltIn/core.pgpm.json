@@ -4,7 +4,7 @@
   "formatVersion": 1,
   "name": "core",
   "title": "Core",
-  "description": "Base configuration of every PGPM installation: the status lists of ideas, leads and general projects, the groups Members and Viewers, the template General project, the base assignment roles and the shared view Learnings (docs/01 §4.7, §5, §10.2; docs/03 §6.2).",
+  "description": "Base configuration of every PGPM installation: the status lists of ideas, leads and general projects, the groups Members and Viewers, the template General project, the base assignment roles, the status report types and the shared view Learnings (docs/01 §4.7, §5, §10.2; docs/03 §6.2).",
   "version": "1.3.0",
   "requires": [],
   "groups": {
@@ -167,6 +167,150 @@
       "sortOrder": 40,
       "grants": "report",
       "receivesRequests": true
+    }
+  },
+  "reportTypes": {
+    "report_type:progress_update": {
+      "name": "Progress update",
+      "description": "Regular news on how the work goes: what was done, what comes next, where help is needed.",
+      "icon": "pi-chart-line",
+      "color": "#2563eb",
+      "appliesTo": ["idea", "lead", "project"],
+      "bodyTemplate": "## Done since last report\n\n## Next steps\n\n## Help needed\n",
+      "sortOrder": 10
+    },
+    "report_type:milestone_reached": {
+      "name": "Milestone reached",
+      "description": "A milestone or result was reached; say what, and how it shows.",
+      "icon": "pi-flag",
+      "color": "#16a34a",
+      "appliesTo": ["project"],
+      "bodyTemplate": "## What was reached\n\n## Evidence\n",
+      "sortOrder": 20
+    },
+    "report_type:delay": {
+      "name": "Delay",
+      "description": "Something is late: a date moves, with its reason and its impact.",
+      "icon": "pi-clock",
+      "color": "#d97706",
+      "appliesTo": ["project"],
+      "needsAttention": true,
+      "bodyTemplate": "## What is late\n\n## Why\n\n## New expected date\n\n## Impact\n\n## What we need\n",
+      "sortOrder": 30
+    },
+    "report_type:risk_identified": {
+      "name": "Risk identified",
+      "description": "A new risk, how likely and how bad it is, and what is done about it.",
+      "icon": "pi-exclamation-triangle",
+      "color": "#dc2626",
+      "appliesTo": ["idea", "lead", "project"],
+      "needsAttention": true,
+      "bodyTemplate": "## Risk\n\n## Likelihood and impact\n\n## Mitigation\n\n## Owner\n",
+      "sortOrder": 40
+    },
+    "report_type:blocker": {
+      "name": "Blocker – help needed",
+      "description": "The work is stuck and needs someone else to go on.",
+      "icon": "pi-ban",
+      "color": "#b91c1c",
+      "appliesTo": ["idea", "lead", "project"],
+      "needsAttention": true,
+      "bodyTemplate": "## What blocks us\n\n## Since when\n\n## Who can help\n",
+      "sortOrder": 50
+    },
+    "report_type:scope_change": {
+      "name": "Scope change",
+      "description": "What the project delivers changes: more, less or different.",
+      "icon": "pi-arrows-h",
+      "color": "#7c3aed",
+      "appliesTo": ["project"],
+      "needsAttention": true,
+      "bodyTemplate": "## Change\n\n## Reason\n\n## Impact on time, cost, value\n",
+      "sortOrder": 60
+    },
+    "report_type:budget_change": {
+      "name": "Budget or cost change",
+      "description": "The budget or the expected cost changes.",
+      "icon": "pi-wallet",
+      "color": "#ca8a04",
+      "appliesTo": ["project"],
+      "needsAttention": true,
+      "bodyTemplate": "## Change\n\n## Reason\n\n## New forecast\n",
+      "sortOrder": 70
+    },
+    "report_type:staffing_change": {
+      "name": "Staffing change",
+      "description": "People join or leave the project.",
+      "icon": "pi-users",
+      "color": "#0891b2",
+      "appliesTo": ["project"],
+      "bodyTemplate": "## Who joins or leaves\n\n## Effect\n",
+      "sortOrder": 80
+    },
+    "report_type:decision_needed": {
+      "name": "Decision needed",
+      "description": "A question someone has to decide, with the options and a recommendation.",
+      "icon": "pi-question-circle",
+      "color": "#db2777",
+      "appliesTo": ["idea", "lead", "project"],
+      "needsAttention": true,
+      "bodyTemplate": "## Question\n\n## Options\n\n## Recommendation\n\n## By when\n",
+      "sortOrder": 90
+    },
+    "report_type:external_change": {
+      "name": "External change",
+      "description": "Something changed outside (a market, a law, a supplier) that affects the work.",
+      "icon": "pi-globe",
+      "color": "#4b5563",
+      "appliesTo": ["idea", "lead", "project"],
+      "bodyTemplate": "## What changed outside\n\n## Effect on us\n",
+      "sortOrder": 100
+    },
+    "report_type:quality_problem": {
+      "name": "Quality problem or incident",
+      "description": "Something went wrong: an error, an outage, a defect.",
+      "icon": "pi-bolt",
+      "color": "#ea580c",
+      "appliesTo": ["project"],
+      "needsAttention": true,
+      "bodyTemplate": "## What happened\n\n## Impact\n\n## Immediate action\n\n## Follow-up\n",
+      "sortOrder": 110
+    },
+    "report_type:stakeholder_feedback": {
+      "name": "Stakeholder feedback",
+      "description": "What a sponsor, user or other stakeholder said, and the answer to it.",
+      "icon": "pi-comments",
+      "color": "#0d9488",
+      "appliesTo": ["idea", "lead", "project"],
+      "bodyTemplate": "## From whom\n\n## Feedback\n\n## Our response\n",
+      "sortOrder": 120
+    },
+    "report_type:customer_contact": {
+      "name": "Customer contact",
+      "description": "A meeting or call with the lead's organisation and what came of it.",
+      "icon": "pi-phone",
+      "color": "#0284c7",
+      "appliesTo": ["lead"],
+      "bodyTemplate": "## Contact\n\n## Outcome\n\n## Next step\n",
+      "sortOrder": 130
+    },
+    "report_type:lessons_learned": {
+      "name": "Lessons learned",
+      "description": "What the work taught, and what changes because of it.",
+      "icon": "pi-book",
+      "color": "#65a30d",
+      "appliesTo": ["idea", "lead", "project"],
+      "bodyTemplate": "## What we learned\n\n## What we change\n",
+      "sortOrder": 140
+    },
+    "report_type:closing_report": {
+      "name": "Closing report",
+      "description": "The project ends: its outcome, the value delivered and the hand-over.",
+      "icon": "pi-check-circle",
+      "color": "#15803d",
+      "appliesTo": ["project"],
+      "bodyTemplate": "## Outcome\n\n## Value delivered\n\n## Lessons\n\n## Hand-over\n",
+      "sortOrder": 150
     }
   },
   "savedViews": {

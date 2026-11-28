@@ -43,6 +43,7 @@ const roles = useLive(
 const tabs = [
   { key: 'statuses', label: 'Statuses', to: { name: 'statuses' } },
   { key: 'roles', label: 'Assignment roles', to: { name: 'roles' } },
+  { key: 'report-types', label: 'Report types', to: { name: 'report-types' } },
 ]
 
 const open = ref(false)
@@ -133,7 +134,7 @@ async function remove() {
         <Button label="New role" icon="pi pi-plus" size="small" :disabled="!online" @click="openDialog(null)" />
       </template>
     </PageHeader>
-    <TabNav :items="tabs" active="roles" label="Statuses and roles" />
+    <TabNav :items="tabs" active="roles" label="Statuses, roles and report types" />
     <Message v-if="!online" severity="secondary" :closable="false" data-testid="offline-hint">
       Available online only: roles can be changed with a connection.
     </Message>

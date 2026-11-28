@@ -6,8 +6,8 @@ import { orderedBlocks } from './blocks'
 /**
  * *My work* (doc 15 §2.4, `/my-work`): what is the user's and what is asked of them, from the local data – offline too.
  * Everyone's (the sidebar's first entry), and the landing page of users without any *create* right (decision #5,
- * router/guard.ts `homeRoute`). The page only lays out the blocks (blocks.ts): *My items* now, the requests (P8) and
- * the recent reports (P7) later.
+ * router/guard.ts `homeRoute`). The page only lays out the blocks (blocks.ts): *My items* and the recent reports (P7)
+ * now, the requests (P8) later.
  */
 const blocks = computed(() => orderedBlocks())
 </script>
