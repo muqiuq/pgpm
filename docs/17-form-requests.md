@@ -39,7 +39,9 @@ Value                                     Requested from Clara Roth · due 5 Dec
   - **Message:** optional, plain text, up to 1,000 characters.
   - **Due on:** optional.
 - One open request per section, item and person. Asking again while one is open edits it.
-- Works offline: queued and checked at push.
+- Works offline: queued and checked at push. Offline the dialog can't tell whether another person's user has access or
+  sees the section, because a device doesn't know other users' groups. So offline it greys out only persons without an
+  account. The server checks the rest at push, and a refused request is rolled back with the usual notice.
 
 ### 2.2 For the requested person
 
@@ -113,11 +115,10 @@ IndexedDB: store `form_requests` (indexes `item_id`, `person_id`). This is a Dex
     *report* who sees the section, and the section is on the item.
   - patch: message and due date by the requester (or *manage*) while open; `state → submitted` by the requested user
     only, with the required-field check, setting `submitted_at/by`; `state → cancelled` by the requester or *manage*.
-- **Field-value rule:** `FieldValuesTable` (and P9's protected write) accepts a write from a user with *report* access
-  when an open request names their person for that item and section. The section's *editable for groups* restriction
-  doesn't apply to them while it is open (decision #3). Visibility always does. One helper,
-  `AccessService.EditableSectionsAsync(viewer, item, sections)`, now takes the item, so that every writer (sync, MCP)
-  asks the same question.
+- **Field-value rule:** `FieldValuesTable` accepts a write from a user with *report* access when an open request names
+  their person for that item and section. The section's *editable for groups* restriction doesn't apply to them while
+  it is open (decision #3). Visibility always does. One helper, `AccessService.EditableSectionsAsync(viewer, item,
+  sections)`, now takes the item, so that every writer (sync, MCP) asks the same question.
 - **Automatic endings (§2.4):** in the services that evict, remove item sections and reset for level or group changes.
 - **MCP:** `list_requests { mine?, sent?, state? }`, `create_request { item, section, person, message?, dueOn? }` and
   `submit_request { id }` (write token). `update_item` with `fields` fills a requested section under the same rule.

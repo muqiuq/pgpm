@@ -120,7 +120,6 @@ under the report.
 - Notifications by e-mail or push (doc 09 Q7). New reports are visible in *My work*, in the list and on cards.
 - A health rating per report (on track / at risk / off track), decision #5.
 - Scheduled reporting (*monthly report due*), comments or replies on a report, approvals of reports.
-- Level-3 reports (online only): with P9 (doc 14 decision #9).
 
 ## 3. Data model
 
@@ -151,7 +150,7 @@ under the report.
 | `summary` | text | 1–500, plain text |
 | `body` | text null | Markdown |
 | `occurred_on` | date | |
-| `level` | smallint | 1–3 (P5), default 1; 3 only with P9 |
+| `level` | smallint | 1–3 (P5), default 1, at most the author's clearance |
 | `status_line` | text null | the line set with the report (projects); copied to the item on insert |
 | + synced-row columns | | `created_by` is the author |
 

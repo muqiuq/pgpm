@@ -27,7 +27,9 @@ Two new element kinds on canvas maps:
   company. A *Guest* tag for Entra guests; inactive persons are faded with an *Inactive* tag. Size: compact (name only)
   or expanded, like item cards.
 - **Adding:**
-  - the toolbar gets a **Person** tool: click on the canvas, then search the directory (name, e-mail, department);
+  - the toolbar gets a **Person** tool: click on the canvas, then pick a person (name, e-mail, department). Until P9,
+    the whole directory is on the device. With P9 the picker offers the persons on the device, and online the whole
+    directory for users with *Directory: View* (doc 18 §3.2);
   - the library panel gets a **Persons** tab;
   - an item's side panel offers *Place on map* next to each assigned person.
   
@@ -41,8 +43,8 @@ Two new element kinds on canvas maps:
   cards.
 - **Map templates** don't copy person cards, as with item cards (decision #2).
 - **Matrix maps:** person cards are allowed as free elements on top, like text and shapes.
-- **Not readable** (only if P6 restricts the directory for report-only users, doc 15 §2.6): a grey *Restricted* card,
-  as for items.
+- **Always readable:** with P9, placing a person on a map makes that person visible to the map's readers (doc 18
+  §3.1), so there is no *Restricted* person card.
 
 ### 2.2 Videos
 
@@ -68,12 +70,30 @@ Two sources (decision #1):
 - **Playing:** a click selects; the side panel then shows the player (native `<video>` controls, or the site's player
   in a frame), with *Full screen*. A double-click starts full screen. Videos don't play inline on the canvas: zooming
   and panning a playing video in an SVG `foreignObject` is unreliable (Safari) and slow on large maps (docs/07 §2.2).
-- **Offline:** the poster and title show, with *Plays when online*.
+- **Offline:** the poster and title show, with *Plays when online*. The map opens as fast as without videos (§2.3).
 - **Upload:** chunked, queued while offline, and resumable, as attachments are (docs/01 §4.5). Progress shows on the
   element.
 - **Map templates** copy video elements like images, since they are drawings.
 
-### 2.3 Not part of this change
+### 2.3 Maps with videos open without delay, offline too
+
+A video must never slow down a map. Offline, the map opens as fast as the same map without videos. Only the video
+itself doesn't play.
+- **No player on the canvas**, online or offline: a video element is drawn like an image element, as its poster or the
+  neutral tile. There is no `<video>` and no frame on the canvas.
+- **Nothing is requested when a map opens:** no video bytes, no video metadata, nothing from YouTube or other sites.
+  The player is made only when the user opens it in the side panel. Offline it isn't even tried: the panel shows the
+  poster, the title and *Plays when online*.
+- **Small posters, always cached:** the browser makes the poster at most 640 px wide (WebP, about 50 KB). It is a
+  `map_image`, and images placed on maps are always downloaded (docs/01 §4.5), so it is in the file cache when the map
+  is opened offline.
+- **No waiting for a missing poster:** if a poster isn't cached (evicted, or not downloaded yet), the neutral tile
+  shows at once. There is no spinner and no timeout.
+- **Uploads queued offline:** the element shows the poster made from the local file, with *Uploads when online*. The
+  video file waits in the upload queue, apart from the map's rows, so it doesn't slow the map down. A file larger than
+  the browser lets the app store is refused at once, with a message.
+
+### 2.4 Not part of this change
 
 - Videos as item attachments with a player (attachments already accept files up to 25 MB, downloaded, not streamed)
   and videos in Markdown texts.
@@ -127,13 +147,13 @@ Two sources (decision #1):
 |---|---|
 | `maps/types.ts`, `maps/tools.ts`, `maps/chrome/MapToolbar.vue` | kinds `person` and `video`; tools **Person** and **Video** |
 | `maps/elements/PersonCard.vue` (new) | §2.1, with the level-of-detail rule of item cards |
-| `maps/elements/VideoElement.vue` (new) | poster, play icon, title, duration, upload progress, *Plays when online* |
+| `maps/elements/VideoElement.vue` (new) | drawn like an image: poster or tile, play icon, title, duration, upload progress, *Plays when online*; never a player (§2.3) |
 | `maps/chrome/PersonSummary.vue`, `VideoPlayer.vue` (new) | the side panel content (§2.1, §2.2) |
 | `views/maps/LibraryPanel.vue` | *Persons* tab |
 | `maps/cards.ts`, `maps/scene.ts` | *Show assignments* connectors, derived from `assignments` |
 | `maps/filter.ts`, `maps/chrome/MapFilterBar.vue` | element type *Persons* |
 | `maps/clipboard.ts`, `maps/templates.ts` | persons copied by clipboard, not by templates; videos by both |
-| `components/files/` upload pipeline | `map_video`: poster frame and duration from a `<video>` element, then the chunked upload |
+| `components/files/` upload pipeline | `map_video`: poster frame (at most 640 px, WebP) and duration from a `<video>` element, then the chunked upload |
 | `views/maps/ItemQuickEdit.vue` | *Place on map* per assigned person |
 
 ## 6. Tests
@@ -149,7 +169,7 @@ Two sources (decision #1):
 - **Client:**
   - person card rendering and level of detail;
   - *Show assignments* derivation;
-  - video element states (uploading, ready, offline, link);
+  - video element states (uploading, ready, offline, link, poster missing);
   - poster extraction (a fixture video);
   - clipboard and templates.
 - **End-to-end:**
@@ -158,6 +178,10 @@ Two sources (decision #1):
   - upload a small MP4 and play it in the side panel (`currentTime` advances);
   - a YouTube link shows the tile and embeds `youtube-nocookie.com`;
   - offline: the poster shows, the player says *Plays when online*;
+  - **no delay**: offline, a map with 50 video elements opens within 10 % of the same map with 50 images (docs/07
+    §2.2's set-up), and the browser requests nothing for videos or other sites while it opens. Online, there is no
+    video request until *Play*;
+  - a poster missing from the cache shows the tile at once;
   - axe audit of the side panel with a player.
 
 ## 7. Steps
@@ -185,6 +209,6 @@ Steps 1 and 2–3 are independent; persons can ship first.
 | 1 | Videos: upload, link, or both? Which sites? | Both. YouTube (privacy-enhanced) and Vimeo by default, Stream / SharePoint per installation. |
 | 2 | Map templates copy person cards? | No, like item cards. Templates are for structure, not people. |
 | 3 | Posters for linked videos | A neutral tile, plus an optional pasted image. No server fetching of thumbnails from other sites (outbound requests, privacy). |
-| 4 | Videos available offline? | No. 500 MB files don't fit the 200 MB file cache. The poster is offline. |
+| 4 | Videos available offline? | No. 500 MB files don't fit the 200 MB file cache. The poster is offline, and the map opens without delay (§2.3). |
 | 5 | Upload limit | 500 MB, configurable. |
 | 6 | *Show assignments* connectors | Yes. They are cheap, since *Show links* already draws derived connectors. |

@@ -1,8 +1,9 @@
 # PGPM – Project owners: roles that grant access (plan)
 
 > Status: proposed (2026-11-28) · package **P6** of [09](09-roadmap-1.x.md) · wishes W3, W4, W5 (access) · not built
-> yet · needs P5 ([14](14-confidentiality.md) part A) to show "only parts"
-> Changes: [01](01-functional-overview.md) §2, §4.1–§4.2, §4.6, §15.3, §16 · [02](02-data-model.md) §4.1, §5, §6
+> yet · needs P5 ([14](14-confidentiality.md)) to show "only parts", and P9 ([18](18-persons-on-device.md)) before
+> external project owners use it
+> Changes: [01](01-functional-overview.md) §2, §4.1–§4.2, §4.6 · [02](02-data-model.md) §4.1, §5, §6
 > `assignments`, §7.10, §11.5 · [03](03-implementation-reference.md) (`AccessService`, pull, MCP) ·
 > [06](06-security-review.md) · decisions to confirm: §10
 
@@ -108,11 +109,9 @@ As for shares (docs/02 §11.5):
 
 ### 2.6 The directory for report-only users (decision #7)
 
-Today every user receives every person: the whole tenant, with e-mail, phone and department (docs/01 §16). For external
-project owners that is too much. Proposal:
-- A right **Directory: View**, seeded for *Members*.
-- Users without it receive only their own person and the persons assigned to items (and milestones) they can read.
-- Their person picker offers only those.
+Moved to its own package, **P9** ([18](18-persons-on-device.md)), because it now applies to everyone: no device stores
+the whole directory any more, only the persons of the data its user may see. The right *Directory: View* decides who
+may search the whole directory online. Report-only users without it see only the persons of their own items.
 
 ### 2.7 Not part of this change
 
@@ -127,7 +126,6 @@ project owners that is too much. Proposal:
 | `item_shares` | `access` CHECK gains `report`; `map_shares` unchanged (decision #9) |
 | `assignment_roles` | `grants` text not null default `none`, CHECK `none \| read \| report \| edit \| manage` |
 | `assignments` | `role_id` uuid null → assignment_roles (restrict); `role` text stays (display, free text). Index (`person_id`) where not deleted. |
-| `group_rights` | area `directory` gains level `view` (decision #7) |
 | `items.access`, `maps.access` (computed) | can be `report` |
 
 Migration: `role_id` is set where `lower(role)` equals a live role's name. No access changes on upgrade, because every
@@ -147,7 +145,6 @@ Configuration packages: roles carry `grants`. `core` seeds *Project owner* with 
   re-stamp or evict as `SharingService` does. `role_id` must be a live role.
 - **Roles endpoint** (`/api/v1/config/roles`): `grants`; a change bumps the epochs of the users holding the role.
 - **Person link changes** (`UserPersons`, the SSO sign-in, the admin link): epoch bump.
-- **`PersonsTable.Visible`** (decision #7): without *Directory: View*, the person rows of §2.6.
 - **What *report* may write:** status reports (P7) and requested field values (P8). Every other table keeps requiring
   *edit*, which a test enumerates over `SyncTables.All`.
 - **MCP:** write tokens may assign roles that grant nothing. Granting roles are refused (`access_change_not_allowed`),
@@ -178,7 +175,6 @@ Configuration packages: roles carry `grants`. `core` seeds *Project owner* with 
   - assign rules per role level, offline pushes refused for missing *manage*;
   - re-stamp on gain, eviction on loss, epoch on role grants and person links;
   - a person without a user grants nothing until linked;
-  - persons visibility without *Directory: View*;
   - MCP refusals;
   - `SyncSecurityTests`: a report-only user's pull contains their items only, and none of a *Confidential* section's
     rows.
@@ -202,11 +198,10 @@ A new area in [06](06-security-review.md): roles as an access path.
 - Escalation: an *edit* user granting *manage* through a role must be refused.
 - MCP must not grant through a role.
 - Stale access after a person is unlinked.
-- The directory for report-only users.
 
 ## 8. Documentation
 
-01 §2 (glossary: *report*, granting role), §4.1–§4.2, §4.6, §15.3 (*Directory: View*), §16. 02 as in §3. User guide:
+01 §2 (glossary: *report*, granting role), §4.1–§4.2, §4.6. 02 as in §3. User guide:
 *My work*, report access. Admin guide: setting up project owners, step by step (group, clearance, role, assignment).
 
 ## 9. Steps
@@ -217,8 +212,7 @@ A new area in [06](06-security-review.md): roles as an access path.
 | 2 | Granting roles: `grants`, `role_id` with migration, `Readable`/`ItemAccess`/`UsersWith…`, assign rules, re-stamp/evict/epoch, MCP; tests | L |
 | 3 | Client: roles picker, persons panel, share dialog, item page by level; tests | M |
 | 4 | *My work* and landing page; tests | M |
-| 5 | Directory visibility (if confirmed); tests | M |
-| 6 | End-to-end, performance, security review, docs | M |
+| 5 | End-to-end, performance, security review, docs | M |
 
 Step 1 unblocks P7 and P8: they need only the *report* level, not granting roles.
 
@@ -232,7 +226,7 @@ Step 1 unblocks P7 and P8: they need only the *report* level, not granting roles
 | 4 | Seeds | *Project owner* (report) in `core`; all other roles *None*, so the upgrade changes nobody's access. |
 | 5 | *My work* as landing page | For users without any *create* right; in everyone's sidebar. |
 | 6 | History for report-only users (and doc 09 Q2) | Shown, filtered by their level and groups like everything else. |
-| 7 | Directory for report-only users (doc 09 Q1) | A *Directory: View* right; without it only the persons of one's own items. Needed if externals report. |
+| 7 | Directory for report-only users (doc 09 Q1) | Moved to P9 ([18](18-persons-on-device.md)): only the persons of one's own data on every device, the whole directory online with *Directory: View*. |
 | 8 | Do milestone assignments grant access? | No. |
 | 9 | *Report* on maps (map shares) | No: maps have nothing to report. The map share CHECK stays read / edit / manage. |
 | 10 | Persons without an account | Granted at their first sign-in. The panel says so. |

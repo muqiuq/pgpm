@@ -1,22 +1,24 @@
-# PGPM – Confidentiality levels and online-only data (plan)
+# PGPM – Confidentiality levels (plan)
 
-> Status: proposed (2026-11-28) · packages **P5** (part A) and **P9** (part B) of [09](09-roadmap-1.x.md) · wishes
-> W7, W8, W9 · not built yet
-> Changes: [01](01-functional-overview.md) §1 (principle 3), §4.2, §6.1, §14, §18.1 #9 · [02](02-data-model.md) §3
-> `groups`, §6 `files`, §7.2–§7.3, §11.5 · [03](03-implementation-reference.md) (`AccessService`, pull, live feed,
-> History, MCP, files) · [06](06-security-review.md) (new areas) · decisions to confirm: §11
+> Status: proposed (2026-11-28) · package **P5** of [09](09-roadmap-1.x.md) · wishes W7, W8, W9 · not built yet
+> Changes: [01](01-functional-overview.md) §4.2, §6.1, §18.1 #9 · [02](02-data-model.md) §3 `groups`, §6 `files`,
+> §7.2–§7.3, §11.5 · [03](03-implementation-reference.md) (`AccessService`, pull, live feed, History, MCP, files) ·
+> [06](06-security-review.md) (new areas) · decisions to confirm: §9
 
 ## 1. Goal
 
-- **Part A (P5):** every section has a **confidentiality level**, and every group a **clearance**. A user sees a
-  section only if one of their groups is cleared for its level. Users below the level don't see the content, and they
-  can't tell that something is hidden.
-- **Part B (P9):** the values of the highest level are **never stored in the browser**. They are shown only online,
-  read and written directly on the server.
+- Every section has a **confidentiality level**, and every group a **clearance**. A user sees a section only if one of
+  their groups is cleared for its level. Users below the level don't see the content, and they can't tell that
+  something is hidden.
+- **What is stored in the browser (W9, decided 2026-11-28):** data of every level, level 3 included, is stored on the
+  device and works offline, but **only on the devices of users cleared for it**. Nothing above a user's clearance
+  reaches their device: not in IndexedDB, not in the file cache, not in the outbox. An end-to-end check proves it
+  (§7).
 
-Part A also fixes three gaps of 1.0 (§2.6), because levels make them matter much more.
+The earlier idea of keeping level 3 online only, never stored in any browser, was dropped. Such a package would have
+needed its own read and write path, scores computed on the server, and no offline use.
 
-# Part A – Levels and clearances (P5)
+This package also fixes three gaps of 1.0 (§2.6), because levels make them matter much more.
 
 ## 2. Behaviour
 
@@ -28,7 +30,7 @@ Three levels (question Q3 of doc 09):
 |---|---|---|
 | 1 | **Normal** | default; today's behaviour |
 | 2 | **Confidential** | only groups cleared for 2 or 3 |
-| 3 | **Strictly confidential** | only groups cleared for 3; never stored in the browser (part B) |
+| 3 | **Strictly confidential** | only groups cleared for 3 |
 
 - *Administration → Sections & Fields* → a section → *Edit* gets **Confidentiality** (*Normal* by default). It needs
   *Configuration: Manage*, like everything there.
@@ -98,13 +100,13 @@ could show, and its rule:
 3. **Presence:** *… is editing* with target `field:<key>` is sent to every reader of the item. Fix: only to users who
    see the field.
 
-### 2.7 Not part of part A
+### 2.7 Not part of this package
 
 - Levels for whole items, milestones, links or attachments (decision #4).
 - Labels other than the three names (decision #2).
 - Marking printed or exported pages with the level. There is no export yet.
 
-## 3. Data model (part A)
+## 3. Data model
 
 | Table | Change |
 |---|---|
@@ -133,12 +135,12 @@ checked by `check-packages.py`. The built-in packages stay at level 1 (decision 
   connections whose viewer sees the field.
 - **Access epoch:** section level changes and group clearance changes bump the affected users (`AccessService.
   BumpAccessEpochAsync`), then forget their sessions so that live connections reset.
-- **`/auth/me`:** `clearance` (1–3), so that the device can show the level tags and knows what it may ask for.
+- **`/auth/me`:** `clearance` (1–3), so that the device can show the level tags.
 - **MCP log:** stores the caller's clearance; the log endpoint (shown in `views/admin/mcp/McpLogTab.vue`) hides
   results above the viewer's.
 - Audit: `section.level_changed`, `group.clearance_changed`.
 
-## 5. Client (part A)
+## 5. Client
 
 | Where | Change |
 |---|---|
@@ -150,98 +152,14 @@ checked by `check-packages.py`. The built-in packages stay at level 1 (decision 
 | Markdown upload from a field (`components/markdown/useUpload.ts`) | sends the field's `sectionId` with the file |
 | `stores/session.ts` | `clearance` |
 
-## 6. MCP (part A)
+## 6. MCP
 
 Nothing new to call. Every tool reads through the predicates of §4. `list_config` shows each section's `level` to
 users with *Configuration: Manage*, and to nobody else (decision #7).
 
-# Part B – Online-only data (P9)
+## 7. Tests
 
-## 7. Behaviour
-
-### 7.1 What is never stored in the browser
-
-For **Strictly confidential** sections (decision #1), none of the following is written to IndexedDB, Cache Storage,
-localStorage, sessionStorage or the browser's HTTP cache:
-
-| Data | Instead |
-|---|---|
-| field values and comments | fetched when the section is shown; kept in memory only |
-| scores of these sections | computed on the server, returned with the values |
-| embedded files of their Markdown fields | downloaded on demand with `Cache-Control: no-store`; never in the file cache |
-| unsaved Markdown drafts of their fields | memory only: a reload loses them, and the editor says so |
-| changes | sent directly; never in the outbox, never in the conflicts store |
-| status reports of level 3 (P7) | fetched online with the Reports tab (decision #9) |
-
-What **is** stored: the section's and fields' **definitions** (labels, options, help texts) and which items have the
-section (`item_sections`). These are configuration, needed to show the section's frame, and only on devices of cleared
-users (decision #10).
-
-### 7.2 On the item page
-
-```
-Strategic fit                                         [Strictly confidential · online only]
-  Acquisition target              Contoso Analytics AG
-  Board sponsor                   Dr. B. Keller
-```
-
-- **Online:** the section loads when shown (spinner), then behaves like any section: inline edits, ratings, scores
-  update after the server answers (about 0.2 s).
-- **Offline:** *This section is shown online only.* No value, no score, nothing cached from before.
-- **Live:** when someone else changes a value, the server sends a content-free notice and the open page reloads the
-  section. A field being edited keeps the user's text and says *changed by … meanwhile* on save.
-- **Conflict:** a save based on an old value gets the current one back; the field shows *Changed by Anna at 14:32:
-  "…" – Keep mine / Use theirs* in place.
-- **Presence:** *… is editing* works as everywhere (online anyway).
-
-### 7.3 What doesn't work for level 3
-
-| Feature | For level-3 fields |
-|---|---|
-| list columns, filters, sorting, saved views, global search | not offered |
-| matrix axes, map card badges | not offered (part A already allows only Normal for matrices) |
-| scores in lower sections using them | refused by part A's input rule |
-| offline viewing and editing | no |
-| form requests (P8) | yes, filled out online |
-| MCP | never (decision #8) |
-| conversion, templates | handled by the server (part A's completion) |
-
-## 8. Server (part B)
-
-- **Pull and live feed:** `FieldValuesTable.Visible` leaves out values of level-3 sections **for everybody**, cleared
-  users included. Files with a level-3 `section_id` likewise.
-- **`GET /api/v1/items/{id}/protected`**: for each level-3 section on the item the user sees: values, comments, revs,
-  who and when, and computed scores (`ScoreEvaluator`, with all inputs). Also the section's files (metadata). Item
-  *read* and clearance 3 needed. `Cache-Control: no-store, private`.
-- **`PUT /api/v1/items/{id}/protected/{fieldId}`** `{ value, comment?, baseRev }` → `{ rev, scores }`, or 409 with the
-  current value, who and when. Item *edit* (or an open request, P8) and the section editable. It runs through the
-  push's rules (`FieldValueRules`, the change log, the History), as a mutation that is never delivered.
-- **Files:** the upload takes `sectionId`; a level-3 file is served with `no-store`, only to cleared readers.
-- **Live notice:** `protected_changed { itemId, sectionId }` on the WebSocket to the connections of cleared readers of
-  the item. It carries no content.
-- **Level changes:** a section raised to level 3 resets the cleared users too, so values they stored before are wiped.
-  A section lowered from 3 is delivered by the pull again.
-- **MCP:** tokens are capped at clearance 2, so level 3 never appears.
-
-## 9. Client (part B)
-
-| Where | Change |
-|---|---|
-| `components/items/ProtectedSection.vue` (new) | loads, shows and edits a level-3 section through the endpoints; offline and conflict states; reacts to `protected_changed` |
-| `components/items/SectionPanel.vue`, `ItemSections.vue` | level 3 → `ProtectedSection` |
-| `local/live.ts` (the live channel) | the `protected_changed` message, handed to open pages; never stored |
-| `components/markdown/` editor, `local/drafts.ts` | a *no drafts* mode: drafts in memory only, with *Unsaved text is lost on reload* |
-| file downloads (`local/files.ts`, `maps/fileUrls.ts`) | protected files fetched with `cache: 'no-store'`, never put into `blobs` |
-| `views/items/itemList.ts`, `ColumnChooser.vue`, `FieldFilters.vue`, `GlobalSearch.vue`, matrix and badge pickers | level-3 fields left out |
-| `pwa/flush.ts`, logout | nothing to wipe: nothing was stored |
-
-The values live in a vue-query cache in memory, dropped when the item page closes and at logout.
-
-# Tests, steps, decisions
-
-## 10. Tests
-
-- **Server, part A:**
+- **Server:**
   - `VisibleSections` with levels, combined with group rules;
   - pull, History, MCP, files and presence with a level-2 section for a clearance-1 user: nothing, in every channel
     (`SyncSecurityTests`, one test per channel of §2.4);
@@ -252,51 +170,39 @@ The values live in a vue-query cache in memory, dropped when the item page close
   - epoch bumps;
   - MCP log results by clearance;
   - packages with levels and clearances.
-- **Server, part B:**
-  - the pull never contains a level-3 value, even for an admin;
-  - `protected` read and write, revs and 409;
-  - scores computed with all inputs;
-  - `no-store` headers;
-  - live notice only to cleared readers;
-  - MCP capped;
-  - raising to 3 resets the cleared users.
 - **Client:**
   - level tags;
-  - score editor and matrix config offering only allowed fields;
-  - `ProtectedSection` states (loading, offline, conflict, live reload);
-  - *no drafts* mode;
-  - lists and pickers leave level-3 fields out.
+  - score editor and matrix config offering only allowed fields.
 - **End-to-end:**
   - a clearance-1 user's page, History and MCP show no trace of a level-2 section (no label, no empty score, no tag);
-  - **the browser-storage check** for part B: write a marker text into a level-3 Markdown field with an image, reload,
-    read every IndexedDB store, Cache Storage, localStorage and sessionStorage, and find the marker nowhere;
-  - offline: the section shows *online only*;
+  - **the browser-storage check**: a cleared user writes a marker text, with an image, into a level-2 and a level-3
+    Markdown field. On the devices of a clearance-1 and a clearance-2 user, after their sync, every IndexedDB store,
+    Cache Storage, localStorage and sessionStorage is read: the marker of a level above their clearance is nowhere;
+  - the cleared user, offline: the level-3 section shows and can be edited, and the edit syncs on reconnect;
+  - lowering a user's clearance: after the reset, the browser-storage check passes for them too;
   - axe audit.
 
-## 11. Steps
+## 8. Steps
 
-| Step | Package | Content | Size |
-|---|---|---|---|
-| 1 | P5 | levels, clearances, `Viewer.Clearance`, predicates, epoch bumps, admin UI, tags; tests | M |
-| 2 | P5 | trace rules: scores, matrix, presence, MCP log; tests | M |
-| 3 | P5 | gaps 1 and 2: insert completion, conversion copying, `files.section_id` with backfill; tests | M |
-| 4 | P5 | end-to-end, security review section, docs | S |
-| 5 | P9 | server: pull exclusion, `protected` endpoints, files, live notice; tests | M |
-| 6 | P9 | client: `ProtectedSection`, *no drafts* mode, files, leaving level 3 out of lists and pickers; tests | M |
-| 7 | P9 | the browser-storage end-to-end check, security review, docs (principle 3 and §18.1 #9 of doc 01 amended) | S |
+| Step | Content | Size |
+|---|---|---|
+| 1 | levels, clearances, `Viewer.Clearance`, predicates, epoch bumps, admin UI, tags; tests | M |
+| 2 | trace rules: scores, matrix, presence, MCP log; tests | M |
+| 3 | gaps 1 and 2: insert completion, conversion copying, `files.section_id` with backfill; tests | M |
+| 4 | end-to-end with the browser-storage check, security review section, docs (01 §18.1 #9: what a device stores depends on the clearance) | S |
 
-## 12. Decisions to confirm
+## 9. Decisions to confirm
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Which levels are online only? | Level 3 only. Level 2 stays offline-capable. |
+| 1 | Which levels are online only? | **Decided 2026-11-28: none.** Every level is stored and works offline on the devices of cleared users, and never reaches other devices. |
 | 2 | Names of the levels; configurable? | *Normal*, *Confidential*, *Strictly confidential*; fixed (English only, docs/01 §18.1 #8). |
 | 3 | Admins cleared for everything? (doc 09 Q5) | Yes. |
 | 4 | Levels also for attachments, milestones, whole items? | Not now. Sharing hides items; attachments could get a level later with the same `files` rule as embedded files. |
-| 5 | Score inputs from higher levels: refuse, or compute on the server and deliver the result? | Refuse. A delivered result would be a trace, and server scores everywhere would cost the offline scores. |
+| 5 | Score inputs from higher levels: refuse, or compute on the server and deliver the result? | Refuse. A delivered result would be a trace, and scores computed on the server would no longer work offline. |
 | 6 | Seed levels in the built-in packages? | No. Everything Normal. Installations decide. |
 | 7 | Who sees which section has which level? | Cleared users (the tag), and configuration managers in the administration. |
 | 8 | MCP and levels (doc 09 Q10) | Up to *Confidential* by the user's clearance; *Strictly confidential* never. |
-| 9 | Status reports of level 3 | Allowed, online only like sections (part B); P7 ships with levels 1–2 first. |
-| 10 | Are field labels and options of level-3 sections themselves secret? | No. They are configuration and stored, but only on cleared users' devices. |
+| 9 | Status reports of level 3 | Allowed, stored like level-3 sections: only on cleared users' devices. |
+| 10 | Are field labels and options of a level's sections themselves secret? | Yes, like the values: they reach only cleared users' devices (and configuration managers, §2.2). |
 | 11 | Users of *Configuration: Manage* without clearance | They see definitions, not values (§2.2). |
