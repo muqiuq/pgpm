@@ -4,6 +4,7 @@ import { generateNKeysBetween } from 'fractional-indexing'
 import {
   Api,
   adminApi,
+  groupByName,
   localRows,
   pullAll,
   pushInserts,
@@ -227,13 +228,13 @@ async function member(
   displayName: string,
   groupNames: string[],
 ): Promise<{ user: TestUser; api: Api }> {
-  const groups = await admin.call<{ id: string; name: string }[]>('GET', '/api/v1/groups')
+  const groupIds = await Promise.all(groupNames.map(async (n) => (await groupByName(admin, n)).id))
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
   const username = `${displayName.split(' ')[0]!.toLowerCase()}-${stamp}`
   const created = await admin.call<{ user: { id: string }; temporaryPassword: { password: string } }>(
     'POST',
     '/api/v1/users',
-    { username, displayName, groupIds: groupNames.map((n) => groups.find((g) => g.name === n)!.id) },
+    { username, displayName, groupIds },
   )
   const password = `shots-${stamp}-pw`
   const api = await Api.create(baseURL)
@@ -291,7 +292,7 @@ test('README screenshots', async ({ browser, baseURL }) => {
     if (!found) throw new Error(`The seeded status ${itemType} ${name} is missing`)
     return found
   }
-  const groups = await admin.call<{ id: string; name: string }[]>('GET', '/api/v1/groups')
+  const groups = await Promise.all(['Members', 'Innovation team'].map((n) => groupByName(admin, n)))
   const group = (name: string) => groups.find((g) => g.name === name)!
   const ideaSections = config
     .sections!.filter((s) => (s.defaultFor as string[]).includes('idea'))

@@ -1,26 +1,34 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import AutoComplete from 'primevue/autocomplete'
 import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
+import IconField from 'primevue/iconfield'
+import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
-import Select from 'primevue/select'
+import Textarea from 'primevue/textarea'
+import ToggleSwitch from 'primevue/toggleswitch'
 import type { MenuItem } from 'primevue/menuitem'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { adminApi, adminKeys, type Rights } from '@/api/admin'
+import { adminApi, adminKeys, type GroupMembersResolved, type Rights, type UserItem } from '@/api/admin'
 import { ApiError } from '@/api/client'
 import ErrorState from '@/components/ErrorState.vue'
 import MoreMenu from '@/components/MoreMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import RightsTable from '@/components/RightsTable.vue'
 import { useActions } from '@/composables/useActions'
+import { useServerTable, type ListQuery } from '@/composables/useServerTable'
 import { useSession } from '@/stores/session'
 
 /**
- * A group's page (PNMTD): its name, description and Entra app role, its rights as one table (a level per area from the
- * server's catalogue), and its members. Saving applies to the members from their next request; nobody is signed out.
- * With an Entra app role its members follow the role at every Microsoft sign-in and can't be edited here.
+ * A group's page (PNMTD, docs/12 §3.4): its name, description, Entra app role and *Preselect for new items*, its rights
+ * as one table (a level per area from the server's catalogue), and its members – searched and paged on the server
+ * (`GET /users?groupId=`), added several at once by a server search or by pasting usernames or e-mail addresses (those
+ * not found are named), removed one by one. Saving applies to the members from their next request; nobody is signed
+ * out. With an Entra app role its members follow the role at every Microsoft sign-in and can't be edited here.
  */
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -32,12 +40,20 @@ const group = useQuery({
   queryKey: computed(() => [...adminKeys.groups, props.id]),
   queryFn: () => adminApi.groups.get(props.id),
 })
-const users = useQuery({ queryKey: [...adminKeys.users, 'all'], queryFn: () => adminApi.users.list({ pageSize: 500 }) })
+const members = useServerTable<UserItem>({
+  key: [...adminKeys.users, 'members'],
+  fetch: (q) => adminApi.users.list(q as ListQuery & { groupId?: string }),
+  filters: computed(() => ({ groupId: props.id })),
+  defaultSort: 'username',
+  pageSize: 25,
+})
+const pages = computed(() => Math.max(1, Math.ceil(members.total.value / members.pageSize.value)))
 
-const form = ref<{ name: string; description: string; entraAppRole: string; rights: Rights }>({
+const form = ref<{ name: string; description: string; entraAppRole: string; preselect: boolean; rights: Rights }>({
   name: '',
   description: '',
   entraAppRole: '',
+  preselect: false,
   rights: {},
 })
 const errors = ref<Record<string, string | undefined>>({})
@@ -49,6 +65,7 @@ watch(
         name: g.name,
         description: g.description ?? '',
         entraAppRole: g.entraAppRole ?? '',
+        preselect: g.preselectForNewItems,
         rights: { ...g.rights },
       }
   },
@@ -62,6 +79,7 @@ const dirty = computed(() => {
     (g.name !== form.value.name ||
       (g.description ?? '') !== form.value.description ||
       (g.entraAppRole ?? '') !== form.value.entraAppRole.trim().toUpperCase() ||
+      g.preselectForNewItems !== form.value.preselect ||
       sorted(g.rights) !== sorted(form.value.rights))
   )
 })
@@ -74,6 +92,7 @@ async function save() {
       name: form.value.name.trim(),
       description: form.value.description.trim() || null,
       entraAppRole: form.value.entraAppRole.trim() || null,
+      preselectForNewItems: form.value.preselect,
       rights: form.value.rights,
     })
     notify.success(`${form.value.name} saved`, 'Its members have the new rights from their next request.')
@@ -94,40 +113,101 @@ async function save() {
   }
 }
 
-const memberIds = computed(() => (group.data.value?.members ?? []).map((m) => m.id))
-const candidates = computed(() =>
-  (users.data.value?.items ?? [])
-    .filter((u) => !memberIds.value.includes(u.id))
-    .map((u) => ({ id: u.id, label: `${u.username} (${u.displayName})` })),
-)
-const adding = ref<string | null>(null)
-const setMembers = (ids: string[], success: string) =>
-  run(() => adminApi.groups.members(props.id, ids), {
-    success,
-    failure: 'Members not saved',
-    invalidate: [adminKeys.groups, adminKeys.users],
+const membersChanged = { invalidate: [adminKeys.groups, adminKeys.users] }
+const removeMember = (m: UserItem) =>
+  run(() => adminApi.groups.removeMember(props.id, m.id), {
+    success: `${m.username} removed`,
+    failure: 'Member not removed',
+    ...membersChanged,
   })
-async function add() {
-  if (!adding.value) return
-  const name = candidates.value.find((c) => c.id === adding.value)?.label ?? 'Member'
-  if (await setMembers([...memberIds.value, adding.value], `${name} added`)) adding.value = null
+
+// --- Add members: a search on the server, several picked as chips -----------------------------------------------
+interface Candidate {
+  id: string
+  label: string
+  /** The option's accessible name: what it shows (axe: label in name). */
+  text: string
+  member: string | null
 }
-const removeMember = (id: string, name: string) =>
-  setMembers(
-    memberIds.value.filter((m) => m !== id),
-    `${name} removed`,
+/** PrimeVue scrolls the suggestions in a container of its own: reachable by keyboard (WCAG 2.1.1). */
+const passThrough = { listContainer: { tabindex: 0 } }
+const picked = ref<Candidate[]>([])
+const found = ref<Candidate[]>([])
+const query = ref('')
+function pickUser(event: { value: unknown }) {
+  const choice = event.value as Candidate
+  query.value = ''
+  if (choice && !choice.member && !picked.value.some((p) => p.id === choice.id))
+    picked.value = [...picked.value, choice]
+}
+async function searchUsers(event: { query: string }) {
+  try {
+    const page = await adminApi.users.list({ search: event.query.trim() || undefined, pageSize: 20, sort: 'username' })
+    found.value = page.items
+      .filter((u) => !picked.value.some((p) => p.id === u.id))
+      .map((u) => {
+        const label = `${u.username} (${u.displayName})`
+        const member = u.groups.some((g) => g.id === props.id) ? 'Member already' : null
+        return { id: u.id, label, text: member ? `${label}, ${member}` : label, member }
+      })
+  } catch {
+    found.value = []
+  }
+}
+async function addPicked() {
+  const ids = picked.value.map((p) => p.id)
+  if (!ids.length) return
+  const ok = await run(() => adminApi.groups.addMembers(props.id, ids), {
+    success: ids.length === 1 ? `${picked.value[0]!.label} added` : `${ids.length} members added`,
+    failure: 'Members not added',
+    ...membersChanged,
+  })
+  if (ok) picked.value = []
+}
+
+// --- Paste a list: usernames or e-mail addresses, one per line ----------------------------------------------------
+const pasting = ref(false)
+const pasted = ref('')
+const resolved = ref<GroupMembersResolved | null>(null)
+const resolving = ref(false)
+const toAdd = computed(() => (resolved.value?.users ?? []).filter((u) => !u.isMember))
+function openPaste() {
+  pasted.value = ''
+  resolved.value = null
+  pasting.value = true
+}
+async function resolve() {
+  resolving.value = true
+  try {
+    resolved.value = await adminApi.groups.resolveMembers(props.id, pasted.value)
+  } catch (e) {
+    notify.error(e, 'The list was not read')
+  } finally {
+    resolving.value = false
+  }
+}
+async function addResolved() {
+  const ids = toAdd.value.map((u) => u.id)
+  if (
+    await run(() => adminApi.groups.addMembers(props.id, ids), {
+      success: `${ids.length} member${ids.length === 1 ? '' : 's'} added`,
+      failure: 'Members not added',
+      ...membersChanged,
+    })
   )
+    pasting.value = false
+}
 
 async function remove() {
   const g = group.data.value!
-  const members =
-    g.members.length === 0
+  const count =
+    g.members === 0
       ? 'It has no members.'
-      : `Its ${g.members.length} members lose what it gave them: ${g.members.map((m) => m.username).join(', ')}.`
+      : `Its ${g.members} member${g.members === 1 ? '' : 's'} lose what it gave them.`
   if (
     !(await ask(
       `Delete ${g.name}?`,
-      `${members} Their accounts stay; items shared with it are no longer shared with them.`,
+      `${count} Their accounts stay; items shared with it are no longer shared with them.`,
       'Delete group',
     ))
   )
@@ -195,17 +275,94 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
                   Microsoft sign-in.</small
                 >
               </div>
+              <div class="field">
+                <span class="switch-row">
+                  <ToggleSwitch v-model="form.preselect" input-id="g-preselect" />
+                  <label for="g-preselect">Preselect for new items</label>
+                </span>
+                <small class="field-hint"
+                  >A member's new items are shared with this group at Edit, unless the member set a default sharing of
+                  their own (Account) or a template says otherwise.</small
+                >
+              </div>
             </form>
           </section>
           <section class="panel" aria-labelledby="members-title">
-            <div id="members-title" class="panel-header">Members ({{ group.data.value.members.length }})</div>
-            <div class="panel-body">
+            <div id="members-title" class="panel-header">Members ({{ group.data.value.members }})</div>
+            <div class="panel-body members-body">
               <Message v-if="managed" severity="info" :closable="false"
                 >Set by the Entra app role {{ group.data.value.entraAppRole }} at each Microsoft sign-in.</Message
               >
+              <div v-if="!managed" class="add" data-testid="add-members">
+                <ul v-if="picked.length" class="chips" aria-label="Users to add">
+                  <li v-for="p in picked" :key="p.id" class="chip">
+                    <span class="ellipsis">{{ p.label }}</span>
+                    <Button
+                      icon="pi pi-times"
+                      text
+                      rounded
+                      size="small"
+                      severity="secondary"
+                      class="remove"
+                      :aria-label="`Don't add ${p.label}`"
+                      @click="picked = picked.filter((x) => x.id !== p.id)"
+                    />
+                  </li>
+                </ul>
+                <AutoComplete
+                  :model-value="query"
+                  :suggestions="found"
+                  option-label="text"
+                  option-disabled="member"
+                  data-key="id"
+                  :pt="passThrough"
+                  input-id="g-add-members"
+                  aria-label="Add members (search)"
+                  placeholder="Add members…"
+                  :delay="250"
+                  size="small"
+                  fluid
+                  @complete="searchUsers"
+                  @update:model-value="(v: unknown) => (query = typeof v === 'string' ? v : '')"
+                  @option-select="pickUser"
+                >
+                  <template #option="{ option }">
+                    <span class="candidate"
+                      ><span class="ellipsis">{{ option.label }}</span
+                      >{{ ' ' }}<small v-if="option.member" class="muted">{{ option.member }}</small></span
+                    >
+                  </template>
+                </AutoComplete>
+                <div class="add-actions">
+                  <Button
+                    :label="picked.length > 1 ? `Add ${picked.length}` : 'Add'"
+                    size="small"
+                    :disabled="!picked.length"
+                    @click="addPicked"
+                  />
+                  <Button
+                    label="Paste a list…"
+                    icon="pi pi-clipboard"
+                    size="small"
+                    severity="secondary"
+                    text
+                    @click="openPaste"
+                  />
+                </div>
+              </div>
+              <IconField v-if="group.data.value.members > 5 || members.search.value" class="search">
+                <InputIcon class="pi pi-search" />
+                <InputText
+                  v-model="members.search.value"
+                  size="small"
+                  placeholder="Search the members"
+                  aria-label="Search the members"
+                  fluid
+                />
+              </IconField>
               <ul class="members">
-                <li v-for="m in group.data.value.members" :key="m.id" :class="{ 'row-muted': !m.isActive }">
-                  <span
+                <li v-for="m in members.items.value" :key="m.id" :class="{ 'row-muted': !m.isActive }">
+                  <span class="ellipsis"
                     ><span class="mono">{{ m.username }}</span> <span class="muted">{{ m.displayName }}</span></span
                   >
                   <Button
@@ -216,29 +373,91 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
                     size="small"
                     severity="secondary"
                     :aria-label="`Remove ${m.username}`"
-                    @click="removeMember(m.id, m.username)"
+                    @click="removeMember(m)"
                   />
                 </li>
-                <li v-if="!group.data.value.members.length" class="muted">No members yet.</li>
+                <li v-if="members.query.data.value && !members.items.value.length" class="muted">
+                  {{ members.search.value ? 'No member found.' : 'No members yet.' }}
+                </li>
               </ul>
-              <div v-if="!managed" class="add">
-                <Select
-                  v-model="adding"
-                  :options="candidates"
-                  option-label="label"
-                  option-value="id"
-                  placeholder="Add a user…"
-                  filter
+              <div v-if="pages > 1" class="pager">
+                <Button
+                  icon="pi pi-angle-left"
+                  text
                   size="small"
-                  aria-label="User to add"
+                  :disabled="members.page.value <= 1"
+                  aria-label="Previous members"
+                  @click="members.goTo(members.page.value - 1)"
                 />
-                <Button label="Add" size="small" :disabled="!adding" @click="add" />
+                <span class="muted">{{ members.page.value }} / {{ pages }} · {{ members.total.value }}</span>
+                <Button
+                  icon="pi pi-angle-right"
+                  text
+                  size="small"
+                  :disabled="members.page.value >= pages"
+                  aria-label="Next members"
+                  @click="members.goTo(members.page.value + 1)"
+                />
               </div>
             </div>
           </section>
         </div>
       </div>
     </template>
+
+    <Dialog
+      v-model:visible="pasting"
+      :header="`Add members to ${group.data.value?.name ?? 'the group'}`"
+      modal
+      :style="{ width: 'min(32rem, 100vw)' }"
+      data-testid="paste-members"
+    >
+      <form id="paste-members" class="form" novalidate @submit.prevent="resolved ? addResolved() : resolve()">
+        <div class="field">
+          <label for="pm-list">Usernames or e-mail addresses, one per line</label>
+          <Textarea
+            id="pm-list"
+            v-model="pasted"
+            rows="6"
+            autofocus
+            class="mono"
+            @update:model-value="resolved = null"
+          />
+          <small class="field-hint">A list copied from Outlook (Name &lt;address&gt;; …) works too.</small>
+        </div>
+        <template v-if="resolved">
+          <p class="text" data-testid="paste-found">
+            {{ resolved.users.length }} found<template v-if="resolved.users.length > toAdd.length">
+              ({{ resolved.users.length - toAdd.length }} member{{
+                resolved.users.length - toAdd.length === 1 ? '' : 's'
+              }}
+              already)</template
+            >: {{ resolved.users.map((u) => u.username).join(', ') || 'nobody' }}.
+          </p>
+          <Message v-if="resolved.notFound.length" severity="warn" size="small" :closable="false">
+            Not found: {{ resolved.notFound.join(', ') }}
+          </Message>
+        </template>
+      </form>
+      <template #footer>
+        <Button label="Cancel" severity="secondary" text @click="pasting = false" />
+        <Button
+          v-if="!resolved"
+          type="submit"
+          form="paste-members"
+          label="Find"
+          :loading="resolving"
+          :disabled="!pasted.trim()"
+        />
+        <Button
+          v-else
+          type="submit"
+          form="paste-members"
+          :label="`Add ${toAdd.length} member${toAdd.length === 1 ? '' : 's'}`"
+          :disabled="!toAdd.length"
+        />
+      </template>
+    </Dialog>
   </div>
 </template>
 
@@ -255,9 +474,21 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
   gap: var(--pgpm-space-4);
 }
 
+.switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pgpm-space-2);
+}
+
+.members-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pgpm-space-3);
+}
+
 .members {
   list-style: none;
-  margin: var(--pgpm-space-2) 0 var(--pgpm-space-3);
+  margin: 0;
   padding: 0;
 }
 
@@ -265,17 +496,63 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--pgpm-space-1) 0;
+  gap: var(--pgpm-space-2);
+  min-height: 2rem;
 }
 
 .add {
   display: flex;
+  flex-direction: column;
   gap: var(--pgpm-space-2);
 }
 
-.add :deep(.p-select) {
-  flex: 1;
+.chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pgpm-space-1);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pgpm-space-1);
+  max-width: 100%;
+  min-height: 1.75rem;
+  padding: 0 var(--pgpm-space-1) 0 var(--pgpm-space-2);
+  border: 1px solid var(--pgpm-border);
+  border-radius: 999px;
+  font-size: 0.857rem;
+}
+
+.chip .remove {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.add-actions {
+  display: flex;
+  gap: var(--pgpm-space-2);
+}
+
+.candidate {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--pgpm-space-2);
   min-width: 0;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pgpm-space-2);
+}
+
+.text {
+  margin: 0;
 }
 
 .center {

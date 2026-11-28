@@ -93,12 +93,13 @@
 
     "group": {
       "type": "object",
-      "description": "groups + group_rights. Matched to an existing group by normalized name when the key is not yet known (seed groups of the migration). Packages cannot make a group admin.",
+      "description": "groups + group_rights. Matched to an existing group by normalized name when the key is not yet known (seed groups of the migration). Packages cannot make a group admin. preselectForNewItems: a new item of a member without a default sharing of their own is shared with the group at edit (docs/12 §3.3).",
       "required": ["name"],
       "additionalProperties": false,
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "description": { "type": "string", "maxLength": 500 },
+        "preselectForNewItems": { "type": "boolean", "default": false },
         "rights": { "$ref": "#/$defs/rights" }
       }
     },

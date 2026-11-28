@@ -1535,6 +1535,36 @@
         }
       }
     },
+    "/api/v1/maps/{id}/shares/reach": {
+      "get": {
+        "tags": [
+          "Maps"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareReachItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/maps/{id}/owner": {
       "post": {
         "tags": [
@@ -1768,16 +1798,45 @@
         "tags": [
           "Groups"
         ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/GroupItem"
-                  }
+                  "$ref": "#/components/schemas/PagedOfGroupItem"
                 }
               }
             }
@@ -2022,6 +2081,139 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMembersRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMembersRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMembersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/members/{userId}": {
+      "delete": {
+        "tags": [
+          "Groups"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": { }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/members/resolve": {
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMembersResolveRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMembersResolveRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMembersResolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupMembersResolved"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/rights": {
@@ -2120,6 +2312,36 @@
                   "items": {
                     "$ref": "#/components/schemas/ItemShareItem"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/{id}/shares/reach": {
+      "get": {
+        "tags": [
+          "Items"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareReachItem"
                 }
               }
             }
@@ -4424,98 +4646,14 @@
           }
         }
       },
-      "GroupDetail": {
-        "required": [
-          "id",
-          "name",
-          "description",
-          "entraAppRole",
-          "rights",
-          "members"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "entraAppRole": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "rights": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Level"
-            }
-          },
-          "members": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GroupMember"
-            }
-          }
-        }
-      },
-      "GroupItem": {
-        "required": [
-          "id",
-          "name",
-          "description",
-          "entraAppRole",
-          "rights",
-          "members"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "entraAppRole": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "rights": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Level"
-            }
-          },
-          "members": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
-      "GroupMember": {
+      "GroupCandidate": {
         "required": [
           "id",
           "username",
           "displayName",
-          "isActive"
+          "email",
+          "isActive",
+          "isMember"
         ],
         "type": "object",
         "properties": {
@@ -4529,8 +4667,114 @@
           "displayName": {
             "type": "string"
           },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "isActive": {
             "type": "boolean"
+          },
+          "isMember": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GroupDetail": {
+        "required": [
+          "id",
+          "name",
+          "description",
+          "entraAppRole",
+          "preselectForNewItems",
+          "rights",
+          "members"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entraAppRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "preselectForNewItems": {
+            "type": "boolean"
+          },
+          "rights": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Level"
+            }
+          },
+          "members": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "GroupItem": {
+        "required": [
+          "id",
+          "name",
+          "description",
+          "entraAppRole",
+          "preselectForNewItems",
+          "rights",
+          "members",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entraAppRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "preselectForNewItems": {
+            "type": "boolean"
+          },
+          "rights": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Level"
+            }
+          },
+          "members": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -4546,6 +4790,38 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "GroupMembersResolved": {
+        "required": [
+          "users",
+          "notFound"
+        ],
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupCandidate"
+            }
+          },
+          "notFound": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "GroupMembersResolveRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -4568,6 +4844,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "preselectForNewItems": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "rights": {
@@ -6128,6 +6410,35 @@
           }
         }
       },
+      "PagedOfGroupItem": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupItem"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "PagedOfHistoryOperation": {
         "required": [
           "items",
@@ -6557,6 +6868,18 @@
           },
           "authMethod": {
             "$ref": "#/components/schemas/AuthMethod"
+          }
+        }
+      },
+      "ShareReachItem": {
+        "required": [
+          "users"
+        ],
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

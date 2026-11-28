@@ -11,6 +11,7 @@
     "group:innovation_team": {
       "name": "Innovation team",
       "description": "Moderates ideation workshops, matures ideas and manages the use-case projects (playbook p. 46).",
+      "preselectForNewItems": true,
       "rights": { "Notes": "Create", "Ideas": "Create", "Projects": "Create", "Maps": "Create", "History": "View" }
     },
     "group:review_board": {

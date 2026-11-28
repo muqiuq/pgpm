@@ -33,8 +33,12 @@ public static class LookupTools
             "What PGPM is configured with: the groups items are shared with; the item types with their fields and whether this token may " +
             "create them; the statuses per type; the sections you may see with their fields (keys, types, options, rating scales, score " +
             "definitions, whether they take a comment) and whether you may edit them; the project templates with their statuses, sections, milestones and gates; the " +
-            "assignment roles. include narrows it to some of these.",
-            ToolArgs.Schema(Texts("include", "Only these parts", ConfigParts.All.Select(p => p.Key))), null, Level.None, ToolKind.Read, ListConfigAsync),
+            "assignment roles. include narrows it to some of these. There may be thousands of groups: search them with groupQuery; at most " +
+            $"{ConfigParts.MaxGroups} are listed, and groupsTruncated says when there are more.",
+            ToolArgs.Schema([
+                Texts("include", "Only these parts", ConfigParts.All.Select(p => p.Key)),
+                Text("groupQuery", "Only the groups whose name contains this (not case-sensitive)"),
+            ]), null, Level.None, ToolKind.Read, ListConfigAsync),
     ];
 
     private static async Task<object> SearchPersonsAsync(JsonElement args, ToolContext ctx, PgpmDbContext db, CancellationToken ct)
@@ -87,6 +91,13 @@ public static class LookupTools
         var json = new JsonObject();
         foreach (var part in parts)
         {
+            if (part == ConfigParts.Groups)
+            {
+                var (groups, truncated) = await ConfigParts.GroupsAsync(db, OptionalText(args, "groupQuery", 200), ct);
+                json[part.Key] = groups;
+                json["groupsTruncated"] = truncated;
+                continue;
+            }
             json[part.Key] = await part.Read(ctx, db, ct);
         }
         ctx.Summary = string.Join(", ", parts.Select(p => p.Key));
@@ -103,14 +114,25 @@ public sealed record ConfigPart(string Key, Func<ToolContext, PgpmDbContext, Can
 /// </summary>
 public static class ConfigParts
 {
-    public static readonly ConfigPart Groups = new("groups", async (_, db, ct) =>
+    /// <summary>The most groups <c>list_config</c> lists (docs/12 §3.5): an assistant's context is no place for thousands.</summary>
+    public const int MaxGroups = 100;
+
+    public static readonly ConfigPart Groups = new("groups", async (_, db, ct) => (await GroupsAsync(db, null, ct)).Groups);
+
+    /// <summary>The groups by name, those whose name contains <paramref name="query"/> if given; at most <see cref="MaxGroups"/>.</summary>
+    public static async Task<(JsonArray Groups, bool Truncated)> GroupsAsync(PgpmDbContext db, string? query, CancellationToken ct)
     {
-        var groups = await db.Groups.AsNoTracking().OrderBy(g => g.Name).Select(g => new { g.Id, g.Name, g.Description }).ToListAsync(ct);
-        return new JsonArray([.. groups.Select(g => (JsonNode)new JsonObject
+        var groups = db.Groups.AsNoTracking();
+        if (SearchText.Pattern(query) is { } pattern)
+        {
+            groups = groups.Where(g => EF.Functions.ILike(g.Name, pattern, @"\"));
+        }
+        var page = await groups.OrderBy(g => g.Name).ThenBy(g => g.Id).Select(g => new { g.Id, g.Name, g.Description }).Take(MaxGroups + 1).ToListAsync(ct);
+        return (new JsonArray([.. page.Take(MaxGroups).Select(g => (JsonNode)new JsonObject
         {
             ["id"] = g.Id.ToString(), ["name"] = g.Name, ["description"] = g.Description,
-        })]);
-    });
+        })]), page.Count > MaxGroups);
+    }
 
     public static readonly ConfigPart ItemTypes = new("itemTypes", (ctx, _, _) => Task.FromResult<JsonNode?>(new JsonArray([.. ItemKinds.All.Select(k =>
         (JsonNode)new JsonObject

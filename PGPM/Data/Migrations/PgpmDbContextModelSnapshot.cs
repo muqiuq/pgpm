@@ -137,6 +137,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("normalized_name");
 
+                    b.Property<bool>("PreselectForNewItems")
+                        .HasColumnType("boolean")
+                        .HasColumnName("preselect_for_new_items");
+
                     b.Property<int>("Rev")
                         .HasColumnType("integer")
                         .HasColumnName("rev");

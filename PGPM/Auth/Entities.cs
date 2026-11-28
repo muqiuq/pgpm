@@ -99,8 +99,8 @@ public sealed class UserEntity
 /// <summary>
 /// A group (docs/02 §3 <c>groups</c>): rights per area, members, and an optional Entra app role that manages its
 /// membership at every Microsoft sign-in. A synced row, read-only for clients (names for the share picker), delivered
-/// without <see cref="NormalizedName"/> and <see cref="EntraAppRole"/>. Deleting one leaves a tombstone (a query filter hides
-/// it from everything but the sync).
+/// without <see cref="NormalizedName"/> and <see cref="EntraAppRole"/> (only whether it has one). Deleting one leaves a
+/// tombstone (a query filter hides it from everything but the sync).
 /// </summary>
 [Audited]
 public sealed class GroupEntity : Sync.SyncedEntity
@@ -119,6 +119,12 @@ public sealed class GroupEntity : Sync.SyncedEntity
 
     /// <summary>Upper-cased; unique where set. Membership follows the token's <c>roles</c> claim (docs/03 §5.3 step 4).</summary>
     public string? EntraAppRole { get; set; }
+
+    /// <summary>
+    /// A new item of a member is shared with the group at edit when the member has no default sharing of their own
+    /// (docs/12 §3.3). Delivered to clients.
+    /// </summary>
+    public bool PreselectForNewItems { get; set; }
 
     public List<GroupRightEntity> Rights { get; set; } = [];
 

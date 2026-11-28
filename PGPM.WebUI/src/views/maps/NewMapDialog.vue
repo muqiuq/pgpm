@@ -15,9 +15,9 @@ import { useGroups } from '@/local/lookups'
 import { createMap, duplicateMap, mapContent, mapNameError, type MapRecord } from '@/local/maps'
 import { repo } from '@/local/repo'
 import type { ItemShareRow } from '@/local/rows'
+import { picked, rememberRecentGroups, sourceHints, usePreselectedShares } from '@/local/sharing'
 import { useLive } from '@/local/useLive'
 import FirstSyncNotice from '@/components/sync/FirstSyncNotice.vue'
-import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 import {
   axisFields,
@@ -32,8 +32,8 @@ import {
 /**
  * *New map* (doc 01 §12.1, §12.8, §12.9): a canvas (layer *Base*), a matrix map – from a preset (the packages'
  * *Prioritization matrix* first) or with its own two axes –, a map from a canvas template (its layers and drawings), or
- * a *Duplicate* of a map. *Share with* is preselected as for items (the creator's groups at *edit*; a duplicate: the
- * original's sharing). Created on the device – map, layers, elements and shares in one batch, offline too –, then the
+ * a *Duplicate* of a map. *Share with* is preselected as for items (docs/12 §3.3: the personal default sharing, else the
+ * creator's groups preselected for new items, at *edit*; a duplicate: the original's sharing). Created on the device – map, layers, elements and shares in one batch, offline too –, then the
  * map opens.
  */
 const props = withDefaults(
@@ -47,7 +47,6 @@ const props = withDefaults(
 )
 const visible = defineModel<boolean>('visible', { default: false })
 const router = useRouter()
-const session = useSession()
 const sync = useSyncStore()
 const notify = useNotify()
 const groups = useGroups()
@@ -89,10 +88,15 @@ const yField = ref<string | null>(null)
 const presets = computed(() => matrixPresets(props.maps))
 const templates = computed(() => canvasTemplates(props.maps))
 const axes = computed(() => axisFields(fields.value.value))
-const creatorShares = computed<ShareSpec[]>(() =>
-  groups.value.filter((g) => session.groupIds.includes(g.id)).map((g) => ({ groupId: g.id, access: 'edit' })),
+const preselection = usePreselectedShares()
+const defaultShares = computed(() =>
+  props.mode === 'duplicate' ? originalShares.value.value : preselection.value.shares,
 )
-const defaultShares = computed(() => (props.mode === 'duplicate' ? originalShares.value.value : creatorShares.value))
+const shareHint = computed(() =>
+  props.mode !== 'duplicate' && JSON.stringify(shares.value) === JSON.stringify(defaultShares.value)
+    ? sourceHints[preselection.value.source]
+    : '',
+)
 
 const headers: Record<NewMapMode, string> = {
   canvas: 'New canvas map',
@@ -166,6 +170,7 @@ async function create() {
     } else {
       map = await repo.transaction((tx) => createMap(tx, { kind: 'canvas', name: name.value, shares: shares.value }))
     }
+    void rememberRecentGroups(picked(shares.value, defaultShares.value))
     visible.value = false
     await router.push({ name: 'map', params: { id: map.id } })
   } catch (e) {
@@ -267,7 +272,8 @@ async function create() {
         <span class="label">Share with</span>
         <ShareEditor v-model="shares" :groups="groups" id-prefix="new-map-share" />
         <small class="field-hint">
-          {{ shares.length ? 'Members of these groups will see it.' : 'Private: only you (and admins) will see it.' }}
+          {{ shareHint }}
+          {{ shares.length ? 'Members of these groups will see it.' : 'Only you and admins will see it.' }}
           Later changes need a connection.
         </small>
       </div>

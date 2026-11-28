@@ -191,6 +191,10 @@ public sealed class MapsController(MapSharingService sharing) : V1ControllerBase
     public async Task<IReadOnlyList<ItemShareItem>> SetShares(Guid id, [FromBody] List<ItemShareRequest> shares, CancellationToken ct) =>
         await sharing.SetSharesAsync(await Viewer.OfAsync(HttpContext, ct), id, shares, ct);
 
+    /// <summary>How many active users may read the map now (manage access); a template: everybody.</summary>
+    [HttpGet("{id:guid}/shares/reach")]
+    public async Task<ShareReachItem> Reach(Guid id, CancellationToken ct) => await sharing.ReachAsync(await Viewer.OfAsync(HttpContext, ct), id, ct);
+
     /// <summary>Another active user becomes the owner (manage access).</summary>
     [HttpPost("{id:guid}/owner")]
     [Audit(AuditEvents.MapOwnerChanged)]

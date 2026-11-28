@@ -87,6 +87,38 @@ public sealed class McpItemToolTests
         Assert.IsTrue(await db.AuditLog.AnyAsync(l => l.Event == AuditEvents.McpItemCreated && l.SubjectId == leadId));
     }
 
+    /// <summary>docs/12 §3.5: thousands of groups don't go into an assistant's context – at most 100, searched by groupQuery.</summary>
+    [TestMethod]
+    public async Task ListConfigListsAtMostAHundredGroupsAndSearchesThem()
+    {
+        var stamp = Guid.NewGuid().ToString("N")[..8];
+        await using (var db = app.NewDb())
+        {
+            for (var i = 0; i < 101; i++)
+            {
+                var name = $"Cap {stamp} {i:D4}";
+                db.Groups.Add(new PGPM.Auth.GroupEntity { Id = Lib.Helper.Ids.New(), Name = name, NormalizedName = PGPM.Auth.GroupEntity.Normalize(name) });
+            }
+            await db.SaveChangesAsync();
+        }
+        var group = await SyncKit.GroupAsync(app, "mcp-cap");
+        var (_, read, _) = await WriterAsync(app, "cap", group);
+        await using var reader = await ClientAsync(app, read);
+
+        var all = await OkAsync(reader, "list_config", new { include = new[] { "groups" } });
+        Assert.AreEqual(100, all.GetProperty("groups").GetArrayLength());
+        Assert.IsTrue(all.GetProperty("groupsTruncated").GetBoolean());
+        var searched = await OkAsync(reader, "list_config", new { include = new[] { "groups" }, groupQuery = $"CAP {stamp}" });
+        Assert.AreEqual(100, searched.GetProperty("groups").GetArrayLength());
+        Assert.IsTrue(searched.GetProperty("groups").EnumerateArray().All(g => g.S("name")!.StartsWith($"Cap {stamp} ", StringComparison.Ordinal)));
+        Assert.IsTrue(searched.GetProperty("groupsTruncated").GetBoolean());
+        var one = await OkAsync(reader, "list_config", new { include = new[] { "groups" }, groupQuery = $"{stamp} 0042" });
+        Assert.AreEqual($"Cap {stamp} 0042", one.GetProperty("groups").EnumerateArray().Single().S("name"));
+        Assert.IsFalse(one.GetProperty("groupsTruncated").GetBoolean());
+        var tools = await reader.ListToolsAsync();
+        StringAssert.Contains(tools.Single(t => t.Name == "list_config").Description, "groupQuery");
+    }
+
     [TestMethod]
     public async Task AProjectsStatusLineIsReadAndWrittenWithWhoWroteItWhen()
     {

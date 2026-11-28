@@ -4,19 +4,20 @@ import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import RadioButton from 'primevue/radiobutton'
-import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import { sectionsApi, type SectionInput, type SectionItem, type SectionLevel } from '@/api/config'
+import GroupAccessList, { type GroupAccessEntry } from '@/components/share/GroupAccessList.vue'
 import { useNotify } from '@/composables/useNotify'
 import type { GroupRow, SectionItemType, SectionRow } from '@/local/rows'
 
 /**
  * A section's settings (docs/01 §6.1, data model §7.2–§7.3): name, description, the types it applies to and is a default
  * for, collapsed by default, and per group *view* or *edit* – view rows restrict who sees it, edit rows who changes it
- * (docs/03 §15 #47). The groups are not in the synced rows (`section_groups` is server-only): they are read through
+ * (docs/03 §15 #47), listed as the groups with a level and *Add group…* (GroupAccessList, docs/12 §3.2). The groups are
+ * not in the synced rows (`section_groups` is server-only): they are read through
  * `GET /api/v1/config/sections/{id}`; when that fails, the groups stay unchanged unless they are replaced here.
  */
 const props = withDefaults(
@@ -31,8 +32,7 @@ const types: { value: SectionItemType; label: string }[] = [
   { value: 'idea', label: 'Ideas' },
   { value: 'project', label: 'Projects' },
 ]
-const levels: { value: SectionLevel | null; label: string }[] = [
-  { value: null, label: 'No restriction' },
+const levels: { value: SectionLevel; label: string }[] = [
   { value: 'view', label: 'View' },
   { value: 'edit', label: 'Edit' },
 ]
@@ -42,7 +42,7 @@ const description = ref('')
 const appliesTo = ref<SectionItemType[]>([])
 const defaultFor = ref<SectionItemType[]>([])
 const collapsed = ref(false)
-const access = ref<Record<string, SectionLevel | null>>({})
+const access = ref<GroupAccessEntry[]>([])
 /** `known`: the groups were read (or it is a new section); `unknown`: the server didn't say. */
 const accessState = ref<'loading' | 'known' | 'unknown'>('known')
 const replaceAccess = ref(false)
@@ -59,7 +59,7 @@ watch(
     appliesTo.value = s ? [...s.appliesTo] : ['idea', 'project']
     defaultFor.value = s ? [...s.defaultFor] : []
     collapsed.value = s?.collapsedByDefault ?? false
-    access.value = {}
+    access.value = []
     replaceAccess.value = false
     errors.value = {}
     if (!s) {
@@ -69,7 +69,7 @@ watch(
     accessState.value = 'loading'
     try {
       const item = await sectionsApi.get(s.id)
-      access.value = Object.fromEntries(item.access.map((a) => [a.groupId, a.level]))
+      access.value = item.access.map((a) => ({ groupId: a.groupId, level: a.level }))
       accessState.value = 'known'
     } catch {
       accessState.value = 'unknown'
@@ -84,9 +84,8 @@ watch(appliesTo, (list) => (defaultFor.value = defaultFor.value.filter((t) => li
 const editingAccess = computed(() => accessState.value === 'known' || replaceAccess.value)
 const title = computed(() => (props.section ? `Edit section ${props.section.name}` : 'New section'))
 const summary = computed(() => {
-  const chosen = Object.values(access.value)
-  const view = chosen.some((l) => l === 'view')
-  const edit = chosen.some((l) => l === 'edit')
+  const view = access.value.some((a) => a.level === 'view')
+  const edit = access.value.some((a) => a.level === 'edit')
   return [
     view ? 'Only the groups with View or Edit see it.' : 'Everyone with access to the item sees it.',
     edit ? 'Only the groups with Edit change it.' : 'Everyone who sees it and may edit the item changes it.',
@@ -118,9 +117,7 @@ async function save() {
     defaultFor: types.map((t) => t.value).filter((t) => defaultFor.value.includes(t)),
     collapsedByDefault: collapsed.value,
     access: editingAccess.value
-      ? Object.entries(access.value)
-          .filter((entry): entry is [string, SectionLevel] => !!entry[1])
-          .map(([groupId, level]) => ({ groupId, level }))
+      ? access.value.map((a) => ({ groupId: a.groupId, level: a.level as SectionLevel }))
       : null,
   }
   try {
@@ -209,23 +206,14 @@ async function save() {
           <small class="field-hint">This device can’t read who may view or edit the section.</small>
         </div>
         <template v-if="editingAccess && accessState !== 'loading'">
-          <p v-if="!groups.length" class="muted">No groups yet.</p>
-          <ul v-else class="groups">
-            <li v-for="g in groups" :key="g.id">
-              <label :id="`sc-group-${g.id}-label`" :for="`sc-group-${g.id}`" class="ellipsis">{{ g.name }}</label>
-              <Select
-                :model-value="access[g.id] ?? null"
-                :input-id="`sc-group-${g.id}`"
-                :aria-labelledby="`sc-group-${g.id}-label`"
-                :options="levels"
-                option-label="label"
-                option-value="value"
-                size="small"
-                class="level"
-                @update:model-value="(l: SectionLevel | null) => (access = { ...access, [g.id]: l })"
-              />
-            </li>
-          </ul>
+          <GroupAccessList
+            v-model="access"
+            :groups="groups"
+            :levels="levels"
+            default-level="view"
+            id-prefix="sc-group"
+            empty-text="No group restricts it."
+          />
           <small class="field-hint">{{ summary }}</small>
         </template>
         <small v-if="errors.access" class="field-error">{{ errors.access }}</small>
@@ -274,28 +262,5 @@ async function save() {
   display: flex;
   flex-direction: column;
   gap: var(--pgpm-space-1);
-}
-
-.groups {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--pgpm-space-1);
-  max-height: 16rem;
-  overflow-y: auto;
-}
-
-.groups li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--pgpm-space-3);
-}
-
-.level {
-  width: 10rem;
-  flex: none;
 }
 </style>

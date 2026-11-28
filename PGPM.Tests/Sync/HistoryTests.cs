@@ -467,22 +467,27 @@ public sealed partial class HistoryTests
     {
         await using var db = PgpmDbContext.Create(TestDefaults.CreateDatabase("pgpm_test_history_upgrade"));
         await db.GetService<IMigrator>().MigrateAsync("20261127032027_Phase345Server");
-        Guid Group(string name, params (Area, Level)[] rights)
+        // In SQL, as 1.0 stored them: today's entities have columns of later migrations (docs/12's preselect flag).
+        var seq = 9_000_000L;
+        async Task<Guid> Group(string name, params (string Area, string Level)[] rights)
         {
             var id = Ids.New();
-            db.Groups.Add(new GroupEntity
+            var now = DateTime.UtcNow;
+            seq++;
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO groups (id, name, normalized_name, deleted, rev, seq, created_at, updated_at)
+                VALUES ({id}, {name}, {GroupEntity.Normalize(name)}, false, 1, {seq}, {now}, {now})
+                """);
+            foreach (var (area, level) in rights)
             {
-                Id = id, Name = name, NormalizedName = GroupEntity.Normalize(name),
-                Rights = rights.Select(r => new GroupRightEntity { GroupId = id, Area = r.Item1, Level = r.Item2 }).ToList(),
-            });
+                await db.Database.ExecuteSqlAsync($"INSERT INTO group_rights (group_id, area, level) VALUES ({id}, {area}, {level})");
+            }
             return id;
         }
-        var creators = Group("Creators", (Area.Notes, Level.Create), (Area.Mcp, Level.Use));
-        var projects = Group("Project people", (Area.Projects, Level.Create), (Area.AuditLog, Level.View));
-        var viewers = Group("Viewers 1.0");
-        var auditors = Group("Auditors", (Area.AuditLog, Level.View), (Area.Configuration, Level.Manage));
-        await db.SaveChangesAsync();
-        db.ChangeTracker.Clear();
+        var creators = await Group("Creators", ("notes", "create"), ("mcp", "use"));
+        var projects = await Group("Project people", ("projects", "create"), ("auditlog", "view"));
+        var viewers = await Group("Viewers 1.0");
+        var auditors = await Group("Auditors", ("auditlog", "view"), ("configuration", "manage"));
 
         await db.GetService<IMigrator>().MigrateAsync();
         var history = await db.GroupRights.AsNoTracking().Where(r => r.Area == Area.History).ToDictionaryAsync(r => r.GroupId, r => r.Level);

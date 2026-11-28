@@ -48,7 +48,13 @@ describe('the map list (doc 01 §12.1)', () => {
       addEventListener: () => {},
       removeEventListener: () => {},
     }))
-    await db.synced('groups').put({ ...synced, id: 'g1', name: 'Innovation team', description: null })
+    await db.synced('groups').put({
+      ...synced,
+      id: 'g1',
+      name: 'Innovation team',
+      description: null,
+      preselectForNewItems: true,
+    })
     await db.synced('maps').bulkPut([
       map('m1', 'Workshop board', { description: 'Kick-off' }),
       map('m2', 'Read-only board', { access: 'read', ownerUserId: 'u-bob' }),
@@ -120,7 +126,7 @@ describe('the map list (doc 01 §12.1)', () => {
     expect(templates.text()).not.toContain('Workshop board')
   })
 
-  it('creates a canvas map with its layer and the creator’s groups, and opens it', async () => {
+  it('creates a canvas map with its layer and the creator’s preselected groups, and opens it', async () => {
     open()
     await until(() => !!button('New map'), 'the button')
     button('New map')!.click()

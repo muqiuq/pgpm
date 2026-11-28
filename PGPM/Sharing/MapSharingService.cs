@@ -18,6 +18,14 @@ namespace PGPM.Sharing;
 /// </summary>
 public sealed class MapSharingService(PgpmDbContext db, SyncWriter writer, IHttpContextAccessor accessor)
 {
+    /// <summary>How many people may read the map now (manage access, docs/12 §3.2).</summary>
+    public async Task<ShareReachItem> ReachAsync(Viewer viewer, Guid mapId, CancellationToken ct)
+    {
+        var access = new AccessService(db);
+        await access.RequireMapAsync(viewer, mapId, ItemAccess.Manage, ct);
+        return new ShareReachItem(await access.MapReachAsync(mapId, ct));
+    }
+
     public async Task<IReadOnlyList<ItemShareItem>> SetSharesAsync(Viewer viewer, Guid mapId, IReadOnlyList<ItemShareRequest>? request, CancellationToken ct)
     {
         var wanted = request ?? [];

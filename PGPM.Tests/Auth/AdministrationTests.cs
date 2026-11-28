@@ -141,7 +141,9 @@ public sealed class AdministrationTests
 
         var members = await (await Admin.PutJsonAsync($"/api/v1/groups/{group.Id}/members",
             new { userIds = new[] { TestUsers.IdOf(TestUsers.Viewer) } })).ReadAsync<GroupDetail>();
-        Assert.AreEqual(TestUsers.Viewer, members.Members.Single().Username);
+        Assert.AreEqual(1, members.Members);
+        var listed = await (await Admin.GetAsync($"/api/v1/users?groupId={group.Id}")).ReadAsync<Paged<UserItem>>();
+        Assert.AreEqual(TestUsers.Viewer, listed.Items.Single().Username);
         var access = await (await Admin.GetAsync($"/api/v1/users/{TestUsers.IdOf(TestUsers.Viewer)}/access")).ReadAsync<AccessItem>();
         Assert.IsTrue(access.Rights.Any(r => r.Area == Area.AuditLog && r.From.Contains(renamed.Name)));
 
@@ -165,7 +167,7 @@ public sealed class AdministrationTests
     [TestMethod]
     public async Task TheSeededGroupsAreMembersAndViewers()
     {
-        var groups = await (await Admin.GetAsync("/api/v1/groups")).ReadAsync<List<GroupItem>>();
+        var groups = (await (await Admin.GetAsync("/api/v1/groups?pageSize=500")).ReadAsync<Paged<GroupItem>>()).Items;
         var members = groups.Single(g => g.Id == GroupEntity.MembersId);
         var viewers = groups.Single(g => g.Id == GroupEntity.ViewersId);
         Assert.AreEqual(("Members", "Viewers"), (members.Name, viewers.Name));

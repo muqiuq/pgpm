@@ -11,6 +11,7 @@
     "group:members": {
       "name": "Members",
       "description": "Everybody who works with PGPM: creates notes, ideas, leads, projects and maps, sees their History and may use MCP. What a member sees is decided by sharing.",
+      "preselectForNewItems": true,
       "rights": { "Notes": "Create", "Ideas": "Create", "Leads": "Create", "Projects": "Create", "Maps": "Create", "History": "View", "Mcp": "Use" }
     },
     "group:viewers": { "name": "Viewers", "description": "No rights: viewers see what is shared with them.", "rights": {} }

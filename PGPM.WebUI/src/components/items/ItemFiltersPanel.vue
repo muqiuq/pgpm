@@ -4,6 +4,7 @@ import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { computed } from 'vue'
+import GroupPicker from '@/components/share/GroupPicker.vue'
 import { itemTypes, presetColors } from '@/domain/itemTypes'
 import { useCatalogue } from '@/local/catalogue'
 import { relations } from '@/local/items'
@@ -33,7 +34,6 @@ const assignees = computed(() =>
     value: p.id,
   })),
 )
-const groupOptions = computed(() => groups.value.map((g) => ({ label: g.name, value: g.id })))
 const colorOptions = [...presetColors]
 const linkText = computed(() => {
   const link = filters.value.hasLink
@@ -85,14 +85,13 @@ const date = (value: unknown) => (typeof value === 'string' && value ? value : u
     </div>
     <div class="field">
       <label id="f-group-label" for="f-group">Shared with</label>
-      <MultiSelect
+      <GroupPicker
+        multiple
+        :groups="groups"
         input-id="f-group"
         aria-labelledby="f-group-label"
         :model-value="filters.groupIds ?? []"
-        :options="groupOptions"
-        option-label="label"
-        option-value="value"
-        placeholder="Any group"
+        :placeholder="filters.groupIds?.length ? 'Or with…' : 'Any group (search)'"
         size="small"
         @update:model-value="(v: string[]) => set('groupIds', v)"
       />

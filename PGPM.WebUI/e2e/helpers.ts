@@ -139,7 +139,21 @@ export async function adminApi(baseURL: string | undefined): Promise<Api> {
   }
 }
 
-/** A group of its own with Notes: Create, and users in it (Ana, Ben, …): what one sync test works with. */
+/** A group by its exact name, through the admin list's search (it is paged, docs/12 §3.4); an error if it is missing. */
+export async function groupByName(admin: Api, name: string): Promise<{ id: string; name: string }> {
+  const page = await admin.call<{ items: { id: string; name: string }[] }>(
+    'GET',
+    `/api/v1/groups?search=${encodeURIComponent(name)}&pageSize=500`,
+  )
+  const group = page.items.find((g) => g.name === name)
+  if (!group) throw new Error(`The group ${name} is missing`)
+  return group
+}
+
+/**
+ * A group of its own with Notes: Create, and users in it (Ana, Ben, …): what one sync test works with. The group is
+ * preselected for new items (docs/12 §3.3), so the create dialogs share with it at edit.
+ */
 export interface Team {
   admin: Api
   group: { id: string; name: string }
@@ -156,6 +170,7 @@ export async function createTeam(
   const group = await admin.call<{ id: string; name: string }>('POST', '/api/v1/groups', {
     name: `Team ${stamp}`,
     rights,
+    preselectForNewItems: true,
   })
   const users: TestUser[] = []
   for (const name of names) {
@@ -247,7 +262,8 @@ export type WireRow = Record<string, unknown> & { id: string }
  * device (a new device id after the first page would be reset to 0, and only the first page came back).
  */
 export async function pullAll(api: Api): Promise<Record<string, WireRow[]>> {
-  const tables: Record<string, WireRow[]> = {}
+  // A row may come in two pages (a big stack takes several): each once, its latest.
+  const tables: Record<string, Map<string, WireRow>> = {}
   const clientId = crypto.randomUUID()
   let since = 0
   let accessEpoch: number | undefined
@@ -268,9 +284,15 @@ export async function pullAll(api: Api): Promise<Record<string, WireRow[]>> {
       pull: true,
     })
     accessEpoch = answer.accessEpoch
-    for (const [table, rows] of Object.entries(answer.changes)) (tables[table] ??= []).push(...rows)
+    for (const [table, rows] of Object.entries(answer.changes)) {
+      const byId = (tables[table] ??= new Map())
+      for (const row of rows) {
+        const seen = byId.get(row.id)
+        if (!seen || Number(seen.seq ?? 0) <= Number(row.seq ?? 0)) byId.set(row.id, row)
+      }
+    }
     since = answer.cursor
-    if (!answer.more) return tables
+    if (!answer.more) return Object.fromEntries(Object.entries(tables).map(([t, rows]) => [t, [...rows.values()]]))
   }
 }
 

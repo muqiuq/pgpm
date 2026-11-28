@@ -32,7 +32,7 @@ test('the first admin, a new group and user, and what that user sees', async ({ 
   await expect(page.getByRole('heading', { level: 1, name: 'Groups & Rights' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Members', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'New group' }).click()
-  await page.getByLabel('Name').fill(group)
+  await page.getByLabel('Name', { exact: true }).fill(group)
   await page.getByRole('button', { name: 'Create group' }).click()
   await expect(page.getByRole('heading', { level: 1, name: group })).toBeVisible()
   await page.getByRole('group', { name: 'Notes' }).getByRole('button', { name: 'Create' }).click()
@@ -54,8 +54,8 @@ test('the first admin, a new group and user, and what that user sees', async ({ 
   // The user joins the group on its page.
   await page.getByRole('link', { name: 'Groups & Rights', exact: true }).click()
   await page.getByRole('link', { name: group }).click()
-  await page.getByRole('combobox', { name: 'User to add' }).click()
-  await page.getByRole('option', { name: new RegExp(username) }).click()
+  await page.getByRole('combobox', { name: 'Add members (search)' }).fill(username)
+  await page.getByRole('option', { name: `${username} (E2E Person)`, exact: true }).click()
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByText(`${username} (E2E Person) added`)).toBeVisible()
 

@@ -6,7 +6,6 @@ import Dialog from 'primevue/dialog'
 import Drawer from 'primevue/drawer'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
-import MultiSelect from 'primevue/multiselect'
 import Tag from 'primevue/tag'
 import ToggleSwitch from 'primevue/toggleswitch'
 import type { MenuItem } from 'primevue/menuitem'
@@ -20,25 +19,28 @@ import MoreMenu from '@/components/MoreMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
 import RightsTable from '@/components/RightsTable.vue'
+import GroupPicker from '@/components/share/GroupPicker.vue'
 import { useActions } from '@/composables/useActions'
 import { useServerTable } from '@/composables/useServerTable'
 import { formatAbsolute } from '@/format'
+import { useGroups } from '@/local/lookups'
+import type { GroupRow } from '@/local/rows'
 import { useSession } from '@/stores/session'
 import UserMicrosoftAccount from './UserMicrosoftAccount.vue'
 
 /**
  * Users (PNMTD, docs/01 §15.2): admin or their groups, how they sign in, 2FA, last sign-in, locked or not. A row opens
- * its drawer: edit (name, e-mail, admin, active, groups), the Microsoft account, their effective rights; the rare and
+ * its drawer: edit (name, e-mail, admin, active, groups – chips with remove, *Add group* searches: docs/12 §3.4; those
+ * an Entra app role manages are locked), the Microsoft account, their effective rights; the rare and
  * destructive actions – reset the password (a temporary one, shown once), reset 2FA, unlock, delete – in ⋯. The server
  * refuses to leave no active admin (409 last_admin) and to change memberships Entra manages, and says so.
  */
 const session = useSession()
 const queryClient = useQueryClient()
 const { run, ask, notify, done } = useActions()
-const groups = useQuery({ queryKey: adminKeys.groups, queryFn: adminApi.groups.list })
-const groupOptions = computed(() =>
-  (groups.data.value ?? []).map((g) => ({ value: g.id, label: g.name, disabled: !!g.entraAppRole })),
-)
+const groups = useGroups()
+/** An Entra app role's groups are Microsoft's: not picked here. */
+const managedByEntra = (g: GroupRow) => (g.managedByEntra ? 'Its members are set by a Microsoft app role.' : null)
 const access = (u: UserItem) => (u.isAdmin ? 'Admin' : u.groups.map((g) => g.name).join(', ') || 'no groups')
 
 const table = useServerTable<UserItem>({
@@ -69,6 +71,7 @@ watch(selected, (u) => {
   editErrors.value = {}
 })
 const managedGroups = computed(() => selected.value?.groups.filter((g) => g.entra) ?? [])
+const lockedIds = computed(() => managedGroups.value.map((g) => g.id))
 const selectedAccess = useQuery({
   queryKey: computed(() => [...adminKeys.users, selected.value?.id, 'access']),
   queryFn: () => adminApi.users.access(selected.value!.id),
@@ -357,17 +360,15 @@ async function create() {
           </div>
           <div class="field">
             <label id="u-groups-label" for="u-groups">Groups</label>
-            <MultiSelect
+            <GroupPicker
               v-model="edit.groupIds"
+              multiple
+              :groups="groups"
+              :locked="lockedIds"
+              :unpickable="managedByEntra"
               input-id="u-groups"
               aria-labelledby="u-groups-label"
-              :options="groupOptions"
-              option-label="label"
-              option-value="value"
-              option-disabled="disabled"
-              placeholder="No groups"
-              display="chip"
-              :invalid="!!editErrors.groupIds"
+              :placeholder="edit.groupIds.length ? 'Add group…' : 'No groups: add one…'"
             />
             <small v-if="editErrors.groupIds" class="field-error">{{ editErrors.groupIds }}</small>
             <small v-else-if="managedGroups.length" class="field-hint"
@@ -436,17 +437,14 @@ async function create() {
         </div>
         <div class="field">
           <label id="nu-groups-label" for="nu-groups">Groups</label>
-          <MultiSelect
+          <GroupPicker
             v-model="draft.groupIds"
+            multiple
+            :groups="groups"
+            :unpickable="managedByEntra"
             input-id="nu-groups"
             aria-labelledby="nu-groups-label"
-            :options="groupOptions"
-            option-label="label"
-            option-value="value"
-            option-disabled="disabled"
-            placeholder="No groups"
-            display="chip"
-            :invalid="!!createErrors.groupIds"
+            :placeholder="draft.groupIds.length ? 'Add group…' : 'No groups: add one…'"
           />
           <small v-if="createErrors.groupIds" class="field-error">{{ createErrors.groupIds }}</small>
           <small v-else-if="!draft.isAdmin && !draft.groupIds.length" class="field-hint"

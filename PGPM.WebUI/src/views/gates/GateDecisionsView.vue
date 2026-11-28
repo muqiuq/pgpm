@@ -11,6 +11,7 @@ import FilterBar from '@/components/FilterBar.vue'
 import ColumnChooser from '@/components/items/ColumnChooser.vue'
 import SavedViewMenu from '@/components/items/SavedViewMenu.vue'
 import ListTable from '@/components/ListTable.vue'
+import GroupPicker from '@/components/share/GroupPicker.vue'
 import FirstSyncNotice from '@/components/sync/FirstSyncNotice.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { useLocalTable, type ViewState } from '@/composables/useLocalTable'
@@ -173,7 +174,6 @@ const decisionChoices = decisionOptions.map((o) => ({ label: o.label, value: o.v
 const templateChoices = computed(() =>
   templates.value.value.map((t) => ({ label: t.isArchived ? `${t.name} (archived)` : t.name, value: t.id })),
 )
-const groupChoices = computed(() => groups.value.map((g) => ({ label: g.name, value: g.id })))
 const quick: (keyof GateFilters)[] = ['decisions', 'assignedToMe', 'overdue']
 const furtherCount = computed(() => countGateFilters(filters.value, quick))
 const activeCount = computed(() => countGateFilters(filters.value))
@@ -253,14 +253,13 @@ const decidedOn = (m: Gate) => {
           </div>
           <div class="field">
             <label id="gate-groups-label" for="gate-groups">Shared with</label>
-            <MultiSelect
+            <GroupPicker
+              multiple
+              :groups="groups"
               :model-value="filters.groupIds ?? []"
               input-id="gate-groups"
               aria-labelledby="gate-groups-label"
-              :options="groupChoices"
-              option-label="label"
-              option-value="value"
-              placeholder="Any group"
+              :placeholder="filters.groupIds?.length ? 'Or with…' : 'Any group (search)'"
               size="small"
               @update:model-value="(v: string[]) => setFilter('groupIds', v)"
             />

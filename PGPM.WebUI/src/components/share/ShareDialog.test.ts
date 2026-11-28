@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import { useDatabase } from '@/local/db'
+import { setRepoContext } from '@/local/repo'
+import type { UserSettingRow } from '@/local/rows'
+import { memoryDb, until } from '@/test/memoryDb'
+import { button, mountPage } from '@/test/mountPage'
+import ShareDialog from './ShareDialog.vue'
+
+const { api } = vi.hoisted(() => ({
+  api: { setShares: vi.fn(), transferOwner: vi.fn(), reach: vi.fn(), setMapShares: vi.fn(), mapReach: vi.fn() },
+}))
+vi.mock('@/api/sync', () => ({ sharingApi: api }))
+vi.mock('@/local/boot', async () => {
+  const { reactive } = await import('vue')
+  return {
+    engine: {
+      isLive: true,
+      syncNow: vi.fn(),
+      status: reactive({ connection: 'live', syncing: false, pending: 0, conflicts: 0 }),
+    },
+  }
+})
+
+const synced = {
+  seq: 1,
+  rev: 1,
+  deleted: false,
+  deleteBatchId: null,
+  createdAt: '',
+  createdBy: null,
+  updatedAt: '',
+  updatedBy: null,
+}
+
+describe('the Share dialog with many groups (docs/12 §3.2)', () => {
+  let db: ReturnType<typeof memoryDb>
+
+  beforeEach(async () => {
+    db = memoryDb()
+    useDatabase(db)
+    setRepoContext({ userId: 'u-ana', changed: null })
+    for (const fn of Object.values(api)) fn.mockReset()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    await db.synced('groups').bulkPut(
+      Array.from({ length: 300 }, (_, i) => ({
+        ...synced,
+        id: `g-${i}`,
+        name: `Group ${String(i).padStart(3, '0')}`,
+        description: null,
+      })),
+    )
+    await db.synced('item_shares').put({ ...synced, id: 's-1', itemId: 'i-1', groupId: 'g-7', access: 'edit' })
+  })
+  afterEach(async () => {
+    document.body.innerHTML = ''
+    vi.unstubAllGlobals()
+    setRepoContext({ userId: null })
+    useDatabase(null)
+    await db.delete()
+  })
+
+  /** The dialog on an item page: mounted closed, then opened (as the Share button does). */
+  async function open(access: 'read' | 'manage' = 'manage') {
+    const visible = ref(false)
+    const Host = defineComponent({
+      render: () =>
+        h(ShareDialog, {
+          itemId: 'i-1',
+          title: 'Roadmap',
+          ownerUserId: 'u-ana',
+          access,
+          visible: visible.value,
+          'onUpdate:visible': (v: boolean) => (visible.value = v),
+        }),
+    })
+    const wrapper = mountPage(Host, {}, { id: 'u-ana', groupIds: ['g-7'] })
+    // The shares come from a live query: open once they are there, as a user would.
+    await new Promise((r) => setTimeout(r, 50))
+    visible.value = true
+    await nextTick()
+    return wrapper
+  }
+
+  const dialog = () => document.body.querySelector<HTMLElement>('[data-testid="share-dialog"]')
+
+  it('lists only the groups with access, says how many people have it, and remembers an added group', async () => {
+    api.reach.mockResolvedValue({ users: 143 })
+    api.setShares.mockResolvedValue([])
+    const wrapper = await open()
+    await until(() => !!dialog()?.querySelector('li[data-group="g-7"]'), 'the shared group')
+    expect(dialog()!.querySelectorAll('li[data-group]')).toHaveLength(1)
+    await until(() => !!dialog()!.textContent?.includes('About 140 people have access now.'), 'the reach')
+    expect(api.reach).toHaveBeenCalledWith('i-1')
+
+    const add = dialog()!.querySelector<HTMLInputElement>('#share-dialog-add')!
+    add.focus()
+    add.value = '123'
+    add.dispatchEvent(new Event('input'))
+    const option = () => document.body.querySelector<HTMLElement>('li[role="option"][aria-label="Group 123"]')
+    await until(() => !!option(), 'the group found')
+    option()!.click()
+    await until(() => dialog()!.querySelectorAll('li[data-group]').length === 2, 'the group added')
+    button('Save')!.click()
+    await until(() => api.setShares.mock.calls.length === 1, 'the save')
+    expect(api.setShares.mock.calls[0]).toEqual([
+      'i-1',
+      [
+        { groupId: 'g-7', access: 'edit' },
+        { groupId: 'g-123', access: 'edit' },
+      ],
+    ])
+    await until(async () => (await db.synced('user_settings').count()) === 1, 'share:recent')
+    const [recent] = (await db.synced('user_settings').toArray()) as unknown as UserSettingRow[]
+    expect(recent).toMatchObject({ key: 'share:recent', value: { groupIds: ['g-123'] } })
+    wrapper.unmount()
+  })
+
+  it('shows the sharing read-only below manage, without the count', async () => {
+    const wrapper = await open('read')
+    await until(() => !!dialog()?.querySelector('li[data-group="g-7"]'), 'the shared group')
+    expect(dialog()!.querySelector('#share-dialog-add')).toBeNull()
+    expect(button('Remove Group 007')).toBeUndefined()
+    expect(api.reach).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})

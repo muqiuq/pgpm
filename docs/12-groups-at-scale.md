@@ -1,6 +1,6 @@
 # PGPM – Groups at scale (plan)
 
-> Status: proposed (2026-11-28) · package **P3** of [09](09-roadmap-1.x.md) · wish W2 · not built yet
+> Status: built (2026-11-28) · package **P3** of [09](09-roadmap-1.x.md) · wish W2
 > Changes: [01](01-functional-overview.md) §4.2, §15.2 · [02](02-data-model.md) §3 `groups`, §13 `user_settings` ·
 > [03](03-implementation-reference.md) (admin endpoints, share UI) · decisions to confirm: §9
 
@@ -165,3 +165,20 @@ No other change. Rows of deleted groups are already hidden (docs/02 §3), so the
 | 3 | Target size | 2,000 groups and 10,000 users. Beyond that, measure again. |
 | 4 | Group categories (department, team, project …) or nested groups | Not now. Search and ranking first. Categories are cheap to add later as a filter in the picker. |
 | 5 | Where do the groups come from (doc 09 Q8)? | If Entra security groups, plan a group directory sync as a separate package after P3. |
+
+## Deviations
+
+What the build did differently from the plan above, or added to it:
+
+| # | Plan | As built |
+|---|---|---|
+| 1 | §3.1: without a search text the picker shows my groups and the recent ones. | These two blocks lead, then the rest fills up by name to 20 suggestions, so a small installation sees all its groups at once. A search offers at most 50 and says how many more match. Each suggestion is tagged *Your group* or *Recent*. |
+| 2 | §3.1: a *Microsoft* tag for groups an Entra app role manages. | The synced `groups` rows carry a computed `managedByEntra` (the app role itself stays server-only). The migration re-stamps the groups that have an app role, so devices receive the flag. |
+| 3 | §5: `GET /api/v1/groups` with `memberCount`. | The count keeps its existing name `members`; `createdAt` is added for the sort. The search also matches the Entra app role. `GroupDetail` no longer lists the members, only their count: the group page reads them paged from `GET /users?groupId=`. |
+| 4 | §5: bulk add and resolve. | Also `DELETE /api/v1/groups/{id}/members/{userId}`, since a paged member list can't send the full list to `PUT …/members`. `POST …/members/resolve` takes `{ text }`: one username or address per line, also separated by commas or semicolons, `Name <address>` as Outlook copies it; at most 1,000 entries. |
+| 5 | §3.2: the reach line. | It counts the saved sharing ("… have access now"), read when the dialog opens: exact up to 20 people, then rounded to two digits ("About 140 people"). |
+| 6 | §3.3: the personal setting. | An empty list means no personal default (the preselected groups apply). The create dialog names where its preselection comes from while it is unchanged. `share:recent` gets the groups a user picks: added to a create dialog's preselection or in the *Share* dialog (an accepted preselection writes nothing, so it adds no pending change offline). |
+| 7 | §5: packages carry the flag. | `core` preselects *Members*, `innovation-ai` the *Innovation team*. Both packages are now version 1.1.0, so an existing installation sees the update under *Configuration packages*. An upgrade sets no flag by itself: until an admin sets one (or imports 1.1.0), new items are private unless the creator has a default sharing. |
+| 8 | §6: filters. | The *Gate decisions* list's *Shared with* filter uses the picker too. |
+| 9 | §8 step 4: docs 01 §4.2, the admin and user guides. | Left to the final documentation pass of the 1.x packages. |
+

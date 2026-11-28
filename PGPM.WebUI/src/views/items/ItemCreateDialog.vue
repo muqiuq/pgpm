@@ -17,6 +17,7 @@ import { defaultStatus, selectableStatuses, titleError, today } from '@/local/it
 import { useGroups, useStatuses } from '@/local/lookups'
 import { repo } from '@/local/repo'
 import type { ItemType } from '@/local/rows'
+import { picked, rememberRecentGroups, sourceHints, usePreselectedShares } from '@/local/sharing'
 import {
   allowedStatuses,
   createConfiguredItem,
@@ -24,14 +25,14 @@ import {
   templateShares,
   templateStatus,
 } from '@/local/templates'
-import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 
 /**
  * *New note / idea / lead / project* (docs/01 §4.4, §10.2): a title, the status (ideas, leads, projects: the type's
- * default preselected) and *Share with*, preselected with all groups of the creator at *edit* (docs/01 §18.2). Projects
- * pick a template (or *Blank project*): its allowed statuses and default status, its default shares and – for its
- * milestones – the start date (today). Created locally in one outbox batch – the item, its shares, its sections and
+ * default preselected) and *Share with*, preselected by docs/12 §3.3 – a template's default shares, else the personal
+ * default sharing, else the creator's groups an admin marked *Preselect for new items* at *edit*, else nobody (it says
+ * so). Projects pick a template (or *Blank project*): its allowed statuses and default status, its default shares and –
+ * for its milestones – the start date (today). Created locally in one outbox batch – the item, its shares, its sections and
  * field defaults (ideas: the sections *default for ideas*), a template's milestones and gates – so it works offline; then
  * the item's page opens. Until the first sync after signing in has brought the configuration, it says so and waits
  * (the statuses, sections and templates decide what the item gets).
@@ -39,7 +40,6 @@ import { useSyncStore } from '@/stores/sync'
 const props = defineProps<{ type: ItemType }>()
 const visible = defineModel<boolean>('visible', { default: false })
 const router = useRouter()
-const session = useSession()
 const notify = useNotify()
 const groups = useGroups()
 const statuses = useStatuses()
@@ -61,11 +61,11 @@ const pickable = computed(() =>
 )
 const template = computed(() => (templateId.value ? (templates.value.byId.get(templateId.value) ?? null) : null))
 const groupIds = computed(() => new Set(groups.value.map((g) => g.id)))
-const defaults = computed<ShareSpec[]>(() => {
-  const fromTemplate = templateShares(template.value, groupIds.value)
-  if (fromTemplate.length) return fromTemplate
-  return groups.value.filter((g) => session.groupIds.includes(g.id)).map((g) => ({ groupId: g.id, access: 'edit' }))
-})
+const preselection = usePreselectedShares(() => templateShares(template.value, groupIds.value))
+const defaults = computed<ShareSpec[]>(() => preselection.value.shares)
+const shareHint = computed(() =>
+  JSON.stringify(shares.value) === JSON.stringify(defaults.value) ? sourceHints[preselection.value.source] : '',
+)
 const options = computed(() => {
   if (!info.value.hasStatus) return []
   if (props.type === 'project') return allowedStatuses(statuses.all.value, template.value)
@@ -121,6 +121,7 @@ async function create() {
         startDate: props.type === 'project' && startDate.value ? startDate.value : null,
       }),
     )
+    void rememberRecentGroups(picked(shares.value, defaults.value))
     visible.value = false
     await router.push({ name: info.value.page, params: { id: item.id } })
   } catch (e) {
@@ -175,7 +176,8 @@ async function create() {
         <span class="label">Share with</span>
         <ShareEditor v-model="shares" :groups="groups" :id-prefix="`${formId}-share`" />
         <small class="field-hint">
-          {{ shares.length ? 'Members of these groups will see it.' : 'Private: only you (and admins) will see it.' }}
+          {{ shareHint }}
+          {{ shares.length ? 'Members of these groups will see it.' : 'Only you and admins will see it.' }}
           Later changes need a connection.
         </small>
       </div>

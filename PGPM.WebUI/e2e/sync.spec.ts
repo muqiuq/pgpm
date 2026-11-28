@@ -61,7 +61,9 @@ async function createNote(page: Page, title: string, access?: 'Read' | 'Edit' | 
   await dialog.getByLabel('Title').fill(title)
   const share = dialog.locator('li', { hasText: team.group.name }).getByRole('combobox')
   await expect(share).toContainText('Edit')
-  if (access && access !== 'Edit') {
+  if (access === 'No access') {
+    await dialog.getByRole('button', { name: `Remove ${team.group.name}` }).click()
+  } else if (access && access !== 'Edit') {
     await share.click()
     await page.getByRole('option', { name: access, exact: true }).click()
   }
@@ -376,8 +378,7 @@ test.describe('sync between two browsers', () => {
 
     await ana.page.getByRole('button', { name: /^Share · / }).click()
     const dialog = ana.page.getByRole('dialog', { name: 'Share Soon private' })
-    await dialog.locator('li', { hasText: team.group.name }).getByRole('combobox').click()
-    await ana.page.getByRole('option', { name: 'No access', exact: true }).click()
+    await dialog.getByRole('button', { name: `Remove ${team.group.name}` }).click()
     await dialog.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(ana.page.getByRole('button', { name: 'Share · Private' })).toBeVisible()
 
@@ -387,10 +388,11 @@ test.describe('sync between two browsers', () => {
     await notesLink(ben.page).click()
     await expect(ben.page.getByRole('link', { name: 'Soon private', exact: true })).toHaveCount(0)
 
-    // Shared again, read only: back at Ben without edit.
+    // Shared again, read only (an added group starts at Read): back at Ben without edit.
     await ana.page.getByRole('button', { name: 'Share · Private' }).click()
-    await dialog.locator('li', { hasText: team.group.name }).getByRole('combobox').click()
-    await ana.page.getByRole('option', { name: 'Read', exact: true }).click()
+    await dialog.getByRole('combobox', { name: 'Add group' }).fill(team.group.name)
+    await ana.page.getByRole('option', { name: `${team.group.name}, Your group`, exact: true }).click()
+    await expect(dialog.locator('li', { hasText: team.group.name }).getByRole('combobox')).toContainText('Read')
     await dialog.getByRole('button', { name: 'Save', exact: true }).click()
     await ben.page.getByRole('link', { name: 'Soon private', exact: true }).click()
     await expect(ben.page.getByText('Read only')).toBeVisible()

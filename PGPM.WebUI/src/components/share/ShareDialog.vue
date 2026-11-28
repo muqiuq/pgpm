@@ -10,15 +10,17 @@ import { engine } from '@/local/boot'
 import { localDb } from '@/local/db'
 import { useGroups, useOnline, useUserPersons } from '@/local/lookups'
 import type { Access, ItemShareRow } from '@/local/rows'
+import { rememberRecentGroups } from '@/local/sharing'
 import { useLive } from '@/local/useLive'
 import ShareEditor from './ShareEditor.vue'
 
 /**
  * *Share* on an item – or, with `mapId`, a map (docs/01 §4.2, §12.1, docs/03 §6.3, §12.6): the groups with *read* /
- * *edit* / *manage*, and the owner.
+ * *edit* / *manage* (only those with access, *Add group…* searches the others: docs/12 §3.2), and the owner.
  * Changing them needs *manage* and a connection (`PUT …/shares`, `POST …/owner`); the server re-stamps the item, so
  * everyone's devices get the change (and lose the item, where access is gone). With less than *manage*, the sharing is
- * shown read-only.
+ * shown read-only. With *manage* and online, it says how many people have access now (a server count, `GET
+ * …/shares/reach`): over-sharing shows.
  */
 const props = defineProps<{
   itemId?: string
@@ -57,13 +59,37 @@ const manage = computed(() => props.access === 'manage')
 const draft = ref<ShareSpec[]>([])
 const owner = ref<string | null>(null)
 const saving = ref(false)
+const reach = ref<number | null>(null)
 
 watch(visible, (open) => {
   if (open) {
     draft.value = current.value.value.map((s) => ({ ...s }))
     owner.value = props.ownerUserId
+    void readReach()
   }
 })
+
+/** The server's count, read when the dialog opens; nothing offline or below *manage*. */
+async function readReach() {
+  reach.value = null
+  if (!manage.value || !online.value) return
+  const id = target.value.id
+  try {
+    const answer = await (props.mapId ? sharingApi.mapReach(id) : sharingApi.reach(id))
+    if (visible.value && id === target.value.id) reach.value = answer.users
+  } catch {
+    // The count is a hint: without it, the dialog works as before.
+  }
+}
+
+/** "About 140 people have access": exact up to 20, then two significant digits. */
+function reachText(users: number): string {
+  if (users === 1) return 'Only 1 person has access now.'
+  if (users <= 20) return `${users} people have access now.`
+  const digits = Math.max(0, Math.floor(Math.log10(users)) - 1)
+  const rounded = Math.round(users / 10 ** digits) * 10 ** digits
+  return `About ${rounded.toLocaleString('en-US')} people have access now.`
+}
 
 const sorted = (list: ShareSpec[]) =>
   JSON.stringify([...list].sort((a, b) => (a.groupId < b.groupId ? -1 : 1)).map((s) => [s.groupId, s.access]))
@@ -87,6 +113,9 @@ async function save() {
     if (changed.value) {
       const id = target.value.id
       const shares = draft.value
+      const added = shares
+        .filter((s) => !current.value.value.some((c) => c.groupId === s.groupId))
+        .map((s) => s.groupId)
       const ok = await done(
         () => (props.mapId ? sharingApi.setMapShares(id, shares) : sharingApi.setShares(id, shares)),
         {
@@ -95,6 +124,7 @@ async function save() {
         },
       )
       if (!ok) return
+      void rememberRecentGroups(added)
     }
     if (ownerChanged.value) {
       const name = users.nameOf(owner.value, 'the new owner')
@@ -141,7 +171,12 @@ function close() {
       <div class="field">
         <span class="label">Groups</span>
         <ShareEditor v-model="draft" :groups="groups" :disabled="!manage || !online" id-prefix="share-dialog" />
-        <small class="field-hint">{{ summary }} A member of several groups gets the highest access.</small>
+        <small class="field-hint">
+          {{ summary }} The owner and admins always manage it; a member of several groups gets the highest access.
+        </small>
+        <small v-if="reach !== null" class="field-hint reach" data-testid="share-reach">
+          <i class="pi pi-users" aria-hidden="true" /> {{ reachText(reach) }}
+        </small>
       </div>
       <div class="field">
         <label id="share-owner-label" for="share-owner">Owner</label>
@@ -175,5 +210,11 @@ function close() {
 <style scoped>
 .label {
   font-weight: 600;
+}
+
+.reach {
+  display: flex;
+  align-items: center;
+  gap: var(--pgpm-space-1);
 }
 </style>

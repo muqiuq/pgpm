@@ -7,17 +7,21 @@ public sealed record RightsAreaItem(Area Area, string Label, IReadOnlyList<Right
 
 public sealed record RightsLevelItem(Level Level, string Allows);
 
-/// <summary>A group: its level per area (an area it gives nothing in is missing) and how many members it has.</summary>
-public sealed record GroupItem(Guid Id, string Name, string? Description, string? EntraAppRole, IReadOnlyDictionary<Area, Level> Rights, int Members);
+/// <summary>
+/// A group: its level per area (an area it gives nothing in is missing), how many members it has, and whether a new item
+/// of a member is shared with it (docs/12 §3.3).
+/// </summary>
+public sealed record GroupItem(Guid Id, string Name, string? Description, string? EntraAppRole, bool PreselectForNewItems,
+    IReadOnlyDictionary<Area, Level> Rights, int Members, DateTime CreatedAt);
 
-public sealed record GroupDetail(Guid Id, string Name, string? Description, string? EntraAppRole, IReadOnlyDictionary<Area, Level> Rights,
-    IReadOnlyList<GroupMember> Members);
-
-public sealed record GroupMember(Guid Id, string Username, string DisplayName, bool IsActive);
+/// <summary>A group as its page has it; the members themselves come from <c>GET /users?groupId=</c>, paged (docs/12 §5).</summary>
+public sealed record GroupDetail(Guid Id, string Name, string? Description, string? EntraAppRole, bool PreselectForNewItems,
+    IReadOnlyDictionary<Area, Level> Rights, int Members);
 
 /// <summary>
 /// <c>POST /groups</c>, <c>PUT /groups/{id}</c>: a level per area (None or a missing area gives nothing; on PUT, no
-/// rights: unchanged), and the Entra app role whose holders are its members (upper-cased; none: members are managed here).
+/// rights: unchanged), the Entra app role whose holders are its members (upper-cased; none: members are managed here),
+/// and whether new items of its members are shared with it (on PUT, none: unchanged).
 /// </summary>
 public sealed class GroupRequest
 {
@@ -26,6 +30,8 @@ public sealed class GroupRequest
     public string? Description { get; init; }
 
     public string? EntraAppRole { get; init; }
+
+    public bool? PreselectForNewItems { get; init; }
 
     public Dictionary<Area, Level>? Rights { get; init; }
 }
@@ -36,11 +42,25 @@ public sealed class GroupRightsRequest
     public Dictionary<Area, Level>? Rights { get; init; }
 }
 
-/// <summary><c>PUT /groups/{id}/members</c>: the group's members, all of them.</summary>
+/// <summary><c>PUT /groups/{id}/members</c>: the group's members, all of them; <c>POST</c>: members to add.</summary>
 public sealed class GroupMembersRequest
 {
     public List<Guid>? UserIds { get; init; }
 }
+
+/// <summary><c>POST /groups/{id}/members/resolve</c>: usernames or e-mail addresses, one per line (docs/12 §3.4).</summary>
+public sealed class GroupMembersResolveRequest
+{
+    public const int MaxLines = 1000;
+
+    public string? Text { get; init; }
+}
+
+/// <summary>The users the pasted lines name (each once), and the lines that name nobody.</summary>
+public sealed record GroupMembersResolved(IReadOnlyList<GroupCandidate> Users, IReadOnlyList<string> NotFound);
+
+/// <summary>A user found for a group, and whether they are a member already.</summary>
+public sealed record GroupCandidate(Guid Id, string Username, string DisplayName, string? Email, bool IsActive, bool IsMember);
 
 /// <summary>What a user may do: the admin flag, their groups, and each level with the groups that give it.</summary>
 public sealed record AccessItem(bool IsAdmin, IReadOnlyList<Ref> Groups, IReadOnlyList<AccessLevel> Rights);

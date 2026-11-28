@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using PGPM.Auth;
 using PGPM.Config;
 using PGPM.Files;
@@ -10,8 +11,9 @@ using PGPM.Sharing;
 namespace PGPM.Sync;
 
 /// <summary>
-/// <c>groups</c> (docs/02 §3) [S, ro]: names and descriptions for the share picker, written by the admin endpoints only;
-/// never the normalized name or the Entra app role. Deleted groups stay as tombstones.
+/// <c>groups</c> (docs/02 §3) [S, ro]: names, descriptions and the preselect flag for the share picker, written by the admin
+/// endpoints only; never the normalized name or the Entra app role, only whether one manages the members
+/// (<c>managedByEntra</c>, the picker's <i>Microsoft</i> tag, docs/12 §3.1). Deleted groups stay as tombstones.
 /// </summary>
 public sealed class GroupsTable() : SyncTable<GroupEntity>("groups")
 {
@@ -24,6 +26,15 @@ public sealed class GroupsTable() : SyncTable<GroupEntity>("groups")
     protected override GroupEntity Create() => new() { Name = "", NormalizedName = "" };
 
     public override IQueryable<GroupEntity> Visible(IQueryable<GroupEntity> rows, Viewer viewer, AccessService access) => rows;
+
+    protected override Task AddComputedAsync(PullScope scope, IReadOnlyList<(GroupEntity Row, JsonObject Wire)> rows, CancellationToken ct)
+    {
+        foreach (var (row, wire) in rows)
+        {
+            wire["managedByEntra"] = row.EntraAppRole is not null;
+        }
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>

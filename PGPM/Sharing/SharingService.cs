@@ -25,6 +25,14 @@ public sealed class SharingService(PgpmDbContext db, SyncWriter writer, IHttpCon
         return await SharesAsync(itemId, ct);
     }
 
+    /// <summary>How many people may read the item now (manage access, docs/12 §3.2).</summary>
+    public async Task<ShareReachItem> ReachAsync(Viewer viewer, Guid itemId, CancellationToken ct)
+    {
+        var access = new AccessService(db);
+        await access.RequireItemAsync(viewer, itemId, ItemAccess.Manage, ct);
+        return new ShareReachItem(await access.ItemReachAsync(itemId, ct));
+    }
+
     public async Task<IReadOnlyList<ItemShareItem>> SetSharesAsync(Viewer viewer, Guid itemId, IReadOnlyList<ItemShareRequest>? request,
         CancellationToken ct)
     {

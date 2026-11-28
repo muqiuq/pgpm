@@ -14,22 +14,45 @@ namespace PGPM.Auth;
 /// </summary>
 public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpContextAccessor accessor)
 {
-    public async Task<IReadOnlyList<GroupItem>> ListAsync(CancellationToken ct)
+    private static readonly string[] SortFields = ["name", "members", "created"];
+
+    /// <summary>
+    /// A page of the groups (docs/12 §3.4): search in the name, description and Entra app role; sort by name (default),
+    /// members or created.
+    /// </summary>
+    public async Task<Paged<GroupItem>> ListAsync(PageQuery query, CancellationToken ct)
     {
-        var groups = await db.Groups.AsNoTracking().Include(g => g.Rights).OrderBy(g => g.NormalizedName)
-            .Select(g => new { Group = g, Members = g.Members.Count }).ToListAsync(ct);
-        return groups.Select(g => new GroupItem(g.Group.Id, g.Group.Name, g.Group.Description, g.Group.EntraAppRole, Levels(g.Group), g.Members))
-            .ToList();
+        var (field, descending) = Paging.Sort(query.Sort, "name", SortFields);
+        var groups = db.Groups.AsNoTracking();
+        if (SearchText.Pattern(query.Search) is { } pattern)
+        {
+            groups = groups.Where(g => EF.Functions.ILike(g.Name, pattern, @"") || (g.Description != null && EF.Functions.ILike(g.Description, pattern, @""))
+                || (g.EntraAppRole != null && EF.Functions.ILike(g.EntraAppRole, pattern, @"")));
+        }
+        var rows = groups.Select(g => new { Group = g, Members = g.Members.Count });
+        rows = (field, descending) switch
+        {
+            ("members", false) => rows.OrderBy(r => r.Members).ThenBy(r => r.Group.NormalizedName),
+            ("members", true) => rows.OrderByDescending(r => r.Members).ThenBy(r => r.Group.NormalizedName),
+            ("created", false) => rows.OrderBy(r => r.Group.CreatedAt).ThenBy(r => r.Group.Id),
+            ("created", true) => rows.OrderByDescending(r => r.Group.CreatedAt).ThenBy(r => r.Group.Id),
+            (_, true) => rows.OrderByDescending(r => r.Group.NormalizedName),
+            _ => rows.OrderBy(r => r.Group.NormalizedName),
+        };
+        var page = await Paging.PageAsync(rows, query, ct);
+        var ids = page.Items.Select(r => r.Group.Id).ToList();
+        var rights = (await db.GroupRights.AsNoTracking().Where(r => ids.Contains(r.GroupId)).ToListAsync(ct)).ToLookup(r => r.GroupId);
+        return new Paged<GroupItem>(page.Items.Select(r => new GroupItem(r.Group.Id, r.Group.Name, r.Group.Description, r.Group.EntraAppRole,
+            r.Group.PreselectForNewItems, rights[r.Group.Id].ToDictionary(x => x.Area, x => x.Level), r.Members, r.Group.CreatedAt)).ToList(),
+            page.Page, page.PageSize, page.TotalCount);
     }
 
     public async Task<GroupDetail> GetAsync(Guid id, CancellationToken ct)
     {
         var group = await db.Groups.AsNoTracking().Include(g => g.Rights).SingleOrDefaultAsync(g => g.Id == id, ct)
             ?? throw ApiException.NotFound("Group");
-        var members = await db.UserGroups.AsNoTracking().Where(m => m.GroupId == id)
-            .Join(db.Users, m => m.UserId, u => u.Id, (m, u) => u).OrderBy(u => u.NormalizedUsername)
-            .Select(u => new GroupMember(u.Id, u.Username, u.DisplayName, u.IsActive)).ToListAsync(ct);
-        return new GroupDetail(group.Id, group.Name, group.Description, group.EntraAppRole, Levels(group), members);
+        var members = await db.UserGroups.CountAsync(m => m.GroupId == id, ct);
+        return new GroupDetail(group.Id, group.Name, group.Description, group.EntraAppRole, group.PreselectForNewItems, Levels(group), members);
     }
 
     public async Task<GroupDetail> CreateAsync(GroupRequest request, CancellationToken ct)
@@ -43,10 +66,12 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
             NormalizedName = GroupEntity.Normalize(name),
             Description = description,
             EntraAppRole = role,
+            PreselectForNewItems = request.PreselectForNewItems ?? false,
             Rights = rights.Select(kv => new GroupRightEntity { Area = kv.Key, Level = kv.Value }).ToList(),
         };
         db.Groups.Add(group);
-        AuditLog.Record(db, AuditEvents.GroupCreated, $"{name}: {Summary(rights)}{(role is null ? "" : $", Entra app role {role}")}",
+        AuditLog.Record(db, AuditEvents.GroupCreated,
+            $"{name}: {Summary(rights)}{(role is null ? "" : $", Entra app role {role}")}{(group.PreselectForNewItems ? ", preselected for new items" : "")}",
             AuditWho.From(accessor), Target(group));
         await db.SaveChangesAsync(ct);
         return await GetAsync(group.Id, ct);
@@ -57,16 +82,19 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
         var group = await db.Groups.Include(g => g.Rights).SingleOrDefaultAsync(g => g.Id == id, ct) ?? throw ApiException.NotFound("Group");
         var (name, description, role, rights) = await ValidateAsync(request, id, ct);
         var who = AuditWho.From(accessor);
-        if (group.Name != name || group.Description != description || group.EntraAppRole != role)
+        var preselect = request.PreselectForNewItems ?? group.PreselectForNewItems;
+        if (group.Name != name || group.Description != description || group.EntraAppRole != role || group.PreselectForNewItems != preselect)
         {
             var what = group.Name != name ? $"{group.Name} renamed {name}"
                 : group.EntraAppRole != role ? $"{name}: Entra app role {group.EntraAppRole ?? "none"} → {role ?? "none"}"
-                : $"{name}: description changed";
+                : group.Description != description ? $"{name}: description changed"
+                : $"{name}: {(preselect ? "preselected" : "no longer preselected")} for new items";
             AuditLog.Record(db, AuditEvents.GroupUpdated, what, who, Target(group));
             group.Name = name;
             group.NormalizedName = GroupEntity.Normalize(name);
             group.Description = description;
             group.EntraAppRole = role;
+            group.PreselectForNewItems = preselect;
         }
         if (rights is not null)
         {
@@ -150,41 +178,116 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
         affected.ForEach(sessions.Forget);
     }
 
+    /// <summary><c>PUT /groups/{id}/members</c>: the group's members, all of them.</summary>
     public async Task<GroupDetail> SetMembersAsync(Guid id, GroupMembersRequest request, CancellationToken ct)
     {
         var group = await db.Groups.SingleOrDefaultAsync(g => g.Id == id, ct) ?? throw ApiException.NotFound("Group");
-        var wanted = (request.UserIds ?? []).Distinct().ToList();
-        var users = await db.Users.Where(u => wanted.Contains(u.Id)).Select(u => new { u.Id, u.Username }).ToListAsync(ct);
-        new ApiValidator().Check(users.Count == wanted.Count, "userIds", "Unknown user.").ThrowIfInvalid();
+        var wanted = await KnownUsersAsync(request.UserIds, ct);
         var current = await db.UserGroups.Where(m => m.GroupId == id).ToListAsync(ct);
         var removed = current.Where(m => !wanted.Contains(m.UserId)).ToList();
         var added = wanted.Where(u => current.All(m => m.UserId != u)).ToList();
-        if (removed.Count + added.Count > 0)
-        {
-            if (group.EntraAppRole is not null)
-            {
-                throw UserAccounts.ManagedByEntra(group);
-            }
-            var names = await db.Users.Where(u => removed.Select(m => m.UserId).Contains(u.Id)).Select(u => u.Username).ToListAsync(ct);
-            var parts = new List<string>();
-            if (added.Count > 0)
-            {
-                parts.Add("added " + string.Join(", ", users.Where(u => added.Contains(u.Id)).Select(u => u.Username).Order()));
-            }
-            if (removed.Count > 0)
-            {
-                parts.Add("removed " + string.Join(", ", names.Order()));
-            }
-            AuditLog.Record(db, AuditEvents.GroupMembersChanged, $"{group.Name}: {string.Join("; ", parts)}", AuditWho.From(accessor), Target(group));
-            db.UserGroups.RemoveRange(removed);
-            db.UserGroups.AddRange(added.Select(u => new UserGroupEntity { UserId = u, GroupId = id }));
-            await db.SaveChangesAsync(ct);
-            // What they may see changed: their devices reset (docs/02 §11.5).
-            var changed = removed.Select(m => m.UserId).Concat(added).ToList();
-            await Sharing.AccessService.BumpAccessEpochAsync(db, changed, ct);
-            changed.ForEach(sessions.Forget);
-        }
+        await ChangeMembersAsync(group, added, removed, ct);
         return await GetAsync(id, ct);
+    }
+
+    /// <summary><c>POST /groups/{id}/members</c>: adds these users (members already stay as they are, docs/12 §3.4).</summary>
+    public async Task<GroupDetail> AddMembersAsync(Guid id, GroupMembersRequest request, CancellationToken ct)
+    {
+        var group = await db.Groups.SingleOrDefaultAsync(g => g.Id == id, ct) ?? throw ApiException.NotFound("Group");
+        var wanted = await KnownUsersAsync(request.UserIds, ct);
+        var current = await db.UserGroups.Where(m => m.GroupId == id && wanted.Contains(m.UserId)).Select(m => m.UserId).ToListAsync(ct);
+        await ChangeMembersAsync(group, wanted.Except(current).ToList(), [], ct);
+        return await GetAsync(id, ct);
+    }
+
+    /// <summary><c>DELETE /groups/{id}/members/{userId}</c>: one member less (not a member: nothing to do).</summary>
+    public async Task RemoveMemberAsync(Guid id, Guid userId, CancellationToken ct)
+    {
+        var group = await db.Groups.SingleOrDefaultAsync(g => g.Id == id, ct) ?? throw ApiException.NotFound("Group");
+        var membership = await db.UserGroups.Where(m => m.GroupId == id && m.UserId == userId).ToListAsync(ct);
+        await ChangeMembersAsync(group, [], membership, ct);
+    }
+
+    /// <summary>
+    /// <c>POST /groups/{id}/members/resolve</c>: the users pasted lines name, by username or e-mail address (not
+    /// case-sensitive; "Name &lt;address&gt;" and lists separated by commas or semicolons too), each once, and the lines that
+    /// name nobody (docs/12 §3.4). Changes nothing.
+    /// </summary>
+    public async Task<GroupMembersResolved> ResolveAsync(Guid id, GroupMembersResolveRequest request, CancellationToken ct)
+    {
+        if (!await db.Groups.AnyAsync(g => g.Id == id, ct))
+        {
+            throw ApiException.NotFound("Group");
+        }
+        var lines = (request.Text ?? "").Split(['\n', '\r', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(l => l.LastIndexOf('<') is var open and >= 0 && l.EndsWith('>') ? l[(open + 1)..^1].Trim() : l)
+            .Where(l => l.Length > 0).DistinctBy(l => l.ToLowerInvariant()).ToList();
+        new ApiValidator().Check(lines.Count <= GroupMembersResolveRequest.MaxLines, "text", $"At most {GroupMembersResolveRequest.MaxLines} lines.")
+            .ThrowIfInvalid();
+        var keys = lines.Select(l => l.ToLowerInvariant()).ToList();
+        var users = await db.Users.AsNoTracking().Where(u => keys.Contains(u.NormalizedUsername) || (u.Email != null && keys.Contains(u.Email.ToLower())))
+            .Select(u => new { u.Id, u.Username, u.NormalizedUsername, u.DisplayName, u.Email, u.IsActive, IsMember = u.Groups.Any(m => m.GroupId == id) })
+            .ToListAsync(ct);
+        bool Names(string key, string normalized, string? email) => key == normalized || key == email?.ToLowerInvariant();
+        var found = new List<GroupCandidate>();
+        var notFound = new List<string>();
+        foreach (var (line, key) in lines.Zip(keys))
+        {
+            // A username first: an address may be someone else's username.
+            var user = users.FirstOrDefault(u => u.NormalizedUsername == key) ?? users.FirstOrDefault(u => Names(key, u.NormalizedUsername, u.Email));
+            if (user is null)
+            {
+                notFound.Add(line);
+            }
+            else if (found.All(f => f.Id != user.Id))
+            {
+                found.Add(new GroupCandidate(user.Id, user.Username, user.DisplayName, user.Email, user.IsActive, user.IsMember));
+            }
+        }
+        return new GroupMembersResolved(found, notFound);
+    }
+
+    /// <summary>The ids, each once; 400 userIds for one that is no user.</summary>
+    private async Task<List<Guid>> KnownUsersAsync(List<Guid>? ids, CancellationToken ct)
+    {
+        var wanted = (ids ?? []).Distinct().ToList();
+        var known = await db.Users.CountAsync(u => wanted.Contains(u.Id), ct);
+        new ApiValidator().Check(known == wanted.Count, "userIds", "Unknown user.").ThrowIfInvalid();
+        return wanted;
+    }
+
+    /// <summary>
+    /// Adds and removes members, with one audit entry; their devices reset and their sessions are reloaded. 409
+    /// membership_managed_by_entra for a group with an Entra app role (when anything would change).
+    /// </summary>
+    private async Task ChangeMembersAsync(GroupEntity group, IReadOnlyList<Guid> added, IReadOnlyList<UserGroupEntity> removed, CancellationToken ct)
+    {
+        if (removed.Count + added.Count == 0)
+        {
+            return;
+        }
+        if (group.EntraAppRole is not null)
+        {
+            throw UserAccounts.ManagedByEntra(group);
+        }
+        var ids = added.Concat(removed.Select(m => m.UserId)).ToList();
+        var names = await db.Users.Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
+        var parts = new List<string>();
+        if (added.Count > 0)
+        {
+            parts.Add("added " + string.Join(", ", added.Select(u => names[u]).Order()));
+        }
+        if (removed.Count > 0)
+        {
+            parts.Add("removed " + string.Join(", ", removed.Select(m => names[m.UserId]).Order()));
+        }
+        AuditLog.Record(db, AuditEvents.GroupMembersChanged, $"{group.Name}: {string.Join("; ", parts)}", AuditWho.From(accessor), Target(group));
+        db.UserGroups.RemoveRange(removed);
+        db.UserGroups.AddRange(added.Select(u => new UserGroupEntity { UserId = u, GroupId = group.Id }));
+        await db.SaveChangesAsync(ct);
+        // What they may see changed: their devices reset (docs/02 §11.5).
+        await Sharing.AccessService.BumpAccessEpochAsync(db, ids, ct);
+        ids.ForEach(sessions.Forget);
     }
 
     /// <summary>A user's effective rights, and which groups give each level (docs/03 §4.7).</summary>

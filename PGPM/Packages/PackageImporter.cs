@@ -261,7 +261,11 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
         switch (collection)
         {
             case "groups":
-                return new JsonObject { ["name"] = Opt("name"), ["description"] = Opt("description"), ["rights"] = Sorted(Obj(e, "rights")) };
+                return new JsonObject
+                {
+                    ["name"] = Opt("name"), ["description"] = Opt("description"), ["preselectForNewItems"] = Bool(e, "preselectForNewItems"),
+                    ["rights"] = Sorted(Obj(e, "rights")),
+                };
             case "statuses":
                 return new JsonObject
                 {
@@ -355,7 +359,7 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 var g = await db.Groups.AsNoTracking().Include(x => x.Rights).FirstOrDefaultAsync(x => x.Id == id, ct);
                 return g is null ? null : new JsonObject
                 {
-                    ["name"] = g.Name, ["description"] = g.Description,
+                    ["name"] = g.Name, ["description"] = g.Description, ["preselectForNewItems"] = g.PreselectForNewItems,
                     ["rights"] = new JsonObject(g.Rights.OrderBy(r => r.Area.ToString(), StringComparer.Ordinal)
                         .Select(r => KeyValuePair.Create(r.Area.ToString(), (JsonNode?)r.Level.ToString()))),
                 };
@@ -639,6 +643,7 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 group.Name = name;
                 group.NormalizedName = GroupEntity.Normalize(name);
                 group.Description = Str(e, "description");
+                group.PreselectForNewItems = Bool(e, "preselectForNewItems");
                 var rights = Obj(e, "rights").Select(r => (Area: Enum.Parse<Area>(r.Key), Level: Enum.Parse<Level>(r.Value!.GetValue<string>()))).ToList();
                 if (!rights.ToHashSet().SetEquals(group.Rights.Select(r => (r.Area, r.Level))))
                 {

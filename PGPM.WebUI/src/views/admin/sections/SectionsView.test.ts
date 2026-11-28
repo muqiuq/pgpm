@@ -224,6 +224,33 @@ describe('Administration → Sections & Fields (docs/01 §6)', () => {
     wrapper.unmount()
   })
 
+  it('lists only the groups with a level; another is added by search at the level used most, one removed', async () => {
+    api.sections.get.mockResolvedValue({
+      ...board,
+      access: [{ groupId: id(900), groupName: 'Review board', level: 'edit' }],
+    })
+    api.sections.update.mockResolvedValue({ ...board, access: [] })
+    const wrapper = mount(SectionsView, { attachTo: document.body, global: global() })
+    await until(() => names(wrapper).length === 3, 'the sections')
+    await wrapper.get('[aria-label="Edit Review board decision"]').trigger('click')
+    await until(() => !!dialog()?.querySelector('li[data-group]'), 'the groups')
+    const listed = () => [...dialog()!.querySelectorAll('li[data-group]')].map((li) => li.getAttribute('data-group'))
+    expect(listed()).toEqual([id(900)])
+    const add = dialog()!.querySelector<HTMLInputElement>('#sc-group-add')!
+    add.focus()
+    type(add, 'compl')
+    const option = () => document.body.querySelector<HTMLElement>('li[role="option"][aria-label="Compliance"]')
+    await until(() => !!option(), 'Compliance offered')
+    option()!.click()
+    await until(() => listed().length === 2, 'Compliance added')
+    dialog()!.querySelector<HTMLButtonElement>('button[aria-label="Remove Review board"]')!.click()
+    await until(() => listed().length === 1, 'the review board removed')
+    buttonIn(dialog()!, 'Save')!.click()
+    await until(() => api.sections.update.mock.calls.length === 1, 'the call')
+    expect(api.sections.update.mock.calls[0]![1].access).toEqual([{ groupId: id(901), level: 'edit' }])
+    wrapper.unmount()
+  })
+
   it('creates a field with a key from its label; deleting one names what goes with it', async () => {
     api.fields.create.mockResolvedValue({})
     api.fields.usage.mockResolvedValue({

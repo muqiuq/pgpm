@@ -205,6 +205,9 @@ public sealed class PackageImportTests
         Assert.AreEqual(7, members.Rights.Count);
         Assert.IsTrue(members.Rights.Any(r => r.Area == Area.History && r.Level == Level.View), "core seeds History: View for Members");
         Assert.AreEqual(5, await db.Groups.CountAsync(), "Members, Viewers, Innovation team, Review board, Compliance");
+        // New items of their members are shared with Members and the Innovation team (docs/12 §3.3), not the others.
+        CollectionAssert.AreEquivalent(new[] { "Innovation team", "Members" },
+            await db.Groups.Where(g => g.PreselectForNewItems).Select(g => g.Name).ToListAsync());
         Assert.IsTrue(await db.ConfigKeys.AnyAsync(k => k.Key == "group:members" && k.Id == GroupEntity.MembersId && k.Package == "core"));
         // The template AI use case: its statuses, sections, defaults, gates with their checklists (as fractional orders).
         var template = await db.ProjectTemplates.SingleAsync(t => t.Name == "AI use case");
@@ -347,6 +350,32 @@ public sealed class PackageImportTests
         // Back to the built-in version, for the other tests.
         await PostAsync(admin, "/api/v1/config/packages/apply",
             new JsonObject { ["builtIn"] = "innovation-ai", ["overwrite"] = new JsonArray("field:feas_data_access") });
+    }
+
+    /// <summary>A group's preselect flag (docs/12 §3.3) travels in packages: a change is the group's update, in the diff.</summary>
+    [TestMethod]
+    public async Task AGroupsPreselectFlagIsPartOfThePackage()
+    {
+        var package = BuiltInPackages.Load("core");
+        package["groups"]!["group:viewers"]!["preselectForNewItems"] = true;
+        var diff = await PostAsync(Admin(), "/api/v1/config/packages/dry-run", new JsonObject { ["package"] = package.DeepClone() });
+        var entry = diff.Arr("entries").Single(e => e.Str("key") == "group:viewers")!;
+        Assert.AreEqual("update", entry.Str("action"));
+        CollectionAssert.AreEqual(new[] { "preselectForNewItems" }, entry.Arr("changed").Select(c => c!.GetValue<string>()).ToArray());
+        await PostAsync(Admin(), "/api/v1/config/packages/apply", new JsonObject { ["package"] = package.DeepClone() });
+        await using (var db = app.NewDb())
+        {
+            Assert.IsTrue(await db.Groups.Where(g => g.Id == GroupEntity.ViewersId).Select(g => g.PreselectForNewItems).SingleAsync());
+        }
+        var export = await (await Admin().GetAsync("/api/v1/config/packages/export?package=core")).JsonAsync();
+        Assert.IsTrue(export["groups"]!["group:viewers"].Bool("preselectForNewItems"));
+        Assert.IsTrue(export["groups"]!["group:members"].Bool("preselectForNewItems"));
+        // Back to the built-in version, for the other tests.
+        await PostAsync(Admin(), "/api/v1/config/packages/apply", new JsonObject { ["builtIn"] = "core", ["overwrite"] = new JsonArray("group:viewers") });
+        await using (var db = app.NewDb())
+        {
+            Assert.IsFalse(await db.Groups.Where(g => g.Id == GroupEntity.ViewersId).Select(g => g.PreselectForNewItems).SingleAsync());
+        }
     }
 
     [TestMethod]

@@ -16,6 +16,7 @@ import { defaultStatus, selectableStatuses, titleError } from '@/local/items'
 import { useGroups, useStatuses } from '@/local/lookups'
 import { itemKey, type ItemRow, type ItemType } from '@/local/rows'
 import { itemRank } from '@/local/search'
+import { picked, rememberRecentGroups, usePreselectedShares } from '@/local/sharing'
 import { useLive } from '@/local/useLive'
 import { DECISION_LABELS, MILESTONE_STATUS_LABELS } from '@/maps/cards'
 import type { GateDecision, MilestoneStatus } from '@/maps/types'
@@ -26,7 +27,7 @@ import type { MapRequests } from './mapRequests'
 
 /**
  * The map page's dialog for what a placing tool asks (mapRequests.ts): an item tool's *Create new* (title, status,
- * *Share with* preselected with the creator's groups at *edit*) and *Add existing* (a local search; items already on the
+ * *Share with* preselected as in the create dialogs, docs/12 §3.3) and *Add existing* (a local search; items already on the
  * map are marked with their count and can be added again); a project for a timeline; a project, then one of its
  * milestones or gates, for the milestone tool. Offline too.
  */
@@ -98,9 +99,8 @@ const milestones = useLive(
 const statusOptions = computed(() =>
   info.value.hasStatus ? selectableStatuses(statuses.all.value, type.value).filter((s) => !s.isArchived) : [],
 )
-const creatorShares = computed<ShareSpec[]>(() =>
-  groups.value.filter((g) => session.groupIds.includes(g.id)).map((g) => ({ groupId: g.id, access: 'edit' })),
-)
+const preselection = usePreselectedShares()
+const creatorShares = computed<ShareSpec[]>(() => preselection.value.shares)
 
 watch(
   pending,
@@ -139,6 +139,7 @@ async function create() {
   creating.value = true
   try {
     await props.requests.createAndPlace({ title: title.value, statusId: statusId.value, shares: shares.value })
+    void rememberRecentGroups(picked(shares.value, creatorShares.value))
   } catch (e) {
     notify.error(e, `${info.value.title} not created`)
   } finally {
@@ -191,7 +192,7 @@ function visibleChanged(open: boolean) {
       <details class="share">
         <summary>
           Share with ·
-          {{ shares.length ? `${shares.length} group${shares.length === 1 ? '' : 's'}` : 'private' }}
+          {{ shares.length ? `${shares.length} group${shares.length === 1 ? '' : 's'}` : 'only you and admins' }}
         </summary>
         <ShareEditor v-model="shares" :groups="groups" id-prefix="place-share" />
       </details>

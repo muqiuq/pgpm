@@ -90,10 +90,15 @@ export type ItemShareRow = SyncedColumns & {
   access: Access
 }
 
-/** `groups` (data model §3): read-only, names for the share picker. */
+/**
+ * `groups` (data model §3): read-only, names for the share picker; `preselectForNewItems` and the computed
+ * `managedByEntra` (an Entra app role sets the members) since docs/12 – missing on rows a device got before.
+ */
 export type GroupRow = SyncedColumns & {
   name: string
   description: string | null
+  preselectForNewItems?: boolean
+  managedByEntra?: boolean
 }
 
 /** `persons` (data model §5). */

@@ -235,6 +235,31 @@ public sealed class AccessService(PgpmDbContext db)
             .Select(u => u.Id).ToListAsync(ct)];
     }
 
+    /// <summary>
+    /// How many active users may read the item now (the Share dialog's reach, docs/12 §3.2): the admins, the owner and the
+    /// members of its shares' groups, each once.
+    /// </summary>
+    public async Task<int> ItemReachAsync(Guid itemId, CancellationToken ct)
+    {
+        var owner = await db.Items.IgnoreQueryFilters().Where(i => i.Id == itemId).Select(i => (Guid?)i.OwnerUserId).FirstOrDefaultAsync(ct);
+        var groups = db.ItemShares.Where(s => s.ItemId == itemId && !s.Deleted).Select(s => s.GroupId);
+        return await db.Users.CountAsync(u => u.IsActive && (u.IsAdmin || u.Id == owner || db.UserGroups.Any(m => m.UserId == u.Id && groups.Contains(m.GroupId))),
+            ct);
+    }
+
+    /// <summary>The same for a map; a template's reach is every active user.</summary>
+    public async Task<int> MapReachAsync(Guid mapId, CancellationToken ct)
+    {
+        var map = await db.Maps.IgnoreQueryFilters().Where(m => m.Id == mapId).Select(m => new { m.OwnerUserId, m.IsTemplate }).FirstOrDefaultAsync(ct);
+        if (map is null)
+        {
+            return 0;
+        }
+        var groups = db.MapShares.Where(s => s.MapId == mapId && !s.Deleted).Select(s => s.GroupId);
+        return await db.Users.CountAsync(u => u.IsActive && (map.IsTemplate || u.IsAdmin || u.Id == map.OwnerUserId
+            || db.UserGroups.Any(m => m.UserId == u.Id && groups.Contains(m.GroupId))), ct);
+    }
+
     // --- sections (docs/02 §7.3) ---------------------------------------------------------------------------------------
 
     /// <summary>

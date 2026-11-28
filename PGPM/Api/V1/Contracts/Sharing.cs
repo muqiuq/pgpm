@@ -14,6 +14,12 @@ public sealed class ItemShareRequest
 
 public sealed record ItemShareItem(Guid Id, Guid GroupId, string GroupName, ItemAccess Access);
 
+/// <summary>
+/// <c>GET /api/v1/items/{id}/shares/reach</c> (maps alike): how many active users may read it now – the owner, the admins
+/// and the members of its groups, each once (docs/12 §3.2).
+/// </summary>
+public sealed record ShareReachItem(int Users);
+
 /// <summary><c>POST /api/v1/items/{id}/owner</c>.</summary>
 public sealed class ItemOwnerRequest
 {

@@ -1624,6 +1624,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/maps/{id}/shares/reach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ShareReachItem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/maps/{id}/owner": {
         parameters: {
             query?: never;
@@ -1871,7 +1908,12 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                    sort?: string;
+                    search?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -1884,7 +1926,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["GroupItem"][];
+                        "application/json": components["schemas"]["PagedOfGroupItem"];
                     };
                 };
             };
@@ -2086,7 +2128,115 @@ export interface paths {
                 };
             };
         };
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GroupMembersRequest"];
+                    "text/json": components["schemas"]["GroupMembersRequest"];
+                    "application/*+json": components["schemas"]["GroupMembersRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GroupDetail"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/members/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
         post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    userId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/members/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GroupMembersResolveRequest"];
+                    "text/json": components["schemas"]["GroupMembersResolveRequest"];
+                    "application/*+json": components["schemas"]["GroupMembersResolveRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GroupMembersResolved"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2199,6 +2349,43 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/shares/reach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ShareReachItem"];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3828,16 +4015,27 @@ export interface components {
             /** Format: int64 */
             seq: number;
         };
+        GroupCandidate: {
+            /** Format: uuid */
+            id: string;
+            username: string;
+            displayName: string;
+            email: null | string;
+            isActive: boolean;
+            isMember: boolean;
+        };
         GroupDetail: {
             /** Format: uuid */
             id: string;
             name: string;
             description: null | string;
             entraAppRole: null | string;
+            preselectForNewItems: boolean;
             rights: {
                 [key: string]: components["schemas"]["Level"];
             };
-            members: components["schemas"]["GroupMember"][];
+            /** Format: int32 */
+            members: number;
         };
         GroupItem: {
             /** Format: uuid */
@@ -3845,26 +4043,30 @@ export interface components {
             name: string;
             description: null | string;
             entraAppRole: null | string;
+            preselectForNewItems: boolean;
             rights: {
                 [key: string]: components["schemas"]["Level"];
             };
             /** Format: int32 */
             members: number;
-        };
-        GroupMember: {
-            /** Format: uuid */
-            id: string;
-            username: string;
-            displayName: string;
-            isActive: boolean;
+            /** Format: date-time */
+            createdAt: string;
         };
         GroupMembersRequest: {
             userIds?: null | string[];
+        };
+        GroupMembersResolved: {
+            users: components["schemas"]["GroupCandidate"][];
+            notFound: string[];
+        };
+        GroupMembersResolveRequest: {
+            text?: null | string;
         };
         GroupRequest: {
             name?: null | string;
             description?: null | string;
             entraAppRole?: null | string;
+            preselectForNewItems?: null | boolean;
             rights?: null | {
                 [key: string]: components["schemas"]["Level"];
             };
@@ -4258,6 +4460,15 @@ export interface components {
             /** Format: int32 */
             totalCount: number;
         };
+        PagedOfGroupItem: {
+            items: components["schemas"]["GroupItem"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalCount: number;
+        };
         PagedOfHistoryOperation: {
             items: components["schemas"]["HistoryOperation"][];
             /** Format: int32 */
@@ -4371,6 +4582,10 @@ export interface components {
             /** Format: date-time */
             signedInUntil: null | string;
             authMethod: components["schemas"]["AuthMethod"];
+        };
+        ShareReachItem: {
+            /** Format: int32 */
+            users: number;
         };
         SignInOptions: {
             microsoft: boolean;

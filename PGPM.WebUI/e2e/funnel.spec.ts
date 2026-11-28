@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { Api, adminApi, problems, pullAll, pushInserts, signInAs, uuidv7, type TestUser } from './helpers'
+import { Api, adminApi, groupByName, problems, pullAll, pushInserts, signInAs, uuidv7, type TestUser } from './helpers'
 
 /**
  * The funnel walkthrough (docs/05 §3 phase 4 "Done when", docs/04 §4): with the seeded `core` + `innovation-ai`
@@ -30,12 +30,7 @@ const contexts: BrowserContext[] = []
 let admin: Api
 
 async function user(baseURL: string | undefined, name: string, groupNames: string[]): Promise<TestUser> {
-  const groups = await admin.call<{ id: string; name: string }[]>('GET', '/api/v1/groups')
-  const groupIds = groupNames.map((n) => {
-    const group = groups.find((g) => g.name === n)
-    if (!group) throw new Error(`The seeded group ${n} is missing`)
-    return group.id
-  })
+  const groupIds = await Promise.all(groupNames.map(async (n) => (await groupByName(admin, n)).id))
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
   const username = `${name.toLowerCase()}-${stamp}`
   const created = await admin.call<{ user: { id: string }; temporaryPassword: { password: string } }>(

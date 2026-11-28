@@ -35,8 +35,9 @@ describe('the create dialog (docs/01 §4.4)', () => {
       removeEventListener: () => {},
     }))
     await db.synced('groups').bulkPut([
-      { ...synced, id: 'g-team', name: 'Innovation team', description: null },
-      { ...synced, id: 'g-board', name: 'Review board', description: null },
+      { ...synced, id: 'g-team', name: 'Innovation team', description: null, preselectForNewItems: true },
+      { ...synced, id: 'g-board', name: 'Review board', description: null, preselectForNewItems: true },
+      { ...synced, id: 'g-other', name: 'Other team', description: null },
     ])
     await db.synced('statuses').bulkPut([
       {
@@ -103,9 +104,12 @@ describe('the create dialog (docs/01 §4.4)', () => {
   const button = (label: string) =>
     [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!
 
-  it('creates an idea with the default status and the creator’s groups at edit, in one batch, then opens it', async () => {
+  it('creates an idea with the default status and the creator’s preselected groups at edit, in one batch, then opens it', async () => {
     open('idea')
     await until(() => !!dialog() && dialog().textContent!.includes('Innovation team'), 'the dialog with its groups')
+    // Of the groups an admin preselects for new items, only the creator's own (docs/12 §3.3).
+    expect(dialog().textContent).not.toContain('Review board')
+    expect(dialog().textContent).toContain('Preselected for your groups by an administrator.')
     expect(dialog().getAttribute('aria-labelledby')).toBeTruthy()
     expect(dialog().textContent).toContain('New idea')
     await until(() => dialog().textContent!.includes('New'), 'the default status')
@@ -118,7 +122,8 @@ describe('the create dialog (docs/01 §4.4)', () => {
     await until(() => push.mock.calls.length === 1, 'the navigation')
     const [item] = (await db.synced('items').toArray()) as unknown as ItemRow[]
     expect(item).toMatchObject({ type: 'idea', title: 'Chatbot for HR', statusId: 's-new', ownerUserId: 'u-ana' })
-    const entries = await db.outbox.toArray()
+    // The item's batch; the groups shared with are remembered apart (share:recent).
+    const entries = (await db.outbox.toArray()).filter((e) => e.table !== 'user_settings')
     expect(entries.map((e) => [e.table, e.op])).toEqual([
       ['items', 'insert'],
       ['item_shares', 'insert'],
@@ -126,6 +131,47 @@ describe('the create dialog (docs/01 §4.4)', () => {
     expect(entries[1]!.row).toMatchObject({ itemId: item!.id, groupId: 'g-team', access: 'edit' })
     expect(new Set(entries.map((e) => e.batch)).size).toBe(1)
     expect(push).toHaveBeenCalledWith({ name: 'idea', params: { id: item!.id } })
+  })
+
+  it('preselects the personal default sharing first, and nobody without one or a preselected group; offline', async () => {
+    await db.synced('user_settings').put({
+      ...synced,
+      id: 'us-share',
+      userId: 'u-ana',
+      key: 'share:default',
+      value: {
+        shares: [
+          { groupId: 'g-other', access: 'read' },
+          { groupId: 'g-gone', access: 'edit' },
+        ],
+      },
+    })
+    open('note')
+    await until(() => !!dialog() && dialog().textContent!.includes('Other team'), 'the personal default')
+    expect(dialog().textContent).toContain('Your default sharing (Account).')
+    // A group the device doesn't know (deleted) is left out; the creator's preselected group is not added.
+    expect(dialog().querySelectorAll('li[data-group]')).toHaveLength(1)
+    expect(dialog().textContent).not.toContain('Innovation team')
+    const input = dialog().querySelector<HTMLInputElement>('#new-note-title')!
+    input.value = 'Minutes'
+    input.dispatchEvent(new Event('input'))
+    button('Create note').click()
+    await until(async () => (await db.outbox.count()) >= 2, 'the note and its share')
+    const shares = (await db.outbox.toArray()).filter((e) => e.table === 'item_shares')
+    expect(shares.map((e) => [e.row!.groupId, e.row!.access])).toEqual([['g-other', 'read']])
+    // The preselection taken as it is: no group was picked, nothing for share:recent (no extra pending change).
+    expect(await db.synced('user_settings').where('key').equals('share:recent').count()).toBe(0)
+    mounted.splice(0).forEach((w) => w.unmount())
+
+    // No personal default, no preselected group of the creator's: private, and the dialog says so.
+    await db.synced('user_settings').delete('us-share')
+    await db
+      .synced('groups')
+      .bulkPut([{ ...synced, id: 'g-team', name: 'Innovation team', description: null, preselectForNewItems: false }])
+    open('note')
+    await until(() => !!dialog() && dialog().textContent!.includes('Only you and admins will see it.'), 'private')
+    expect(dialog().querySelectorAll('li[data-group]')).toHaveLength(0)
+    expect(dialog().textContent).toContain('Not shared with any group.')
   })
 
   it('waits for the first sync after signing in: it says so, and Create is off until it is done', async () => {
@@ -146,7 +192,7 @@ describe('the create dialog (docs/01 §4.4)', () => {
     await seedConfig(db)
     open('project')
     await until(() => !!dialog() && dialog().textContent!.includes('Blank project'), 'the template picker')
-    // Blank: the project statuses, the creator's groups.
+    // Blank: the project statuses, nobody (no group of the creator's is preselected for new items).
     await until(() => dialog().textContent!.includes('Draft'), 'the default status')
     const select = dialog().querySelector('#new-project-template')!.closest('[data-pc-name="select"]') as HTMLElement
     select.click()
@@ -172,7 +218,7 @@ describe('the create dialog (docs/01 §4.4)', () => {
       projectTemplateId: templateId,
       projectStartDate: '2026-12-01',
     })
-    const entries = await db.outbox.toArray()
+    const entries = (await db.outbox.toArray()).filter((e) => e.table !== 'user_settings')
     expect(new Set(entries.map((e) => e.batch)).size).toBe(1)
     expect(entries.filter((e) => e.table === 'item_shares').map((e) => e.row!.groupId)).toEqual([G_TEAM, G_BOARD])
     expect(entries.filter((e) => e.table === 'item_sections')).toHaveLength(4)

@@ -12,8 +12,9 @@ namespace PGPM.Api.V1;
 [RequireAdmin]
 public sealed class GroupsController(GroupService groups) : V1ControllerBase
 {
+    /// <summary>Search: name, description, Entra app role. Sort: name (default), members, created (docs/12 §3.4).</summary>
     [HttpGet]
-    public async Task<IReadOnlyList<GroupItem>> List(CancellationToken ct) => await groups.ListAsync(ct);
+    public async Task<Paged<GroupItem>> List([FromQuery] PageQuery query, CancellationToken ct) => await groups.ListAsync(query, ct);
 
     [HttpGet("{id:guid}")]
     public async Task<GroupDetail> Get(Guid id, CancellationToken ct) => await groups.GetAsync(id, ct);
@@ -26,7 +27,7 @@ public sealed class GroupsController(GroupService groups) : V1ControllerBase
         return CreatedAtAction(nameof(Get), new { id = group.Id }, group);
     }
 
-    /// <summary>Name, description, Entra app role, and the rights when the request has them (else unchanged).</summary>
+    /// <summary>Name, description, Entra app role, and the rights and the preselect flag when the request has them (else unchanged).</summary>
     [HttpPut("{id:guid}")]
     [Audit(AuditEvents.GroupUpdated, AuditEvents.GroupRightsChanged)]
     public async Task<GroupDetail> Update(Guid id, GroupRequest request, CancellationToken ct) => await groups.UpdateAsync(id, request, ct);
@@ -48,6 +49,26 @@ public sealed class GroupsController(GroupService groups) : V1ControllerBase
     [HttpPut("{id:guid}/members")]
     [Audit(AuditEvents.GroupMembersChanged)]
     public async Task<GroupDetail> Members(Guid id, GroupMembersRequest request, CancellationToken ct) => await groups.SetMembersAsync(id, request, ct);
+
+    /// <summary>Adds several members at once (docs/12 §3.4); members already stay. 409 membership_managed_by_entra.</summary>
+    [HttpPost("{id:guid}/members")]
+    [Audit(AuditEvents.GroupMembersChanged)]
+    public async Task<GroupDetail> AddMembers(Guid id, GroupMembersRequest request, CancellationToken ct) => await groups.AddMembersAsync(id, request, ct);
+
+    /// <summary>Removes one member. 409 membership_managed_by_entra.</summary>
+    [HttpDelete("{id:guid}/members/{userId:guid}")]
+    [Audit(AuditEvents.GroupMembersChanged)]
+    public async Task<IActionResult> RemoveMember(Guid id, Guid userId, CancellationToken ct)
+    {
+        await groups.RemoveMemberAsync(id, userId, ct);
+        return NoContent();
+    }
+
+    /// <summary>The users pasted usernames or e-mail addresses name, one per line, and the lines that name nobody (docs/12 §3.4).</summary>
+    [HttpPost("{id:guid}/members/resolve")]
+    [NotAudited("A lookup: it changes nothing.")]
+    public async Task<GroupMembersResolved> ResolveMembers(Guid id, GroupMembersResolveRequest request, CancellationToken ct) =>
+        await groups.ResolveAsync(id, request, ct);
 }
 
 /// <summary>The areas and levels (docs/03 §6.2), for the group page and Your access: every signed-in user.</summary>

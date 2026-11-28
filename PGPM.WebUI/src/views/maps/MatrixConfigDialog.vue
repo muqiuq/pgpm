@@ -6,6 +6,7 @@ import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import { computed, reactive, ref, watch } from 'vue'
+import GroupPicker from '@/components/share/GroupPicker.vue'
 import { useNotify } from '@/composables/useNotify'
 import { itemTypes } from '@/domain/itemTypes'
 import { localDb } from '@/local/db'
@@ -266,15 +267,13 @@ async function submit() {
           </div>
           <div class="field">
             <label id="mc-groups-label" for="mc-groups">Shared with</label>
-            <MultiSelect
+            <GroupPicker
               v-model="groupIds"
+              multiple
+              :groups="groups"
               input-id="mc-groups"
               aria-labelledby="mc-groups-label"
-              :options="groups"
-              option-label="name"
-              option-value="id"
-              filter
-              placeholder="Any group"
+              :placeholder="groupIds.length ? 'Or with…' : 'Any group (search)'"
             />
           </div>
         </div>
