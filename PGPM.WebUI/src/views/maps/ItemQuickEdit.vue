@@ -3,6 +3,8 @@ import Button from 'primevue/button'
 import InputNumber from 'primevue/inputnumber'
 import Select from 'primevue/select'
 import { computed } from 'vue'
+import FieldComment from '@/components/fields/FieldComment.vue'
+import { provideCommentPresence } from '@/components/fields/provideCommentPresence'
 import CoverImage from '@/components/files/CoverImage.vue'
 import InlineField from '@/components/InlineField.vue'
 import AssignmentsPanel from '@/components/items/AssignmentsPanel.vue'
@@ -18,7 +20,7 @@ import { selectableStatuses } from '@/local/items'
 import { useStatuses } from '@/local/lookups'
 import { repo } from '@/local/repo'
 import { useTemplates } from '@/local/catalogue'
-import { setFieldValue } from '@/local/fields'
+import { allowsComment, setFieldComment, setFieldValue } from '@/local/fields'
 import { allowsAccess, type FieldDefinitionRow, type ItemRow, type SectionRow, type Stored } from '@/local/rows'
 import { allowedStatuses } from '@/local/templates'
 import { useLive } from '@/local/useLive'
@@ -29,19 +31,22 @@ import { keyFields, type FieldDefinitionRecord } from './mapList'
  * The item card's quick edit in the map's side panel (doc 01 §12.5, the canvas' `#item-panel` slot): title, colour,
  * a project's status line (doc 10, above the summary's description), cover image, status, persons, and the key fields
  * – the card badges and a matrix' axes, scores with the ratings and numbers they come from – each saved at once on the
- * device (a matrix card moves as its values change). The item's own access decides, not the map's; a section that is
+ * device (a matrix card moves as its values change), with its comment underneath where the field takes one (docs/08
+ * §2.4). The item's own access decides, not the map's; a section that is
  * read-only for the user keeps its fields read-only. The item's sections (phase 4's `ItemSections`) go into the
  * `#sections` slot.
  */
 const props = defineProps<{ itemId: string; fieldKeys: readonly string[] }>()
 const notify = useNotify()
 const statuses = useStatuses()
+provideCommentPresence(() => props.itemId)
 
 interface FieldValueRecord {
   id: string
   itemId: string
   fieldId: string
   value: unknown
+  comment?: string | null
   deleted?: boolean
 }
 
@@ -117,6 +122,15 @@ const valuesByKey = computed(() => {
   }
   return out
 })
+/** The comments of the fields that take one now, by key (docs/08). */
+const commentsByKey = computed(() => {
+  const out: Record<string, string> = {}
+  for (const d of definitions.value.value) {
+    const comment = rowsByField.value.get(d.id)?.comment
+    if (typeof comment === 'string' && comment && allowsComment(d)) out[d.key] = comment
+  }
+  return out
+})
 const fields = computed(() => keyFields(props.fieldKeys, defsByKey.value).filter((d) => !d.isArchived))
 const fieldEditable = (def: FieldDefinition & { sectionId?: string | null }) =>
   canEdit.value && !(def.sectionId && readOnlySections.value.value.has(def.sectionId))
@@ -155,6 +169,18 @@ async function setValue(def: FieldDefinition, value: unknown) {
     notify.error(e, `${def.label} not saved`)
   }
 }
+
+/** A field's comment, as the item page sets it (local/fields.ts `setFieldComment`). */
+async function setComment(def: FieldDefinition, comment: string | null) {
+  await repo.transaction(async (tx) => {
+    const field = (await tx.db.synced('field_definitions').get(def.id)) as unknown as FieldDefinitionRow | undefined
+    if (!field) throw new Error('The field is not on this device (any more).')
+    const section = (await tx.db.synced('sections').get(field.sectionId)) as unknown as SectionRow | undefined
+    await setFieldComment(tx, props.itemId, field, comment, { section })
+  })
+}
+const commented = (def: FieldDefinition & { sectionId?: string | null }) =>
+  allowsComment(def) && (!!commentsByKey.value[def.key] || fieldEditable(def))
 
 const ratingSteps = (def: FieldDefinition) => {
   const max = typeof def.config?.max === 'number' ? def.config.max : DEFAULT_RATING_MAX
@@ -209,7 +235,13 @@ const optionsOf = (def: FieldDefinition) =>
     <StatusLineBox v-if="current.type === 'project'" :key="current.id" :item="current" :can-edit="canEdit" />
     <section v-if="fields.length" class="form" aria-label="Key fields">
       <h3>Values</h3>
-      <div v-for="def in fields" :key="def.id" class="row" :data-field="def.key">
+      <div
+        v-for="def in fields"
+        :key="def.id"
+        class="row"
+        :class="{ 'with-comment': commented(def) }"
+        :data-field="def.key"
+      >
         <span class="label">{{ def.label }}</span>
         <span v-if="def.type === 'score'" class="score">{{ badgeText(def, defsByKey, valuesByKey) }}</span>
         <span v-else-if="def.type === 'rating'" class="rating" role="group" :aria-label="def.label">
@@ -261,6 +293,13 @@ const optionsOf = (def: FieldDefinition) =>
           @update:model-value="(v: string | null) => setValue(def, v)"
         />
         <span v-else class="score">{{ badgeText(def, defsByKey, valuesByKey) }}</span>
+        <FieldComment
+          v-if="commented(def)"
+          class="quick-comment"
+          :field="def"
+          :comment="commentsByKey[def.key] ?? null"
+          :save="fieldEditable(def) ? (comment: string | null) => setComment(def, comment) : null"
+        />
       </div>
     </section>
     <slot name="sections" :item-id="itemId" :can-edit="canEdit" />
@@ -311,6 +350,16 @@ h3 {
 .row.column {
   flex-direction: column;
   align-items: stretch;
+}
+
+/* The comment on a line of its own under the field's value (docs/08 §2.4). */
+.row.with-comment {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.quick-comment {
+  flex: 1 0 100%;
 }
 
 .label {

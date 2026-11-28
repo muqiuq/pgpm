@@ -59,8 +59,12 @@ export interface ItemSetup {
   template?: TemplateParts | null
   /** Projects: the start date the template's milestones count from (default today). */
   startDate?: string | null
-  /** Conversion: the source's sections that apply to the new item, and the values to carry (by field id). */
-  carried?: { sectionIds: readonly string[]; values: ReadonlyMap<string, unknown> }
+  /** Conversion: the source's sections that apply to the new item, and the values and comments to carry (by field id). */
+  carried?: {
+    sectionIds: readonly string[]
+    values: ReadonlyMap<string, unknown>
+    comments?: ReadonlyMap<string, string>
+  }
 }
 
 export interface SetupResult {
@@ -115,12 +119,12 @@ async function setUp(
   const values = new Map<string, unknown>()
   for (const d of template?.defaults ?? []) values.set(d.fieldId, d.value)
   for (const [fieldId, value] of setup.carried?.values ?? []) values.set(fieldId, value)
-  const carriedSections = [...(setup.carried?.values.keys() ?? [])]
+  const carriedSections = [...(setup.carried?.values.keys() ?? []), ...(setup.carried?.comments?.keys() ?? [])]
     .map((id) => catalogue.fieldById.get(id))
     .map((f) => (f ? catalogue.sectionById.get(f.sectionId) : undefined))
     .filter(fits)
   const sections = [...wanted, ...carriedSections.filter((s, i, list) => !wanted.includes(s) && list.indexOf(s) === i)]
-  result.values = await fillDefaults(tx, item.id, sections, catalogue, values)
+  result.values = await fillDefaults(tx, item.id, sections, catalogue, values, setup.carried?.comments)
 
   if (template) {
     const start = setup.startDate || today()

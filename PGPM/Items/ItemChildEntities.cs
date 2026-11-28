@@ -80,7 +80,10 @@ public sealed class ItemSectionEntity : SyncedEntity
     public int SortOrder { get; set; }
 }
 
-/// <summary>A field's value on an idea or project (docs/02 §7.5): <see cref="Value"/> is the JSON of the field's type.</summary>
+/// <summary>
+/// A field's value on an idea or project (docs/02 §7.5): <see cref="Value"/> is the JSON of the field's type, <see cref="Comment"/>
+/// a line about it (docs/08); either may be there without the other.
+/// </summary>
 public sealed class FieldValueEntity : SyncedEntity
 {
     public Guid ItemId { get; set; }
@@ -89,6 +92,9 @@ public sealed class FieldValueEntity : SyncedEntity
 
     /// <summary>jsonb: <c>"text"</c>, <c>12.5</c>, <c>"2026-11-26"</c>, <c>true</c>, <c>"lt3"</c>, <c>["o1"]</c>, <c>["&lt;person&gt;"]</c>, <c>4</c> or <c>"na"</c>.</summary>
     public string Value { get; set; } = "null";
+
+    /// <summary>One line, 1–500 characters; null: none. Only for a field with <c>allowComment</c>.</summary>
+    public string? Comment { get; set; }
 }
 
 /// <summary>A milestone or gate of a project (docs/02 §8).</summary>

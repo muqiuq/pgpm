@@ -247,6 +247,17 @@ public sealed class LiveSyncTests
         }
         var end = await live.WaitForAsync(m => m.Str("type") == "editing_end", Wait);
         Assert.AreEqual(id.ToString(), end.Str("itemId"));
+        // A field value's comment is a target of its own, beside the value's (docs/08 §4).
+        using (var comment = await clientA.Http.PostJsonNodeAsync("/api/v1/editing",
+            new JsonObject { ["itemId"] = id.ToString(), ["target"] = "comment:feas_data_access" }))
+        {
+            Assert.AreEqual(HttpStatusCode.NoContent, comment.StatusCode, await comment.Content.ReadAsStringAsync());
+        }
+        Assert.IsNotNull(await live.WaitForAsync(m => m.Str("type") == "editing" && m.Str("target") == "comment:feas_data_access", Wait));
+        using (var bad = await clientA.Http.PostJsonNodeAsync("/api/v1/editing", new JsonObject { ["itemId"] = id.ToString(), ["target"] = "comment:" }))
+        {
+            Assert.AreEqual(HttpStatusCode.BadRequest, bad.StatusCode);
+        }
 
         // Without edit access there's nothing to announce.
         var stranger = await UserAsync(app, "stranger");

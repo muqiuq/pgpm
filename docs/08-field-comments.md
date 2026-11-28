@@ -1,6 +1,6 @@
 # PGPM – Field comments (plan)
 
-> Status: proposed (2026-11-27) · for release 1.1, not built yet
+> Status: built (2026-11-28) · for release 1.1 · the decisions of §10 taken as recommended
 > Changes: [01](01-functional-overview.md) §6 (sections and fields) · [02](02-data-model.md) §7.4–§7.5 ·
 > [03](03-implementation-reference.md) §7.3 (MCP), §12.7 (field widgets) · decisions to confirm: §10
 
@@ -230,3 +230,38 @@ Done when every `./run-tests.sh` group is green and the docs in §8 are updated.
 | 4 | Item lists | an optional column per field; no tooltip on the value cell in 1.1 |
 | 5 | *Add comment* when empty | a muted icon button, always visible (touch, discoverability), not only on hover |
 | 6 | MCP | a separate `field_comments` argument; `fields` unchanged |
+
+## Deviations
+
+What the build does differently from, or beyond, this plan:
+
+- **Pair merge** (§3.2): the patch a duplicate insert becomes carries only the keys the insert set. A key left null is
+  no change (`DuplicateMerge.PatchFromNull`, `SyncTable.MergeAsync`), so a comment written offline without a value
+  doesn't conflict with the value another device inserted meanwhile. A value and a comment both set: the value may
+  conflict (old = null, as before), the comment is applied, the result is `partial`.
+- **Validation of a patch** (§4): the value's shape and *Required* are checked only when the value changes. A comment
+  alone doesn't re-check a stored value (one whose option was archived since stays patchable), and a new row with only
+  a comment is accepted on a required field (*Required* concerns the value).
+- **`comment_not_allowed`** is a rejection code of the sync (`SyncCodes`). A refused patch carries the row as stored as
+  `current`, so the device rolls the comment back. A refused insert carries none, and the device removes the row.
+- **History** (§2.3): the change log records comments like every other column, with no change on the server. Rows are
+  `change_log.entity = 'field_values'`, `entity_id` the value row, `item_id` the item, `action` `create` / `update` /
+  `conflict` / `conflict_resolved`, and in `changes` an entry `{"field": "comment", "old": …, "new": …}` (a conflict:
+  `{"field": "comment", "yours", "theirs", "by"}`), with `user_id`, `at`, `source` (`ui`, `mcp`). Today's History tab
+  names such a line after the field, found through the item's value row on the device: *Data access comment: “old”
+  → “new”*. P2's renderer is expected to take this over.
+- **Placement** (§5): `SectionPanel` puts `FieldComment` beside or below the value in the field's `<dd>`
+  (`commentPlacement` in `fieldWidget.ts`); `FieldEditor` itself is unchanged.
+- **Presence** (§5): `FieldComment` announces `comment:<key>` through a small provider (`provideCommentPresence`),
+  which the item's sections and the map's quick edit install. Without a provider, as in unit tests, there is none.
+- **`InlineField`** got what the comment needed: a `maxlength`, an input placeholder, an `editing` event, and `begin()`
+  to open the editor from *Add comment*.
+- **Item lists** (§5): the comment columns (`comment:<key>`, *\<field\> – comment*) are built into `itemList.ts` next
+  to the field columns, not added through `registerColumns`.
+- **MCP** (§6): `field_comments` is offered where `fields` is, on `create_idea`, `create_project` and `update_item`.
+  Notes and leads have no configurable fields. `update_item` reports a changed comment as `comment:<key>` in `changed`.
+  Removing a value with null keeps the row (its value null) while it has a comment; a row left with neither is deleted,
+  as before.
+- **Conversion**: comments are carried only for fields that take one when converting. A comment kept while comments are
+  off for its field stays with the idea.
+- **IndexedDB**: no Dexie version step (no new index; rows are stored whole), as §3.2 expected.

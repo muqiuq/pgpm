@@ -3,6 +3,7 @@ import { isEmptyValue } from '@/domain/fields/fieldWidget'
 import { searchText, sortValueOf, timeboxReason as timeboxOf } from '@/domain/fields/renderValue'
 import { evaluateScore } from '@/domain/score'
 import { emptyCatalogue, type Catalogue } from '@/local/catalogue'
+import { allowsComment } from '@/local/fields'
 import { isOverdue, overdueReason, daysInStatus, relations, today } from '@/local/items'
 import {
   itemKey,
@@ -23,8 +24,9 @@ import type { Quadrant } from '@/maps/matrixLayout'
  * The item lists' rules (docs/01 §4.3), pure so that they are tested without a page: the filters – the saved views'
  * vocabulary of docs/03 §17 (`spec/config-package.schema.json` `viewFilters`, with ids instead of keys, field filters by
  * `field:<key>`) plus the list's own –, the columns per type (the ids of `COLUMNS` in tools/check-packages.py and a
- * `field:<key>` column for every field of the sections that apply to the type, scores included), and what each column
- * sorts by. Further columns (phase 5's matrix *quadrant*) come in through {@link registerColumns}.
+ * `field:<key>` column for every field of the sections that apply to the type, scores included, and a `comment:<key>`
+ * column for every one of them with comments on, docs/08 §2.4), and what each column sorts by. Further columns (phase 5's
+ * matrix *quadrant*) come in through {@link registerColumns}.
  */
 
 /** A dynamic field filter (`viewFilters.fields`): `field` is `field:<key>`. */
@@ -103,6 +105,8 @@ export interface ListContext {
   catalogue: Catalogue
   /** The items' field values by key (`field_values`), by item id. */
   fieldValues: ReadonlyMap<string, Readonly<Record<string, unknown>>>
+  /** Their comments by key, of the fields with comments on (docs/08), by item id. */
+  fieldComments?: ReadonlyMap<string, Readonly<Record<string, string>>>
   /** Scores computed for this context, by item id then field key (filled as they are asked for). */
   scoreCache: Map<string, Map<string, number | null>>
   /** Columns beyond the type's own (a matrix map's quadrant): the value shown and sorted by. */
@@ -135,6 +139,7 @@ export function emptyContext(partial: Partial<ListContext> = {}): ListContext {
 // --- dynamic fields ----------------------------------------------------------------------------------------------
 
 const FIELD = 'field:'
+const COMMENT = 'comment:'
 
 /** The field a column id or filter names (`field:<key>`), if the user sees it. */
 export function fieldOfColumn(id: string, ctx: Pick<ListContext, 'catalogue'>): FieldDefinitionRow | undefined {
@@ -387,7 +392,7 @@ export function countFilters(f: ItemFilters, without: readonly (keyof ItemFilter
 
 /**
  * The text an item is found by: key, title, description, a project's status line, the lead's text fields and – with a
- * context – field texts.
+ * context – field texts and their comments.
  */
 export function itemText(item: ItemRow, ctx?: ListContext): string {
   const fixed = [
@@ -407,6 +412,7 @@ export function itemText(item: ItemRow, ctx?: ListContext): string {
       if (field) fixed.push(searchText(field, value, names))
     }
   }
+  fixed.push(...Object.values(ctx?.fieldComments?.get(item.id) ?? {}))
   return fixed.filter(Boolean).join(' ')
 }
 
@@ -536,8 +542,27 @@ export function fieldColumns(type: ItemType, catalogue: Catalogue): ColumnDef[] 
 }
 
 /**
+ * The `comment:<key>` columns of a type (docs/08 §2.4): one per field column whose field takes comments, "<field> –
+ * comment", shown as text and sorted as text; none is shown by default.
+ */
+export function commentColumns(type: ItemType, catalogue: Catalogue): ColumnDef[] {
+  return fieldColumns(type, catalogue)
+    .filter((c) => c.field && allowsComment(c.field))
+    .map((c) => ({ id: `${COMMENT}${c.field!.key}`, label: `${c.field!.label} – comment`, width: '14rem' }))
+}
+
+/** An item's comment of the field a `comment:<key>` column names, or null. */
+export function itemComment(
+  item: Pick<ItemRow, 'id'>,
+  id: string,
+  ctx: Pick<ListContext, 'fieldComments'>,
+): string | null {
+  return id.startsWith(COMMENT) ? (ctx.fieldComments?.get(item.id)?.[id.slice(COMMENT.length)] ?? null) : null
+}
+
+/**
  * Every column a type's list can show, in the chooser's order: the built-in ones, further ones (registered providers,
- * and `extra` – a matrix map's quadrant, phase 5), the fields.
+ * and `extra` – a matrix map's quadrant, phase 5), the fields, their comments.
  */
 export function columnsFor(type: ItemType, ctx?: ListContext, extra: readonly ColumnDef[] = []): ColumnDef[] {
   if (!ctx) return extra.length ? [...byType[type], ...extra] : byType[type]
@@ -546,6 +571,7 @@ export function columnsFor(type: ItemType, ctx?: ListContext, extra: readonly Co
     ...providers.flatMap((p) => p.columns(type, ctx)),
     ...extra,
     ...fieldColumns(type, ctx.catalogue),
+    ...commentColumns(type, ctx.catalogue),
   ]
 }
 
@@ -631,6 +657,7 @@ export function sortValue(item: ItemRow, id: string, ctx: ListContext): unknown 
     case 'status_line_updated':
       return item.statusLine ? item.statusLineChangedAt : null
     default: {
+      if (id.startsWith(COMMENT)) return itemComment(item, id, ctx)
       const field = fieldOfColumn(id, ctx)
       if (field) {
         const names = { personName: (p: string) => ctx.persons.get(p)?.displayName }

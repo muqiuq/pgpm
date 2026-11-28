@@ -31,7 +31,8 @@ import {
 
 /**
  * A field's settings (docs/01 §6.1, data model §7.4): section, label, key (on creation only – it is immutable, scores,
- * MCP and packages use it), help text, type (on creation only), required, a sub-heading and the type's configuration:
+ * MCP and packages use it), help text, type (on creation only), required, a sub-heading, whether users may comment on the
+ * value (every type but score, with an optional placeholder; docs/08 §2.1) and the type's configuration:
  * text length and placeholder, number decimals/min/max/unit, the timebox flag of dates, select options with colours and
  * points, multiple persons, the rating scale, the score editor. A score is validated with `validateScoreConfig` (docs/03
  * §16) before it is sent; the server checks again (`errors.config`).
@@ -269,6 +270,24 @@ function setLabel(n: number, text: string) {
         <div v-if="type !== 'score'" class="switch">
           <ToggleSwitch v-model="required" input-id="fd-required" />
           <label for="fd-required">Required</label>
+        </div>
+        <div v-if="type !== 'score'" class="switch">
+          <ToggleSwitch v-model="config.allowComment" input-id="fd-allow-comment" />
+          <label for="fd-allow-comment">Allow a comment</label>
+        </div>
+        <div v-if="type !== 'score' && config.allowComment" class="field">
+          <label for="fd-comment-placeholder">Comment placeholder</label>
+          <InputText
+            id="fd-comment-placeholder"
+            v-model="config.commentPlaceholder"
+            maxlength="100"
+            placeholder="None"
+            :invalid="!!errors['config.commentPlaceholder']"
+          />
+          <small v-if="errors['config.commentPlaceholder']" class="field-error">{{
+            errors['config.commentPlaceholder']
+          }}</small>
+          <small v-else class="field-hint">Shown in the empty comment, e.g. “Why this rating?”</small>
         </div>
       </div>
 

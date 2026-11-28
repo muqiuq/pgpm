@@ -7,15 +7,17 @@ import EmptyState from '@/components/EmptyState.vue'
 import ListTable from '@/components/ListTable.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
 import { useServerTable } from '@/composables/useServerTable'
+import { useCatalogue } from '@/local/catalogue'
 import { localDb } from '@/local/db'
 import { fieldLabel, useOnline, useUserPersons } from '@/local/lookups'
 import type { OutboxEntry } from '@/local/outbox'
+import type { FieldValueRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 
 /**
  * An item's History tab (docs/01 §4.8): every change recorded on the server – who, when, from where, field by field;
  * online only (`GET /api/v1/history?itemId=`). Above it, the changes of this device not synced yet (offline that is
- * all there is).
+ * all there is). A field value's comment (docs/08) is a line of its own: *<field> comment: "old" → "new"*.
  */
 const props = defineProps<{ itemId: string; type?: string }>()
 const online = useOnline()
@@ -27,6 +29,19 @@ const table = useServerTable<HistoryEntry>({
   pageSize: 25,
   enabled: online,
 })
+
+const { catalogue } = useCatalogue()
+/** The item's field value rows on this device (field by row id): what a comment's line is named after. */
+const valueFields = useLive(
+  async () =>
+    new Map(
+      ((await localDb().synced('field_values').where('itemId').equals(props.itemId).toArray()) as FieldValueRow[]).map(
+        (v) => [v.id, v.fieldId],
+      ),
+    ),
+  new Map<string, string>(),
+  () => props.itemId,
+)
 
 const local = useLive(
   () => localDb().outbox.where('[table+id]').equals(['items', props.itemId]).sortBy('seq'),
@@ -50,14 +65,27 @@ function short(value: unknown): string {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text
 }
 
+/** A field value's comment, quoted: "Only via a CSV export". */
+function quoted(value: unknown): string {
+  return typeof value === 'string' && value ? `“${short(value)}”` : '–'
+}
+
+/** What a change is called; a field value's comment after its field ("Data access comment"). */
+function changeLabel(entry: HistoryEntry, key: string): string {
+  if (entry.entity !== 'field_values' || key !== 'comment') return fieldLabel(entry.entity, key, props.type)
+  const fieldId = valueFields.value.value.get(entry.entityId)
+  return `${(fieldId && catalogue.value.fieldById.get(fieldId)?.label) || 'Field'} comment`
+}
+
 function changes(entry: HistoryEntry): string[] {
   const list = Array.isArray(entry.changes) ? entry.changes : entry.changes ? [entry.changes] : []
   return list.map((c) => {
     const change = c as Record<string, unknown>
-    const field = typeof change.field === 'string' ? fieldLabel(entry.entity, change.field, props.type) : ''
+    const field = typeof change.field === 'string' ? changeLabel(entry, change.field) : ''
+    const text = entry.entity === 'field_values' && change.field === 'comment' ? quoted : short
     if ('resolution' in change) return `${field ? `${field}: ` : ''}kept ${String(change.resolution)}`
-    if ('theirs' in change) return `${field}: ${short(change.yours)} / theirs ${short(change.theirs)}`
-    return field ? `${field}: ${short(change.old)} → ${short(change.new)}` : short(change)
+    if ('theirs' in change) return `${field}: ${text(change.yours)} / theirs ${text(change.theirs)}`
+    return field ? `${field}: ${text(change.old)} → ${text(change.new)}` : short(change)
   })
 }
 

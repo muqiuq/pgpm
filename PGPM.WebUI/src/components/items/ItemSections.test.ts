@@ -12,7 +12,7 @@ import { fieldValuesOf, itemSectionsOf, setFieldValue } from '@/local/fields'
 import { Repo, setRepoContext } from '@/local/repo'
 import type { ItemRow, Stored } from '@/local/rows'
 import { createConfiguredItem } from '@/local/templates'
-import { FEASIBILITY_AREAS, feasibilityKeys, playbookRatings, seedConfig } from '@/test/configFixture'
+import { FEASIBILITY_AREAS, feasibilityKeys, fields, playbookRatings, seedConfig } from '@/test/configFixture'
 import { memoryDb, until } from '@/test/memoryDb'
 import ItemSections from './ItemSections.vue'
 
@@ -146,5 +146,40 @@ describe('the sections of an item (docs/01 §6.2, docs/03 §12.7)', () => {
     expect(read.findAll('button').some((b) => b.text() === 'Add section')).toBe(false)
     expect(read.find('[aria-label^="More actions for"]').exists()).toBe(false)
     expect(read.get('[aria-label^="Statement 1: fully applies,"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows a comment beside a rating and below a multi select, where comments are on; read-only, the text only', async () => {
+    const on = (key: string) => {
+      const f = fields.find((x) => x.key === key)!
+      return { ...f, config: { ...f.config, allowComment: true }, _local: { serverRev: 1, pending: false } }
+    }
+    await db.synced('field_definitions').bulkPut([on('feas_data_access'), on('strategic_advantages')] as never[])
+    const item = await idea()
+    const w = view(item)
+    await until(() => titles(w).length === 3, 'the sections')
+    const rated = () => w.get('dd[data-field="feas_data_access"]')
+    expect(rated().classes()).toEqual(expect.arrayContaining(['with-comment', 'comment-beside']))
+    expect(w.get('dd[data-field="strategic_advantages"]').classes()).toContain('comment-below')
+    expect(w.get('dd[data-field="feas_infra"]').find('.field-comment').exists()).toBe(false)
+
+    await rated().get('button[aria-label="Add comment to Statement 1"]').trigger('click')
+    await until(() => rated().find('input[aria-label="Statement 1 comment"]').exists(), 'the input')
+    const input = rated().get<HTMLInputElement>('input[aria-label="Statement 1 comment"]')
+    await input.setValue('Only via a CSV export')
+    await input.trigger('keydown', { key: 'Enter' })
+    const row = async () =>
+      (await fieldValuesOf(db, item.id)).find((v) => v.fieldId === 'f-feas_data_access') as
+        { value: unknown; comment?: string | null } | undefined
+    await until(async () => (await row())?.comment === 'Only via a CSV export', 'the comment stored')
+    expect((await row())!.value).toBeNull()
+    await until(() => rated().text().includes('Only via a CSV export'), 'the comment shown')
+
+    for (const x of mounted.splice(0)) x.unmount()
+    const read = view({ ...item, access: 'read' }, false)
+    await until(() => titles(read).length === 3, 'the read-only sections')
+    const shown = read.get('dd[data-field="feas_data_access"] .field-comment')
+    expect(shown.text()).toBe('Only via a CSV export')
+    expect(shown.findAll('button')).toHaveLength(0)
+    expect(read.get('dd[data-field="strategic_advantages"]').find('.field-comment').exists()).toBe(false)
   })
 })

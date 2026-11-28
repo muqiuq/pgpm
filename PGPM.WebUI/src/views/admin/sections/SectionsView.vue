@@ -337,6 +337,7 @@ async function confirmDelete() {
             </span>
             <Tag :value="typeLabel(f.type)" severity="secondary" />
             <Tag v-if="f.required" value="Required" severity="info" />
+            <Tag v-if="f.type !== 'score' && f.config?.allowComment" value="Comment" severity="secondary" />
             <Tag v-if="f.isArchived" value="Archived" severity="secondary" />
             <span class="actions">
               <Button

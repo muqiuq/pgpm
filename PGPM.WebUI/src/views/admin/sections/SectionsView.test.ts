@@ -90,7 +90,7 @@ const feasibility = section(2, 'Feasibility')
 const board = section(3, 'Review board decision', { appliesTo: ['idea'], canEdit: false })
 const fields = [
   field(1, feasibility.id, 'feas_a', { label: 'Data access' }),
-  field(2, feasibility.id, 'feas_b', { label: 'Infrastructure' }),
+  field(2, feasibility.id, 'feas_b', { label: 'Infrastructure', config: { min: 0, max: 5, allowComment: true } }),
   field(3, feasibility.id, 'feasibility_index', {
     label: 'Feasibility index',
     type: 'score',
@@ -168,6 +168,8 @@ describe('Administration → Sections & Fields (docs/01 §6)', () => {
       .trigger('click')
     await until(() => wrapper.findAll('[data-testid^="field-"]').length === 3, 'the fields')
     expect(wrapper.get('[data-testid="field-feasibility_index"]').text()).toContain('Score (computed)')
+    expect(wrapper.get('[data-testid="field-feas_b"]').text()).toContain('Comment')
+    expect(wrapper.get('[data-testid="field-feas_a"]').text()).not.toContain('Comment')
 
     api.sections.create.mockResolvedValue({ ...section(4, 'Charter'), access: [] })
     await buttonIn(wrapper.element, 'New section')!.click()
@@ -269,6 +271,52 @@ describe('Administration → Sections & Fields (docs/01 §6)', () => {
     await until(() => api.fields.remove.mock.calls.length === 1, 'the delete')
     expect(api.fields.remove.mock.calls[0]).toEqual([fields[3]!.id, 3])
     wrapper.unmount()
+  })
+})
+
+describe('comments in the field dialog (docs/08 §2.1)', () => {
+  beforeEach(() => {
+    api.fields.update.mockReset()
+    stubBrowser()
+  })
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.unstubAllGlobals()
+  })
+
+  it('switches comments on with a placeholder for any type but a score', async () => {
+    api.fields.update.mockResolvedValue({})
+    const rating = fields[0]!
+    const wrapper = mount(FieldDialog, {
+      attachTo: document.body,
+      props: { visible: true, field: rating, sectionId: feasibility.id, sections: [feasibility], fields },
+      global: global(),
+    })
+    await until(() => !!dialog(), 'the dialog')
+    expect(dialog()!.querySelector('#fd-comment-placeholder')).toBeNull()
+    dialog()!.querySelector<HTMLInputElement>('#fd-allow-comment')!.click()
+    await until(() => !!dialog()!.querySelector('#fd-comment-placeholder'), 'the placeholder')
+    type(dialog()!.querySelector<HTMLInputElement>('#fd-comment-placeholder')!, ' Why this rating? ')
+    await flushPromises()
+    buttonIn(dialog()!, 'Save')!.click()
+    await until(() => api.fields.update.mock.calls.length === 1, 'the call')
+    expect(api.fields.update.mock.calls[0]![1].config).toEqual({
+      allowComment: true,
+      commentPlaceholder: 'Why this rating?',
+      min: 0,
+      max: 5,
+      allowNa: true,
+    })
+    wrapper.unmount()
+
+    const score = mount(FieldDialog, {
+      attachTo: document.body,
+      props: { visible: true, field: fields[2]!, sectionId: feasibility.id, sections: [feasibility], fields },
+      global: global(),
+    })
+    await until(() => !!dialog(), 'the score’s dialog')
+    expect(dialog()!.querySelector('#fd-allow-comment')).toBeNull()
+    score.unmount()
   })
 })
 

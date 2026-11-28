@@ -51,6 +51,9 @@ export interface FieldConfig {
   scale?: number
   normalize?: boolean
   decimals?: number
+  /** every type but score: a one-line comment beside the value (docs/08 §3.1) */
+  allowComment?: boolean
+  commentPlaceholder?: string
   [other: string]: unknown
 }
 

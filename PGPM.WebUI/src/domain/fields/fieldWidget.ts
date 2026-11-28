@@ -124,6 +124,24 @@ export function subheadingOf(field: FieldLike): string | null {
   return typeof s === 'string' && s.trim() ? s.trim() : null
 }
 
+/**
+ * Where a field's comment sits (docs/08 §2.2): on the value's row after a compact widget – a rating, yes/no, a choice, a
+ * number, a date, a URL or e-mail, one person, a line of text –, below a wide one – a text area, Markdown, several choices
+ * or persons. On a phone it is always below (the section's CSS).
+ */
+export function commentPlacement(field: Pick<FieldLike, 'type' | 'config'>): 'beside' | 'below' {
+  switch (field.type) {
+    case 'textarea':
+    case 'markdown':
+    case 'multiselect':
+      return 'below'
+    case 'person':
+      return field.config?.multiple === true ? 'below' : 'beside'
+    default:
+      return 'beside'
+  }
+}
+
 // --- values ----------------------------------------------------------------------------------------------------
 
 /** No value: null, undefined, an empty text or an empty list. */

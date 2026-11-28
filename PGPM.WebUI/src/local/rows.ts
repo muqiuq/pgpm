@@ -248,6 +248,8 @@ export type FieldValueRow = SyncedColumns & {
   itemId: string
   fieldId: string
   value: unknown
+  /** One line beside the value (docs/08), where the field's `config.allowComment` is on; null or absent: none. */
+  comment?: string | null
 }
 
 /** `item_sections` (data model §7.6): the sections an idea or project shows, in order. */

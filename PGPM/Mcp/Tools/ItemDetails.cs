@@ -65,8 +65,8 @@ public static class ItemDetails
     });
 
     /// <summary>
-    /// The sections the item shows (and those it has values in), each with its fields: values, a select's label, a score
-    /// computed from the values the user sees, a rating's or score's maximum; <c>canEdit</c> per section.
+    /// The sections the item shows (and those it has values in), each with its fields: values and their comments, a select's
+    /// label, a score computed from the values the user sees, a rating's or score's maximum; <c>canEdit</c> per section.
     /// </summary>
     public static readonly ItemDetailPart Sections = new("sections", async (item, ctx, db, ct) =>
     {
@@ -76,6 +76,7 @@ public static class ItemDetails
         }
         var config = await ctx.ConfigAsync(db, ct);
         var values = (await config.ValuesAsync(db, [item.Id], ct))[item.Id];
+        var comments = await config.CommentsAsync(db, item.Id, ct);
         var shown = await db.ItemSections.AsNoTracking().Where(s => s.ItemId == item.Id && !s.Deleted).OrderBy(s => s.SortOrder).ToListAsync(ct);
         var sectionIds = shown.Select(s => s.SectionId).Where(config.Sections.ContainsKey).ToList();
         foreach (var key in values.Keys)
@@ -100,7 +101,7 @@ public static class ItemDetails
                 ["onItem"] = shown.Any(s => s.SectionId == id),
                 ["canEdit"] = editable && config.EditableSections.Contains(id),
                 ["fields"] = new JsonArray([.. config.Fields.Where(f => f.SectionId == id && (!f.IsArchived || values.ContainsKey(f.Key)))
-                    .Select(f => (JsonNode)config.Describe(f, values, persons))]),
+                    .Select(f => (JsonNode)config.Describe(f, values, persons, comments))]),
             };
         })]);
     });

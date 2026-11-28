@@ -105,6 +105,9 @@ public sealed class PackageCheckTests
                 "not one of the template's sections"),
             ("field default not an option", p => Ai(p)["templates"]!["template:ai_use_case"]!["fieldDefaults"]!["field:make_or_buy"] = "steal",
                 "not an option of the field"),
+            ("comment placeholder without comments", p => F(p, "field:problem")["config"] = new JsonObject { ["commentPlaceholder"] = "Why?" },
+                "needs allowComment: true"),
+            ("comment on a score", p => F(p, "field:impact_score")["config"]!["allowComment"] = true, "allowComment: unknown property"),
         };
         var failures = new List<string>();
         foreach (var (name, mutate, expected) in cases)
@@ -305,6 +308,43 @@ public sealed class PackageImportTests
         // Back to the built-in version, for the other tests.
         await PostAsync(Admin(), "/api/v1/config/packages/apply",
             new JsonObject { ["builtIn"] = "core", ["overwrite"] = new JsonArray("role:contact", "group:viewers") });
+    }
+
+    /// <summary>Field comments (docs/08 §3.1) travel in a field's config: the dry run shows the change, the import and the export carry both keys.</summary>
+    [TestMethod]
+    public async Task APackageSwitchesCommentsOnForAField()
+    {
+        var package = BuiltInPackages.Load("innovation-ai");
+        package["version"] = "1.1.0";
+        var field = package["fields"]!["field:feas_data_access"]!.AsObject();
+        field["config"]!["allowComment"] = true;
+        field["config"]!["commentPlaceholder"] = "Why this rating?";
+        var admin = Admin();
+        var diff = await PostAsync(admin, "/api/v1/config/packages/dry-run", new JsonObject { ["package"] = package.DeepClone() });
+        var entry = diff.Arr("entries").Single(e => e.Str("key") == "field:feas_data_access")!;
+        Assert.AreEqual("update", entry.Str("action"));
+        CollectionAssert.AreEqual(new[] { "config" }, entry.Arr("changed").Select(c => c!.GetValue<string>()).ToList());
+        var applied = await PostAsync(admin, "/api/v1/config/packages/apply", new JsonObject { ["package"] = package.DeepClone() });
+        Assert.AreEqual(1, applied.Int("updated"));
+        await using (var db = app.NewDb())
+        {
+            var stored = JsonNode.Parse(await db.FieldDefinitions.Where(f => f.Key == "feas_data_access").Select(f => f.Config).SingleAsync())!;
+            Assert.IsTrue(stored["allowComment"]!.GetValue<bool>());
+            Assert.AreEqual("Why this rating?", stored["commentPlaceholder"]!.GetValue<string>());
+        }
+        var export = await (await admin.GetAsync("/api/v1/config/packages/export")).JsonAsync();
+        Assert.AreEqual("Why this rating?", export["fields"]!["field:feas_data_access"]!["config"]!["commentPlaceholder"]!.GetValue<string>());
+
+        // A placeholder without comments on is refused.
+        field["config"]!.AsObject().Remove("allowComment");
+        using (var refused = await admin.PostJsonNodeAsync("/api/v1/config/packages/dry-run", new JsonObject { ["package"] = package.DeepClone() }))
+        {
+            Assert.AreEqual(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Contains("needs allowComment: true", await refused.Content.ReadAsStringAsync());
+        }
+        // Back to the built-in version, for the other tests.
+        await PostAsync(admin, "/api/v1/config/packages/apply",
+            new JsonObject { ["builtIn"] = "innovation-ai", ["overwrite"] = new JsonArray("field:feas_data_access") });
     }
 
     [TestMethod]

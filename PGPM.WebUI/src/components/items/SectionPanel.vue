@@ -2,22 +2,24 @@
 import Tag from 'primevue/tag'
 import type { MenuItem } from 'primevue/menuitem'
 import { computed } from 'vue'
+import FieldComment from '@/components/fields/FieldComment.vue'
 import FieldEditor from '@/components/fields/FieldEditor.vue'
 import ScoreBadge from '@/components/fields/ScoreBadge.vue'
 import type { MarkdownFile } from '@/components/markdown/types'
 import MoreMenu from '@/components/MoreMenu.vue'
-import { subheadingOf } from '@/domain/fields/fieldWidget'
+import { commentPlacement, subheadingOf } from '@/domain/fields/fieldWidget'
 import { formatDate, timeboxPassed, type RenderContext } from '@/domain/fields/renderValue'
 import { scoreMax } from '@/domain/score'
 import type { Catalogue } from '@/local/catalogue'
-import { fieldReadOnly, fieldValue } from '@/local/fields'
+import { allowsComment, fieldReadOnly, fieldValue } from '@/local/fields'
 import type { FieldDefinitionRow, ItemRow, SectionRow } from '@/local/rows'
 
 /**
  * One section of an idea or project (docs/01 §6.1–§6.2): its fields in order (archived ones hidden, sub-headings where a
  * field starts one), each edited where it is shown; its scores also in the header, so a collapsed section still shows
  * them. `section.canEdit = false` (a group restriction) or *read* on the item make it read-only; *Remove section* keeps
- * the values (hidden until the section is back).
+ * the values (hidden until the section is back). A field with comments on has its comment beside a compact value and
+ * below a wide one (docs/08 §2.2).
  */
 const props = defineProps<{
   item: ItemRow
@@ -33,6 +35,9 @@ const props = defineProps<{
   conflicted: ReadonlySet<string>
   files?: readonly MarkdownFile[] | null
   save: (field: FieldDefinitionRow, value: unknown) => Promise<unknown>
+  /** The comments by field key (docs/08), and how one is saved (none: read-only). */
+  comments?: Readonly<Record<string, string>>
+  saveComment?: (field: FieldDefinitionRow, comment: string | null) => Promise<unknown>
 }>()
 const emit = defineEmits<{ toggle: []; remove: []; conflict: [] }>()
 
@@ -70,6 +75,11 @@ function overdue(field: FieldDefinitionRow): string | null {
 
 const readOnly = (field: FieldDefinitionRow) =>
   props.canEdit ? fieldReadOnly(props.item, props.section, field) : 'You can read this item, not change it.'
+
+const commentOf = (field: FieldDefinitionRow) => props.comments?.[field.key] ?? null
+const commented = (field: FieldDefinitionRow) => allowsComment(field) && (!!commentOf(field) || !readOnly(field))
+const saveCommentOf = (field: FieldDefinitionRow) =>
+  props.saveComment && !readOnly(field) ? (comment: string | null) => props.saveComment!(field, comment) : null
 
 const decimals = (field: FieldDefinitionRow) =>
   Number.isInteger(field.config?.decimals) ? (field.config!.decimals as number) : 0
@@ -137,7 +147,10 @@ const menu = computed<MenuItem[]>(() =>
               @keydown.enter="emit('conflict')"
             />
           </dt>
-          <dd :data-field="f.key">
+          <dd
+            :data-field="f.key"
+            :class="commented(f) ? ['with-comment', `comment-${commentPlacement(f)}`] : undefined"
+          >
             <FieldEditor
               :field="f"
               :value="valueOf(f)"
@@ -149,6 +162,7 @@ const menu = computed<MenuItem[]>(() =>
               :item-id="item.id"
               :files="files"
             />
+            <FieldComment v-if="commented(f)" :field="f" :comment="commentOf(f)" :save="saveCommentOf(f)" />
           </dd>
         </template>
       </dl>
@@ -218,6 +232,30 @@ const menu = computed<MenuItem[]>(() =>
   cursor: pointer;
 }
 
+/* A comment beside a compact value (it wraps below when the row is too narrow), below a wide one (docs/08 §2.2). */
+.facts > dd.with-comment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--pgpm-space-3);
+  row-gap: var(--pgpm-space-1);
+  min-width: 0;
+}
+
+.facts > dd.comment-beside > .field-editor {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.facts > dd.comment-beside > .field-comment {
+  flex: 1 1 8rem;
+}
+
+.facts > dd.comment-below {
+  flex-direction: column;
+  align-items: stretch;
+}
+
 dt.required span::after {
   content: ' *';
   color: var(--pgpm-muted);
@@ -247,6 +285,11 @@ dt.required span::after {
 
   .facts > dd {
     margin-bottom: var(--pgpm-space-2);
+  }
+
+  .facts > dd.with-comment {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 </style>

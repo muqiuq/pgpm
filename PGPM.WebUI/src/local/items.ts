@@ -2,7 +2,7 @@ import type { ShareSpec } from '@/api/sync'
 import { keyBetween } from '@/domain/fractional'
 import { loadCatalogue, loadTemplates } from './catalogue'
 import { withoutLocal, type PgpmDb } from './db'
-import { fieldValuesOf, itemSectionsOf } from './fields'
+import { allowsComment, fieldValuesOf, itemSectionsOf } from './fields'
 import { inTransaction, type Repo, type RepoTransaction } from './repo'
 import {
   allowsAccess,
@@ -499,11 +499,13 @@ export async function convertToProject(
       !!sectionId && !!catalogue.sectionById.get(sectionId)?.appliesTo.includes('project')
     const sectionIds = (await itemSectionsOf(db, sourceId)).map((s) => s.sectionId).filter(appliesToProjects)
     const values = new Map<string, unknown>()
+    const comments = new Map<string, string>()
     const markdown = new Set<string>()
     for (const v of await fieldValuesOf(db, sourceId)) {
       const field = catalogue.fieldById.get(v.fieldId)
       if (!field || field.type === 'score' || !appliesToProjects(field.sectionId)) continue
       values.set(v.fieldId, v.value)
+      if (typeof v.comment === 'string' && v.comment && allowsComment(field)) comments.set(v.fieldId, v.comment)
       if (field.type === 'markdown') markdown.add(v.fieldId)
     }
 
@@ -529,7 +531,11 @@ export async function convertToProject(
     const cover = await copyFiles(tx, source, project.id, picked)
     if (cover) await tx.patch('items', project.id, { imageFileId: cover })
 
-    const setup = await setUpItem(tx, project, catalogue, { template, startDate, carried: { sectionIds, values } })
+    const setup = await setUpItem(tx, project, catalogue, {
+      template,
+      startDate,
+      carried: { sectionIds, values, comments },
+    })
 
     let assignments = 0
     for (const a of await assignmentsOf(db, sourceId)) {

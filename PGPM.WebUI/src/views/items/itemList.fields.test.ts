@@ -120,6 +120,34 @@ describe('item lists with dynamic fields (docs/01 §4.3, docs/03 §12.7)', () =>
     expect(itemText(ideas[0]!)).not.toContain('Efficiency')
   })
 
+  it('offers a comment column per field with comments on, hidden by default, sorted as text and searched (docs/08 §2.4)', () => {
+    const commented = buildCatalogue(
+      sections,
+      fields.map((f) =>
+        f.key === 'feas_data_access' || f.key === 'scope' ? { ...f, config: { ...f.config, allowComment: true } } : f,
+      ),
+    )
+    const withComments: ListContext = {
+      ...ctx,
+      catalogue: commented,
+      fieldComments: new Map([
+        ['i1', { feas_data_access: 'Only via a CSV export' }],
+        ['i2', { feas_data_access: 'API planned for Q2' }],
+      ]),
+    }
+    const comment = columnsFor('idea', withComments).filter((c) => c.id.startsWith('comment:'))
+    expect(comment.map((c) => [c.id, c.label])).toEqual([['comment:feas_data_access', 'Statement 1 – comment']])
+    expect(columnsFor('project', withComments).map((c) => c.id)).toContain('comment:scope')
+    expect(visibleColumns('idea', null, withComments).some((c) => c.id.startsWith('comment:'))).toBe(false)
+    expect(ideas.map((i) => sortValue(i, 'comment:feas_data_access', withComments))).toEqual([
+      'Only via a CSV export',
+      'API planned for Q2',
+      null,
+    ])
+    expect(itemText(ideas[1]!, withComments)).toContain('API planned for Q2')
+    expect(itemText(ideas[1]!, ctx)).not.toContain('API planned')
+  })
+
   it('filters on fields: range of a score, eq of a switch, in of options, contains, set / unset', () => {
     const all = [...ideas, ...projects]
     expect(pick(all, { fields: [{ field: 'field:feasibility_index', op: 'range', min: 58 }] })).toEqual(['i1'])

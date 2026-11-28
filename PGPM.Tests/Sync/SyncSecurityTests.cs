@@ -53,7 +53,7 @@ public sealed class SyncSecurityTests
         await ownerClient.SyncAllAsync();
         var person = Guid.Parse(ownerClient.Rows("persons").Single(p => p.Str("userId") == owner.ToString()).Str("id")!);
         var section = await SectionAsync(app, ["idea", "project"]);
-        var field = await FieldAsync(app, section, FieldType.Text);
+        var field = await FieldAsync(app, section, FieldType.Text, new JsonObject { ["allowComment"] = true });
         var ideaStatus = await StatusAsync(app, ItemType.Idea);
         var projectStatus = await StatusAsync(app, ItemType.Project);
         var (idea, project, itemSection, value, milestone, dod, assignment, link) =
@@ -68,7 +68,8 @@ public sealed class SyncSecurityTests
             Insert("item_shares", itemShare, Share(idea, team, "edit"), batch),
             Insert("items", project, Item("project", "Owner's project", projectStatus)),
             Insert("item_sections", itemSection, Row(("itemId", idea.ToString()), ("sectionId", section.ToString()), ("sortOrder", 10))),
-            Insert("field_values", value, Row(("itemId", idea.ToString()), ("fieldId", field.Id.ToString()), ("value", "secret"))),
+            Insert("field_values", value, Row(("itemId", idea.ToString()), ("fieldId", field.Id.ToString()), ("value", "secret"),
+                ("comment", "The secret's source"))),
             Insert("milestones", milestone, Row(("itemId", project.ToString()), ("kind", "gate"), ("title", "G1"), ("sortOrder", "a0"))),
             Insert("dod_items", dod, Row(("milestoneId", milestone.ToString()), ("text", "Proof"), ("sortOrder", "a0"))),
             Insert("assignments", assignment, Row(("itemId", project.ToString()), ("personId", person.ToString()), ("sortOrder", "a0"))),
@@ -164,6 +165,8 @@ public sealed class SyncSecurityTests
             // A duplicate pair of a row the stranger can't see: refused before any merge.
             (Insert("field_values", Ids.New(), Row(("itemId", idea.ToString()), ("fieldId", field.Id.ToString()), ("value", "mine"))), "parent_missing"),
             (PatchOf("field_values", value, "value", "secret", "mine"), "missing_access"),
+            (PatchOf("field_values", value, "comment", "The secret's source", "Mine"), "missing_access"),
+            (Insert("field_values", Ids.New(), Row(("itemId", idea.ToString()), ("fieldId", field.Id.ToString()), ("comment", "Mine"))), "parent_missing"),
             (DeleteOf("field_values", value), "missing_access"),
             (Insert("milestones", Ids.New(), Row(("itemId", project.ToString()), ("kind", "milestone"), ("title", "M"), ("sortOrder", "a1"))), "parent_missing"),
             (PatchOf("milestones", milestone, "title", "G1", "Mine"), "missing_access"),
@@ -315,7 +318,7 @@ public sealed class SyncSecurityTests
         var member = await UserAsync(app, "hidmember", team, board);
         var hidden = await SectionAsync(app, ["idea", "project"], (board, SectionAccess.View));
         var open = await SectionAsync(app, ["idea"]);
-        var secret = await FieldAsync(app, hidden, FieldType.Text);
+        var secret = await FieldAsync(app, hidden, FieldType.Text, new JsonObject { ["allowComment"] = true });
         var visible = await FieldAsync(app, open, FieldType.Text);
         var template = await TemplateAsync(app);
         await using (var db = app.NewDb())
@@ -334,7 +337,8 @@ public sealed class SyncSecurityTests
         var byMember = await memberClient.SyncAllAsync(
         [
             Insert("item_sections", hiddenSection, Row(("itemId", idea.ToString()), ("sectionId", hidden.ToString()), ("sortOrder", 10))),
-            Insert("field_values", hiddenValue, Row(("itemId", idea.ToString()), ("fieldId", secret.Id.ToString()), ("value", "Compliance: high risk"))),
+            Insert("field_values", hiddenValue, Row(("itemId", idea.ToString()), ("fieldId", secret.Id.ToString()), ("value", "Compliance: high risk"),
+                ("comment", "Per the legal opinion"))),
         ]);
         Assert.IsTrue(byMember.Arr("results").All(r => r.Str("status") == "accepted"), byMember["results"]!.ToJsonString());
         // The colleague may edit the idea, not see the section: a value pushed into it is refused as if the field didn't exist.
@@ -342,6 +346,8 @@ public sealed class SyncSecurityTests
             ("value", "guess")))]);
         Assert.AreEqual("parent_missing", Codes(refused)[0]);
         await memberClient.SyncAllAsync([Patch("field_values", hiddenValue, 1, ("value", "Compliance: high risk", "Compliance: limited risk"))]);
+        // Its comment (docs/08 §4) is hidden as its value is: a change of it alone included.
+        await memberClient.SyncAllAsync([Patch("field_values", hiddenValue, 2, ("comment", "Per the legal opinion", "Per the second legal opinion"))]);
 
         await colleagueClient.SyncAllAsync();
         await memberClient.SyncAllAsync();
@@ -354,6 +360,7 @@ public sealed class SyncSecurityTests
         Assert.IsFalse(colleagueClient.Rows("template_field_defaults").Any(d => d.Str("fieldId") == secret.Id.ToString()));
         Assert.IsNotNull(memberClient.Row("item_sections", hiddenSection));
         Assert.AreEqual("Compliance: limited risk", memberClient.Row("field_values", hiddenValue).Str("value"));
+        Assert.AreEqual("Per the second legal opinion", memberClient.Row("field_values", hiddenValue).Str("comment"));
         Assert.IsTrue(memberClient.Rows("template_field_defaults").Any(d => d.Str("fieldId") == secret.Id.ToString()));
 
         async Task<string> HistoryAsync(SyncClient client)
@@ -365,11 +372,13 @@ public sealed class SyncSecurityTests
         var theirs = await HistoryAsync(colleagueClient);
         Assert.DoesNotContain("high risk", theirs);
         Assert.DoesNotContain("limited risk", theirs);
+        Assert.DoesNotContain("legal opinion", theirs);
         Assert.DoesNotContain(hiddenSection.ToString(), theirs);
         Assert.DoesNotContain(hiddenValue.ToString(), theirs);
         StringAssert.Contains(theirs, openValue.ToString(), "the visible section's values stay in the History");
         var boards = await HistoryAsync(memberClient);
         StringAssert.Contains(boards, "limited risk");
+        StringAssert.Contains(boards, "second legal opinion");
         StringAssert.Contains(boards, hiddenSection.ToString());
         StringAssert.Contains(await HistoryAsync(new SyncClient(app.Client(TestUsers.Admin))), "limited risk");
     }

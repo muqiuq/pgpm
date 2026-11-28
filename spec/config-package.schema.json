@@ -229,16 +229,24 @@
       ]
     },
     "subheading": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Optional sub-heading: consecutive fields of a section with the same subheading are shown under it (e.g. the four feasibility areas)." },
+    "allowComment": { "type": "boolean", "default": false, "description": "Users may write one line beside the field's value (docs/08). Every type but score." },
+    "commentPlaceholder": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Shown in the empty comment input; only with allowComment: true." },
     "plainConfig": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "subheading": { "$ref": "#/$defs/subheading" } }
+      "properties": {
+        "subheading": { "$ref": "#/$defs/subheading" },
+        "allowComment": { "$ref": "#/$defs/allowComment" },
+        "commentPlaceholder": { "$ref": "#/$defs/commentPlaceholder" }
+      }
     },
     "textConfig": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "subheading": { "$ref": "#/$defs/subheading" },
+        "allowComment": { "$ref": "#/$defs/allowComment" },
+        "commentPlaceholder": { "$ref": "#/$defs/commentPlaceholder" },
         "maxLength": { "type": "integer", "minimum": 1, "maximum": 10000 },
         "placeholder": { "type": "string", "maxLength": 200 }
       }
@@ -248,6 +256,8 @@
       "additionalProperties": false,
       "properties": {
         "subheading": { "$ref": "#/$defs/subheading" },
+        "allowComment": { "$ref": "#/$defs/allowComment" },
+        "commentPlaceholder": { "$ref": "#/$defs/commentPlaceholder" },
         "decimals": { "type": "integer", "minimum": 0, "maximum": 6 },
         "min": { "type": ["number", "null"] },
         "max": { "type": ["number", "null"], "description": "Required when the field is an input of a rescaled or normalised score." },
@@ -259,6 +269,8 @@
       "additionalProperties": false,
       "properties": {
         "subheading": { "$ref": "#/$defs/subheading" },
+        "allowComment": { "$ref": "#/$defs/allowComment" },
+        "commentPlaceholder": { "$ref": "#/$defs/commentPlaceholder" },
         "timebox": { "type": "boolean", "description": "Overdue marker when the date has passed and the item is not in a closed status." }
       }
     },
@@ -267,6 +279,8 @@
       "additionalProperties": false,
       "properties": {
         "subheading": { "$ref": "#/$defs/subheading" },
+        "allowComment": { "$ref": "#/$defs/allowComment" },
+        "commentPlaceholder": { "$ref": "#/$defs/commentPlaceholder" },
         "multiple": { "type": "boolean" }
       }
     },
@@ -289,6 +303,8 @@
       "additionalProperties": false,
       "properties": {
         "subheading": { "$ref": "#/$defs/subheading" },
+        "allowComment": { "$ref": "#/$defs/allowComment" },
+        "commentPlaceholder": { "$ref": "#/$defs/commentPlaceholder" },
         "options": { "$ref": "#/$defs/options" }
       }
     },
@@ -298,6 +314,8 @@
       "additionalProperties": false,
       "properties": {
         "subheading": { "$ref": "#/$defs/subheading" },
+        "allowComment": { "$ref": "#/$defs/allowComment" },
+        "commentPlaceholder": { "$ref": "#/$defs/commentPlaceholder" },
         "options": { "$ref": "#/$defs/options" },
         "multiPoints": { "enum": ["count", "sum"], "default": "count", "description": "Value in scores: number of chosen options or sum of their points." }
       }
@@ -307,6 +325,8 @@
       "additionalProperties": false,
       "properties": {
         "subheading": { "$ref": "#/$defs/subheading" },
+        "allowComment": { "$ref": "#/$defs/allowComment" },
+        "commentPlaceholder": { "$ref": "#/$defs/commentPlaceholder" },
         "min": { "type": "integer", "default": 0 },
         "max": { "type": "integer", "default": 5 },
         "allowNa": { "type": "boolean", "default": false },

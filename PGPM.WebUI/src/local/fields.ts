@@ -75,6 +75,19 @@ export function valuesByKey(catalogue: Catalogue, values: readonly FieldValueRow
   return out
 }
 
+/**
+ * The comments by field key (docs/08), of the fields that take one now: a comment kept while comments are off for its
+ * field is not shown (docs/08 §2.1).
+ */
+export function commentsByKey(catalogue: Catalogue, values: readonly FieldValueRow[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const v of values) {
+    const field = catalogue.fieldById.get(v.fieldId)
+    if (field && typeof v.comment === 'string' && v.comment && allowsComment(field)) out[field.key] = v.comment
+  }
+  return out
+}
+
 /** A score field's result for an item's values (null: incomplete); null for any other field. */
 export function scoreOf(
   catalogue: Catalogue,
@@ -142,7 +155,7 @@ async function add(
 /**
  * The defaults of the sections' fields where the item has no value yet: a template's default, else the field's own
  * default value. Sections the user may not edit, scores and values that don't fit are left out (the server would refuse
- * them).
+ * them). `comments`: carried ones (a conversion), set where the field takes one – with no value too (docs/08 §2.3).
  */
 export function fillDefaults(
   tx: RepoTransaction,
@@ -150,8 +163,9 @@ export function fillDefaults(
   sections: readonly SectionRow[],
   catalogue: Catalogue,
   defaults: ReadonlyMap<string, unknown> = new Map(),
+  comments: ReadonlyMap<string, string> = new Map(),
 ): Promise<number> {
-  return inTransaction(fill(tx, itemId, sections, catalogue, defaults))
+  return inTransaction(fill(tx, itemId, sections, catalogue, defaults, comments))
 }
 
 async function fill(
@@ -160,6 +174,7 @@ async function fill(
   sections: readonly SectionRow[],
   catalogue: Catalogue,
   defaults: ReadonlyMap<string, unknown>,
+  comments: ReadonlyMap<string, string>,
 ): Promise<number> {
   const existing = new Set((await fieldValuesOf(tx.db, itemId)).map((v) => v.fieldId))
   let count = 0
@@ -167,9 +182,16 @@ async function fill(
     if (!section.canEdit) continue
     for (const field of catalogue.fieldsBySection.get(section.id) ?? []) {
       if (field.type === 'score' || field.isArchived || existing.has(field.id)) continue
-      const value = defaults.has(field.id) ? defaults.get(field.id) : field.defaultValue
-      if (isEmptyValue(value) || valueError({ ...field, required: false }, value)) continue
-      await tx.create<FieldValueRow>('field_values', { itemId, fieldId: field.id, value })
+      const given = defaults.has(field.id) ? defaults.get(field.id) : field.defaultValue
+      const value = isEmptyValue(given) || valueError({ ...field, required: false }, given) ? null : given
+      const comment = allowsComment(field) ? (comments.get(field.id) ?? null) : null
+      if (value === null && comment === null) continue
+      await tx.create<FieldValueRow>('field_values', {
+        itemId,
+        fieldId: field.id,
+        value,
+        ...(comment !== null ? { comment } : {}),
+      })
       existing.add(field.id)
       count++
     }
@@ -240,6 +262,67 @@ async function set(
   }
   if (next === null) return 'unchanged'
   await tx.create<FieldValueRow>('field_values', { itemId, fieldId: field.id, value: next })
+  return 'inserted'
+}
+
+/** A comment's longest text (docs/08 §2.3; the server's `FieldValueRules.MaxComment`). */
+export const MAX_COMMENT = 500
+
+/** Whether users may write a comment beside the field's value (docs/08 §3.1): `config.allowComment`, never on a score. */
+export function allowsComment(field: {
+  type: FieldDefinitionRow['type']
+  config?: FieldDefinitionRow['config']
+}): boolean {
+  return field.type !== 'score' && field.config?.allowComment === true
+}
+
+/** Why a comment doesn't fit, as the server checks it: one line, at most 500 characters after trimming; null when it does. */
+export function commentError(text: string): string | null {
+  if (/[\p{Cc}\u2028\u2029]/u.test(text)) return 'One line: no line breaks or other control characters.'
+  if (text.trim().length > MAX_COMMENT) return `At most ${MAX_COMMENT} characters.`
+  return null
+}
+
+/**
+ * Sets the comment beside a field's value (docs/08 §2.2, inside the caller's transaction): the existing row is patched
+ * (`comment` only, so that a change of the value meanwhile is no conflict), or a row is inserted without a value. The
+ * checks of {@link setFieldValue} – edit access, the section – and the field must take comments. Trimmed; an empty text
+ * removes the comment. `old`: the comment the edit started from.
+ */
+export function setFieldComment(
+  tx: RepoTransaction,
+  itemId: string,
+  field: FieldDefinitionRow,
+  comment: string | null,
+  options: { section?: SectionRow; old?: string | null } = {},
+): Promise<'inserted' | 'patched' | 'unchanged'> {
+  return inTransaction(setComment(tx, itemId, field, comment, options))
+}
+
+async function setComment(
+  tx: RepoTransaction,
+  itemId: string,
+  field: FieldDefinitionRow,
+  comment: string | null,
+  options: { section?: SectionRow; old?: string | null },
+): Promise<'inserted' | 'patched' | 'unchanged'> {
+  const item = (await tx.db.synced('items').get(itemId)) as Stored<ItemRow> | undefined
+  requireEdit(item)
+  const readOnly = fieldReadOnly(item, options.section, field)
+  if (readOnly) throw new Error(readOnly)
+  if (!allowsComment(field)) throw new FieldValueError(`${field.label} takes no comment.`)
+  const next = comment?.trim() || null
+  const error = next === null ? null : commentError(next)
+  if (error) throw new FieldValueError(error)
+  const existing = (await fieldValuesOf(tx.db, itemId)).find((v) => v.fieldId === field.id)
+  if (existing) {
+    if ((existing.comment ?? null) === next && options.old === undefined) return 'unchanged'
+    const patchOptions = options.old !== undefined ? { old: { comment: options.old } } : {}
+    await tx.patch('field_values', existing.id, { comment: next }, patchOptions)
+    return 'patched'
+  }
+  if (next === null) return 'unchanged'
+  await tx.create<FieldValueRow>('field_values', { itemId, fieldId: field.id, value: null, comment: next })
   return 'inserted'
 }
 

@@ -85,7 +85,7 @@ export const patchable: Record<string, readonly string[]> = {
   assignments: ['role', 'sortOrder'],
   item_links: [],
   files: ['fileName', 'thumbnail'],
-  field_values: ['value'],
+  field_values: ['value', 'comment'],
   item_sections: ['sortOrder'],
   saved_views: ['name', 'description', 'definition', 'definition.*', 'isShared', 'sortOrder'],
   milestones: [
@@ -646,16 +646,18 @@ export class FakeSyncServer {
         row.stateChangedBy = changed ? user.id : null
       }
       if (m.table === 'field_values') {
+        if ((row.comment ?? null) !== null && !this.takesComment(row.fieldId))
+          return this.rejected(m, 'comment_not_allowed')
         const duplicate = [...this.table('field_values').values()].find(
           (v) => !v.deleted && v.itemId === row.itemId && v.fieldId === row.fieldId,
         )
-        // A concurrent insert of the same pair becomes a patch of the existing row (docs/03 §11.5).
+        // A concurrent insert of the same pair becomes a patch of the existing row (docs/03 §11.5): its value and
+        // comment, each only if the insert has one.
         if (duplicate) {
-          const patched = this.patch(
-            user,
-            { ...m, op: 'patch', id: duplicate.id, changes: { value: { old: null, new: row.value } } },
-            duplicate,
-          )
+          const changes: Record<string, { old: unknown; new: unknown }> = {}
+          for (const key of ['value', 'comment'])
+            if ((row[key] ?? null) !== null) changes[key] = { old: null, new: row[key] }
+          const patched = this.patch(user, { ...m, op: 'patch', id: duplicate.id, changes }, duplicate)
           if (patched.result.status !== 'accepted') return patched
           return { ...patched, result: { ...patched.result, id: m.id, mergedInto: duplicate.id } }
         }
@@ -784,6 +786,12 @@ export class FakeSyncServer {
     row.decidedBy = decided ? user.id : null
   }
 
+  /** The field takes comments (docs/08): `config.allowComment`; a field this server doesn't know is not checked. */
+  private takesComment(fieldId: unknown): boolean {
+    const field = typeof fieldId === 'string' ? this.table('field_definitions').get(fieldId) : undefined
+    return !field || (field.config as { allowComment?: unknown } | null)?.allowComment === true
+  }
+
   /** An insert of a unique pair: a duplicate is merged into the existing row (`mergedInto`, docs/03 §11.5). */
   private insertPair(user: User, m: WireMutation, row: Row & { id: string }): Stored {
     const keys = samePair[m.table] ?? []
@@ -823,6 +831,8 @@ export class FakeSyncServer {
       const errors = this.itemErrors(next, keys)
       if (errors) return this.rejected(m, 'validation_failed', this.currentRow(user, m.table, row), errors)
     }
+    if (m.table === 'field_values' && (changes.comment?.new ?? null) !== null && !this.takesComment(row.fieldId))
+      return this.rejected(m, 'comment_not_allowed', this.currentRow(user, m.table, row))
     const apply: Record<string, { old: unknown; new: unknown }> = {}
     const conflicts: FieldConflict[] = []
     for (const [key, change] of Object.entries(changes)) {

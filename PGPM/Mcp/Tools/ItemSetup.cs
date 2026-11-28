@@ -21,8 +21,9 @@ public sealed record TemplateParts(
 /// <summary>What the set-up made: sections, values, milestones.</summary>
 public sealed record SetupResult(int Sections, int Values, int Milestones);
 
-/// <summary>The source's sections and values a conversion carries (by field id).</summary>
-public sealed record Carried(IReadOnlyList<Guid> SectionIds, IReadOnlyDictionary<Guid, JsonNode?> Values);
+/// <summary>The source's sections, values and their comments (docs/08) a conversion carries (by field id).</summary>
+public sealed record Carried(IReadOnlyList<Guid> SectionIds, IReadOnlyDictionary<Guid, JsonNode?> Values,
+    IReadOnlyDictionary<Guid, string>? Comments = null);
 
 /// <summary>
 /// What the client does in the create dialog's batch (PGPM.WebUI/src/local/templates.ts <c>setUp</c>), on the server for the
@@ -133,8 +134,9 @@ public static class ItemSetup
         {
             values[fieldId] = value?.DeepClone();
         }
+        var comments = carried?.Comments ?? new Dictionary<Guid, string>();
         var all = wanted.ToList();
-        foreach (var fieldId in carried?.Values.Keys ?? [])
+        foreach (var fieldId in (carried?.Values.Keys ?? []).Concat(comments.Keys))
         {
             if (config.FieldById.GetValueOrDefault(fieldId) is { } field && config.Sections.GetValueOrDefault(field.SectionId) is { } section
                 && Fits(section, type) && all.All(s => s.Id != section.Id))
@@ -142,7 +144,7 @@ public static class ItemSetup
                 all.Add(section);
             }
         }
-        var filled = await FillAsync(write, config, itemId, all, values, batch, ct);
+        var filled = await FillAsync(write, config, itemId, all, values, comments, batch, ct);
 
         var milestones = 0;
         if (template is not null)
@@ -195,10 +197,11 @@ public static class ItemSetup
 
     /// <summary>
     /// The client's <c>fillDefaults</c>: in the sections the user may edit, every field without a value gets the given one or
-    /// its default – not scores, archived fields, empty or invalid values.
+    /// its default – not scores, archived fields, empty or invalid values –, and the given comment where the field takes one
+    /// (a comment without a value too, docs/08 §2.2).
     /// </summary>
     private static async Task<int> FillAsync(SyncWrite write, ToolConfig config, Guid itemId, IReadOnlyList<SectionEntity> sections,
-        IReadOnlyDictionary<Guid, JsonNode?> values, Guid batch, CancellationToken ct)
+        IReadOnlyDictionary<Guid, JsonNode?> values, IReadOnlyDictionary<Guid, string> comments, Guid batch, CancellationToken ct)
     {
         var existing = (await write.Db.FieldValues.AsNoTracking().Where(v => v.ItemId == itemId && !v.Deleted).Select(v => v.FieldId).ToListAsync(ct))
             .ToHashSet();
@@ -211,15 +214,23 @@ public static class ItemSetup
                 {
                     continue;
                 }
+                var fieldConfig = JsonNode.Parse(field.Config) as JsonObject;
                 var value = values.TryGetValue(field.Id, out var given) ? given : field.DefaultValue is { } d ? JsonNode.Parse(d) : null;
-                if (IsEmpty(value) || FieldValueRules.Check(field.Type, JsonNode.Parse(field.Config) as JsonObject, value, out _) is not null)
+                if (IsEmpty(value) || FieldValueRules.Check(field.Type, fieldConfig, value, out _) is not null)
+                {
+                    value = null;
+                }
+                var comment = FieldValueRules.AllowsComment(fieldConfig) ? comments.GetValueOrDefault(field.Id) : null;
+                if (value is null && comment is null)
                 {
                     continue;
                 }
-                await ToolWrites.InsertAsync(write, "field_values", new JsonObject
+                var row = new JsonObject { ["itemId"] = itemId.ToString(), ["fieldId"] = field.Id.ToString(), ["value"] = value?.DeepClone() };
+                if (comment is not null)
                 {
-                    ["itemId"] = itemId.ToString(), ["fieldId"] = field.Id.ToString(), ["value"] = value!.DeepClone(),
-                }, batch, ct);
+                    row["comment"] = comment;
+                }
+                await ToolWrites.InsertAsync(write, "field_values", row, batch, ct);
                 existing.Add(field.Id);
                 count++;
             }
@@ -239,22 +250,64 @@ public static class ItemSetup
     public static async Task<List<(FieldDefinitionEntity Field, JsonNode? Value)>> FieldsArgAsync(JsonElement args, ToolContext ctx, PgpmDbContext db,
         ItemType type, CancellationToken ct)
     {
-        if (!ToolArgs.Has(args, "fields"))
+        var result = new List<(FieldDefinitionEntity, JsonNode?)>();
+        foreach (var (field, arg, config) in await FieldArgsAsync(args, "fields", "its value", ctx, db, type, ct))
+        {
+            result.Add((field, await config.ParseAsync(db, ctx, field, arg, ct)));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// The <c>field_comments</c> argument (a field's key or label → a line of text; null removes it), for the same fields as
+    /// <see cref="FieldsArgAsync"/> that take a comment (<c>allowComment</c>, docs/08 §6): one line of up to 500 characters,
+    /// trimmed (empty: none).
+    /// </summary>
+    public static async Task<List<(FieldDefinitionEntity Field, string? Comment)>> CommentsArgAsync(JsonElement args, ToolContext ctx, PgpmDbContext db,
+        ItemType type, CancellationToken ct)
+    {
+        var result = new List<(FieldDefinitionEntity, string?)>();
+        foreach (var (field, arg, _) in await FieldArgsAsync(args, "field_comments", "its comment", ctx, db, type, ct))
+        {
+            if (!FieldValueRules.AllowsComment(JsonNode.Parse(field.Config) as JsonObject))
+            {
+                throw ToolException.Invalid($"{field.Key} takes no comment (list_config: allowComment).");
+            }
+            var text = arg.ValueKind switch
+            {
+                JsonValueKind.Null => null,
+                JsonValueKind.String => arg.GetString()!.Trim() is { Length: > 0 } t ? t : null,
+                _ => throw ToolException.Invalid($"{field.Key}: a comment is a text, or null to remove it."),
+            };
+            if (FieldValueRules.CheckComment(text) is { } error)
+            {
+                throw ToolException.Invalid($"{field.Key}'s comment: {error}");
+            }
+            result.Add((field, text));
+        }
+        return result;
+    }
+
+    /// <summary>An object argument by field (key or label): each field once, visible for the type, not archived, in a section the user may edit.</summary>
+    private static async Task<List<(FieldDefinitionEntity Field, JsonElement Arg, ToolConfig Config)>> FieldArgsAsync(JsonElement args, string name,
+        string what, ToolContext ctx, PgpmDbContext db, ItemType type, CancellationToken ct)
+    {
+        if (!ToolArgs.Has(args, name))
         {
             return [];
         }
-        var fields = args.GetProperty("fields");
-        if (fields.ValueKind != JsonValueKind.Object)
+        var given = args.GetProperty(name);
+        if (given.ValueKind != JsonValueKind.Object)
         {
-            throw ToolException.Invalid("fields is an object: a field's key (or label) → its value.");
+            throw ToolException.Invalid($"{name} is an object: a field's key (or label) → {what}.");
         }
         if (!ItemKinds.HasSections(type))
         {
             throw ToolException.Invalid($"A {ToolConfig.EnumText(type)} has no configured fields.");
         }
         var config = await ctx.ConfigAsync(db, ct);
-        var result = new List<(FieldDefinitionEntity, JsonNode?)>();
-        foreach (var property in fields.EnumerateObject())
+        var result = new List<(FieldDefinitionEntity, JsonElement, ToolConfig)>();
+        foreach (var property in given.EnumerateObject())
         {
             var field = config.ResolveField(property.Name, type);
             if (field.IsArchived)
@@ -269,34 +322,45 @@ public static class ItemSetup
             {
                 throw ToolException.Invalid($"{field.Key} is given twice.");
             }
-            result.Add((field, await config.ParseAsync(db, ctx, field, property.Value, ct)));
+            result.Add((field, property.Value, config));
         }
         return result;
     }
 
     /// <summary>
-    /// Field values of an existing item, as its edit page sets them: a new value inserted, a changed one patched, null removes
-    /// it; the field's section is added to the item when it doesn't show it yet (its values would be hidden otherwise).
+    /// Field values and their comments on an existing item, as its edit page sets them: a new row inserted, a changed one
+    /// patched – the value and the comment each only when given –, a row left with neither removed; the field's section is
+    /// added to the item when it doesn't show it yet (its values would be hidden otherwise). Answers what changed: field keys,
+    /// <c>comment:&lt;key&gt;</c> for comments.
     /// </summary>
     public static async Task<List<string>> ApplyFieldsAsync(SyncWrite write, ToolConfig config, Guid itemId,
-        IReadOnlyList<(FieldDefinitionEntity Field, JsonNode? Value)> values, CancellationToken ct)
+        IReadOnlyList<(FieldDefinitionEntity Field, JsonNode? Value)> values, IReadOnlyList<(FieldDefinitionEntity Field, string? Comment)> comments,
+        CancellationToken ct)
     {
         var changed = new List<string>();
-        if (values.Count == 0)
+        if (values.Count == 0 && comments.Count == 0)
         {
             return changed;
         }
         var batch = Ids.New();
         var shown = await write.Db.ItemSections.AsNoTracking().Where(s => s.ItemId == itemId && !s.Deleted).ToListAsync(ct);
         var order = shown.Count == 0 ? 0 : shown.Max(s => s.SortOrder);
-        foreach (var (field, value) in values)
+        foreach (var field in values.Select(v => v.Field).Concat(comments.Select(c => c.Field)).DistinctBy(f => f.Id))
         {
+            var (hasValue, value) = values.FirstOrDefault(x => x.Field.Id == field.Id) is { Field: not null } given ? (true, given.Value) : (false, null);
+            var (hasComment, comment) = comments.FirstOrDefault(x => x.Field.Id == field.Id) is { Field: not null } note ? (true, note.Comment) : (false, null);
             var existing = await write.Db.FieldValues.AsNoTracking().FirstOrDefaultAsync(v => v.ItemId == itemId && v.FieldId == field.Id && !v.Deleted, ct);
-            if (existing is null && value is null)
+            var before = existing is null ? null : JsonNode.Parse(existing.Value);
+            if ((hasValue ? value : before) is null && (hasComment ? comment : existing?.Comment) is null)
             {
+                if (existing is not null)
+                {
+                    await ToolWrites.DeleteAsync(write, "field_values", existing, ct);
+                    changed.AddRange(Keys(field, hasValue && before is not null, hasComment && existing.Comment is not null));
+                }
                 continue;
             }
-            if (value is not null && shown.All(s => s.SectionId != field.SectionId))
+            if (shown.All(s => s.SectionId != field.SectionId))
             {
                 order += 10;
                 await ToolWrites.InsertAsync(write, "item_sections", new JsonObject
@@ -309,27 +373,34 @@ public static class ItemSetup
             {
                 await ToolWrites.InsertAsync(write, "field_values", new JsonObject
                 {
-                    ["itemId"] = itemId.ToString(), ["fieldId"] = field.Id.ToString(), ["value"] = value!.DeepClone(),
+                    ["itemId"] = itemId.ToString(), ["fieldId"] = field.Id.ToString(), ["value"] = value?.DeepClone(), ["comment"] = comment,
                 }, batch, ct);
-                changed.Add(field.Key);
+                changed.AddRange(Keys(field, value is not null, comment is not null));
+                continue;
             }
-            else if (value is null)
+            var patch = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+            if (hasValue)
             {
-                await ToolWrites.DeleteAsync(write, "field_values", existing, ct);
-                changed.Add(field.Key);
+                patch["value"] = value;
             }
-            else if ((await ToolWrites.PatchAsync(write, "field_values", existing, new Dictionary<string, JsonNode?> { ["value"] = value }, ct, batch)).Count > 0)
+            if (hasComment)
             {
-                changed.Add(field.Key);
+                patch["comment"] = comment;
             }
+            var sent = await ToolWrites.PatchAsync(write, "field_values", existing, patch, ct, batch);
+            changed.AddRange(Keys(field, sent.Contains("value"), sent.Contains("comment")));
         }
         return changed;
+
+        static IEnumerable<string> Keys(FieldDefinitionEntity field, bool value, bool comment) =>
+            [.. value ? [field.Key] : Array.Empty<string>(), .. comment ? [$"comment:{field.Key}"] : Array.Empty<string>()];
     }
 
-    /// <summary>Given values as the set-up takes them (a new item has none yet), with their sections.</summary>
-    public static Carried? Given(IReadOnlyList<(FieldDefinitionEntity Field, JsonNode? Value)> values, Carried? carried)
+    /// <summary>Given values and comments as the set-up takes them (a new item has none yet), with their sections.</summary>
+    public static Carried? Given(IReadOnlyList<(FieldDefinitionEntity Field, JsonNode? Value)> values,
+        IReadOnlyList<(FieldDefinitionEntity Field, string? Comment)> comments, Carried? carried)
     {
-        if (values.Count == 0)
+        if (values.Count == 0 && comments.Count == 0)
         {
             return carried;
         }
@@ -338,6 +409,20 @@ public static class ItemSetup
         {
             merged[field.Id] = value;
         }
-        return new Carried([.. carried?.SectionIds ?? [], .. values.Where(v => v.Value is not null).Select(v => v.Field.SectionId).Distinct()], merged);
+        var notes = new Dictionary<Guid, string>(carried?.Comments ?? new Dictionary<Guid, string>());
+        foreach (var (field, comment) in comments)
+        {
+            if (comment is null)
+            {
+                notes.Remove(field.Id);
+            }
+            else
+            {
+                notes[field.Id] = comment;
+            }
+        }
+        var sections = values.Where(v => v.Value is not null).Select(v => v.Field.SectionId)
+            .Concat(comments.Where(c => c.Comment is not null).Select(c => c.Field.SectionId));
+        return new Carried([.. carried?.SectionIds ?? [], .. sections.Distinct()], merged, notes);
     }
 }

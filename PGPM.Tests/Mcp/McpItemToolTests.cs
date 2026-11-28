@@ -222,6 +222,102 @@ public sealed class McpItemToolTests
         Assert.IsFalse(config.Each("sections").Any(s => s.GetProperty("canEdit").GetBoolean()), "a read token edits nothing");
     }
 
+    /// <summary>
+    /// Field comments (docs/08 §6): list_config says which fields take one, get_item shows them, <c>field_comments</c> sets and
+    /// removes them beside the values – with the rights of <c>fields</c>, only for fields with comments on, one line.
+    /// </summary>
+    [TestMethod]
+    public async Task FieldCommentsAreReadAndWrittenBesideTheValues()
+    {
+        var mine = await SyncKit.GroupAsync(app, "mcp-comments");
+        var board = await SyncKit.GroupAsync(app, "mcp-comments-board");
+        var (user, read, write) = await WriterAsync(app, "commenter", mine);
+        var status = await ContentKit.StatusAsync(app, ItemType.Idea);
+        var open = await ContentKit.SectionAsync(app, ["idea"]);
+        var on = new JsonObject { ["allowComment"] = true, ["commentPlaceholder"] = "Why this rating?" };
+        var (ratingId, rating) = await ContentKit.FieldAsync(app, open, FieldType.Rating, on);
+        var (_, plain) = await ContentKit.FieldAsync(app, open, FieldType.Text);
+        var hidden = await ContentKit.SectionAsync(app, ["idea"], (board, SectionAccess.View));
+        var (_, secret) = await ContentKit.FieldAsync(app, hidden, FieldType.Rating, new JsonObject { ["allowComment"] = true });
+        var decision = await ContentKit.SectionAsync(app, ["idea"], (board, SectionAccess.Edit));
+        var (_, verdict) = await ContentKit.FieldAsync(app, decision, FieldType.Text, new JsonObject { ["allowComment"] = true });
+        var idea = await ItemAsync(app, user, "idea", "Commented idea", status);
+        await using var client = await ClientAsync(app, write);
+
+        await using (var reader = await ClientAsync(app, read))
+        {
+            var config = await OkAsync(reader, "list_config", new { include = new[] { "sections" } });
+            var fields = config.Each("sections").Single(s => s.S("id") == open.ToString()).Each("fields").ToList();
+            var ratingDef = fields.Single(f => f.S("key") == rating);
+            Assert.IsTrue(ratingDef.GetProperty("allowComment").GetBoolean());
+            Assert.AreEqual("Why this rating?", ratingDef.S("commentPlaceholder"));
+            Assert.IsFalse(fields.Single(f => f.S("key") == plain).GetProperty("allowComment").GetBoolean());
+            Assert.IsTrue(fields.Single(f => f.S("key") == plain).Missing("commentPlaceholder"));
+        }
+
+        // A comment needs no value; the value changes apart from it.
+        var commented = await OkAsync(client, "update_item", new
+        {
+            id = idea.ToString(), field_comments = new Dictionary<string, object> { [rating] = "  Only via a CSV export, API planned for Q2 " },
+        });
+        CollectionAssert.AreEqual(new[] { $"comment:{rating}" }, commented.Each("changed").Select(c => c.GetString()).ToList());
+        Assert.AreEqual("Only via a CSV export, API planned for Q2", FieldOf(commented, rating)!.Value.S("comment"), "trimmed");
+        Assert.IsTrue(FieldOf(commented, rating)!.Value.Missing("value"));
+        var rated = await OkAsync(client, "update_item", new { id = idea.ToString(), fields = new Dictionary<string, object> { [rating] = 2 } });
+        Assert.AreEqual((2, "Only via a CSV export, API planned for Q2"),
+            (FieldOf(rated, rating)!.Value.GetProperty("value").GetInt32(), FieldOf(rated, rating)!.Value.S("comment")));
+        var cleared = await OkAsync(client, "update_item", new { id = idea.ToString(), fields = new Dictionary<string, object?> { [rating] = null } });
+        Assert.IsTrue(FieldOf(cleared, rating)!.Value.Missing("value"), "null removes the value …");
+        Assert.AreEqual("Only via a CSV export, API planned for Q2", FieldOf(cleared, rating)!.Value.S("comment"), "… and keeps the comment");
+        Assert.IsTrue(FieldOf(cleared, plain)!.Value.Missing("comment"));
+
+        // Refused: a field without comments, a hidden one, a section one may not edit, more than a line.
+        Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "update_item",
+            new { id = idea.ToString(), field_comments = new Dictionary<string, object> { [plain] = "No" } })).Code());
+        Assert.AreEqual("not_found", (await ErrorAsync(client, "update_item",
+            new { id = idea.ToString(), field_comments = new Dictionary<string, object> { [secret] = "Guess" } })).Code());
+        Assert.AreEqual("missing_access", (await ErrorAsync(client, "update_item",
+            new { id = idea.ToString(), field_comments = new Dictionary<string, object> { [verdict] = "Mine" } })).Code());
+        foreach (var text in new[] { "two\nlines", new string('x', 501) })
+        {
+            Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "update_item",
+                new { id = idea.ToString(), field_comments = new Dictionary<string, object> { [rating] = text } })).Code());
+        }
+        Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "update_item",
+            new { id = idea.ToString(), field_comments = new Dictionary<string, object> { [rating] = 5 } })).Code(), "a text");
+        var theirs = await ItemAsync(app, (await WriterAsync(app, "owner", mine)).User, "idea", "Read only", status, "read", mine);
+        Assert.AreEqual("missing_access", (await ErrorAsync(client, "update_item",
+            new { id = theirs.ToString(), field_comments = new Dictionary<string, object> { [rating] = "Mine" } })).Code(), "the item's access, as fields");
+
+        // null removes the comment; a row left with neither is gone.
+        var removed = await OkAsync(client, "update_item", new { id = idea.ToString(), field_comments = new Dictionary<string, object?> { [rating] = null } });
+        Assert.IsTrue(FieldOf(removed, rating)!.Value.Missing("comment"));
+        await using var db = app.NewDb();
+        Assert.IsFalse(await db.FieldValues.AnyAsync(v => v.ItemId == idea && v.FieldId == ratingId && !v.Deleted));
+        var logged = await db.ChangeLog.Where(c => c.ItemId == idea && c.Entity == "field_values" && c.Source == ChangeSource.Mcp).Select(c => c.Changes)
+            .ToListAsync();
+        Assert.IsTrue(logged.Any(c => c.Contains("\"comment\"", StringComparison.Ordinal)), "the History has the comment's changes, source mcp");
+
+        // A new idea with values and comments.
+        var created = await OkAsync(client, "create_idea", new
+        {
+            title = "Assessed at once", status = status.ToString(), fields = new Dictionary<string, object> { [rating] = 4 },
+            field_comments = new Dictionary<string, object> { [rating] = "Source: finance report 2026" },
+        });
+        Assert.AreEqual((4, "Source: finance report 2026"), (FieldOf(created, rating)!.Value.GetProperty("value").GetInt32(), FieldOf(created, rating)!.Value.S("comment")));
+        Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "create_idea",
+            new { title = "No", field_comments = new Dictionary<string, object> { [plain] = "No" } })).Code());
+
+        // Comments switched off: kept, but no longer shown.
+        await using (var config0 = app.NewDb())
+        {
+            await config0.FieldDefinitions.Where(f => f.Id == ratingId).ExecuteUpdateAsync(f => f.SetProperty(x => x.Config, "{}"));
+        }
+        var hiddenNow = await OkAsync(client, "get_item", new { id = created.S("id") });
+        Assert.IsTrue(FieldOf(hiddenNow, rating)!.Value.Missing("comment"));
+        Assert.IsTrue(await db.FieldValues.AnyAsync(v => v.ItemId == Guid.Parse(created.S("id")!) && v.Comment == "Source: finance report 2026"));
+    }
+
     [TestMethod]
     public async Task CreateProjectAppliesTheTemplateAsTheBrowserDoes()
     {

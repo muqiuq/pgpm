@@ -50,7 +50,8 @@ public sealed class McpConvertToolTests
         var running = await ContentKit.StatusAsync(app, ItemType.Project, StatusCategory.Active);
         var both = await ContentKit.SectionAsync(app, ["idea", "project"]);
         var (_, value) = await ContentKit.FieldAsync(app, both, FieldType.Number);
-        var (_, rating) = await ContentKit.FieldAsync(app, both, FieldType.Rating, new JsonObject { ["max"] = 5 });
+        var (_, rating) = await ContentKit.FieldAsync(app, both, FieldType.Rating, new JsonObject { ["max"] = 5, ["allowComment"] = true });
+        var (_, origin) = await ContentKit.FieldAsync(app, both, FieldType.Text, new JsonObject { ["allowComment"] = true });
         var ideasOnly = await ContentKit.SectionAsync(app, ["idea"]);
         var (_, pitch) = await ContentKit.FieldAsync(app, ideasOnly, FieldType.Text);
         var locked = await ContentKit.SectionAsync(app, ["idea", "project"], (board, SectionAccess.Edit));
@@ -73,6 +74,7 @@ public sealed class McpConvertToolTests
         {
             id = idea.ToString(), description = "Sort the tickets by urgency", color = "#336699",
             fields = new Dictionary<string, object> { [value] = 42, [rating] = 4, [pitch] = "Saves hours" },
+            field_comments = new Dictionary<string, object> { [rating] = "Seen in the pilot", [origin] = "Waiting for the data team" },
         });
         await AdminSyncAsync(app, Value(idea, lockedId, "Approved"));
         var attachment = await UploadAsync(app, user, idea, "attachment", "notes.txt", "text/plain", Encoding.UTF8.GetBytes("The pilot's notes"));
@@ -108,6 +110,9 @@ public sealed class McpConvertToolTests
         Assert.AreEqual("2027-05-15", project.Each("milestones").Single().S("dueDate"));
         Assert.AreEqual(42, FieldOf(project, value)!.Value.GetProperty("value").GetInt32());
         Assert.AreEqual(4, FieldOf(project, rating)!.Value.GetProperty("value").GetInt32());
+        Assert.AreEqual("Seen in the pilot", FieldOf(project, rating)!.Value.S("comment"), "comments come with the values (docs/08 §2.3)");
+        Assert.AreEqual("Waiting for the data team", FieldOf(project, origin)!.Value.S("comment"), "a comment without a value too");
+        Assert.IsTrue(FieldOf(project, origin)!.Value.Missing("value"));
         Assert.IsNull(FieldOf(project, pitch), "an ideas-only section doesn't come along");
         Assert.IsTrue(FieldOf(project, verdict) is null || FieldOf(project, verdict)!.Value.Missing("value"), "nor a value the user may not edit");
         CollectionAssert.IsSubsetOf(new[] { both.ToString(), projectSection.ToString() }, project.Each("sections").Select(s => s.S("id")).ToList());

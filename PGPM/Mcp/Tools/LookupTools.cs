@@ -32,7 +32,7 @@ public static class LookupTools
         new("list_config", "List the configuration",
             "What PGPM is configured with: the groups items are shared with; the item types with their fields and whether this token may " +
             "create them; the statuses per type; the sections you may see with their fields (keys, types, options, rating scales, score " +
-            "definitions) and whether you may edit them; the project templates with their statuses, sections, milestones and gates; the " +
+            "definitions, whether they take a comment) and whether you may edit them; the project templates with their statuses, sections, milestones and gates; the " +
             "assignment roles. include narrows it to some of these.",
             ToolArgs.Schema(Texts("include", "Only these parts", ConfigParts.All.Select(p => p.Key))), null, Level.None, ToolKind.Read, ListConfigAsync),
     ];
@@ -149,11 +149,17 @@ public static class ConfigParts
             ["archived"] = s.IsArchived,
             ["fields"] = new JsonArray([.. config.Fields.Where(f => f.SectionId == s.Id).Select(f =>
             {
+                var fieldConfig = JsonNode.Parse(f.Config) as JsonObject;
                 var field = new JsonObject
                 {
                     ["id"] = f.Id.ToString(), ["key"] = f.Key, ["label"] = f.Label, ["type"] = ToolConfig.EnumText(f.Type), ["helpText"] = f.HelpText,
-                    ["required"] = f.Required, ["archived"] = f.IsArchived, ["config"] = JsonNode.Parse(f.Config),
+                    ["required"] = f.Required, ["archived"] = f.IsArchived, ["config"] = fieldConfig,
+                    ["allowComment"] = FieldValueRules.AllowsComment(fieldConfig),
                 };
+                if (FieldValueRules.AllowsComment(fieldConfig) && fieldConfig?["commentPlaceholder"] is JsonValue placeholder)
+                {
+                    field["commentPlaceholder"] = placeholder.DeepClone();
+                }
                 if (f.DefaultValue is { } d)
                 {
                     field["defaultValue"] = JsonNode.Parse(d);

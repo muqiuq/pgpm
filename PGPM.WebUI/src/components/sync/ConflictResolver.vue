@@ -19,7 +19,8 @@ import { useLive } from '@/local/useLive'
 
 /**
  * The conflict dialog's list (docs/03 §11.8, docs/01 §14.4): the objects whose changes the server held back, grouped
- * (map elements per map, phase 5); per field *mine* and *theirs* with who and when. Per object **Keep mine**, **Keep
+ * (map elements per map, phase 5); per field *mine* and *theirs* with who and when (a field value's comment as
+ * *<field> – comment*). Per object **Keep mine**, **Keep
  * theirs**, **Edit** (Markdown texts in the editor's conflict view); deleted by someone else → **Restore with my
  * changes** / **Discard**; changed by someone else while deleted here → **Delete anyway** / **Keep it**. For all:
  * **Keep mine for all**, **Keep theirs for all**.
@@ -43,6 +44,15 @@ const rows = useLive(
     for (const c of props.conflicts) {
       const row = await db.synced(c.table).get(c.rowId)
       if (row) found.set(`${c.table}:${c.rowId}`, row)
+      // A field value's field, for its comment's name (docs/08 §2.3).
+      if (
+        c.table === 'field_values' &&
+        typeof row?.fieldId === 'string' &&
+        !found.has(`field_definitions:${row.fieldId}`)
+      ) {
+        const field = await db.synced('field_definitions').get(row.fieldId)
+        if (field) found.set(`field_definitions:${row.fieldId}`, field)
+      }
       // The map a group of conflicts belongs to, for its heading.
       if (c.mapId && !found.has(`maps:${c.mapId}`)) {
         const map = await db.synced('maps').get(c.mapId)
@@ -90,6 +100,14 @@ function describe(c: ConflictEntry) {
     map_layers: 'pi pi-clone',
   }
   return { icon: icons[c.table] ?? 'pi pi-file', key: null, type: undefined }
+}
+
+/** What a changed key is called; a field value's comment after its field: "Data access – comment". */
+function keyLabel(c: ConflictEntry, key: string): string {
+  if (c.table !== 'field_values' || key !== 'comment') return fieldLabel(c.table, key, describe(c).type)
+  const fieldId = rowOf(c)?.fieldId
+  const label = typeof fieldId === 'string' ? rows.value.value.get(`field_definitions:${fieldId}`)?.label : undefined
+  return `${typeof label === 'string' && label ? label : 'Field'} – comment`
 }
 
 /** Why *Restore with my changes* can't be done now: offline, or without *manage* (the Trash's rule). */
@@ -192,13 +210,13 @@ async function forAll(side: 'mine' | 'theirs') {
             </thead>
             <tbody>
               <tr v-for="(f, key) in c.fields" :key="key">
-                <th scope="row">{{ fieldLabel(c.table, String(key), describe(c).type) }}</th>
+                <th scope="row">{{ keyLabel(c, String(key)) }}</th>
                 <td>
                   <template v-if="editing === c.id">
                     <ToggleSwitch
                       v-if="typeof f.mine === 'boolean'"
                       :model-value="Boolean(edited[key])"
-                      :aria-label="`Your ${fieldLabel(c.table, String(key), describe(c).type)}`"
+                      :aria-label="`Your ${keyLabel(c, String(key))}`"
                       @update:model-value="(v: boolean) => (edited[key] = v)"
                     />
                     <Textarea
@@ -207,7 +225,7 @@ async function forAll(side: 'mine' | 'theirs') {
                       auto-resize
                       rows="3"
                       fluid
-                      :aria-label="`Your ${fieldLabel(c.table, String(key), describe(c).type)}`"
+                      :aria-label="`Your ${keyLabel(c, String(key))}`"
                       @update:model-value="(v: string | undefined) => (edited[key] = v ?? '')"
                     />
                     <InputText
@@ -215,7 +233,7 @@ async function forAll(side: 'mine' | 'theirs') {
                       :model-value="String(edited[key] ?? '')"
                       size="small"
                       fluid
-                      :aria-label="`Your ${fieldLabel(c.table, String(key), describe(c).type)}`"
+                      :aria-label="`Your ${keyLabel(c, String(key))}`"
                       @update:model-value="(v: string | undefined) => (edited[key] = v ?? '')"
                     />
                   </template>

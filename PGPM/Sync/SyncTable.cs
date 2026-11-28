@@ -22,6 +22,9 @@ public static class SyncCodes
     public const string DuplicateId = "duplicate_id";
     public const string NotSupported = "not_supported";
 
+    /// <summary>A comment on a field value whose field doesn't allow comments (docs/08 §4).</summary>
+    public const string CommentNotAllowed = "comment_not_allowed";
+
     /// <summary>Conflict kinds: a field changed by someone else, a patch of a deleted row, a delete of a changed row.</summary>
     public const string Field = "field";
     public const string DeletedByOther = "deleted_by_other";
@@ -224,7 +227,10 @@ public enum DuplicateMerge
     /// <summary><c>accepted</c> with <c>mergedInto</c> the existing row; the client rewrites its references.</summary>
     MergedInto,
 
-    /// <summary>A patch of the existing row's <see cref="SyncTable{T}.MergeKeys"/> with <c>old</c> = null (field values: may conflict).</summary>
+    /// <summary>
+    /// A patch of the existing row's <see cref="SyncTable{T}.MergeKeys"/> with <c>old</c> = null (field values: may conflict); a key
+    /// the insert left null is no change and stays out (a comment without a value doesn't clear the other device's value).
+    /// </summary>
     PatchFromNull,
 
     /// <summary>A patch with <c>old</c> = the existing value: the later insert wins (personal settings).</summary>
@@ -435,10 +441,15 @@ public abstract class SyncTable<T>(string name) : SyncTable(name, typeof(T)) whe
         foreach (var key in MergeKeys)
         {
             var column = Column(w.Db, key)!;
+            var value = WireJson.ToNode(column.Get(row), column);
+            if (Merge == DuplicateMerge.PatchFromNull && (value is null || value.GetValueKind() == JsonValueKind.Null))
+            {
+                continue;
+            }
             changes[key] = new JsonObject
             {
                 ["old"] = Merge == DuplicateMerge.PatchOverwrite ? WireJson.ToNode(column.Get(existing), column) : null,
-                ["new"] = WireJson.ToNode(column.Get(row), column),
+                ["new"] = value,
             };
         }
         var patched = await ApplyChangesAsync(w, m, existing, changes, ct);

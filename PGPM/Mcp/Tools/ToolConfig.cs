@@ -132,6 +132,19 @@ public sealed class ToolConfig
     }
 
     /// <summary>
+    /// The comments (docs/08) of the visible fields of an item, by field key: only of fields that take one now (a comment kept
+    /// while comments are off is not shown, docs/08 §2.1).
+    /// </summary>
+    public async Task<Dictionary<string, string>> CommentsAsync(PgpmDbContext db, Guid itemId, CancellationToken ct)
+    {
+        var fieldIds = Fields.Where(f => FieldValueRules.AllowsComment(JsonNode.Parse(f.Config) as JsonObject)).Select(f => f.Id).ToList();
+        var rows = fieldIds.Count == 0 ? []
+            : await db.FieldValues.AsNoTracking().Where(v => v.ItemId == itemId && fieldIds.Contains(v.FieldId) && !v.Deleted && v.Comment != null)
+                .Select(v => new { v.FieldId, v.Comment }).ToListAsync(ct);
+        return rows.ToDictionary(r => FieldById[r.FieldId].Key, r => r.Comment!, StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// A field's number, as a matrix axis or a range reads it (the client's <c>numericValue</c>): a number or rating as it
     /// is (n/a: none), a select option's points, a score computed (docs/03 §16) from the visible values; nothing else.
     /// </summary>
@@ -156,9 +169,10 @@ public sealed class ToolConfig
 
     /// <summary>
     /// A field with its value for an answer: <c>{key, label, type, value}</c>, a select's option label (<c>text</c>), a
-    /// rating's or score's maximum, a score computed.
+    /// rating's or score's maximum, a score computed, the value's <c>comment</c> (from <see cref="CommentsAsync"/>) if it has one.
     /// </summary>
-    public JsonObject Describe(FieldDefinitionEntity field, IReadOnlyDictionary<string, JsonElement> values, IReadOnlyDictionary<Guid, string> persons)
+    public JsonObject Describe(FieldDefinitionEntity field, IReadOnlyDictionary<string, JsonElement> values, IReadOnlyDictionary<Guid, string> persons,
+        IReadOnlyDictionary<string, string>? comments = null)
     {
         var spec = Specs[field.Key];
         var json = new JsonObject { ["key"] = field.Key, ["label"] = field.Label, ["type"] = EnumText(field.Type) };
@@ -170,6 +184,10 @@ public sealed class ToolConfig
         }
         var value = values.TryGetValue(field.Key, out var v) ? JsonNode.Parse(v.GetRawText()) : null;
         json["value"] = value;
+        if (comments?.GetValueOrDefault(field.Key) is { } comment)
+        {
+            json["comment"] = comment;
+        }
         switch (field.Type)
         {
             case FieldType.Rating:

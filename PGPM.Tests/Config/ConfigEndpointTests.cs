@@ -176,6 +176,15 @@ public sealed class ConfigEndpointTests
         await SendAsync(m, HttpMethod.Put, $"/api/v1/config/fields/{rating2.Str("id")}", Field(section, $"other_{t}", "rating"), HttpStatusCode.BadRequest);
         await SendAsync(m, HttpMethod.Post, "/api/v1/config/fields", Field(section, $"d_{t}", "rating", defaultValue: 9), HttpStatusCode.BadRequest);
         await SendAsync(m, HttpMethod.Post, "/api/v1/config/fields", Field(section, r1, "text"), HttpStatusCode.Conflict);
+        // Comments (docs/08 §3.1): on any type but scores, the placeholder only with them on.
+        var commented = await SendAsync(m, HttpMethod.Post, "/api/v1/config/fields",
+            Field(section, $"c_{t}", "rating", new JsonObject { ["allowComment"] = true, ["commentPlaceholder"] = "Why this rating?" }));
+        Assert.IsTrue(commented["config"]!["allowComment"]!.GetValue<bool>());
+        var placeholderOnly = await SendAsync(m, HttpMethod.Put, $"/api/v1/config/fields/{commented.Str("id")}",
+            Field(section, $"c_{t}", "rating", new JsonObject { ["commentPlaceholder"] = "Why?" }), HttpStatusCode.BadRequest);
+        Assert.Contains("only with allowComment", placeholderOnly["errors"]!["config"]!.ToJsonString());
+        await SendAsync(m, HttpMethod.Post, "/api/v1/config/fields",
+            Field(section, $"s5_{t}", "score", JsonNode.Parse($$"""{"op": "sum", "inputs": ["{{r1}}"], "allowComment": true}""")!.AsObject()), HttpStatusCode.BadRequest);
         // A field a score uses is neither archived nor deleted.
         await SendAsync(m, HttpMethod.Post, $"/api/v1/config/fields/{rating2.Str("id")}/archive", expected: HttpStatusCode.Conflict);
     }

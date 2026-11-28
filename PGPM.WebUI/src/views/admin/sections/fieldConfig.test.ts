@@ -96,6 +96,22 @@ describe('the type-specific configuration', () => {
     expect(configOf('person', configForm('person', { multiple: true }))).toEqual({ multiple: true })
   })
 
+  it('keeps comments on with their placeholder for every type but a score (docs/08 §3.1)', () => {
+    const on = { allowComment: true, commentPlaceholder: ' Why this rating? ' }
+    expect(configOf('bool', configForm('bool', on))).toEqual({
+      allowComment: true,
+      commentPlaceholder: 'Why this rating?',
+    })
+    expect(configOf('text', { ...configForm('text', on), commentPlaceholder: '' })).toEqual({ allowComment: true })
+    // Off: the placeholder goes too (the server refuses it alone).
+    expect(configOf('date', { ...configForm('date', on), allowComment: false })).toEqual({})
+    expect(configForm('score', { ...on, op: 'sum', inputs: [] }).allowComment).toBe(false)
+    expect(configOf('score', { ...configForm('score', null), allowComment: true })).not.toHaveProperty('allowComment')
+    expect(configErrors('rating', { ...configForm('rating', on), commentPlaceholder: 'x'.repeat(101) })).toEqual({
+      commentPlaceholder: 'At most 100 characters.',
+    })
+  })
+
   it('round-trips a rating with labels inside its scale', () => {
     const config = {
       subheading: 'Data & infrastructure',

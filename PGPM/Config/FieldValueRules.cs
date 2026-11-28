@@ -14,6 +14,9 @@ public static partial class FieldValueRules
 {
     public const int MaxText = 1_000_000;
 
+    /// <summary>A field value's comment (docs/08 §2.3).</summary>
+    public const int MaxComment = 500;
+
     /// <summary>Why <paramref name="value"/> doesn't fit a field of this type and configuration; null when it does (JSON null always does).</summary>
     public static string? Check(FieldType type, JsonObject? config, JsonNode? value, out IReadOnlyList<Guid> personIds)
     {
@@ -138,6 +141,26 @@ public static partial class FieldValueRules
         {
             errors.Add("subheading: 1 to 100 characters.");
         }
+        if (type == FieldType.Score && (config["allowComment"] is not null || config["commentPlaceholder"] is not null))
+        {
+            errors.Add("allowComment, commentPlaceholder: a score is computed and has no comment.");
+        }
+        else
+        {
+            if (config["allowComment"] is { } allow && allow.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                errors.Add("allowComment: true or false.");
+            }
+            if (config["commentPlaceholder"] is { } placeholder
+                && (placeholder.GetValueKind() != JsonValueKind.String || placeholder.GetValue<string>().Length is 0 or > 100))
+            {
+                errors.Add("commentPlaceholder: 1 to 100 characters.");
+            }
+            else if (config["commentPlaceholder"] is not null && !AllowsComment(config))
+            {
+                errors.Add("commentPlaceholder: only with allowComment.");
+            }
+        }
         switch (type)
         {
             case FieldType.Text:
@@ -214,6 +237,26 @@ public static partial class FieldValueRules
             }
         }
         return errors;
+    }
+
+    /// <summary>The field takes a comment beside its value (<c>config.allowComment</c>, docs/08 §3.1).</summary>
+    public static bool AllowsComment(JsonObject? config) => config?["allowComment"]?.GetValueKind() == JsonValueKind.True;
+
+    /// <summary>
+    /// Why a field value's comment doesn't fit (docs/08 §2.3): one line – no line breaks or other control characters –, 1 to
+    /// 500 characters after trimming; null when it does (null always does: no comment).
+    /// </summary>
+    public static string? CheckComment(string? comment)
+    {
+        if (comment is null)
+        {
+            return null;
+        }
+        if (comment.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
+        {
+            return "One line: no line breaks or other control characters.";
+        }
+        return comment.Trim().Length is >= 1 and <= MaxComment ? null : $"1 to {MaxComment:N0} characters, or none.";
     }
 
     /// <summary>The ids of the field's options that may be chosen (archived ones not).</summary>

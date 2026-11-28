@@ -422,6 +422,10 @@ public sealed partial class PackageChecker
             {
                 Err(path + ".config", "min is above max");
             }
+            if (Has(c, "commentPlaceholder") && !Bool(c, "allowComment"))
+            {
+                Err(path + ".config.commentPlaceholder", "needs allowComment: true");
+            }
             if (Has(f, "defaultValue"))
             {
                 CheckValue(f, f["defaultValue"], path + ".defaultValue");

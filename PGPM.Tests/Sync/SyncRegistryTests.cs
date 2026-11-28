@@ -99,7 +99,10 @@ public sealed class SyncRegistryTests
             db.Statuses.Add(new StatusEntity { Id = f.LeadStatus2, ItemType = ItemType.Lead, Name = $"RT lead 2 {f.Tag}", Category = StatusCategory.Active });
             db.Statuses.Add(new StatusEntity { Id = f.ProjectStatus, ItemType = ItemType.Project, Name = $"RT project {f.Tag}", Category = StatusCategory.Active });
             db.Sections.Add(new SectionEntity { Id = f.Section, Name = $"RT {f.Tag}", AppliesTo = ["idea", "project"] });
-            db.FieldDefinitions.Add(new FieldDefinitionEntity { Id = f.Field, SectionId = f.Section, Key = $"rt_{f.Tag}", Label = "Text", Type = FieldType.Text });
+            db.FieldDefinitions.Add(new FieldDefinitionEntity
+            {
+                Id = f.Field, SectionId = f.Section, Key = $"rt_{f.Tag}", Label = "Text", Type = FieldType.Text, Config = """{"allowComment": true}""",
+            });
             db.Items.Add(new ItemEntity { Id = lead, Type = ItemType.Lead, Title = "Lead", OwnerUserId = user, StatusId = f.LeadStatus, Number = 1 });
             db.Items.Add(new ItemEntity { Id = project, Type = ItemType.Project, Title = "Project", OwnerUserId = user, StatusId = f.ProjectStatus, Number = 1 });
             db.ItemSections.Add(new ItemSectionEntity { Id = f.ItemSection, ItemId = project, SectionId = f.Section });

@@ -3,11 +3,12 @@ import Button from 'primevue/button'
 import Menu from 'primevue/menu'
 import type { MenuItem } from 'primevue/menuitem'
 import { computed, reactive, ref } from 'vue'
+import { provideCommentPresence } from '@/components/fields/provideCommentPresence'
 import { useActions } from '@/composables/useActions'
 import { useNow } from '@/composables/useNow'
 import type { MarkdownFile } from '@/components/markdown/types'
 import { sectionsForType } from '@/local/catalogue'
-import { addSection, removeSection, setFieldValue } from '@/local/fields'
+import { addSection, removeSection, setFieldComment, setFieldValue } from '@/local/fields'
 import { today as todayOf } from '@/local/items'
 import { usePersons, useStatuses } from '@/local/lookups'
 import { repo } from '@/local/repo'
@@ -19,8 +20,9 @@ import SectionPanel from './SectionPanel.vue'
 /**
  * The sections of an idea or project on its Overview (docs/01 §6.2, docs/03 §12.7): in `item_sections` order, each
  * collapsed or open (its `collapsedByDefault` until toggled), read-only where the user may not edit; values saved to the
- * local data at once (offline too) and scores recomputed live. With *edit* access: *Add section* (the sections that
- * apply to the type and aren't shown) and *Remove section* (the values stay).
+ * local data at once (offline too) and scores recomputed live, the comments beside them likewise (docs/08, with *… is
+ * editing* on them while online). With *edit* access: *Add section* (the sections that apply to the type and aren't
+ * shown) and *Remove section* (the values stay).
  */
 const props = defineProps<{ item: ItemRow; canEdit: boolean; files?: readonly MarkdownFile[] | null }>()
 const { ask, notify } = useActions()
@@ -28,7 +30,8 @@ const sync = useSyncStore()
 const now = useNow()
 const persons = usePersons()
 const statuses = useStatuses()
-const { catalogue, itemSections, byKey, scores, conflicted, loaded } = useItemFields(() => props.item.id)
+const { catalogue, itemSections, byKey, comments, scores, conflicted, loaded } = useItemFields(() => props.item.id)
+provideCommentPresence(() => props.item.id)
 
 const type = computed(() => (props.item.type === 'project' ? 'project' : 'idea'))
 const shown = computed(() =>
@@ -53,6 +56,10 @@ const toggle = (section: SectionRow) => toggled.set(section.id, !collapsed(secti
 
 async function save(section: SectionRow, field: FieldDefinitionRow, value: unknown) {
   await repo.transaction((tx) => setFieldValue(tx, props.item.id, field, value, { section }))
+}
+
+async function saveComment(section: SectionRow, field: FieldDefinitionRow, comment: string | null) {
+  await repo.transaction((tx) => setFieldComment(tx, props.item.id, field, comment, { section }))
 }
 
 async function add(section: SectionRow) {
@@ -100,6 +107,8 @@ const addItems = computed<MenuItem[]>(() => addable.value.map((s) => ({ label: s
       :conflicted="conflicted"
       :files="files"
       :save="(field: FieldDefinitionRow, value: unknown) => save(section, field, value)"
+      :comments="comments"
+      :save-comment="(field: FieldDefinitionRow, comment: string | null) => saveComment(section, field, comment)"
       @toggle="toggle(section)"
       @remove="remove(row, section)"
       @conflict="sync.openDialog('conflicts')"

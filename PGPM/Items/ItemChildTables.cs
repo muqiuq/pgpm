@@ -177,20 +177,21 @@ public sealed class ItemSectionsTable() : SyncTable<ItemSectionEntity>("item_sec
 }
 
 /// <summary>
-/// <c>field_values</c> (docs/02 §7.5): a value of a field of an idea or project, in the shape of the field's type; the field's
-/// section must be visible (to see it) and editable (to change it), as well as the item. A second insert of the same pair
-/// becomes a patch of the existing row's <c>value</c> (old = null: may conflict).
+/// <c>field_values</c> (docs/02 §7.5): a value of a field of an idea or project, in the shape of the field's type, and a
+/// one-line comment where the field allows one (docs/08) – two keys, so that a change of each is checked on its own; the
+/// field's section must be visible (to see it) and editable (to change it), as well as the item. A second insert of the
+/// same pair becomes a patch of the existing row's <c>value</c> and <c>comment</c> (old = null: may conflict).
 /// </summary>
 public sealed class FieldValuesTable() : SyncTable<FieldValueEntity>("field_values")
 {
     public override IReadOnlyList<ParentRef> Parents { get; } =
         [new("items", "itemId", DeletedWithParent: true), new("field_definitions", "fieldId", DeletedWithParent: true)];
 
-    public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal) { "value" };
+    public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal) { "value", "comment" };
 
     protected override DuplicateMerge Merge => DuplicateMerge.PatchFromNull;
 
-    protected override IReadOnlyList<string> MergeKeys { get; } = ["value"];
+    protected override IReadOnlyList<string> MergeKeys { get; } = ["value", "comment"];
 
     protected override FieldValueEntity Create() => new();
 
@@ -243,18 +244,42 @@ public sealed class FieldValuesTable() : SyncTable<FieldValueEntity>("field_valu
         await RequireSectionEditAsync(w, await FieldAsync(w, row.FieldId, ct), await CurrentAsync(w, row, ct), ct);
     }
 
+    protected override void Validate(FieldValueEntity row, ApiValidator v)
+    {
+        if (FieldValueRules.CheckComment(row.Comment) is { } error)
+        {
+            v.Add("comment", error);
+        }
+    }
+
+    /// <summary>
+    /// The value in the field's shape (when it changes: a comment alone leaves it as it is), <i>required</i> for the value only
+    /// – a new row may carry just a comment –, and a comment only where the field allows one: otherwise
+    /// <c>comment_not_allowed</c> with the row as stored (clearing it is always accepted, docs/08 §4).
+    /// </summary>
     protected override async Task ValidateAsync(SyncWrite w, FieldValueEntity row, IReadOnlyCollection<string>? changed, ApiValidator v, CancellationToken ct)
     {
         var field = await FieldAsync(w, row.FieldId, ct);
-        var value = JsonNode.Parse(row.Value);
         var config = JsonNode.Parse(field.Config) as JsonObject;
+        if (row.Comment is not null && (changed is null || changed.Contains("comment")) && !FieldValueRules.AllowsComment(config))
+        {
+            var stored = changed is null ? null : await w.Db.FieldValues.AsNoTracking().FirstOrDefaultAsync(r => r.Id == row.Id, ct);
+            throw new SyncRejection(SyncCodes.CommentNotAllowed, $"{field.Label} takes no comment.",
+                stored is null ? null : await CurrentAsync(w, stored, ct));
+        }
+        if (changed is not null && !changed.Contains("value"))
+        {
+            return;
+        }
+        var value = JsonNode.Parse(row.Value);
         if (FieldValueRules.Check(field.Type, config, value, out var persons) is { } error)
         {
             v.Add("value", error);
             return;
         }
-        if (field.Required && (value is null || value.GetValueKind() == JsonValueKind.Null || value is JsonValue s && s.GetValueKind() == JsonValueKind.String
-                && s.GetValue<string>().Trim().Length == 0 || value is JsonArray { Count: 0 }))
+        var empty = value is null || value.GetValueKind() == JsonValueKind.Null || value is JsonValue s && s.GetValueKind() == JsonValueKind.String
+            && s.GetValue<string>().Trim().Length == 0 || value is JsonArray { Count: 0 };
+        if (field.Required && empty && !(changed is null && row.Comment is not null && (value is null || value.GetValueKind() == JsonValueKind.Null)))
         {
             v.Add("value", "The field is required.");
         }

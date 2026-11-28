@@ -126,6 +126,9 @@ export function optionErrors(forms: readonly OptionForm[]): Record<string, strin
 /** Every member of every type's configuration; each type reads its own. */
 export interface ConfigForm {
   subheading: string
+  /** Every type but score (docs/08 §3.1). */
+  allowComment: boolean
+  commentPlaceholder: string
   maxLength: number | null
   placeholder: string
   decimals: number | null
@@ -151,6 +154,8 @@ export function configForm(type: FieldType, config: FieldConfig | null | undefin
   const c = config ?? {}
   return {
     subheading: str(c.subheading),
+    allowComment: type !== 'score' && c.allowComment === true,
+    commentPlaceholder: str(c.commentPlaceholder),
     maxLength: num(c.maxLength),
     placeholder: str(c.placeholder),
     decimals: num(c.decimals),
@@ -177,6 +182,10 @@ export function configForm(type: FieldType, config: FieldConfig | null | undefin
 export function configOf(type: FieldType, form: ConfigForm): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   if (form.subheading.trim()) out.subheading = form.subheading.trim()
+  if (type !== 'score' && form.allowComment) {
+    out.allowComment = true
+    if (form.commentPlaceholder.trim()) out.commentPlaceholder = form.commentPlaceholder.trim()
+  }
   switch (type) {
     case 'text':
       if (form.maxLength !== null) out.maxLength = form.maxLength
@@ -225,6 +234,8 @@ export function configOf(type: FieldType, form: ConfigForm): Record<string, unkn
 export function configErrors(type: FieldType, form: ConfigForm): Record<string, string> {
   const errors: Record<string, string> = {}
   if (form.subheading.trim().length > 100) errors.subheading = 'At most 100 characters.'
+  if (type !== 'score' && form.allowComment && form.commentPlaceholder.trim().length > 100)
+    errors.commentPlaceholder = 'At most 100 characters.'
   switch (type) {
     case 'text':
       if (

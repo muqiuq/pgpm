@@ -24,7 +24,7 @@ import { timeboxPassed } from '@/domain/fields/renderValue'
 import { itemRoute, itemTypes } from '@/domain/itemTypes'
 import { useCatalogue } from '@/local/catalogue'
 import { localDb } from '@/local/db'
-import { oneValuePerField } from '@/local/fields'
+import { allowsComment, oneValuePerField } from '@/local/fields'
 import { selectableStatuses, today } from '@/local/items'
 import { usePersons, useStatuses, useUserPersons } from '@/local/lookups'
 import {
@@ -127,6 +127,18 @@ const fieldValues = computed(() => {
   }
   return byItem
 })
+// The comments of the fields with comments on (docs/08): their columns and the search.
+const fieldComments = computed(() => {
+  const byItem = new Map<string, Record<string, string>>()
+  for (const v of fieldValueRows.value.value) {
+    const field = catalogue.value.fieldById.get(v.fieldId)
+    if (!field || typeof v.comment !== 'string' || !v.comment || !allowsComment(field)) continue
+    let comments = byItem.get(v.itemId)
+    if (!comments) byItem.set(v.itemId, (comments = {}))
+    comments[field.key] = v.comment
+  }
+  return byItem
+})
 
 const context = computed<ListContext>(() => ({
   statuses: statuses.byId.value,
@@ -145,6 +157,7 @@ const context = computed<ListContext>(() => ({
   now: now.value,
   catalogue: catalogue.value,
   fieldValues: fieldValues.value,
+  fieldComments: fieldComments.value,
   scoreCache: new Map(),
   columnValue: quadrants.columnValue,
   quadrantOf: quadrants.quadrantOf,

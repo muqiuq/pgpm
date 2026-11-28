@@ -5,8 +5,9 @@ import { createTeam, signInAs, signInAsAdmin, type Team } from './helpers'
 /**
  * Accessibility (docs/05 §4, docs/03 §12.10): axe-core's WCAG 2.1 A and AA rules on the main pages – sign-in, the item
  * lists, an item's page and its create dialog, the maps list, a map with its side panel and library, the admin pages (System included) –
- * in the light and the dark theme, and the lists, an item and a map at a phone's width. A finding names the rule, its
- * impact and the first elements it hit. Contrast included: the status colours and badges are checked in both themes.
+ * in the light and the dark theme (an item with field comments too), and the lists, an item and a map at a phone's
+ * width. A finding names the rule, its impact and the first elements it hit. Contrast included: the status colours and
+ * badges are checked in both themes.
  */
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
@@ -144,6 +145,48 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Library' }).click()
       await expect(page.getByTestId('library')).toBeVisible()
       await audit(page, 'a map with its library')
+    })
+
+    test(`an item with field comments (${colorScheme})`, async ({ page }) => {
+      // A section of the test's own (not default for ideas): a rating with a comment beside it, a text area's below.
+      const stamp = `${colorScheme}${Date.now().toString(36)}`
+      const section = await team.admin.call<{ id: string }>('POST', '/api/v1/config/sections', {
+        name: `Comments ${stamp}`,
+        description: null,
+        appliesTo: ['idea'],
+        defaultFor: [],
+        collapsedByDefault: false,
+        access: [],
+      })
+      const field = (key: string, label: string, type: string, config: Record<string, unknown>) =>
+        team.admin.call('POST', '/api/v1/config/fields', {
+          sectionId: section.id,
+          key: `${key}_${stamp}`,
+          label,
+          helpText: null,
+          type,
+          config: { ...config, allowComment: true },
+          required: false,
+          defaultValue: null,
+        })
+      await field('rated', 'Rated statement', 'rating', { min: 0, max: 5, commentPlaceholder: 'Why this rating?' })
+      await field('noted', 'Noted text', 'textarea', {})
+      await signedIn(page, '/ideas')
+      await newIdea(page, `Commented idea ${stamp}`)
+      await page.getByRole('button', { name: 'Add section' }).click()
+      await page.getByRole('menuitem', { name: `Comments ${stamp}` }).click()
+      const rated = page.locator(`dd[data-field="rated_${stamp}"]`)
+      await rated.getByRole('button', { name: 'Add comment to Rated statement' }).click()
+      await rated.getByRole('textbox', { name: 'Rated statement comment' }).fill('Only via a CSV export')
+      await rated.getByRole('textbox', { name: 'Rated statement comment' }).press('Enter')
+      await expect(
+        rated.getByRole('button', { name: 'Edit Rated statement comment: Only via a CSV export' }),
+      ).toBeVisible()
+      await expect(
+        page.locator(`dd[data-field="noted_${stamp}"]`).getByRole('button', { name: 'Add comment to Noted text' }),
+      ).toBeVisible()
+      await audit(page, 'an idea with field comments')
+      await valuesShownWhole(page, 'an idea with field comments')
     })
 
     test(`the admin pages (${colorScheme})`, async ({ page }) => {

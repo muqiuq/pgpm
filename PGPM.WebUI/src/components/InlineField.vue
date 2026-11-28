@@ -17,8 +17,8 @@ type Value = string | number | boolean | null
  * discards. If the server rejects the value, the editor stays open with it and the reason
  * underneath (or in a toast, when it is not about a field). A `custom` field shows its value as
  * text and edits a draft of the parent's in the #editor slot: `edit` asks the parent to start it,
- * and Save calls save, which stores that draft (PNMTD). `editing` tells the parent when the editor
- * opens and closes (*… is editing*); `begin` opens it from outside (an *Add* button).
+ * and Save calls save, which stores that draft (PNMTD). `editing` tells the parent when the editor opens and closes
+ * (*… is editing*); `begin` opens it from outside (an *Add* button, a field comment's *Add comment*).
  */
 const props = withDefaults(
   defineProps<{
@@ -36,8 +36,9 @@ const props = withDefaults(
     mono?: boolean
     /** How the value is shown (a date, an amount with its currency); default the value as text. */
     format?: ((value: Value) => string) | null
-    /** A text's most characters, as the input takes them. */
+    /** A text's or a number's input: at most this many characters, and the hint shown while it is empty. */
     maxlength?: number
+    inputPlaceholder?: string
   }>(),
   {
     type: 'text',
@@ -48,6 +49,7 @@ const props = withDefaults(
     mono: false,
     format: null,
     maxlength: undefined,
+    inputPlaceholder: undefined,
   },
 )
 
@@ -67,6 +69,8 @@ const shownButton = ref<HTMLButtonElement | null>(null)
 const input = ref<{ $el?: HTMLElement } | null>(null)
 const choice = ref<{ show: (focus?: boolean) => void; overlayVisible?: boolean } | null>(null)
 
+watch(editing, (open) => emit('editing', open))
+
 watch(
   () => props.value,
   (value) => {
@@ -75,7 +79,6 @@ watch(
     }
   },
 )
-watch(editing, (open) => emit('editing', open))
 
 const display = computed(() => {
   if (props.type === 'bool') {
@@ -130,6 +133,8 @@ async function begin() {
     field?.select()
   }
 }
+
+defineExpose({ begin })
 
 /** Back to the text; the focus too, if it was in the editor (keyboard use). */
 async function close() {
@@ -197,8 +202,6 @@ async function saveDraft() {
   }
 }
 
-defineExpose({ begin })
-
 // In the capture phase: the Select stops Esc itself. While its list is open, Enter and Esc are its
 // own (pick, close); the buttons keep theirs.
 function onKey(event: KeyboardEvent) {
@@ -249,6 +252,8 @@ function onKey(event: KeyboardEvent) {
         rows="3"
         class="editor"
         :disabled="saving"
+        :maxlength="maxlength"
+        :placeholder="inputPlaceholder"
         :aria-label="label"
       />
       <InputText
@@ -259,8 +264,9 @@ function onKey(event: KeyboardEvent) {
         class="editor"
         :class="{ mono }"
         :type="type === 'number' || type === 'date' ? type : 'text'"
-        :maxlength="maxlength"
         :disabled="saving"
+        :maxlength="maxlength"
+        :placeholder="inputPlaceholder"
         :aria-label="label"
       />
       <span class="actions">

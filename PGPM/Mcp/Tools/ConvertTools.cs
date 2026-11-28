@@ -16,8 +16,8 @@ namespace PGPM.Mcp.Tools;
 /// <c>convert_to_project</c> (docs/03 §7.3, docs/01 §8–9): what the browser's conversion does (PGPM.WebUI/src/local/items.ts
 /// <c>convertToProject</c>), in one write unit – a project with the source's title, description and colour, its shares (at most
 /// edit), its
-/// cover and attachments as new <c>files</c> rows sharing the stored bytes, the sections and values that apply to projects
-/// (not those of sections the user may not edit), the template's sections, defaults and milestones, the assignments and
+/// cover and attachments as new <c>files</c> rows sharing the stored bytes, the sections and values (with their comments) that
+/// apply to projects (not those of sections the user may not edit), the template's sections, defaults and milestones, the assignments and
 /// outgoing links, a <i>related</i> link back, <c>originItemId</c> (the server marks the source converted) and the source
 /// moved to <i>Selected</i> / <i>Won</i> where that status exists. Needs edit on the source and <i>Projects: Create</i>.
 /// </summary>
@@ -27,7 +27,8 @@ public static class ConvertTools
     [
         new("convert_to_project", "Convert to a project",
             "Turns an idea or a lead you may edit into a project, as the browser does: the project takes the title, text, colour, shares, cover " +
-            "and attachments, the persons and links, and the field values that apply to projects; with template also the template's sections, " +
+            "and attachments, the persons and links, and the field values (and their comments) that apply to projects; with template also the " +
+            "template's sections, " +
             "defaults, milestones and gates (due startDate + offsets). The idea moves to Selected, the lead to Won (where those statuses exist) " +
             "and links to the project.",
             ToolArgs.Schema(
@@ -121,13 +122,19 @@ public static class ConvertTools
             var sectionIds = (await write.Db.ItemSections.AsNoTracking().Where(x => x.ItemId == item.Id && !x.Deleted).OrderBy(x => x.SortOrder)
                 .Select(x => x.SectionId).ToListAsync(ct)).Where(ForProjects).ToList();
             var values = new Dictionary<Guid, JsonNode?>();
+            var comments = new Dictionary<Guid, string>();
             var fieldIds = config.Fields.Where(f => f.Type != FieldType.Score && ForProjects(f.SectionId)).Select(f => f.Id).ToList();
             foreach (var value in await write.Db.FieldValues.AsNoTracking().Where(v => v.ItemId == item.Id && !v.Deleted && fieldIds.Contains(v.FieldId))
                 .ToListAsync(ct))
             {
                 values[value.FieldId] = JsonNode.Parse(value.Value);
+                if (value.Comment is { } comment)
+                {
+                    comments[value.FieldId] = comment;
+                }
             }
-            var setup = await ItemSetup.SetUpAsync(write, config, projectId, ItemType.Project, template, start, new Carried(sectionIds, values), batch, ct);
+            var setup = await ItemSetup.SetUpAsync(write, config, projectId, ItemType.Project, template, start, new Carried(sectionIds, values, comments),
+                batch, ct);
 
             var assignments = (await write.Db.Assignments.AsNoTracking().Where(a => a.ItemId == item.Id && !a.Deleted).ToListAsync(ct))
                 .OrderBy(a => a.SortOrder, StringComparer.Ordinal).ThenBy(a => a.Id).ToList();

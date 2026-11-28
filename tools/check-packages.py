@@ -512,6 +512,8 @@ class Checker:
                         self.err(path + ".config.labels." + label, "outside %d–%d" % (lo, hi))
             if t == "number" and c.get("min") is not None and c.get("max") is not None and c["min"] > c["max"]:
                 self.err(path + ".config", "min is above max")
+            if "commentPlaceholder" in c and c.get("allowComment") is not True:
+                self.err(path + ".config.commentPlaceholder", "needs allowComment: true")
             if "defaultValue" in f:
                 self.check_value(f, f["defaultValue"], path + ".defaultValue")
 
@@ -921,6 +923,10 @@ def self_test(schema, packages):
          .update({"field:is_ai_system": True}), "not one of the template's sections"),
         ("field default not an option", lambda p: p[ai]["templates"]["template:ai_use_case"]["fieldDefaults"]
          .update({"field:make_or_buy": "steal"}), "not an option of the field"),
+        ("comment placeholder without comments", lambda p: f(p[ai], "field:problem").setdefault("config", {})
+         .update(commentPlaceholder="Why?"), "needs allowComment: true"),
+        ("comment on a score", lambda p: f(p[ai], "field:impact_score")["config"].update(allowComment=True),
+         "allowComment: unknown property"),
     ]
     failures = []
     base = check(schema, packages)

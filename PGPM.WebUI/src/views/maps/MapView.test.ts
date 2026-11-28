@@ -163,6 +163,31 @@ describe('a map’s page (doc 01 §12, docs/03 §13)', () => {
     expect(push).toHaveBeenCalledWith({ name: 'project', params: { id: PROJECT } })
   })
 
+  it('shows a key field’s comment under it in the quick edit (docs/08 §2.4)', async () => {
+    route.query = { focus: `item:${PROJECT}` }
+    const base = seed()
+    await open({
+      ...base,
+      map: { ...base.map, settings: { ...base.map.settings, cardBadges: ['feasibility', 'impact'] } },
+      fieldDefinitions: base.fieldDefinitions!.map((f) =>
+        f.key === 'impact' ? { ...f, config: { ...f.config, allowComment: true } } : f,
+      ),
+      fieldValues: [
+        ...base.fieldValues!,
+        { id: uid('v9'), item_id: PROJECT, field_id: uid('f4'), value: 40, comment: 'Per the finance report' },
+      ],
+    })
+    await until(
+      () => !!document.querySelector('[data-testid="item-quick-edit"] [data-field="impact"]'),
+      'the quick edit',
+    )
+    const impact = document.querySelector('[data-testid="item-quick-edit"] [data-field="impact"]')!
+    expect(impact.querySelector('.field-comment')!.textContent).toContain('Per the finance report')
+    expect(
+      document.querySelector('[data-testid="item-quick-edit"] [data-field="feasibility"] .field-comment'),
+    ).toBeNull()
+  })
+
   it('is read-only with read access: no tools, nothing added by the library', async () => {
     const w = await open(seed({ access: 'read' }))
     expect(w.text()).toContain('Read only')
