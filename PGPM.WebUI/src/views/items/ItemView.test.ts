@@ -199,6 +199,24 @@ describe('an item’s page (docs/01 §4.4)', () => {
     expect(tabs(withRight)).toContain('History')
   })
 
+  it('is read-only with report access, says so, and has the reader’s tabs (doc 15 §2.1, §2.3)', async () => {
+    await db
+      .synced('items')
+      .put(item('p9', 'project', 'Website relaunch', { statusId: 's-project-draft', access: 'report' }))
+    const tabs = (w: ReturnType<typeof open>) => w.findAll('.tab-nav a, nav a').map((a) => a.text())
+    const owner = open({ type: 'project', id: 'p9' }, {})
+    await until(() => !!owner.find('[data-testid="report-access"]').exists(), 'the report tag')
+    expect(owner.find('[data-testid="report-access"]').text()).toBe('Read and report')
+    expect(owner.text()).not.toContain('Read only')
+    expect(button('Edit description')).toBeUndefined()
+    expect(button('Assign person')).toBeUndefined()
+    expect(tabs(owner)).toEqual(expect.arrayContaining(['Overview', 'Milestones', 'Links', 'Maps']))
+    expect(tabs(owner)).not.toContain('History')
+    const withRight = open({ type: 'project', id: 'p9' }, { History: 'View' })
+    await until(() => withRight.find('[data-testid="report-access"]').exists(), 'the report tag')
+    expect(tabs(withRight)).toContain('History')
+  })
+
   it('converts the lead into a project on the device and opens it', async () => {
     const wrapper = open({ type: 'lead', id: 'l1' }, { Leads: 'Create', Projects: 'Create' })
     await until(() => !!button('Convert to project'), 'the button')

@@ -200,8 +200,9 @@ public sealed class MapSharesTable() : SyncTable<MapShareEntity>("map_shares")
         return Task.CompletedTask;
     }
 
+    /// <summary>Maps have nothing to report on: no <i>report</i> share (doc 15 decision #9).</summary>
     protected override void Validate(MapShareEntity row, ApiValidator v) =>
-        v.Check(row.Access != ItemAccess.None, "access", "read, edit or manage.");
+        v.Check(row.Access is ItemAccess.Read or ItemAccess.Edit or ItemAccess.Manage, "access", "read, edit or manage.");
 
     protected override Expression<Func<MapShareEntity, bool>> SamePair(MapShareEntity row) =>
         s => s.MapId == row.MapId && s.GroupId == row.GroupId;

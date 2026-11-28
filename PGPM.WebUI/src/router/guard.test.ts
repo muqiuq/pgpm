@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionFlags } from '@/api/auth'
+import type { Right } from '@/api/rights'
 import { decide, homeRoute, nextAfterSignIn, safeReturnUrl, type GuardState } from './guard'
 
 describe('the guard (PNMTD order)', () => {
@@ -20,7 +21,7 @@ describe('the guard (PNMTD order)', () => {
   })
 
   it('sends a signed-in user from the sign-in home, and keeps the other public pages open', () => {
-    expect(decide({ name: 'sign-in', fullPath: '/sign-in', public: true }, signedIn())).toEqual({ name: homeRoute })
+    expect(decide({ name: 'sign-in', fullPath: '/sign-in', public: true }, signedIn())).toEqual({ name: 'maps' })
     expect(decide({ name: 'sign-in-2fa', fullPath: '/sign-in/2fa', public: true }, signedIn())).toBe(true)
   })
 
@@ -42,9 +43,31 @@ describe('the guard (PNMTD order)', () => {
 
   it('sends a user without the right for a page home, and never loops there', () => {
     const without = signedIn({}, false)
-    expect(decide({ name: 'users', fullPath: '/admin/users', right: 'admin' }, without)).toEqual({ name: homeRoute })
-    expect(decide({ name: homeRoute, fullPath: '/maps', right: ['Maps', 'Create'] }, without)).toBe(true)
+    expect(decide({ name: 'users', fullPath: '/admin/users', right: 'admin' }, without)).toEqual({ name: 'my-work' })
+    expect(decide({ name: 'my-work', fullPath: '/my-work', right: ['Maps', 'Create'] }, without)).toBe(true)
     expect(decide({ name: 'projects', fullPath: '/projects' }, without)).toBe(true)
+  })
+
+  it('lands users without any create right on My work, everyone else on the maps (doc 15 decision #5)', () => {
+    const holding =
+      (...held: string[]) =>
+      (right: Right) =>
+        Array.isArray(right) && held.includes(right.join(':'))
+    expect(homeRoute(holding())).toBe('my-work')
+    expect(homeRoute(holding('History:View', 'Persons:Edit', 'Mcp:Use'))).toBe('my-work')
+    for (const create of ['Notes:Create', 'Ideas:Create', 'Leads:Create', 'Projects:Create', 'Maps:Create'])
+      expect(homeRoute(holding(create)), create).toBe('maps')
+    expect(
+      homeRoute(() => true),
+      'an admin',
+    ).toBe('maps')
+    // `/` goes there once the session's gates are passed.
+    expect(decide({ name: 'home', fullPath: '/' }, signedIn({}, false))).toEqual({ name: 'my-work' })
+    expect(decide({ name: 'home', fullPath: '/' }, signedIn())).toEqual({ name: 'maps' })
+    expect(decide({ name: 'home', fullPath: '/' }, signedOut)).toEqual({ name: 'sign-in', query: { returnUrl: '/' } })
+    expect(decide({ name: 'sign-in', fullPath: '/sign-in', public: true }, signedIn({}, false))).toEqual({
+      name: 'my-work',
+    })
   })
 
   it('goes on after a sign-in: password, required setup, the suggestion, then where the user wanted to go', () => {

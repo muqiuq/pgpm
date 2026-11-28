@@ -95,8 +95,11 @@ const sections = useLive(
 )
 const axes = computed(() => axisFields(fields.value.value, sectionLevels(sections.value.value)))
 const preselection = usePreselectedShares()
+// A map has no *report* (doc 15 decision #9): the personal default's report shares become read shares here.
 const defaultShares = computed(() =>
-  props.mode === 'duplicate' ? originalShares.value.value : preselection.value.shares,
+  props.mode === 'duplicate'
+    ? originalShares.value.value
+    : preselection.value.shares.map((s) => (s.access === 'report' ? { ...s, access: 'read' as const } : s)),
 )
 const shareHint = computed(() =>
   props.mode !== 'duplicate' && JSON.stringify(shares.value) === JSON.stringify(defaultShares.value)
@@ -276,7 +279,7 @@ async function create() {
       </div>
       <div class="field">
         <span class="label">Share with</span>
-        <ShareEditor v-model="shares" :groups="groups" id-prefix="new-map-share" />
+        <ShareEditor v-model="shares" :groups="groups" map id-prefix="new-map-share" />
         <small class="field-hint">
           {{ shareHint }}
           {{ shares.length ? 'Members of these groups will see it.' : 'Only you and admins will see it.' }}

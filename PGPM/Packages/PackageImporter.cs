@@ -303,7 +303,15 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                     })]),
                 };
             case "roles":
-                return new JsonObject { ["name"] = Opt("name"), ["description"] = Opt("description"), ["sortOrder"] = Opt("sortOrder") ?? 0 };
+            {
+                var role = new JsonObject { ["name"] = Opt("name"), ["description"] = Opt("description"), ["sortOrder"] = Opt("sortOrder") ?? 0 };
+                // doc 15 §3: grants only when the role grants something – the form (and its hash) of every other role stays as it was.
+                if (Str(e, "grants") is { } grants and not "none")
+                {
+                    role["grants"] = grants;
+                }
+                return role;
+            }
             case "savedViews":
                 return new JsonObject
                 {
@@ -453,7 +461,16 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
             case "roles":
             {
                 var r = await db.AssignmentRoles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && !x.Deleted, ct);
-                return r is null ? null : new JsonObject { ["name"] = r.Name, ["description"] = r.Description, ["sortOrder"] = r.SortOrder };
+                if (r is null)
+                {
+                    return null;
+                }
+                var role = new JsonObject { ["name"] = r.Name, ["description"] = r.Description, ["sortOrder"] = r.SortOrder };
+                if (r.Grants != ItemAccess.None)
+                {
+                    role["grants"] = EnumText.Of(r.Grants);
+                }
+                return role;
             }
             case "savedViews":
             {
@@ -760,9 +777,17 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 role.Description = Str(e, "description");
                 role.SortOrder = (int)(Num(e, "sortOrder") ?? 0);
                 role.IsArchived = false;
+                var grants = role.Grants;
+                role.Grants = Str(e, "grants") is { } level ? EnumText.Parse<ItemAccess>(level) : ItemAccess.None;
                 if (create)
                 {
                     db.AssignmentRoles.Add(role);
+                }
+                else if (grants != role.Grants)
+                {
+                    // What the role grants changed (doc 15 §2.5): its holders reset.
+                    await db.SaveChangesAsync(ct);
+                    await config.RoleHoldersResetAsync(role.Id, ct);
                 }
                 break;
             }

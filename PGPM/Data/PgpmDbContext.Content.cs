@@ -163,7 +163,8 @@ public partial class PgpmDbContext
         });
         b.Entity<AssignmentRoleEntity>(e =>
         {
-            e.ToTable("assignment_roles");
+            e.ToTable("assignment_roles", t => EnumCheck<ItemAccess>(t, "assignment_roles", "grants"));
+            e.Property(r => r.Grants).HasDefaultValueSql("'none'").ValueGeneratedNever();
             Synced(e);
         });
         b.Entity<SavedViewEntity>(e =>
@@ -188,8 +189,11 @@ public partial class PgpmDbContext
             e.HasOne<ItemEntity>().WithMany().HasForeignKey(a => a.ItemId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<MilestoneEntity>().WithMany().HasForeignKey(a => a.MilestoneId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Persons.PersonEntity>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
+            // doc 15 §3: set null rather than restrict – the tombstone pruner removes a deleted role's row, which grants nothing any more.
+            e.HasOne<AssignmentRoleEntity>().WithMany().HasForeignKey(a => a.RoleId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(a => new { a.ItemId, a.PersonId }).IsUnique().HasFilter("NOT deleted AND item_id IS NOT NULL");
             e.HasIndex(a => new { a.MilestoneId, a.PersonId }).IsUnique().HasFilter("NOT deleted AND milestone_id IS NOT NULL");
+            // A person's items – live ones for the pull's roles term, deleted ones for a deleted item's tombstone (doc 15 §3).
             e.HasIndex(a => a.PersonId);
             Synced(e);
         });

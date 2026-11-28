@@ -299,7 +299,7 @@ public sealed class ItemSharesTable() : SyncTable<ItemShareEntity>("item_shares"
     }
 
     protected override void Validate(ItemShareEntity row, ApiValidator v) =>
-        v.Check(row.Access != ItemAccess.None, "access", "read, edit or manage.");
+        v.Check(row.Access != ItemAccess.None, "access", "read, report, edit or manage.");
 
     protected override Expression<Func<ItemShareEntity, bool>> SamePair(ItemShareEntity row) =>
         s => s.ItemId == row.ItemId && s.GroupId == row.GroupId;

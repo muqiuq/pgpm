@@ -231,7 +231,7 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
         });
         modelBuilder.Entity<ItemShareEntity>(e =>
         {
-            e.ToTable("item_shares", t => EnumCheck<ItemAccess>(t, "item_shares", "access", [ItemAccess.Read, ItemAccess.Edit, ItemAccess.Manage]));
+            e.ToTable("item_shares", t => EnumCheck<ItemAccess>(t, "item_shares", "access", [ItemAccess.Read, ItemAccess.Report, ItemAccess.Edit, ItemAccess.Manage]));
             e.HasOne<ItemEntity>().WithMany().HasForeignKey(s => s.ItemId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<GroupEntity>().WithMany().HasForeignKey(s => s.GroupId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(s => new { s.ItemId, s.GroupId }).IsUnique().HasFilter("NOT deleted");

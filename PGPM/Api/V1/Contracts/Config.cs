@@ -190,7 +190,7 @@ public sealed record TemplateDetail(Guid Id, string Name, string? Description, s
     IReadOnlyList<Guid> StatusIds, IReadOnlyList<Guid> SectionIds, IReadOnlyList<TemplateFieldDefaultItem> FieldDefaults,
     IReadOnlyList<TemplateShareItem> DefaultShares, IReadOnlyList<TemplateMilestoneItem> Milestones, int SortOrder, bool IsArchived, int Rev);
 
-/// <summary><c>POST</c> / <c>PUT /api/v1/config/roles[/{id}]</c>: an assignment role (a suggestion).</summary>
+/// <summary><c>POST</c> / <c>PUT /api/v1/config/roles[/{id}]</c>: an assignment role (a suggestion, and maybe an access path).</summary>
 public sealed class RoleRequest
 {
     public string? Name { get; set; }
@@ -199,9 +199,15 @@ public sealed class RoleRequest
 
     /// <summary>null: after the others.</summary>
     public int? SortOrder { get; set; }
+
+    /// <summary>
+    /// The access an item assignment with the role gives (doc 15 §2.2): none, read, report, edit, manage. null: none for a new
+    /// role, unchanged for an existing one.
+    /// </summary>
+    public ItemAccess? Grants { get; set; }
 }
 
-public sealed record RoleItem(Guid Id, string Name, string? Description, int SortOrder, bool IsArchived, int Rev);
+public sealed record RoleItem(Guid Id, string Name, string? Description, int SortOrder, bool IsArchived, int Rev, ItemAccess Grants);
 
 /// <summary>
 /// <c>POST /api/v1/config/packages/dry-run</c> and <c>…/apply</c>: a package's JSON (<see cref="Package"/>) or the name of a

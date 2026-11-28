@@ -11,9 +11,9 @@ test('the first admin, a new group and user, and what that user sees', async ({ 
   const seen = problems(page)
   const stamp = Date.now().toString(36)
 
-  // Signed out, any page leads to the sign-in, which comes back to it.
+  // Signed out, any page leads to the sign-in, which comes back to it – the start where the user lands (doc 15 #5).
   await page.goto('/')
-  await expect(page).toHaveURL(/\/sign-in\?returnUrl=\/maps$/)
+  await expect(page).toHaveURL(/\/sign-in\?returnUrl=\/$/)
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Sign in with Microsoft' })).toHaveCount(0)
   await signIn(page, 'admin', 'not-the-password')

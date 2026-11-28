@@ -282,6 +282,7 @@ public sealed class DirectorySyncService(IDbContextFactory<PgpmDbContext> dbs, G
             }
         }
         await db.SaveChangesAsync(ct);
+        var relinked = new List<Guid>();
         foreach (var (person, userId, username, previous) in links)
         {
             // Every user has one person: a manual person the user had (and a Microsoft person of another account) lets go first.
@@ -296,8 +297,15 @@ public sealed class DirectorySyncService(IDbContextFactory<PgpmDbContext> dbs, G
             AuditLog.Record(db, AuditEvents.PersonLinked, $"{person.DisplayName} is {username}'s person (from the directory)", AuditWho.DirectoryJob,
                 AuditTarget.Person(person.Id, person.DisplayName));
             await db.SaveChangesAsync(ct);
+            // The person's roles may grant access (doc 15 §2.5): the user resets, with the new person.
+            await UserPersons.LinkChangedAsync(db, userId, ct);
+            relinked.Add(userId);
         }
         await write.CommitAsync(ct);
+        foreach (var user in relinked)
+        {
+            services.GetRequiredService<Auth.SessionCache>().Forget(user);
+        }
     }
 
     /// <summary>A full run: every active Microsoft person of the tenant it didn't see is inactive now.</summary>

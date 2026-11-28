@@ -89,7 +89,8 @@
     "itemType": { "enum": ["note", "idea", "lead", "project"] },
     "sectionItemType": { "enum": ["idea", "project"] },
     "statusItemType": { "enum": ["idea", "lead", "project"] },
-    "access": { "enum": ["read", "edit", "manage"] },
+    "access": { "enum": ["read", "report", "edit", "manage"] },
+    "grants": { "enum": ["none", "read", "report", "edit", "manage"] },
 
     "group": {
       "type": "object",
@@ -428,13 +429,14 @@
 
     "role": {
       "type": "object",
-      "description": "Suggestion for assignments.role (free text with suggestions).",
+      "description": "assignment_roles (data model §7.10): a configured role for assignments.role, and with grants an access path – a person assigned to an item with it gets that access (doc 15 §2.2). Left out: none.",
       "required": ["name"],
       "additionalProperties": false,
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "description": { "type": "string", "maxLength": 500 },
-        "sortOrder": { "$ref": "#/$defs/sortOrder" }
+        "sortOrder": { "$ref": "#/$defs/sortOrder" },
+        "grants": { "$ref": "#/$defs/grants" }
       }
     },
 

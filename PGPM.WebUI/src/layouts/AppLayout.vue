@@ -14,6 +14,7 @@ import { installStatus, manualInstallSteps, promptInstall } from '@/pwa/install'
 import { usePreferences } from '@/stores/preferences'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
+import { useMyWorkBadge } from '@/views/home/myWork'
 import { type NavGroup, visibleNavigation } from './navigation'
 
 /**
@@ -37,6 +38,8 @@ const menuButton = ref<{ $el?: HTMLElement } | null>(null)
 const drawer = ref<HTMLElement | null>(null)
 
 const groups = computed(() => visibleNavigation(session.allows))
+// What waits for the user on *My work* (doc 15 §2.4): a badge on its entry, from the sources later packages add.
+const myWorkBadge = useMyWorkBadge()
 
 // A page can hold the drawer as a rail while it is open (the map canvas); opening it then is for that page only.
 const openedWhileHeld = ref(false)
@@ -189,6 +192,13 @@ const userItems = computed<MenuItem[]>(() => [
               <i :class="item.icon" aria-hidden="true" />
               <span v-if="!rail" class="label">{{ item.label }}</span>
               <span v-else class="sr-only">{{ item.label }}</span>
+              <span
+                v-if="item.name === 'my-work' && myWorkBadge > 0"
+                class="nav-badge"
+                :class="{ dot: rail }"
+                data-testid="my-work-badge"
+                >{{ rail ? '' : myWorkBadge }}<span class="sr-only"> waiting for you</span></span
+              >
             </RouterLink>
           </div>
         </section>
@@ -407,6 +417,28 @@ const userItems = computed<MenuItem[]>(() => [
 
 .nav-item.active i {
   color: inherit;
+}
+
+.nav-badge {
+  margin-left: auto;
+  min-width: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: var(--p-primary-color);
+  color: var(--p-primary-contrast-color);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.nav-badge.dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  min-width: 0;
+  width: 8px;
+  height: 8px;
+  padding: 0;
 }
 
 .drawer-footer {

@@ -122,7 +122,7 @@ export const tables: readonly TableDef[] = [
     indexes: ['itemId', 'milestoneId', 'personId'],
     parents: [belowItem, belowMilestone],
     writes: 'all',
-    defaults: () => ({ itemId: null, milestoneId: null, role: null }),
+    defaults: () => ({ itemId: null, milestoneId: null, role: null, roleId: null }),
     since: 2,
   },
   {

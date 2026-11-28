@@ -8,7 +8,7 @@ public sealed class ItemShareRequest
 {
     public Guid? GroupId { get; set; }
 
-    /// <summary>read, edit or manage.</summary>
+    /// <summary>read, report, edit or manage.</summary>
     public ItemAccess? Access { get; set; }
 }
 

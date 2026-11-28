@@ -103,8 +103,14 @@ public sealed class McpServerTests
         Assert.AreEqual("not_found", (await ErrorAsync(client, "get_item", new { id = hidden.ToString() })).GetProperty("error").GetString());
 
         var config = await OkAsync(client, "list_config");
-        Assert.IsTrue(config.GetProperty("groups").EnumerateArray().Any(g => g.GetProperty("id").GetString() == group.ToString()));
         Assert.IsFalse(config.GetProperty("itemTypes")[0].GetProperty("canCreate").GetBoolean(), "a read token creates nothing");
+        // At most 100 groups are listed (docs/12 §3.5) and the test run makes many: the token's group is found by searching.
+        await using (var names = app.NewDb())
+        {
+            var name = await names.Groups.Where(g => g.Id == group).Select(g => g.Name).SingleAsync();
+            var searched = await OkAsync(client, "list_config", new { include = new[] { "groups" }, groupQuery = name });
+            Assert.IsTrue(searched.GetProperty("groups").EnumerateArray().Any(g => g.GetProperty("id").GetString() == group.ToString()));
+        }
         var persons = await OkAsync(client, "search_persons", new { text = "reader" });
         Assert.IsTrue(persons.GetProperty("items").EnumerateArray().Any(p => p.GetProperty("userId").GetString() == user.ToString()));
 

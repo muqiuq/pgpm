@@ -4,6 +4,7 @@ import Dialog from 'primevue/dialog'
 import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
 import { computed, ref } from 'vue'
 import { ApiError } from '@/api/client'
@@ -15,14 +16,16 @@ import { useNotify } from '@/composables/useNotify'
 import { engine } from '@/local/boot'
 import { localDb } from '@/local/db'
 import { useOnline } from '@/local/lookups'
-import type { AssignmentRoleRow } from '@/local/rows'
+import { grantsOf, grantsOptions } from '@/local/roles'
+import type { AssignmentRoleRow, RoleGrants } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 
 /**
  * *Administration → Statuses → Assignment roles* (docs/03 §17, data model §7.10, *Configuration: Manage*): the
- * suggestions for an assignment's role (*Responsible*, *Review board*, …) in their order. New, edit (name, description,
- * order) and delete go through `/api/v1/config/roles` (online only); deleting one changes no assignment. The rows come
- * back through the sync.
+ * configured roles of assignments (*Responsible*, *Review board*, …) in their order, each with *Grants access* (doc 15
+ * §2.2): the access a person assigned to an item with it gets – *Project owner* gives *report*. New, edit (name,
+ * description, order, grants) and delete go through `/api/v1/config/roles` (online only); deleting one changes no
+ * assignment's text, but what it granted goes. The rows come back through the sync.
  */
 const notify = useNotify()
 const online = useOnline()
@@ -45,6 +48,8 @@ const edited = ref<AssignmentRoleRow | null>(null)
 const name = ref('')
 const description = ref('')
 const sortOrder = ref<number | null>(null)
+const grants = ref<RoleGrants>('none')
+const grantsText = (role: AssignmentRoleRow) => grantsOptions.find((o) => o.value === grantsOf(role))?.label ?? 'None'
 const errors = ref<Record<string, string | undefined>>({})
 const saving = ref(false)
 const title = computed(() => (edited.value ? `Edit role ${edited.value.name}` : 'New role'))
@@ -55,6 +60,7 @@ function openDialog(role: AssignmentRoleRow | null) {
   description.value = role?.description ?? ''
   sortOrder.value =
     role?.sortOrder ?? (roles.value.value.length ? Math.max(...roles.value.value.map((r) => r.sortOrder)) + 10 : 10)
+  grants.value = grantsOf(role)
   errors.value = {}
   open.value = true
 }
@@ -67,7 +73,12 @@ async function save() {
   }
   if (!online.value || Object.values(errors.value).some(Boolean)) return
   saving.value = true
-  const body = { name: text, description: description.value.trim() || null, sortOrder: sortOrder.value }
+  const body = {
+    name: text,
+    description: description.value.trim() || null,
+    sortOrder: sortOrder.value,
+    grants: grants.value,
+  }
   try {
     if (edited.value) await rolesApi.update(edited.value.id, body)
     else await rolesApi.create(body)
@@ -134,6 +145,13 @@ async function remove() {
             <span class="strong ellipsis">{{ r.name }}</span>
             <small v-if="r.description" class="muted ellipsis">{{ r.description }}</small>
           </span>
+          <span
+            class="grants"
+            :class="{ muted: grantsOf(r) === 'none' }"
+            :aria-label="`Grants access: ${grantsText(r)}`"
+            data-testid="grants-access"
+            >{{ grantsOf(r) === 'none' ? 'No access' : `${grantsText(r)} access` }}</span
+          >
           <small class="muted mono">{{ r.sortOrder }}</small>
           <span class="actions">
             <Button
@@ -171,6 +189,22 @@ async function remove() {
           <small v-if="errors.description" class="field-error">{{ errors.description }}</small>
         </div>
         <div class="field">
+          <label id="rl-grants-label" for="rl-grants">Grants access</label>
+          <Select
+            v-model="grants"
+            input-id="rl-grants"
+            aria-labelledby="rl-grants-label"
+            :options="[...grantsOptions]"
+            option-label="label"
+            option-value="value"
+          />
+          <small class="field-hint">
+            A person assigned to an item with this role gets this access to it – at their first sign-in, if they have no
+            account yet. Only roles granting read or report can be assigned with edit access; edit and manage take
+            manage.
+          </small>
+        </div>
+        <div class="field">
           <label for="rl-order">Order</label>
           <InputNumber v-model="sortOrder" input-id="rl-order" :use-grouping="false" />
           <small v-if="errors.sortOrder" class="field-error">{{ errors.sortOrder }}</small>
@@ -193,7 +227,12 @@ async function remove() {
       modal
       :style="{ width: 'min(28rem, 100vw)' }"
     >
-      <p>It is no longer suggested; assignments that have it keep their role.</p>
+      <p>
+        It is no longer suggested; assignments that have it keep their role.
+        <template v-if="removing && grantsOf(removing) !== 'none'">
+          The access it grants goes: the persons assigned with it lose the items they read through it.
+        </template>
+      </p>
       <template #footer>
         <Button label="Cancel" severity="secondary" text @click="removeOpen = false" />
         <Button label="Delete" severity="danger" :loading="saving" :disabled="!online" @click="remove" />
@@ -227,6 +266,11 @@ async function remove() {
   flex-direction: column;
   min-width: 0;
   flex: 1;
+}
+
+.grants {
+  white-space: nowrap;
+  font-size: 0.857rem;
 }
 
 .actions {

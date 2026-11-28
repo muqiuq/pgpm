@@ -46,11 +46,19 @@ public static class UserPersons
     /// <summary>
     /// A Microsoft sign-in's person (docs/03 §5.3 step 6): the person with the account's (tenant, object id) becomes the
     /// user's – the directory's, or one made from the claims. A manual person the user had is converted into it when no
-    /// directory person exists (it keeps what it is assigned to), and let go otherwise (it stays, without a user).
+    /// directory person exists (it keeps what it is assigned to), and let go otherwise (it stays, without a user). A user
+    /// whose person changed resets (doc 15 §2.5: the person's roles may grant access) and goes into <paramref name="relinked"/>,
+    /// whose sessions the caller forgets after the commit (the session cache holds the person).
     /// </summary>
     public static async Task<PersonEntity> LinkMicrosoftAsync(PgpmDbContext db, UserEntity user, Guid tenantId, Guid objectId, string? displayName,
-        string? email, string? userPrincipalName, AuditWho who, CancellationToken ct)
+        string? email, string? userPrincipalName, AuditWho who, CancellationToken ct, ICollection<Guid>? relinked = null)
     {
+        async Task ChangedAsync(Guid userId)
+        {
+            await LinkChangedAsync(db, userId, ct);
+            relinked?.Add(userId);
+        }
+
         var directory = await db.Persons.SingleOrDefaultAsync(p => p.EntraTenantId == tenantId && p.EntraObjectId == objectId, ct);
         var own = await db.Persons.SingleOrDefaultAsync(p => p.UserId == user.Id, ct);
         if (directory is not null)
@@ -68,6 +76,7 @@ public static class UserPersons
                 // Another user had it (a link moved): the person is this account's now.
                 directory.UserId = null;
                 await db.SaveChangesAsync(ct);
+                await ChangedAsync(other);
             }
             if (own is not null)
             {
@@ -76,6 +85,7 @@ public static class UserPersons
             directory.UserId = user.Id;
             AuditLog.Record(db, AuditEvents.PersonLinked, $"{directory.DisplayName} is {user.Username}'s person (Microsoft account {tenantId}/{objectId})",
                 who, AuditTarget.Person(directory.Id, directory.DisplayName));
+            await ChangedAsync(user.Id);
             return directory;
         }
         var name = string.IsNullOrWhiteSpace(displayName) ? user.DisplayName : displayName.Trim();
@@ -96,6 +106,7 @@ public static class UserPersons
             // A Microsoft person of another account (the link moved): it stays the old account's.
             own.UserId = null;
             await db.SaveChangesAsync(ct);
+            await ChangedAsync(user.Id);
         }
         var person = new PersonEntity
         {
@@ -114,6 +125,13 @@ public static class UserPersons
             AuditTarget.Person(person.Id, person.DisplayName));
         return person;
     }
+
+    /// <summary>
+    /// A user got another person, or none (doc 15 §2.5): what the person's access-granting roles give changes, so the user's
+    /// devices reset (<c>access_epoch</c>). The caller forgets the user's session after the commit, so that the reset pulls
+    /// with the new person.
+    /// </summary>
+    public static Task LinkChangedAsync(PgpmDbContext db, Guid userId, CancellationToken ct) => Sharing.AccessService.BumpAccessEpochAsync(db, [userId], ct);
 
     public static string? Email(string? email) => string.IsNullOrWhiteSpace(email) ? null : email.Trim().ToLowerInvariant();
 

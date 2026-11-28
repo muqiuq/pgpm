@@ -25,13 +25,17 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
         var configures = viewer.Rights.Has(Auth.Rights.Area.Configuration, Auth.Rights.Level.Manage);
         var (field, descending) = Paging.Sort(query.Sort, "-deletedAt", "deletedat", "title");
         var pattern = SearchText.Pattern(query.Search);
+        // A role granting manage, assigned on the item and deleted with it (doc 15 §2.2).
+        var person = viewer.PersonId ?? Guid.Empty;
+        var managing = db.AssignmentRoles.Where(r => !r.Deleted && r.Grants == ItemAccess.Manage);
         var items = await (
             from b in db.DeleteBatches.AsNoTracking()
             where b.RootKind == DeleteRootKind.Item && b.RestoredAt == null && b.PurgedAt == null
             join i in db.Items.AsNoTracking() on b.RootId equals i.Id
             where i.Deleted && i.DeleteBatchId == b.Id
                 && (admin || i.OwnerUserId == me
-                    || db.ItemShares.Any(s => s.ItemId == i.Id && !s.Deleted && s.Access == ItemAccess.Manage && groups.Contains(s.GroupId)))
+                    || db.ItemShares.Any(s => s.ItemId == i.Id && !s.Deleted && s.Access == ItemAccess.Manage && groups.Contains(s.GroupId))
+                    || db.Assignments.Any(a => a.ItemId == i.Id && a.PersonId == person && a.DeleteBatchId == b.Id && managing.Any(r => r.Id == a.RoleId)))
                 && (pattern == null || EF.Functions.ILike(i.Title, pattern, @"\"))
             select new
             {

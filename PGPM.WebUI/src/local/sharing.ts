@@ -21,7 +21,7 @@ export const RECENT_GROUPS_MAX = 10
 /** Where a create dialog's preselection comes from. */
 export type ShareSource = 'template' | 'personal' | 'preselected' | 'private'
 
-const accesses: readonly Access[] = ['read', 'edit', 'manage']
+const accesses: readonly Access[] = ['read', 'report', 'edit', 'manage']
 
 /** A setting's shares, the malformed entries left out. */
 export function sharesOf(value: unknown): ShareSpec[] {

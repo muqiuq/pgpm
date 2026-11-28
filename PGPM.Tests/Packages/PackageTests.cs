@@ -120,6 +120,9 @@ public sealed class PackageCheckTests
                 "matrices take Normal fields only"),
             ("level out of range", p => Ai(p)["sections"]!["section:charter"]!["level"] = 4, "must be ≤ 3"),
             ("clearance not a number", p => Core(p)["groups"]!["group:members"]!["clearance"] = "high", "integer"),
+            ("role granting an unknown level", p => Core(p)["roles"]!["role:project_owner"]!["grants"] = "admin", "is not one of"),
+            ("template sharing a grants level", p => Ai(p)["templates"]!["template:ai_use_case"]!["defaultShares"] =
+                new JsonArray(new JsonObject { ["group"] = "group:innovation_team", ["access"] = "none" }), "is not one of"),
         };
         var failures = new List<string>();
         foreach (var (name, mutate, expected) in cases)

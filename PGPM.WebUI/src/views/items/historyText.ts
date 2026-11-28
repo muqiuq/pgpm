@@ -52,7 +52,7 @@ export interface HistoryLine {
 /** Texts longer than this are *changed*, with *Show changes*. */
 const SHORT = 80
 
-const accessLabels: Record<string, string> = { read: 'read', edit: 'edit', manage: 'manage' }
+const accessLabels: Record<string, string> = { read: 'read', report: 'report', edit: 'edit', manage: 'manage' }
 
 function short(text: string): string {
   return text.length > SHORT ? `${text.slice(0, SHORT - 1)}…` : text
@@ -204,11 +204,14 @@ function wholeLine(entry: HistoryEntry, refs: Refs): HistoryLine {
         })
       }
       case 'assignments': {
+        // doc 15: a role that grants access says which – *as Project owner → report access*.
         const role = entry.changes.find((c) => c.field === 'role')
+        const access = entry.changes.find((c) => c.field === 'roleId' && c.new !== null)
+        const grants = access ? ` → ${formatValue(access, access.new, refs)} access` : ''
         return line(entry, null, {
           verb: 'Assigned',
           subject: s,
-          text: role ? `as ${formatValue(role, role.new, refs)}` : null,
+          text: role ? `as ${formatValue(role, role.new, refs)}${grants}` : grants ? grants.slice(1) : null,
         })
       }
       case 'milestones': {
@@ -322,6 +325,17 @@ function changeLine(entry: HistoryEntry, change: HistoryChange, refs: Refs): His
         return line(entry, change, { verb, subject: s })
       }
       return line(entry, change, { verb: 'Changed', subject: s, label: change.label, ...values(change, refs) })
+    case 'assignments':
+      // doc 15: what the new role grants, in the sharing's words.
+      return field === 'roleId'
+        ? line(entry, change, {
+            verb: 'Changed',
+            subject: s,
+            label: change.label,
+            from: change.old === null ? 'no access' : formatValue(change, change.old, refs),
+            to: change.new === null ? 'no access' : formatValue(change, change.new, refs),
+          })
+        : line(entry, change, { verb: 'Changed', subject: s, label: change.label, ...values(change, refs) })
     case 'files':
       return field === 'fileName'
         ? line(entry, change, {

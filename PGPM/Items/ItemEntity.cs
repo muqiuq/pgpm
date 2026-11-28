@@ -12,11 +12,16 @@ public enum ItemType
     [JsonStringEnumMemberName("project")] Project,
 }
 
-/// <summary>Access to an item or map (docs/02 §4.1), ordered: read &lt; edit &lt; manage. Lower case in every JSON.</summary>
+/// <summary>
+/// Access to an item or map (docs/02 §4.1), ordered: read &lt; report &lt; edit &lt; manage – every check compares by this
+/// order. <see cref="Report"/> (doc 15 §2.1) reads and may submit status reports and requested sections; items only, never
+/// a map (decision #9). Lower case in every JSON.
+/// </summary>
 public enum ItemAccess
 {
     [JsonStringEnumMemberName("none")] None,
     [JsonStringEnumMemberName("read")] Read,
+    [JsonStringEnumMemberName("report")] Report,
     [JsonStringEnumMemberName("edit")] Edit,
     [JsonStringEnumMemberName("manage")] Manage,
 }

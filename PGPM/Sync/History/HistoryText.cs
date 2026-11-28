@@ -53,8 +53,9 @@ public static class HistoryText
         {
             (ChangeActions.Create, "item_sections") => $"Section {s} added",
             (ChangeActions.Create, "field_values") => change is null ? $"{s} set" : $"{s}: {Value(change, change.New, refs)}",
-            (ChangeActions.Create, "assignments") => e.Changes.FirstOrDefault(c => c.Field == "role") is { } role
-                ? $"{s} assigned as {Value(role, role.New, refs)}" : $"{s} assigned",
+            (ChangeActions.Create, "assignments") => (e.Changes.FirstOrDefault(c => c.Field == "role") is { } role
+                ? $"{s} assigned as {Value(role, role.New, refs)}" : $"{s} assigned")
+                + (e.Changes.FirstOrDefault(c => c.Field == "roleId") is { New: { } level } ? $" → {Text(level)} access" : ""),
             (ChangeActions.Create, "milestones") => $"{Kind(e)} {s} added"
                 + (e.Changes.FirstOrDefault(c => c.Field == "dueDate") is { New: { } due } d ? $" (due {Value(d, due, refs)})" : ""),
             (ChangeActions.Create, "dod_items") => $"Criterion {s} added",

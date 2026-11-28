@@ -2,6 +2,7 @@ import { compareKeyThenId, keyBetween, keysForOrder } from '@/domain/fractional'
 import { compareMilestones, dodStateError } from '@/domain/milestones'
 import type { PgpmDb } from './db'
 import { inTransaction, type Repo, type RepoTransaction } from './repo'
+import { loadRoles, roleNamed } from './roles'
 import {
   allowsAccess,
   type AssignmentRow,
@@ -334,22 +335,32 @@ export async function moveDodItem(repo: Repo, dodId: string, step: -1 | 1): Prom
 
 /**
  * Assigns a person to a milestone, once (assigning again changes the role). A gate's persons are its deciders: role
- * *Review board* unless another is given. Answers what it did.
+ * *Review board* unless another is given. `roleId`: the configured role (left out: the one of that name); on a
+ * milestone it grants nothing (doc 15 decision #8). Answers what it did.
  */
 export async function assignToMilestone(
   repo: Repo,
   milestoneId: string,
   personId: string,
   role?: string | null,
+  roleId?: string | null,
 ): Promise<'added' | 'updated' | 'unchanged'> {
   return repo.transaction(async (tx) => {
     const milestone = await editableMilestone(tx, milestoneId)
     const list = await milestoneAssignmentsOf(tx.db, milestoneId)
-    const cleaned = role === undefined ? (milestone.kind === 'gate' ? GATE_ROLE : null) : role?.trim() || null
+    const text = role === undefined ? (milestone.kind === 'gate' ? GATE_ROLE : null) : role?.trim() || null
+    const roles = await loadRoles(tx.db)
+    const configured =
+      roleId === undefined ? roleNamed(roles.values(), text) : roleId ? (roles.get(roleId) ?? null) : null
+    const cleaned = configured?.name ?? text
     const existing = list.find((a) => a.personId === personId)
     if (existing) {
-      if (cleaned === null || (existing.role ?? null) === cleaned) return 'unchanged'
-      await tx.patch('assignments', existing.id, { role: cleaned })
+      if (
+        cleaned === null ||
+        ((existing.role ?? null) === cleaned && (existing.roleId ?? null) === (configured?.id ?? null))
+      )
+        return 'unchanged'
+      await tx.patch('assignments', existing.id, { role: cleaned, roleId: configured?.id ?? null })
       return 'updated'
     }
     await tx.create<AssignmentRow>('assignments', {
@@ -357,6 +368,7 @@ export async function assignToMilestone(
       milestoneId,
       personId,
       role: cleaned,
+      roleId: configured?.id ?? null,
       sortOrder: keyBetween(list.length ? list[list.length - 1]!.sortOrder : null, null),
     })
     return 'added'

@@ -304,8 +304,14 @@ public sealed partial class UserAccounts(PgpmDbContext db, SessionCache? session
         await SaveAsync(ct);
         if (await db.Persons.AnyAsync(p => p.EntraTenantId == tenant && p.EntraObjectId == objectId, ct))
         {
-            await UserPersons.LinkMicrosoftAsync(db, user, tenant!.Value, objectId, null, null, null, who, ct);
+            var relinked = new List<Guid>();
+            await UserPersons.LinkMicrosoftAsync(db, user, tenant!.Value, objectId, null, null, null, who, ct, relinked);
             await SaveAsync(ct);
+            // The person changed (doc 15 §2.5): the sessions' persons with it.
+            foreach (var changed in relinked)
+            {
+                sessions?.Forget(changed);
+            }
         }
         return user;
     }

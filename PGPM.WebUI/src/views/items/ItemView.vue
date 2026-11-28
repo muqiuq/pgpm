@@ -36,7 +36,8 @@ import { useItemFields } from './useItemFields'
  * An item's page (docs/01 §4.4): the header line with type icon, key, title, status (with *overdue*), *Share* and the
  * ⋯ menu (delete); the tabs Overview · Milestones (projects: ItemMilestones) · Links · Maps · History (with *History:
  * View*), each with its own route (`/<list>/:id/<tab>`). Ideas and leads offer *Convert to project*. Everything is written to the local data
- * and synced; with *read* access the page is read-only.
+ * and synced; with *read* access the page is read-only, with *report* too (doc 15 §2.1: the header says the user may
+ * read it and report on it).
  */
 const props = defineProps<{ type: ItemType; id: string; tab?: string }>()
 const router = useRouter()
@@ -64,8 +65,9 @@ const tabLabels: Record<ItemTab, string> = {
   maps: 'Maps',
   history: 'History',
 }
-// The History only with its right (docs/11 §2.5): without it, /…/history shows the overview.
-const tabOptions = computed(() => ({ history: session.allows(['History', 'View']) }))
+// The History only with its right (docs/11 §2.5): without it, /…/history shows the overview. The tabs by the user's
+// access to the item (doc 15 §2.3).
+const tabOptions = computed(() => ({ history: session.allows(['History', 'View']), access: item.value?.access }))
 const activeTab = computed<ItemTab>(() => {
   const tabs = itemTabs(props.type, tabOptions.value)
   return tabs.includes(props.tab as ItemTab) ? (props.tab as ItemTab) : 'overview'
@@ -163,6 +165,13 @@ const more = computed<MenuItem[]>(() =>
             <Tag icon="pi pi-arrow-right" :value="`Converted to ${itemKey(converted)}`" severity="success" />
           </RouterLink>
           <Tag v-if="item.access === 'read'" value="Read only" severity="secondary" />
+          <Tag
+            v-else-if="item.access === 'report'"
+            v-tooltip.bottom="'You can read this item and report on it.'"
+            value="Read and report"
+            severity="secondary"
+            data-testid="report-access"
+          />
           <Button
             v-if="conflicts.length"
             v-tooltip.bottom="'Open the conflict'"

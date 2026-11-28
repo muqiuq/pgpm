@@ -25,6 +25,9 @@ public static class SyncCodes
     /// <summary>A comment on a field value whose field doesn't allow comments (docs/08 §4).</summary>
     public const string CommentNotAllowed = "comment_not_allowed";
 
+    /// <summary>An MCP token changing who has access: an assignment with a role that grants access (doc 15 §4).</summary>
+    public const string AccessChangeNotAllowed = "access_change_not_allowed";
+
     /// <summary>Conflict kinds: a field changed by someone else, a patch of a deleted row, a delete of a changed row.</summary>
     public const string Field = "field";
     public const string DeletedByOther = "deleted_by_other";

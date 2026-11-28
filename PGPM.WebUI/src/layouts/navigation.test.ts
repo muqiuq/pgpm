@@ -18,7 +18,15 @@ describe('the menu (docs/01 §3)', () => {
       ['Directory', false],
       ['Administration', true],
     ])
-    expect(navigation[0]!.items.map((i) => i.label)).toEqual(['Maps', 'Projects', 'Leads', 'Ideas', 'Notes', 'Trash'])
+    expect(navigation[0]!.items.map((i) => i.label)).toEqual([
+      'My work',
+      'Maps',
+      'Projects',
+      'Leads',
+      'Ideas',
+      'Notes',
+      'Trash',
+    ])
     expect(navigation[1]!.items.map((i) => i.label)).toEqual(['Persons'])
     expect(navigation[2]!.items.map((i) => i.label)).toEqual([
       'Users',
@@ -40,7 +48,8 @@ describe('the menu (docs/01 §3)', () => {
   it('shows a user without rights the work and the directory, and drops the empty Administration', () => {
     const groups = visibleNavigation(holding({}))
     expect(groups.map((g) => g.label)).toEqual(['Work', 'Directory'])
-    expect(names(groups)).toEqual(['maps', 'projects', 'leads', 'ideas', 'notes', 'trash', 'persons'])
+    // My work is everyone's (doc 15 §2.4), first.
+    expect(names(groups)).toEqual(['my-work', 'maps', 'projects', 'leads', 'ideas', 'notes', 'trash', 'persons'])
   })
 
   it('opens the configuration pages with Configuration: Manage, and users and groups to admins only', () => {
@@ -59,6 +68,7 @@ describe('the menu (docs/01 §3)', () => {
 
   it('has a route for every entry, with its name, path and right – a page, or the placeholder of its phase', () => {
     const built = [
+      'my-work',
       'users',
       'groups',
       'audit-log',

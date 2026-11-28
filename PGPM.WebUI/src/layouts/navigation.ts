@@ -21,13 +21,15 @@ export interface NavGroup {
 const configuration: Right = ['Configuration', 'Manage']
 
 /**
- * The drawer (docs/01 §3): the work first, then the people directory, then the administration, folded. Entries the user
- * lacks the right for go, and a group without entries with them. Every icon is used once.
+ * The drawer (docs/01 §3): the work first – *My work* at its top, everyone's (doc 15 §2.4) –, then the people
+ * directory, then the administration, folded. Entries the user lacks the right for go, and a group without entries with
+ * them. Every icon is used once.
  */
 export const navigation: NavGroup[] = [
   {
     label: 'Work',
     items: [
+      { label: 'My work', icon: 'pi pi-inbox', to: '/my-work', name: 'my-work' },
       { label: 'Maps', icon: 'pi pi-map', to: '/maps', name: 'maps' },
       { label: 'Projects', icon: 'pi pi-briefcase', to: '/projects', name: 'projects' },
       { label: 'Leads', icon: 'pi pi-flag', to: '/leads', name: 'leads' },

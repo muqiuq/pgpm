@@ -110,6 +110,7 @@ public sealed class SyncRegistryTests
             db.Milestones.Add(new MilestoneEntity { Id = f.Gate, ItemId = project, Kind = MilestoneKind.Gate, Title = "Gate" });
             db.DodItems.Add(new DodItemEntity { Id = f.Dod, MilestoneId = f.Gate, Text = "Criterion" });
             db.Assignments.Add(new AssignmentEntity { Id = f.Assignment, ItemId = project, PersonId = person });
+            db.AssignmentRoles.Add(new AssignmentRoleEntity { Id = f.Role, Name = $"RT role {f.Tag}" });
             db.Files.Add(new FileEntity
             {
                 Id = f.Cover, ItemId = note, Purpose = FilePurpose.Cover, FileName = "cover.png", ContentType = "image/png", SizeBytes = 10,
@@ -162,6 +163,7 @@ public sealed class SyncRegistryTests
             [("map_elements", "points")] = new JsonArray(new JsonArray(0, 0), new JsonArray(5, 5)),
             [("map_elements", "startElementId")] = f.Rect.ToString(),
             [("map_elements", "endElementId")] = f.Rect.ToString(),
+            [("assignments", "roleId")] = f.Role.ToString(),
         };
         await using var model = app.NewDb();
         var failures = new List<string>();
@@ -219,6 +221,7 @@ public sealed class SyncRegistryTests
         public Guid Gate { get; } = Ids.New();
         public Guid Dod { get; } = Ids.New();
         public Guid Assignment { get; } = Ids.New();
+        public Guid Role { get; } = Ids.New();
         public Guid Cover { get; } = Ids.New();
         public Guid Canvas { get; } = Ids.New();
         public Guid Matrix { get; } = Ids.New();

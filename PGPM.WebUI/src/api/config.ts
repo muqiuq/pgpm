@@ -98,7 +98,7 @@ export interface TemplateInput {
   statusIds: string[]
   sectionIds: string[]
   fieldDefaults: { fieldId: string; value: unknown }[]
-  defaultShares: { groupId: string; access: 'read' | 'edit' | 'manage' }[]
+  defaultShares: { groupId: string; access: 'read' | 'report' | 'edit' | 'manage' }[]
   milestones: TemplateMilestoneInput[]
 }
 
@@ -106,6 +106,8 @@ export interface RoleInput {
   name: string
   description: string | null
   sortOrder?: number | null
+  /** The access an item assignment with the role gives (doc 15 §2.2); left out on an update: unchanged. */
+  grants?: 'none' | 'read' | 'report' | 'edit' | 'manage'
 }
 
 /** A package request (docs/03 §15 #46): an uploaded package or a built-in one, and the conflicts to overwrite. */

@@ -129,7 +129,10 @@ public static class HistoryCatalog
                 // docs/08: a field's one-line comment.
                 ("comment", new("Comment", HistoryTypes.Text))),
             ["item_sections"] = Keys(),
-            ["assignments"] = Keys(("role", new("Role", HistoryTypes.Text))),
+            ["assignments"] = Keys(
+                ("role", new("Role", HistoryTypes.Text)),
+                // doc 15: the configured role, shown as the access it grants (the presenter reads it; none: not shown).
+                ("roleId", new("Access", HistoryTypes.Access, HistoryWhat.Sharing))),
             ["milestones"] = Keys(
                 ("title", new("Title", HistoryTypes.Text)),
                 ("description", new("Description", HistoryTypes.Markdown)),

@@ -735,7 +735,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
             .Check(sectionIds.Distinct().Count() == sectionIds.Count && sectionIds.All(id => sections.TryGetValue(id, out var s) && s.AppliesTo.Contains("project")),
                 "sectionIds", "Sections that apply to projects, each once.")
             .Check(groupIds.Distinct().Count() == groupIds.Count && groupIds.All(groups.Contains) && shares.All(s => s.Access is ItemAccess.Read
-                or ItemAccess.Edit or ItemAccess.Manage), "defaultShares", "Existing groups, each once, with read, edit or manage.")
+                or ItemAccess.Report or ItemAccess.Edit or ItemAccess.Manage), "defaultShares", "Existing groups, each once, with read, report, edit or manage.")
             .Check(fieldIds.Distinct().Count() == fieldIds.Count, "fieldDefaults", "Each field once.");
         foreach (var d in defaults)
         {
@@ -897,6 +897,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         {
             Id = Ids.New(), Name = r.Name!.Trim(), Description = Text(r.Description),
             SortOrder = r.SortOrder ?? (await db.AssignmentRoles.Where(x => !x.Deleted).MaxAsync(x => (int?)x.SortOrder, ct) ?? 0) + 10,
+            Grants = r.Grants ?? ItemAccess.None,
         };
         db.AssignmentRoles.Add(role);
         Audit("Role", role.Id, role.Name, "created");
@@ -915,13 +916,21 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         role.Name = r.Name!.Trim();
         role.Description = Text(r.Description);
         role.SortOrder = r.SortOrder ?? role.SortOrder;
-        Audit("Role", role.Id, role.Name, "updated");
+        var grants = role.Grants;
+        role.Grants = r.Grants ?? role.Grants;
+        Audit("Role", role.Id, role.Name, grants == role.Grants ? "updated"
+            : $"grants {EnumText.Of(grants)} → {EnumText.Of(role.Grants)} access");
         await db.SaveChangesAsync(ct);
+        if (grants != role.Grants)
+        {
+            await RoleHoldersResetAsync(role.Id, ct);
+        }
         await write.CommitAsync(ct);
+        ForgetSessions();
         return ToItem(role);
     }
 
-    /// <summary>A role is a suggestion only: deleting it changes no assignment.</summary>
+    /// <summary>A role is a suggestion: deleting it changes no assignment's text, but what it granted is gone (the holders reset).</summary>
     public async Task DeleteRoleAsync(Viewer viewer, Guid id, CancellationToken ct)
     {
         await using var write = await BeginAsync(viewer, ct);
@@ -931,7 +940,29 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         await SyncTables.Get("assignment_roles").MarkDeletedAsync(write, role, batch.Id, ct);
         Audit("Role", role.Id, role.Name, "deleted");
         await db.SaveChangesAsync(ct);
+        if (role.Grants != ItemAccess.None)
+        {
+            await RoleHoldersResetAsync(role.Id, ct);
+        }
         await write.CommitAsync(ct);
+        ForgetSessions();
+    }
+
+    /// <summary>
+    /// What a role grants changed (doc 15 §2.5): the users holding it on an item – live assignments, and those deleted with their
+    /// item – reset (<c>access_epoch</c>), after the commit their sessions are forgotten (<see cref="ForgetSessions"/>).
+    /// </summary>
+    internal async Task RoleHoldersResetAsync(Guid roleId, CancellationToken ct)
+    {
+        var holders = await db.Persons.AsNoTracking()
+            .Where(p => p.UserId != null && db.Assignments.Any(a => a.PersonId == p.Id && a.RoleId == roleId && a.ItemId != null
+                && (!a.Deleted || db.Items.Any(i => i.Id == a.ItemId && i.Deleted && i.DeleteBatchId == a.DeleteBatchId))))
+            .Select(p => p.UserId!.Value).Distinct().ToListAsync(ct);
+        if (holders.Count > 0)
+        {
+            await AccessService.BumpAccessEpochAsync(db, holders, ct);
+            Forget.AddRange(holders);
+        }
     }
 
     private static void ValidateRole(RoleRequest r) =>
@@ -939,6 +970,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
             .Check(r.Name is { } n && n.Trim().Length is >= 1 and <= 100, "name", "1 to 100 characters.")
             .Check(r.Description is null || r.Description.Length <= 500, "description", "At most 500 characters.")
             .Check(r.SortOrder is null or (>= 0 and <= 1_000_000), "sortOrder", "0 to 1,000,000.")
+            .Check(r.Grants is null || Enum.IsDefined(r.Grants.Value), "grants", "none, read, report, edit or manage.")
             .ThrowIfInvalid();
 
     private async Task RequireUniqueRoleAsync(string name, Guid? except, CancellationToken ct)
@@ -950,5 +982,5 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         }
     }
 
-    public static RoleItem ToItem(AssignmentRoleEntity r) => new(r.Id, r.Name, r.Description, r.SortOrder, r.IsArchived, r.Rev);
+    public static RoleItem ToItem(AssignmentRoleEntity r) => new(r.Id, r.Name, r.Description, r.SortOrder, r.IsArchived, r.Rev, r.Grants);
 }

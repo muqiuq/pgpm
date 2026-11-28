@@ -1,7 +1,7 @@
 # PGPM – Project owners: roles that grant access (plan)
 
-> Status: proposed (2026-11-28) · package **P6** of [09](09-roadmap-1.x.md) · wishes W3, W4, W5 (access) · not built
-> yet · needs P5 ([14](14-confidentiality.md)) to show "only parts"
+> Status: built (2026-11-28) · package **P6** of [09](09-roadmap-1.x.md) · wishes W3, W4, W5 (access) · needs P5
+> ([14](14-confidentiality.md)) to show "only parts"
 > Changes: [01](01-functional-overview.md) §2, §4.1–§4.2, §4.6 · [02](02-data-model.md) §4.1, §5, §6
 > `assignments`, §7.10, §11.5 · [03](03-implementation-reference.md) (`AccessService`, pull, MCP) ·
 > [06](06-security-review.md) · decisions to confirm: §10
@@ -230,3 +230,25 @@ Step 1 unblocks P7 and P8: they need only the *report* level, not granting roles
 | 8 | Do milestone assignments grant access? | No. |
 | 9 | *Report* on maps (map shares) | No: maps have nothing to report. The map share CHECK stays read / edit / manage. |
 | 10 | Persons without an account | Granted at their first sign-in. The panel says so. |
+
+## Deviations
+
+As built, steps 1–5 with decisions #1 and #2 as confirmed and the others as recommended; the documentation of §8 (01,
+02, 03, 06, the guides) is left to the final documentation pass. Where it differs from the plan, or adds to it:
+
+| # | Plan | As built |
+|---|---|---|
+| 1 | §3: `role_id` → `assignment_roles` (restrict). | `ON DELETE SET NULL`. A deleted role is a tombstone of an *other* batch, which the tombstone pruner removes physically after `Sync:TombstoneDays`; restrict would make every later pruner run fail. A deleted role grants nothing already, so the set null changes nobody's access. |
+| 2 | §3: index (`person_id`) where not deleted. | The existing index (`person_id`) stays as it was, unfiltered: the roles term also reads the assignments deleted with their item (#3). |
+| 3 | §2.5: the assigned item deleted, "as today". | As a deleted item keeps its shares, it keeps the assignments deleted with it (same delete batch) as access rules: their holders see the tombstone, a role granting *manage* lists the item in its holder's Trash. |
+| 4 | §4: `Readable` with an `EXISTS`; `ItemAccessAsync` with the roles. | `… OR id IN (the person's items through a granting role)`, a set the database reads once per query, plus an `EXISTS` for deleted items only; `ItemAccessAsync` reads the shares and the roles in one `UNION ALL`. The plain correlated `EXISTS` and a query of its own cost 9–12 %; as built the first sync of 10,000 items costs 2–3 % more, a pull's page 8 % (docs/07 §1.1). The roles also count in the Share dialog's reach (`ItemReachAsync`) and in the Trash. |
+| 5 | §2.1: shares can grant *report*. | Everywhere an item is shared: the Share dialog, the create dialogs, template default shares (endpoint, editor, packages: `access` allows `report`), the personal default sharing (a map created with it gets *read*), MCP's `share_with`. Map shares never (decision #9). |
+| 6 | §4: MCP refuses granting roles. | The refusal sits in `AssignmentsTable` (every write with source `mcp`): adding, changing or removing an assignment whose role grants access is `access_change_not_allowed`. `assign_person` takes a role's name for the configured role (any case); `convert_to_project` copies a granting role as its name only (the project's person grants nothing). |
+| 7 | §5: a role picker with *Other: …*. | Typed text that is a configured role's name is that role, in the picker, the bulk action and the gate preset *Review board*, as in MCP. The device checks the assign rule before offering a role and before the outbox; the server again at the push. |
+| 8 | §4: History *Anna Muster assigned as Project owner → report access*. | `roleId` is a key of its own (*Access*, filter *Sharing*), shown as the level its role grants – the role's level when the History is read, not when it was assigned. A role that grants nothing shows no access line. |
+| 9 | §2.5: person link changes bump the epoch. | Every link change – the Microsoft sign-in, the admin's link, the directory job, a link that moves to another account – bumps the users' epochs and forgets their sessions after the commit, so the reset pulls with the new person (`SessionCache` holds it). |
+| 10 | §3: `core` seeds *Project owner*. | `core` 1.2.0 has `role:project_owner` (*report*). The migration seeds nothing: an existing installation gets the role by importing `core` 1.2.0, and the name matching only finds roles that grant nothing, so the upgrade changes nobody's access (decision #4). |
+| 11 | §6: the report-only pull in `SyncSecurityTests`; *report* may write exactly two tables. | Both in `ProjectOwnerTests` (to keep the parallel packages' merges apart): the pull holds the user's items only and none of a section only staff may view; every table below an item refuses *report*, enumerated over `SyncTables.All` with an empty allow-list – P7 adds `status_reports`, P8 the requested sections' values. |
+| 12 | §6 end-to-end: *Confidential* section absent, *Reports* tab offers *New report*. | Without P5 the hidden section is one restricted to a staff group (section access); *New report* is P7's. |
+| 13 | §2.4 *My work* with four blocks. | *My items* only; the page is a list of blocks (`views/home/blocks.ts`: P8 *Requests for me* 10, *My items* 20, P7 *Recent reports* 30, P8 *Requests I sent* 40), *My items* takes extra columns (`myItemsExtras`: P7's last report) and the badge sums sources (`myWorkBadgeSources`: P8's open requests for me) – none yet, so no badge (`views/home/myWork.ts`). `/` is a route of its own that the guard sends home (`homeRoute`). |
+

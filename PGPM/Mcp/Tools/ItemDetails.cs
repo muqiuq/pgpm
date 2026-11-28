@@ -161,12 +161,18 @@ public static class ItemDetails
         CancellationToken ct)
     {
         var assignments = (await db.Assignments.AsNoTracking().Where(a => !a.Deleted).Where(which)
-                .Join(db.Persons, a => a.PersonId, p => p.Id, (a, p) => new { a.Id, a.PersonId, a.Role, a.SortOrder, p.DisplayName, p.Email })
+                .Join(db.Persons, a => a.PersonId, p => p.Id, (a, p) => new
+                {
+                    a.Id, a.PersonId, a.Role, a.SortOrder, p.DisplayName, p.Email, a.ItemId,
+                    Grants = db.AssignmentRoles.Where(r => r.Id == a.RoleId && !r.Deleted).Select(r => (ItemAccess?)r.Grants).FirstOrDefault(),
+                })
                 .ToListAsync(ct))
             .OrderBy(a => a.SortOrder, StringComparer.Ordinal).ThenBy(a => a.Id).ToList();
+        // doc 15 §4: the access a role gives the person – on the item only, never on a milestone (decision #8).
         return new JsonArray([.. assignments.Select(a => (JsonNode)new JsonObject
         {
             ["assignmentId"] = a.Id.ToString(), ["personId"] = a.PersonId.ToString(), ["name"] = a.DisplayName, ["email"] = a.Email, ["role"] = a.Role,
+            ["grants"] = a.ItemId is not null && a.Grants is { } g and not ItemAccess.None ? ToolConfig.EnumText(g) : null,
         })]);
     }
 

@@ -15,7 +15,9 @@ namespace PGPM.Mcp.Tools;
 /// <c>assign_person</c> and <c>unassign_person</c> (docs/03 §7.3): a person on an item or on a milestone of a project, with
 /// a role, once each (assigning again changes the role), as the browser's assignment lists do (PGPM.WebUI/src/local/items.ts
 /// <c>assignPerson</c>, milestones.ts <c>assignToMilestone</c>: a gate's persons decide – role <i>Review board</i> unless
-/// another is given). Needs edit on the item.
+/// another is given). Needs edit on the item. A role's name names the configured role; one that grants access (doc 15
+/// §2.2) is refused, and so is changing or removing such an assignment: a token never changes access
+/// (<c>access_change_not_allowed</c>, from <c>AssignmentsTable</c>).
 /// </summary>
 public static class PersonTools
 {
@@ -32,7 +34,8 @@ public static class PersonTools
     [
         new("assign_person", "Assign a person",
             "Assigns a person to an item or to a milestone or gate, with a role (Owner, Contributor, …; a gate's persons decide, role Review board " +
-            "when none is given). A person is assigned once: assigning again changes the role.",
+            "when none is given). A person is assigned once: assigning again changes the role. Roles that grant access (list_config: grants) " +
+            "are assigned in PGPM only.",
             ToolArgs.Schema([.. TargetArgs, Text("role", "The role, 1 to 100 characters")]),
             null, Level.None, ToolKind.Write, AssignAsync)
         {
@@ -68,6 +71,12 @@ public static class PersonTools
         var personId = await ToolConfig.PersonIdAsync(db, ctx, TextOf(args, "person", 1, 200), ct);
         var given = OptionalText(args, "role", 100);
         var role = given is { Length: > 0 } ? given : given is null && milestone?.Kind == MilestoneKind.Gate ? GateRole : null;
+        // The configured role of that name, as the browser's role picker sets it (doc 15 §2.2); free text otherwise.
+        var lowered = role?.Trim().ToLowerInvariant();
+        var configured = lowered is null ? null
+            : await db.AssignmentRoles.AsNoTracking().Where(r => !r.Deleted && r.Name.ToLower() == lowered).Select(r => new { r.Id, r.Name })
+                .FirstOrDefaultAsync(ct);
+        role = configured?.Name ?? role;
         var outcome = await ctx.WriteAsync(db, async write =>
         {
             await ItemTools.RequireEditableAsync(write, item.Id, ct);
@@ -75,11 +84,12 @@ public static class PersonTools
                 .Where(a => !a.Deleted && (milestone == null ? a.ItemId == item.Id : a.MilestoneId == milestone.Id)).ToListAsync(ct);
             if (list.FirstOrDefault(a => a.PersonId == personId) is { } existing)
             {
-                if (role is null || existing.Role == role)
+                if (role is null || (existing.Role == role && existing.RoleId == configured?.Id))
                 {
                     return "unchanged";
                 }
-                await ToolWrites.PatchAsync(write, "assignments", existing, new Dictionary<string, JsonNode?> { ["role"] = role }, ct);
+                await ToolWrites.PatchAsync(write, "assignments", existing,
+                    new Dictionary<string, JsonNode?> { ["role"] = role, ["roleId"] = configured?.Id.ToString() }, ct);
                 return "updated";
             }
             await ToolWrites.InsertAsync(write, "assignments", new JsonObject
@@ -88,6 +98,7 @@ public static class PersonTools
                 ["milestoneId"] = milestone?.Id.ToString(),
                 ["personId"] = personId.ToString(),
                 ["role"] = role,
+                ["roleId"] = configured?.Id.ToString(),
                 ["sortOrder"] = ItemDetails.NextKey(list.Select(a => a.SortOrder)),
             }, Ids.New(), ct);
             return "added";

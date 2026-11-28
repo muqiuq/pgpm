@@ -5,11 +5,14 @@
  */
 import type { FieldConfig, FieldType } from '@/domain/score'
 
-/** An item's or map's computed access for the receiving user (data model §1.2). */
-export type Access = 'read' | 'edit' | 'manage'
+/**
+ * An item's or map's computed access for the receiving user (data model §1.2). `report` (doc 15 §2.1): read, and submit
+ * status reports and requested sections – items only, a map never has it.
+ */
+export type Access = 'read' | 'report' | 'edit' | 'manage'
 
-/** Order of the access levels: read < edit < manage. */
-export const accessRank: Record<Access, number> = { read: 1, edit: 2, manage: 3 }
+/** Order of the access levels: read < report < edit < manage. Every check compares by it (`allowsAccess`). */
+export const accessRank: Record<Access, number> = { read: 1, report: 2, edit: 3, manage: 4 }
 
 /** Whether `held` includes `needed`. */
 export function allowsAccess(held: Access | null | undefined, needed: Access): boolean {
@@ -150,7 +153,13 @@ export type AssignmentRow = SyncedColumns & {
   itemId: string | null
   milestoneId: string | null
   personId: string
+  /** The role as shown: a configured role's name, or free text (*Other: …*). */
   role: string | null
+  /**
+   * The configured role (`assignment_roles`), if any – only such a role grants access, and only on an item (doc 15
+   * §2.2). Missing on rows a device got before.
+   */
+  roleId?: string | null
   /** Fractional index (data model §10). */
   sortOrder: string
 }
@@ -198,12 +207,17 @@ export type SavedViewRow = SyncedColumns & {
   sortOrder: number
 }
 
-/** `assignment_roles` (phase 4 fills it): suggestions for `assignments.role`. */
+/** What a role gives a person assigned to an item with it (doc 15 §2.2): an access level, or nothing. */
+export type RoleGrants = Access | 'none'
+
+/** `assignment_roles` (phase 4 fills it): the configured roles for `assignments.role`. */
 export type AssignmentRoleRow = SyncedColumns & {
   name: string
   description?: string | null
   sortOrder: number
   isArchived: boolean
+  /** The access an item assignment with the role gives (doc 15 §2.2); missing on rows a device got before: none. */
+  grants?: RoleGrants
 }
 
 /** `project_templates` (data model §7.7); `defaultShares` are preselected in the create dialog. */

@@ -21,8 +21,22 @@ export interface GuardTarget {
 
 export type GuardResult = true | { name: string; query?: Record<string, string> }
 
-/** Where a user without the right for a page lands, and where a sign-in ends: the first entry of the menu. */
-export const homeRoute = 'maps'
+/** The rights that create something (docs/03 §6.2): items of each type and maps. */
+export const createRights: readonly Right[] = [
+  ['Notes', 'Create'],
+  ['Ideas', 'Create'],
+  ['Leads', 'Create'],
+  ['Projects', 'Create'],
+  ['Maps', 'Create'],
+]
+
+/**
+ * Where a user lands – at `/`, after a sign-in, without the right for a page (doc 15 decision #5): *My work* for a user
+ * without any *create* right (a project owner who reports), the maps – the menu's first work – for everyone else.
+ */
+export function homeRoute(allows: (right: Right) => boolean): 'maps' | 'my-work' {
+  return createRights.some((right) => allows(right)) ? 'maps' : 'my-work'
+}
 
 /**
  * A return URL that stays inside the app (PNMTD): a path of the router, never another origin ("//evil", "/\\evil",
@@ -42,13 +56,15 @@ export function safeReturnUrl(value: unknown): string | null {
  * Where a navigation may go (PNMTD's order). The server protects itself (deny by default, the session gates); this only
  * spares the user dead ends:
  * signed out → `sign-in` with `{ returnUrl }`; a password to change → `change-password` first; 2FA required and not set
- * up → `setup-2fa`; a right it lacks → home. The day's 2FA code is no navigation: the page opens and the dialog asks
- * over it (router/index.ts, sessionHandling.ts). A signed-in user on the sign-in page goes home.
+ * up → `setup-2fa`; a right it lacks → home ({@link homeRoute}); `/` (the route `home`) → home. The day's 2FA code is no
+ * navigation: the page opens and the dialog asks over it (router/index.ts, sessionHandling.ts). A signed-in user on the
+ * sign-in page goes home.
  */
 export function decide(to: GuardTarget, state: GuardState): GuardResult {
   const returnUrl: Record<string, string> = safeReturnUrl(to.fullPath) ? { returnUrl: to.fullPath } : {}
+  const home = homeRoute(state.allows)
   if (to.public) {
-    return state.signedIn && to.name === 'sign-in' ? { name: homeRoute } : true
+    return state.signedIn && to.name === 'sign-in' ? { name: home } : true
   }
   if (!state.signedIn) {
     return { name: 'sign-in', query: returnUrl }
@@ -62,8 +78,11 @@ export function decide(to: GuardTarget, state: GuardState): GuardResult {
   if (state.flags?.totpSetupRequired) {
     return to.name === 'setup-2fa' ? true : { name: 'setup-2fa', query: returnUrl }
   }
+  if (to.name === 'home') {
+    return { name: home }
+  }
   if (to.right && !state.allows(to.right)) {
-    return to.name === homeRoute ? true : { name: homeRoute }
+    return to.name === home ? true : { name: home }
   }
   return true
 }

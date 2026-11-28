@@ -32,6 +32,7 @@ const itemEdit = () => import('@/views/items/ItemEditView.vue')
 
 /** The menu entries that are pages already; the others show their placeholder. */
 const views: Record<string, () => Promise<RouteComponent>> = {
+  'my-work': () => import('@/views/home/MyWorkView.vue'),
   users: () => import('@/views/admin/UsersView.vue'),
   groups: () => import('@/views/admin/GroupsView.vue'),
   'audit-log': () => import('@/views/admin/AuditLogView.vue'),
@@ -74,7 +75,8 @@ const menuRoutes: RouteRecordRaw[] = navigation.flatMap((group) =>
 )
 
 export const routes: RouteRecordRaw[] = [
-  { path: '/', redirect: { name: 'maps' } },
+  // Where a user lands (doc 15 decision #5): the guard sends `home` to My work or the maps (guard.ts homeRoute).
+  { path: '/', name: 'home', component: () => import('@/views/home/MyWorkView.vue') },
   ...menuRoutes,
   // Per item type: the description's editing page (docs/03 §18.2) before the page with its tabs (§12.2); ideas and
   // projects also a Markdown field's (`<type>-field-edit`), projects a milestone description's.

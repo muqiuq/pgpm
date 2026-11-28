@@ -1,5 +1,5 @@
 import type { Area, Level } from '@/api/rights'
-import type { ItemType } from '@/local/rows'
+import { allowsAccess, type Access, type ItemType } from '@/local/rows'
 
 /**
  * What the views need to know of each item type (docs/01 §7–§10): names, routes, icons, the right that creates one and
@@ -69,15 +69,30 @@ export const itemTypeList: readonly ItemType[] = ['note', 'idea', 'lead', 'proje
 export type ItemTab = 'overview' | 'milestones' | 'links' | 'maps' | 'history'
 
 /**
- * An item page's tabs (docs/01 §4.4), linkable as `/<list>/:id/<tab>`: milestones for projects only; the History only
- * with *History: View* (docs/11 §2.5) – `history: false` leaves it out.
+ * Which tab an item page has, in their order: for some types only, only with *History: View*, only from an access level
+ * up. P7 adds its *Reports* after the overview: `{ tab: 'reports', types: ['project'], access: 'report' }`.
  */
-export function itemTabs(type: ItemType, { history = true }: { history?: boolean } = {}): ItemTab[] {
-  const tabs: ItemTab[] =
-    type === 'project'
-      ? ['overview', 'milestones', 'links', 'maps', 'history']
-      : ['overview', 'links', 'maps', 'history']
-  return history ? tabs : tabs.filter((t) => t !== 'history')
+const tabRules: readonly { tab: ItemTab; types?: readonly ItemType[]; history?: true; access?: Access }[] = [
+  { tab: 'overview' },
+  { tab: 'milestones', types: ['project'] },
+  { tab: 'links' },
+  { tab: 'maps' },
+  { tab: 'history', history: true },
+]
+
+/**
+ * An item page's tabs (docs/01 §4.4), linkable as `/<list>/:id/<tab>`: milestones for projects only; the History only
+ * with *History: View* (docs/11 §2.5) – `history: false` leaves it out; a tab with a level only for the user's `access`
+ * from it up (doc 15 §2.3: a report-only user has the reader's tabs). Left out, the access is every tab's (the routes).
+ */
+export function itemTabs(
+  type: ItemType,
+  { history = true, access = 'manage' }: { history?: boolean; access?: Access | null } = {},
+): ItemTab[] {
+  return tabRules
+    .filter((r) => (!r.types || r.types.includes(type)) && (!r.history || history))
+    .filter((r) => !r.access || allowsAccess(access, r.access))
+    .map((r) => r.tab)
 }
 
 /** The type a route path segment names (`ideas` → idea); undefined for any other. */

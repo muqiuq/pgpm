@@ -138,13 +138,16 @@ public static class ConvertTools
 
             var assignments = (await write.Db.Assignments.AsNoTracking().Where(a => a.ItemId == item.Id && !a.Deleted).ToListAsync(ct))
                 .OrderBy(a => a.SortOrder, StringComparer.Ordinal).ThenBy(a => a.Id).ToList();
+            // A role that grants access comes as its name only: a token never gives access (doc 15 §4).
+            var granting = (await write.Access.GrantingRoles().Select(r => r.Id).ToListAsync(ct)).ToHashSet();
             string? last = null;
             foreach (var a in assignments)
             {
                 last = FractionalKey.After(last);
                 await ToolWrites.InsertAsync(write, "assignments", new JsonObject
                 {
-                    ["itemId"] = projectId.ToString(), ["personId"] = a.PersonId.ToString(), ["role"] = a.Role, ["sortOrder"] = last,
+                    ["itemId"] = projectId.ToString(), ["personId"] = a.PersonId.ToString(), ["role"] = a.Role,
+                    ["roleId"] = a.RoleId is { } roleId && !granting.Contains(roleId) ? roleId.ToString() : null, ["sortOrder"] = last,
                 }, batch, ct);
             }
 

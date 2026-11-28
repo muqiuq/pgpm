@@ -33,7 +33,7 @@ public static class LookupTools
             "What PGPM is configured with: the groups items are shared with; the item types with their fields and whether this token may " +
             "create them; the statuses per type; the sections you may see with their fields (keys, types, options, rating scales, score " +
             "definitions, whether they take a comment) and whether you may edit them; the project templates with their statuses, sections, milestones and gates; the " +
-            "assignment roles. include narrows it to some of these. There may be thousands of groups: search them with groupQuery; at most " +
+            "assignment roles with the access each grants to the persons assigned with it (assign_person can't assign one that grants any). include narrows it to some of these. There may be thousands of groups: search them with groupQuery; at most " +
             $"{ConfigParts.MaxGroups} are listed, and groupsTruncated says when there are more.",
             ToolArgs.Schema([
                 Texts("include", "Only these parts", ConfigParts.All.Select(p => p.Key)),
@@ -240,8 +240,12 @@ public static class ConfigParts
     public static readonly ConfigPart Roles = new("roles", async (_, db, ct) =>
     {
         var roles = await db.AssignmentRoles.AsNoTracking().Where(r => !r.Deleted && !r.IsArchived).OrderBy(r => r.SortOrder).ThenBy(r => r.Name)
-            .Select(r => new { r.Name, r.Description }).ToListAsync(ct);
-        return new JsonArray([.. roles.Select(r => (JsonNode)new JsonObject { ["name"] = r.Name, ["description"] = r.Description })]);
+            .Select(r => new { r.Name, r.Description, r.Grants }).ToListAsync(ct);
+        // grants (doc 15 §4): the access an item assignment with the role gives – assign_person refuses those that give any.
+        return new JsonArray([.. roles.Select(r => (JsonNode)new JsonObject
+        {
+            ["name"] = r.Name, ["description"] = r.Description, ["grants"] = ToolConfig.EnumText(r.Grants),
+        })]);
     });
 
     public static readonly IReadOnlyList<ConfigPart> All = [Groups, ItemTypes, Statuses, Sections, Templates, Roles];

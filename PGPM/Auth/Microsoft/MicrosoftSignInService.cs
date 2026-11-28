@@ -79,8 +79,9 @@ public sealed class MicrosoftSignInService(PgpmDbContext db, SessionCache sessio
         var entraWho = AuditWho.Entra(user.Id, user.Username, request.IpAddress);
         await SynchronizeRoleGroupsAsync(user, identity.Roles, entraWho, ct);
         await DefaultGroupAsync(user, entraWho, ct);
+        var relinked = new List<Guid>();
         await UserPersons.LinkMicrosoftAsync(db, user, identity.TenantId, identity.ObjectId, identity.DisplayName,
-            identity.Email ?? identity.Directory?.Mail, identity.Directory?.UserPrincipalName ?? identity.PreferredUserName, entraWho, ct);
+            identity.Email ?? identity.Directory?.Mail, identity.Directory?.UserPrincipalName ?? identity.PreferredUserName, entraWho, ct, relinked);
 
         var now = Clock.UtcNow;
         user.LastLoginAt = now;
@@ -93,6 +94,11 @@ public sealed class MicrosoftSignInService(PgpmDbContext db, SessionCache sessio
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         sessions.Forget(user.Id);
+        // Another user who lost the person (a link moved, doc 15 §2.5).
+        foreach (var other in relinked.Where(u => u != user.Id))
+        {
+            sessions.Forget(other);
+        }
         return new MicrosoftSignInResult(user, null, provisioned);
     }
 

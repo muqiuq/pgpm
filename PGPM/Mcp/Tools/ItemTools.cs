@@ -103,7 +103,7 @@ public static class ItemTools
             .. kind.Type == ItemType.Project ? [Text("template", "A project template's id or name (list_config)")] : Array.Empty<Field>(),
             .. ItemKinds.HasSections(kind.Type) ? [FieldsArg, CommentsArg] : Array.Empty<Field>(),
             Objects("share_with", "Groups to share it with, at most 20",
-                Text("group", "A group's id or name", required: true), Choice("access", "read or edit; edit when left out", ["read", "edit"])),
+                Text("group", "A group's id or name", required: true), Choice("access", "read, report or edit; edit when left out", ["read", "report", "edit"])),
         ]),
         kind.Area, Level.Create, ToolKind.Write, (args, ctx, db, ct) => CreateAsync(kind, args, ctx, db, ct))
     {
@@ -294,14 +294,14 @@ public static class ItemTools
 
     public static DateOnly Today() => DateOnly.FromDateTime(Clock.ToLocal(Clock.UtcNow));
 
-    /// <summary>The <c>share_with</c> argument: groups by id or name, read or edit (edit when left out), each once.</summary>
+    /// <summary>The <c>share_with</c> argument: groups by id or name, read, report or edit (edit when left out), each once.</summary>
     public static async Task<List<(Guid Group, string Access)>> SharesAsync(JsonElement args, PgpmDbContext db, CancellationToken ct)
     {
         var shares = new List<(Guid Group, string Access)>();
         foreach (var share in ObjectsOf(args, "share_with", 20))
         {
             var group = await GroupIdAsync(db, OptionalText(share, "group", 200) ?? throw ToolException.Invalid("share_with: each entry names a group."), ct);
-            var access = OptionalChoice(share, "access", ["read", "edit"]) ?? "edit";
+            var access = OptionalChoice(share, "access", ["read", "report", "edit"]) ?? "edit";
             if (shares.All(s => s.Group != group))
             {
                 shares.Add((group, access));

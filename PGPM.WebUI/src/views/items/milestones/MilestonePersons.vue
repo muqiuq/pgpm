@@ -29,18 +29,21 @@ const assigned = computed(() => props.assignments.map((a) => a.personId))
 const adding = ref(false)
 const personId = ref<string | null>(null)
 const role = ref<string | null>(null)
+/** The configured role picked; undefined until then: the one named like the role (the preset *Review board*). */
+const roleId = ref<string | null | undefined>(undefined)
 const label = computed(() => (props.kind === 'gate' ? 'Deciders' : 'Responsible'))
 
 function open() {
   personId.value = null
   role.value = props.kind === 'gate' ? GATE_ROLE : null
+  roleId.value = undefined
   adding.value = true
 }
 
 async function add() {
   if (!personId.value) return
   try {
-    await assignToMilestone(repo, props.milestoneId, personId.value, role.value)
+    await assignToMilestone(repo, props.milestoneId, personId.value, role.value, roleId.value)
     adding.value = false
   } catch (e) {
     notify.error(e, 'Not assigned')
@@ -91,7 +94,7 @@ async function remove(a: Stored<AssignmentRow>) {
         :input-id="`ms-person-${milestoneId}`"
         placeholder="Person…"
       />
-      <RoleInput v-model="role" :input-id="`ms-role-${milestoneId}`" />
+      <RoleInput v-model="role" v-model:role-id="roleId" :grants="false" :input-id="`ms-role-${milestoneId}`" />
       <Button type="submit" label="Assign" size="small" :disabled="!personId" />
       <Button label="Cancel" size="small" severity="secondary" text @click="adding = false" />
     </form>

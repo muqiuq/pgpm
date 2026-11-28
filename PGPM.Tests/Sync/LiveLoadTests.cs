@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 using PGPM.Lib.Helper;
 using PGPM.Sync;
 using static PGPM.Tests.Sync.SyncKit;
@@ -27,6 +28,10 @@ public sealed class LoadTestAttribute : ConditionBaseAttribute
 /// table reads the live feed made. Clients and server share the process (TestServer), so the CPU includes the clients.
 /// <para>
 /// <c>PGPM_LOAD=1 PGPM_LOAD_PUSHES=200 PGPM_LOAD_RATE=20 dotnet test --project PGPM.Tests/PGPM.Tests.csproj --filter TestCategory=Load</c>
+/// </para>
+/// <para>
+/// <c>PGPM_LOAD_UNLINKED=1</c>: the readers have no person, so the pull's <c>Readable</c> goes without its roles term – the
+/// baseline of doc 15 §6 (docs/07 §1.1).
 /// </para>
 /// </summary>
 [TestClass]
@@ -71,9 +76,15 @@ public sealed class LiveLoadTests
         var clock = Stopwatch.StartNew();
         var readerTasks = new List<Task>();
         using var stop = new CancellationTokenSource();
+        var unlinked = Environment.GetEnvironmentVariable("PGPM_LOAD_UNLINKED") == "1";
         for (var r = 0; r < readers; r++)
         {
             var user = await UserAsync(app, "reader", group);
+            if (unlinked)
+            {
+                await using var db = app.NewDb();
+                await db.Persons.Where(p => p.UserId == user).ExecuteUpdateAsync(s => s.SetProperty(p => p.UserId, (Guid?)null));
+            }
             var client = new SyncClient(app.ClientFor(user, Notes));
             await client.SyncAllAsync();
             var socket = await LiveSocket.ConnectAsync(app, user, Notes);
@@ -164,7 +175,7 @@ public sealed class LiveLoadTests
         var latencies = received.Where(r => sent.ContainsKey(r.Key.Id)).Select(r => Milliseconds(r.Value - sent[r.Key.Id])).Order().ToList();
         var pushList = pushTimes.Order().ToList();
         var report = $"""
-            {(baseline ? "baseline (every table read)" : "tables without changes skipped")}: {readers} live readers, {writers} writers, {pushes} pushes at {rate}/s ({Environment.ProcessorCount} cores)
+            {(baseline ? "baseline (every table read)" : "tables without changes skipped")}{(unlinked ? ", readers without a person (no roles term)" : "")}: {readers} live readers, {writers} writers, {pushes} pushes at {rate}/s ({Environment.ProcessorCount} cores)
             delivered {latencies.Count} of {expected} in {wall.TotalSeconds:0.0} s
             delivery latency ms: p50 {Percentile(latencies, 50):0} · p95 {Percentile(latencies, 95):0} · p99 {Percentile(latencies, 99):0} · max {latencies.LastOrDefault():0}
             push ms: p50 {Percentile(pushList, 50):0} · p95 {Percentile(pushList, 95):0}

@@ -34,7 +34,8 @@ internal static partial class ItemRules
 
 /// <summary>
 /// <c>assignments</c> (docs/02 §6): a person on an item or a milestone, once each (a duplicate insert is merged into the
-/// existing row). Visible and changed with the item (edit).
+/// existing row). Visible and changed with the item (edit); a role that grants access on the item (doc 15 §2.2) needs more –
+/// see the section "roles that grant access" below.
 /// </summary>
 public sealed class AssignmentsTable() : SyncTable<AssignmentEntity>("assignments")
 {
@@ -44,7 +45,7 @@ public sealed class AssignmentsTable() : SyncTable<AssignmentEntity>("assignment
         new("persons", "personId", DeletedWithParent: true),
     ];
 
-    public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal) { "role", "sortOrder" };
+    public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal) { "role", "roleId", "sortOrder" };
 
     /// <summary>The person and the milestone are the History's subject.</summary>
     public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal)
@@ -74,21 +75,62 @@ public sealed class AssignmentsTable() : SyncTable<AssignmentEntity>("assignment
         {
             throw Invalid("itemId", "Either an item or a milestone.");
         }
-        await RequireParentItemAsync(w, await ItemIdAsync(w, row, ct), ItemAccess.Edit, ct);
+        var grants = await GrantsAsync(w, row, row.RoleId, ct);
+        await RequireParentItemAsync(w, await ItemIdAsync(w, row, ct), NeededToAssign(grants), ct);
+        RefuseMcp(w, grants, null);
         if (!await w.Db.Persons.AnyAsync(p => p.Id == row.PersonId && !p.Deleted, ct))
         {
             throw new SyncRejection(SyncCodes.ParentMissing, "The person doesn't exist.");
         }
     }
 
-    protected override async Task AuthorizePatchAsync(SyncWrite w, AssignmentEntity row, IReadOnlyCollection<string> keys, CancellationToken ct) =>
-        await RequireItemAccessAsync(w, row, await ItemIdAsync(w, row, ct), ItemAccess.Edit, ct);
+    /// <summary>Edit on the item; a change of the role also what the old role needs (the new one's in <see cref="ValidateAsync"/>).</summary>
+    protected override async Task AuthorizePatchAsync(SyncWrite w, AssignmentEntity row, IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        var grants = keys.Contains("roleId") ? await GrantsAsync(w, row, row.RoleId, ct) : ItemAccess.None;
+        await RequireItemAccessAsync(w, row, await ItemIdAsync(w, row, ct), NeededToAssign(grants), ct);
+        RefuseMcp(w, grants, await CurrentAsync(w, row, ct));
+    }
 
-    protected override async Task AuthorizeDeleteAsync(SyncWrite w, AssignmentEntity row, CancellationToken ct) =>
-        await RequireItemAccessAsync(w, row, await ItemIdAsync(w, row, ct), ItemAccess.Edit, ct);
+    protected override async Task AuthorizeDeleteAsync(SyncWrite w, AssignmentEntity row, CancellationToken ct)
+    {
+        var grants = await GrantsAsync(w, row, row.RoleId, ct);
+        await RequireItemAccessAsync(w, row, await ItemIdAsync(w, row, ct), NeededToAssign(grants), ct);
+        RefuseMcp(w, grants, await CurrentAsync(w, row, ct));
+    }
 
     protected override void Validate(AssignmentEntity row, ApiValidator v) =>
         v.Check(row.Role is null || row.Role.Trim().Length is >= 1 and <= 100, "role", "1 to 100 characters, or none.").CheckKey(row.SortOrder, "sortOrder");
+
+    /// <summary>
+    /// A role is a configured one that isn't deleted; the new role of a patch needs its level to assign (as the old one did in
+    /// <see cref="AuthorizePatchAsync"/>), refused with the row as stored.
+    /// </summary>
+    protected override async Task ValidateAsync(SyncWrite w, AssignmentEntity row, IReadOnlyCollection<string>? changed, ApiValidator v, CancellationToken ct)
+    {
+        if (row.RoleId is not { } roleId || (changed is not null && !changed.Contains("roleId")))
+        {
+            return;
+        }
+        if (!await w.Db.AssignmentRoles.AnyAsync(r => r.Id == roleId && !r.Deleted, ct))
+        {
+            v.Add("roleId", "A configured role.");
+            return;
+        }
+        if (changed is null)
+        {
+            return;
+        }
+        var grants = await GrantsAsync(w, row, roleId, ct);
+        var needed = NeededToAssign(grants);
+        if (grants != ItemAccess.None && (await w.Access.ItemAccessAsync(w.Viewer, await ItemIdAsync(w, row, ct), ct) < needed || w.Source == ChangeSource.Mcp))
+        {
+            var stored = await w.Db.Assignments.AsNoTracking().FirstAsync(a => a.Id == row.Id, ct);
+            var current = await CurrentAsync(w, stored, ct);
+            RefuseMcp(w, grants, current);
+            throw new SyncRejection(SyncCodes.MissingAccess, $"You need {needed.ToString().ToLowerInvariant()} access to the item.", current);
+        }
+    }
 
     protected override Expression<Func<AssignmentEntity, bool>> SamePair(AssignmentEntity row)
     {
@@ -99,6 +141,74 @@ public sealed class AssignmentsTable() : SyncTable<AssignmentEntity>("assignment
         var milestone = row.MilestoneId;
         return a => a.MilestoneId == milestone && a.PersonId == row.PersonId;
     }
+
+    // --- roles that grant access (doc 15 §2.2, §2.5) --------------------------------------------------------------------
+
+    /// <summary>
+    /// What a role gives on this assignment: its <c>grants</c> on an item, nothing on a milestone (decision #8), nothing without a
+    /// configured, live role.
+    /// </summary>
+    private static async Task<ItemAccess> GrantsAsync(SyncWrite w, AssignmentEntity row, Guid? roleId, CancellationToken ct) =>
+        row.ItemId is null || roleId is not { } id ? ItemAccess.None
+        : await w.Db.AssignmentRoles.AsNoTracking().Where(r => r.Id == id && !r.Deleted).Select(r => r.Grants).FirstOrDefaultAsync(ct);
+
+    /// <summary>The assign rule (decision #2): edit on the item for a role granting nothing, read or report; manage for edit or manage.</summary>
+    public static ItemAccess NeededToAssign(ItemAccess grants) => grants >= ItemAccess.Edit ? ItemAccess.Manage : ItemAccess.Edit;
+
+    /// <summary>An MCP token never changes access (docs/09 §5): no assignment with a granting role added, changed or removed.</summary>
+    private static void RefuseMcp(SyncWrite w, ItemAccess grants, System.Text.Json.Nodes.JsonObject? current)
+    {
+        if (w.Source == ChangeSource.Mcp && grants != ItemAccess.None)
+        {
+            throw new SyncRejection(SyncCodes.AccessChangeNotAllowed,
+                "The role grants access to the item: an assistant doesn't change who has access. Assign it in PGPM.", current);
+        }
+    }
+
+    public override async Task<SyncMutationResult> InsertAsync(SyncWrite w, SyncMutationIn m, CancellationToken ct) =>
+        await WithAccessChangeAsync(w, IdIn(m.Row, "itemId"), null, IdIn(m.Row, "roleId"), () => base.InsertAsync(w, m, ct), ct);
+
+    public override async Task<SyncMutationResult> PatchAsync(SyncWrite w, SyncMutationIn m, CancellationToken ct)
+    {
+        var stored = await w.Db.Assignments.AsNoTracking().Where(a => a.Id == m.Id).Select(a => new { a.ItemId, a.RoleId }).FirstOrDefaultAsync(ct);
+        var role = m.Changes?.TryGetValue("roleId", out var change) == true ? IdIn(change, "new") : stored?.RoleId;
+        return await WithAccessChangeAsync(w, stored?.ItemId, stored?.RoleId, role, () => base.PatchAsync(w, m, ct), ct);
+    }
+
+    public override async Task<SyncMutationResult> DeleteAsync(SyncWrite w, SyncMutationIn m, CancellationToken ct)
+    {
+        var stored = await w.Db.Assignments.AsNoTracking().Where(a => a.Id == m.Id && !a.Deleted).Select(a => new { a.ItemId, a.RoleId })
+            .FirstOrDefaultAsync(ct);
+        return await WithAccessChangeAsync(w, stored?.ItemId, stored?.RoleId, null, () => base.DeleteAsync(w, m, ct), ct);
+    }
+
+    /// <summary>
+    /// A change of an item assignment whose role grants access, before or after (docs/02 §11.5, as a share's): once accepted,
+    /// the item's subtree is re-stamped – a person who just got access receives it, the others its new <c>access</c> – and the
+    /// users who lost access entirely get an eviction.
+    /// </summary>
+    private static async Task<SyncMutationResult> WithAccessChangeAsync(SyncWrite w, Guid? itemId, Guid? oldRole, Guid? newRole,
+        Func<Task<SyncMutationResult>> apply, CancellationToken ct)
+    {
+        var granting = itemId is not null && (oldRole is not null || newRole is not null)
+            && await w.Access.GrantingRoles().AnyAsync(r => r.Id == oldRole || r.Id == newRole, ct);
+        var before = granting ? await w.Access.UsersWithItemAccessAsync(itemId!.Value, ct) : null;
+        var result = await apply();
+        if (before is null || result.Status is not (SyncStatus.Accepted or SyncStatus.Partial) || result.MergedInto is not null)
+        {
+            return result;
+        }
+        await w.Access.RestampAsync("items", itemId!.Value, ct);
+        var after = await w.Access.UsersWithItemAccessAsync(itemId.Value, ct);
+        await w.Access.EvictAsync([.. before.Except(after)], DeleteRootKind.Item, itemId.Value, ct);
+        await w.Db.SaveChangesAsync(ct);
+        return result;
+    }
+
+    /// <summary>A uuid member of a mutation's row or change, if it holds one.</summary>
+    private static Guid? IdIn(System.Text.Json.Nodes.JsonObject? json, string key) =>
+        json?[key] is System.Text.Json.Nodes.JsonValue v && v.GetValueKind() == JsonValueKind.String && Guid.TryParse(v.GetValue<string>(), out var id)
+            ? id : null;
 }
 
 /// <summary>

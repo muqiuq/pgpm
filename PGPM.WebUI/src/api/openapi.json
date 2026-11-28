@@ -5429,6 +5429,7 @@
         "enum": [
           "none",
           "read",
+          "report",
           "edit",
           "manage"
         ]
@@ -6926,7 +6927,8 @@
           "description",
           "sortOrder",
           "isArchived",
-          "rev"
+          "rev",
+          "grants"
         ],
         "type": "object",
         "properties": {
@@ -6953,6 +6955,9 @@
           "rev": {
             "type": "integer",
             "format": "int32"
+          },
+          "grants": {
+            "$ref": "#/components/schemas/ItemAccess"
           }
         }
       },
@@ -6977,6 +6982,16 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "grants": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemAccess"
+              }
+            ]
           }
         }
       },

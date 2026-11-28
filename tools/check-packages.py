@@ -858,7 +858,8 @@ def summary(data):
             len(milestones), sum(m["kind"] == "gate" for m in milestones),
             sum(len(m.get("dod", [])) for m in milestones)),
         "%d groups" % len(data.get("groups", {})),
-        "%d roles" % len(data.get("roles", {})),
+        "%d roles (%d granting access)" % (
+            len(data.get("roles", {})), sum(r.get("grants", "none") != "none" for r in data.get("roles", {}).values())),
         "%d saved views" % len(data.get("savedViews", {})),
         "%d map templates (%d elements)" % (
             len(data.get("mapTemplates", {})), sum(len(m["elements"]) for m in data.get("mapTemplates", {}).values())),
@@ -946,6 +947,10 @@ def self_test(schema, packages):
          .update(level=3), "matrices take Normal fields only"),
         ("level out of range", lambda p: p[ai]["sections"]["section:charter"].update(level=4), "must be ≤ 3"),
         ("clearance not a number", lambda p: p[core]["groups"]["group:members"].update(clearance="high"), "integer"),
+        ("role granting an unknown level", lambda p: p[core]["roles"]["role:project_owner"].update(grants="admin"),
+         "is not one of"),
+        ("template sharing a grants level", lambda p: p[ai]["templates"]["template:ai_use_case"].update(
+            defaultShares=[{"group": "group:innovation_team", "access": "none"}]), "is not one of"),
     ]
     failures = []
     base = check(schema, packages)

@@ -4,19 +4,23 @@ import Tag from 'primevue/tag'
 import { computed, ref } from 'vue'
 import { useNotify } from '@/composables/useNotify'
 import { localDb } from '@/local/db'
-import { assignmentsOf, assignPerson } from '@/local/items'
-import { usePersons } from '@/local/lookups'
+import { assignmentsOf, assignPerson, setAssignmentRole, unassignPerson } from '@/local/items'
+import { usePersons, useRoles } from '@/local/lookups'
 import { repo } from '@/local/repo'
-import type { AssignmentRow, Stored } from '@/local/rows'
+import { assignmentGrants, grantsLabel, mayAssign } from '@/local/roles'
+import type { AssignmentRow, ItemRow, Stored } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import PersonPicker from './PersonPicker.vue'
 import RoleInput from './RoleInput.vue'
 
 /**
- * The persons assigned to an item (docs/01 §4.6): each once, with an optional role (free text, suggestions from
- * `assignment_roles`). Added from the directory by type-ahead (inactive persons aren't offered, but stay shown where
- * assigned). Written to the local data at once – offline too – and synced. On a map's side panel each person can be
- * placed on the map (`placeable`, doc 13 §2.1: *Place on map*; the map's access decides, not the item's).
+ * The persons assigned to an item (docs/01 §4.6): each once, with an optional role – a configured one, or free text
+ * (*Other: …*). Added from the directory by type-ahead (inactive persons aren't offered, but stay shown where
+ * assigned). A role that grants access (doc 15 §2.2) shows the level after its name, and for a person without an
+ * account yet that the access comes at their first sign-in; the roles offered, and which assignments may be changed or
+ * removed, follow the assign rule (decision #2: a role granting edit or manage takes manage). Written to the local data
+ * at once – offline too – and synced; the server checks again. On a map's side panel each person can be placed on the
+ * map (`placeable`, doc 13 §2.1: *Place on map*; the map's access decides, not the item's).
  */
 const props = withDefaults(defineProps<{ itemId: string; canEdit: boolean; placeable?: boolean }>(), {
   placeable: false,
@@ -24,29 +28,50 @@ const props = withDefaults(defineProps<{ itemId: string; canEdit: boolean; place
 const emit = defineEmits<{ place: [personId: string] }>()
 const notify = useNotify()
 const persons = usePersons()
+const roles = useRoles()
 
 const assignments = useLive(
   () => assignmentsOf(localDb(), props.itemId),
   [] as Stored<AssignmentRow>[],
   () => props.itemId,
 )
+/** The user's access to the item: what the assign rule compares. */
+const item = useLive(
+  async () => (await localDb().synced('items').get(props.itemId)) as Stored<ItemRow> | undefined,
+  undefined as Stored<ItemRow> | undefined,
+  () => props.itemId,
+)
+const access = computed(() => item.value.value?.access ?? null)
 const rows = computed(() =>
-  assignments.value.value.map((a) => ({ ...a, person: persons.byId.value.get(a.personId) ?? null })),
+  assignments.value.value.map((a) => {
+    const person = persons.byId.value.get(a.personId) ?? null
+    const grants = assignmentGrants(a, roles.byId.value)
+    return {
+      ...a,
+      person,
+      level: grantsLabel(grants),
+      noAccount: grants !== 'none' && !!person && !person.userId,
+      changeable: props.canEdit && mayAssign(access.value, grants),
+    }
+  }),
 )
 const assigned = computed(() => assignments.value.value.map((a) => a.personId))
 
 const adding = ref(false)
 const personId = ref<string | null>(null)
 const role = ref<string | null>(null)
+const roleId = ref<string | null>(null)
 const editing = ref<string | null>(null)
 const editedRole = ref<string | null>(null)
+const editedRoleId = ref<string | null>(null)
 
 async function add() {
   if (!personId.value) return
   try {
-    await repo.transaction((tx) => assignPerson(tx, props.itemId, personId.value!, role.value))
+    await repo.transaction((tx) => assignPerson(tx, props.itemId, personId.value!, role.value, roleId.value))
     personId.value = null
     role.value = null
+    roleId.value = null
     adding.value = false
   } catch (e) {
     notify.error(e, 'Not assigned')
@@ -56,11 +81,12 @@ async function add() {
 function editRole(a: Stored<AssignmentRow>) {
   editing.value = a.id
   editedRole.value = a.role
+  editedRoleId.value = a.roleId ?? null
 }
 
 async function saveRole(a: Stored<AssignmentRow>) {
   try {
-    await repo.patch('assignments', a.id, { role: editedRole.value?.trim() || null })
+    await repo.transaction((tx) => setAssignmentRole(tx, a.id, editedRole.value, editedRoleId.value))
     editing.value = null
   } catch (e) {
     notify.error(e, 'Role not saved')
@@ -69,7 +95,7 @@ async function saveRole(a: Stored<AssignmentRow>) {
 
 async function unassign(a: Stored<AssignmentRow>) {
   try {
-    await repo.remove('assignments', a.id)
+    await repo.transaction((tx) => unassignPerson(tx, a.id))
   } catch (e) {
     notify.error(e, 'Not removed')
   }
@@ -94,7 +120,7 @@ async function unassign(a: Stored<AssignmentRow>) {
     <div class="panel-body">
       <form v-if="adding" class="add" @submit.prevent="add">
         <PersonPicker v-model="personId" :exclude="assigned" input-id="assign-person" placeholder="Person…" />
-        <RoleInput v-model="role" input-id="assign-role" />
+        <RoleInput v-model="role" v-model:role-id="roleId" :access="access" input-id="assign-role" />
         <span class="actions">
           <Button type="submit" label="Assign" size="small" :disabled="!personId" />
           <Button label="Cancel" size="small" severity="secondary" text @click="adding = false" />
@@ -118,7 +144,12 @@ async function unassign(a: Stored<AssignmentRow>) {
             />
           </div>
           <form v-if="editing === a.id" class="role-edit" @submit.prevent="saveRole(a)">
-            <RoleInput v-model="editedRole" :input-id="`role-${a.id}`" />
+            <RoleInput
+              v-model="editedRole"
+              v-model:role-id="editedRoleId"
+              :access="access"
+              :input-id="`role-${a.id}`"
+            />
             <Button
               type="submit"
               icon="pi pi-check"
@@ -135,7 +166,11 @@ async function unassign(a: Stored<AssignmentRow>) {
             />
           </form>
           <template v-else>
-            <span class="role muted ellipsis">{{ a.role ?? '' }}</span>
+            <span class="role">
+              <span class="muted ellipsis">{{ a.role ?? '' }}</span>
+              <small v-if="a.level" class="level" data-testid="role-access">→ {{ a.level }}</small>
+              <small v-if="a.noAccount" class="muted hint">No account yet: access at first sign-in</small>
+            </span>
             <span v-if="canEdit || placeable" class="row-actions">
               <Button
                 v-if="placeable && a.person"
@@ -148,7 +183,7 @@ async function unassign(a: Stored<AssignmentRow>) {
                 @click="emit('place', a.personId)"
               />
               <Button
-                v-if="canEdit"
+                v-if="a.changeable"
                 icon="pi pi-pencil"
                 size="small"
                 text
@@ -157,7 +192,7 @@ async function unassign(a: Stored<AssignmentRow>) {
                 @click="editRole(a)"
               />
               <Button
-                v-if="canEdit"
+                v-if="a.changeable"
                 icon="pi pi-times"
                 size="small"
                 text
@@ -224,6 +259,20 @@ async function unassign(a: Stored<AssignmentRow>) {
   display: flex;
   gap: var(--pgpm-space-1);
   align-items: center;
+}
+
+.role {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.level {
+  color: var(--pgpm-text);
+}
+
+.hint {
+  line-height: 1.3;
 }
 
 .row-actions {

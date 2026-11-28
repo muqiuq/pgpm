@@ -82,7 +82,7 @@ public static class ItemSetup
                 && groups.Contains(group) && shares.All(s => s.Item1 != group))
             {
                 var access = entry["access"] is JsonValue a && a.GetValueKind() == JsonValueKind.String ? a.GetValue<string>() : "edit";
-                shares.Add((group, access == "read" ? "read" : "edit"));
+                shares.Add((group, access is "read" or "report" ? access : "edit"));
             }
         }
         return shares;

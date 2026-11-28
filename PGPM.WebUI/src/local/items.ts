@@ -4,6 +4,7 @@ import { loadCatalogue, loadTemplates } from './catalogue'
 import { withoutLocal, type PgpmDb } from './db'
 import { allowsComment, fieldValuesOf, itemSectionsOf } from './fields'
 import { inTransaction, type Repo, type RepoTransaction } from './repo'
+import { grantsLabel, grantsOf, loadRoles, mayAssign, neededToAssign, roleNamed } from './roles'
 import {
   allowsAccess,
   type AssignmentRow,
@@ -146,14 +147,18 @@ async function assignments(db: PgpmDb, itemId: string): Promise<Stored<Assignmen
 
 /**
  * Assigns a person to an item (once per item: an existing assignment gets the role instead). Answers what it did.
+ * `roleId` is the configured role (doc 15 §2.2): null for free text (*Other: …*); left out, a role of that name is the
+ * one meant. A role that grants access needs its level to assign (and to replace it): {@link mayAssign} – refused here
+ * with a message, as the server would refuse the push.
  */
 export function assignPerson(
   tx: RepoTransaction,
   itemId: string,
   personId: string,
   role: string | null,
+  roleId?: string | null,
 ): Promise<'added' | 'updated' | 'unchanged'> {
-  return inTransaction(assign(tx, itemId, personId, role))
+  return inTransaction(assign(tx, itemId, personId, role, roleId))
 }
 
 async function assign(
@@ -161,13 +166,28 @@ async function assign(
   itemId: string,
   personId: string,
   role: string | null,
+  roleId?: string | null,
 ): Promise<'added' | 'updated' | 'unchanged'> {
   const list = await assignmentsOf(tx.db, itemId)
   const existing = list.find((a) => a.personId === personId)
-  const cleaned = role?.trim() || null
+  const roles = await loadRoles(tx.db)
+  const configured =
+    roleId === undefined ? roleNamed(roles.values(), role) : roleId ? (roles.get(roleId) ?? null) : null
+  const cleaned = configured?.name ?? (role?.trim() || null)
+  const item = (await tx.db.synced('items').get(itemId)) as Stored<ItemRow> | undefined
+  const refuse = (grants: ReturnType<typeof grantsOf>, name: string) => {
+    if (!mayAssign(item?.access, grants))
+      throw new Error(`${name} gives ${grantsLabel(grants)}: that takes ${neededToAssign(grants)} access to the item.`)
+  }
+  refuse(grantsOf(configured), cleaned ?? 'The role')
   if (existing) {
-    if ((existing.role ?? null) === cleaned || cleaned === null) return 'unchanged'
-    await tx.patch('assignments', existing.id, { role: cleaned })
+    if (
+      cleaned === null ||
+      ((existing.role ?? null) === cleaned && (existing.roleId ?? null) === (configured?.id ?? null))
+    )
+      return 'unchanged'
+    if (existing.roleId) refuse(grantsOf(roles.get(existing.roleId)), existing.role ?? 'The current role')
+    await tx.patch('assignments', existing.id, { role: cleaned, roleId: configured?.id ?? null })
     return 'updated'
   }
   const last = list.length ? list[list.length - 1]!.sortOrder : null
@@ -176,9 +196,65 @@ async function assign(
     milestoneId: null,
     personId,
     role: cleaned,
+    roleId: configured?.id ?? null,
     sortOrder: keyBetween(last, null),
   })
   return 'added'
+}
+
+/**
+ * An item assignment's role changed (null: none), offline: the user's access must allow both the role it had and the one
+ * it gets (doc 15 §2.2). `roleId` as {@link assignPerson}'s.
+ */
+export function setAssignmentRole(
+  tx: RepoTransaction,
+  assignmentId: string,
+  role: string | null,
+  roleId?: string | null,
+): Promise<void> {
+  return inTransaction(
+    (async () => {
+      const a = (await tx.db.synced('assignments').get(assignmentId)) as Stored<AssignmentRow> | undefined
+      if (!a || a.deleted) throw new Error('The assignment is not on this device (any more).')
+      const roles = await loadRoles(tx.db)
+      const configured =
+        roleId === undefined ? roleNamed(roles.values(), role) : roleId ? (roles.get(roleId) ?? null) : null
+      const cleaned = configured?.name ?? (role?.trim() || null)
+      if ((a.role ?? null) === cleaned && (a.roleId ?? null) === (configured?.id ?? null)) return
+      if (a.itemId) {
+        const item = (await tx.db.synced('items').get(a.itemId)) as Stored<ItemRow> | undefined
+        for (const [grants, name] of [
+          [grantsOf(a.roleId ? roles.get(a.roleId) : null), a.role ?? 'The current role'],
+          [grantsOf(configured), cleaned ?? 'The role'],
+        ] as const) {
+          if (!mayAssign(item?.access, grants))
+            throw new Error(
+              `${name} gives ${grantsLabel(grants)}: that takes ${neededToAssign(grants)} access to the item.`,
+            )
+        }
+      }
+      await tx.patch('assignments', assignmentId, { role: cleaned, roleId: configured?.id ?? null })
+    })(),
+  )
+}
+
+/** Removes an item assignment, offline: one whose role grants edit or manage takes manage (doc 15 §2.2). */
+export function unassignPerson(tx: RepoTransaction, assignmentId: string): Promise<void> {
+  return inTransaction(
+    (async () => {
+      const a = (await tx.db.synced('assignments').get(assignmentId)) as Stored<AssignmentRow> | undefined
+      if (!a || a.deleted) return
+      if (a.itemId && a.roleId) {
+        const grants = grantsOf((await loadRoles(tx.db)).get(a.roleId))
+        const item = (await tx.db.synced('items').get(a.itemId)) as Stored<ItemRow> | undefined
+        if (!mayAssign(item?.access, grants))
+          throw new Error(
+            `${a.role ?? 'The role'} gives ${grantsLabel(grants)}: removing it takes ${neededToAssign(grants)} access.`,
+          )
+      }
+      await tx.remove('assignments', assignmentId)
+    })(),
+  )
 }
 
 /** The roles suggested when none are configured (docs/01 §4.1). */
@@ -268,22 +344,34 @@ export async function bulkPatch(repo: Repo, ids: readonly string[], values: Part
   })
 }
 
-/** Assigns one person (with a role) to several items, one batch. */
+/**
+ * Assigns one person (with a role) to several items, one batch; items whose access doesn't allow it – edit, or what the
+ * role's access takes (doc 15 §2.2) – are skipped.
+ */
 export async function bulkAssign(
   repo: Repo,
   ids: readonly string[],
   personId: string,
   role: string | null,
+  roleId?: string | null,
 ): Promise<BulkResult> {
   return repo.transaction(async (tx) => {
     const result: BulkResult = { changed: 0, skipped: 0 }
+    const roles = await loadRoles(tx.db)
+    const grants = grantsOf(roleId === undefined ? roleNamed(roles.values(), role) : roleId ? roles.get(roleId) : null)
     for (const id of ids) {
       const item = (await tx.db.synced('items').get(id)) as Stored<ItemRow> | undefined
-      if (!item || item.deleted || !allowsAccess(item.access, 'edit')) {
+      if (!item || item.deleted || !allowsAccess(item.access, 'edit') || !mayAssign(item.access, grants)) {
         result.skipped++
         continue
       }
-      if ((await assignPerson(tx, id, personId, role)) === 'unchanged') result.skipped++
+      const existing = (await assignmentsOf(tx.db, id)).find((a) => a.personId === personId)
+      // An assignment whose role the user may not assign stays as it is.
+      if (existing?.roleId && !mayAssign(item.access, grantsOf(roles.get(existing.roleId)))) {
+        result.skipped++
+        continue
+      }
+      if ((await assignPerson(tx, id, personId, role, roleId)) === 'unchanged') result.skipped++
       else result.changed++
     }
     return result
@@ -541,7 +629,7 @@ export async function convertToProject(
 
     let assignments = 0
     for (const a of await assignmentsOf(db, sourceId)) {
-      if ((await assignPerson(tx, project.id, a.personId, a.role)) === 'added') assignments++
+      if ((await assignPerson(tx, project.id, a.personId, a.role, a.roleId ?? null)) === 'added') assignments++
     }
 
     let links = 0

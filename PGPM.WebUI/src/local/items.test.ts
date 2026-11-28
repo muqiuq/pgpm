@@ -18,8 +18,10 @@ import {
   overdueReason,
   rewriteFileLinks,
   selectableStatuses,
+  setAssignmentRole,
   statusesOf,
   titleError,
+  unassignPerson,
 } from './items'
 import { Repo } from './repo'
 import type { FileRow, ItemRow, StatusRow } from './rows'
@@ -148,6 +150,53 @@ describe('items on the device: create, assign, link, bulk (docs/01 §4)', () => 
       ['p2', null],
     ])
     expect(String(rows[0]!.sortOrder) < String(rows[1]!.sortOrder)).toBe(true)
+  })
+
+  it('assigns configured roles by id or by name, and only those the access allows (doc 15 §2.2)', async () => {
+    await db.synced('assignment_roles').bulkPut([
+      { ...synced, id: 'r-po', name: 'Project owner', sortOrder: 40, isArchived: false, grants: 'report' },
+      { ...synced, id: 'r-co', name: 'Co-manager', sortOrder: 50, isArchived: false, grants: 'manage' },
+      { ...synced, id: 'r-sp', name: 'Sponsor', sortOrder: 60, isArchived: false },
+    ] as never[])
+    const mine = await repo.transaction((tx) =>
+      createItem(tx, { type: 'project', title: 'Pilot', statusId: 's-project-draft', shares: [] }),
+    )
+    await db.synced('items').put({ ...mine, id: 'edit', title: 'Edit', access: 'edit' })
+    // By id; typed text names the configured role; Other: … stays free text.
+    expect(await repo.transaction((tx) => assignPerson(tx, 'edit', 'p1', 'Project owner', 'r-po'))).toBe('added')
+    expect(await repo.transaction((tx) => assignPerson(tx, 'edit', 'p2', ' sponsor '))).toBe('added')
+    expect(await repo.transaction((tx) => assignPerson(tx, 'edit', 'p3', 'Sponsor', null))).toBe('added')
+    const byPerson = async () =>
+      Object.fromEntries(
+        (await db.synced('assignments').where('itemId').equals('edit').toArray())
+          .filter((a) => !a.deleted)
+          .map((a) => [a.personId, [a.role, a.roleId]]),
+      )
+    expect(await byPerson()).toEqual({
+      p1: ['Project owner', 'r-po'],
+      p2: ['Sponsor', 'r-sp'],
+      p3: ['Sponsor', null],
+    })
+    // Edit access assigns read and report roles, not edit or manage ones (decision #2) – nor replaces one.
+    await expect(repo.transaction((tx) => assignPerson(tx, 'edit', 'p4', 'Co-manager', 'r-co'))).rejects.toThrow(
+      'Co-manager gives manage access: that takes manage access to the item.',
+    )
+    expect(await repo.transaction((tx) => assignPerson(tx, mine.id, 'p4', 'Co-manager', 'r-co'))).toBe('added')
+    await db.synced('items').update(mine.id, { access: 'edit' })
+    await expect(repo.transaction((tx) => assignPerson(tx, mine.id, 'p4', 'Sponsor', 'r-sp'))).rejects.toThrow(
+      'takes manage access',
+    )
+    const co = (await db.synced('assignments').where('itemId').equals(mine.id).toArray())[0]!
+    await expect(repo.transaction((tx) => unassignPerson(tx, co.id))).rejects.toThrow('removing it takes manage access')
+    await expect(repo.transaction((tx) => setAssignmentRole(tx, co.id, null, null))).rejects.toThrow('takes manage')
+    // A role granting report is changed and removed with edit.
+    const owner = (await db.synced('assignments').where('itemId').equals('edit').toArray()).find(
+      (a) => a.personId === 'p1',
+    )!
+    await repo.transaction((tx) => setAssignmentRole(tx, owner.id, 'Contact', null))
+    expect((await byPerson()).p1).toEqual(['Contact', null])
+    await repo.transaction((tx) => unassignPerson(tx, owner.id))
+    expect((await byPerson()).p1).toBeUndefined()
   })
 
   it('links two items once per relation, never an item to itself', async () => {

@@ -39,7 +39,7 @@ public sealed class SharingService(PgpmDbContext db, SyncWriter writer, IHttpCon
         var wanted = request ?? [];
         var v = new ApiValidator()
             .Check(wanted.All(s => s.GroupId is { } g && g != Guid.Empty), "groupId", "A group for every share.")
-            .Check(wanted.All(s => s.Access is ItemAccess.Read or ItemAccess.Edit or ItemAccess.Manage), "access", "Read, Edit or Manage.")
+            .Check(wanted.All(s => s.Access is ItemAccess.Read or ItemAccess.Report or ItemAccess.Edit or ItemAccess.Manage), "access", "Read, Report, Edit or Manage.")
             .Check(wanted.Select(s => s.GroupId).Distinct().Count() == wanted.Count, "groupId", "Each group once.");
         v.ThrowIfInvalid();
         await using var write = await writer.BeginAsync(viewer, Sync.ChangeSource.Ui, accessor.HttpContext?.TraceIdentifier, ct);

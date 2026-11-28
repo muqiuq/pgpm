@@ -4324,7 +4324,7 @@ export interface components {
             name: string;
         };
         /** @enum {unknown} */
-        ItemAccess: "none" | "read" | "edit" | "manage";
+        ItemAccess: "none" | "read" | "report" | "edit" | "manage";
         ItemOwnerRequest: {
             /** Format: uuid */
             userId?: null | string;
@@ -4720,12 +4720,14 @@ export interface components {
             isArchived: boolean;
             /** Format: int32 */
             rev: number;
+            grants: components["schemas"]["ItemAccess"];
         };
         RoleRequest: {
             name?: null | string;
             description?: null | string;
             /** Format: int32 */
             sortOrder?: null | number;
+            grants?: null | components["schemas"]["ItemAccess"];
         };
         /** @enum {unknown} */
         SectionAccess: "view" | "edit";

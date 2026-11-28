@@ -233,7 +233,10 @@ public sealed class TemplateMilestoneEntity : SyncedEntity
     public string SortOrder { get; set; } = "a0";
 }
 
-/// <summary>A suggestion for <c>assignments.role</c> (docs/03 §17 "Assignment roles") [S, ro].</summary>
+/// <summary>
+/// A configured role for <c>assignments</c> (docs/03 §17 "Assignment roles") [S, ro]: a suggestion, and with
+/// <see cref="Grants"/> an access path – a person assigned to an item with it gets that access to the item (doc 15 §2.2).
+/// </summary>
 [Audited]
 public sealed class AssignmentRoleEntity : SyncedEntity
 {
@@ -244,6 +247,9 @@ public sealed class AssignmentRoleEntity : SyncedEntity
     public int SortOrder { get; set; }
 
     public bool IsArchived { get; set; }
+
+    /// <summary>The access an item assignment with this role gives its person's user: none (the default), read, report, edit, manage.</summary>
+    public Items.ItemAccess Grants { get; set; } = Items.ItemAccess.None;
 }
 
 /// <summary>

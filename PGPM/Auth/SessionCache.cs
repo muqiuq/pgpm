@@ -20,14 +20,19 @@ public sealed class SessionCache(IMemoryCache cache)
 {
     public static readonly TimeSpan CacheFor = TimeSpan.FromMinutes(1);
 
-    /// <summary><see cref="AccessEpoch"/>: the live channel resets the user's clients when it changes (docs/03 §11.6).</summary>
-    public sealed record Entry(string Stamp, bool IsActive, bool IsTotpEnabled, UserRights Rights, IReadOnlyList<Guid> GroupIds, int AccessEpoch = 1)
+    /// <summary>
+    /// <see cref="AccessEpoch"/>: the live channel resets the user's clients when it changes (docs/03 §11.6). <see cref="PersonId"/>:
+    /// the user's person (<c>persons.user_id</c>), whose assignments with access-granting roles give access (doc 15 §2.2); a link
+    /// change bumps the epoch.
+    /// </summary>
+    public sealed record Entry(string Stamp, bool IsActive, bool IsTotpEnabled, UserRights Rights, IReadOnlyList<Guid> GroupIds, int AccessEpoch = 1,
+        Guid? PersonId = null)
     {
         /// <summary>The confidentiality level the user is cleared for (docs/14 §2.2): their groups' highest; every level for admins.</summary>
         public short Clearance { get; init; } = Sharing.Confidentiality.Normal;
     }
 
-    /// <summary>The user's entry from the database: the flag, the highest level their groups give per area, their groups, their clearance.</summary>
+    /// <summary>The user's entry from the database: the flag, the highest level their groups give per area, their groups, their person, their clearance.</summary>
     public static async Task<Entry?> LoadAsync(PgpmDbContext db, Guid id, CancellationToken ct = default)
     {
         var user = await db.Users.AsNoTracking().Where(u => u.Id == id)
@@ -38,8 +43,9 @@ public sealed class SessionCache(IMemoryCache cache)
         }
         var groupIds = await db.UserGroups.AsNoTracking().Where(m => m.UserId == id).Select(m => m.GroupId).ToListAsync(ct);
         var levels = await db.GroupRights.AsNoTracking().Where(r => groupIds.Contains(r.GroupId)).Select(r => new { r.Area, r.Level }).ToListAsync(ct);
+        var personId = await db.Persons.AsNoTracking().Where(p => p.UserId == id && !p.Deleted).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct);
         return new Entry(user.SecurityStamp, user.IsActive, user.IsTotpEnabled,
-            new UserRights(user.IsAdmin, UserRights.Combine(levels.Select(l => (l.Area, l.Level)))), groupIds, user.AccessEpoch)
+            new UserRights(user.IsAdmin, UserRights.Combine(levels.Select(l => (l.Area, l.Level)))), groupIds, user.AccessEpoch, personId)
         {
             Clearance = await Sharing.Confidentiality.ClearanceAsync(db, groupIds, user.IsAdmin, ct),
         };

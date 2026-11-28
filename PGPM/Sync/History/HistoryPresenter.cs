@@ -185,6 +185,9 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
 
         public Dictionary<Guid, (Guid PersonId, Guid? MilestoneId)> Assignments { get; init; } = [];
 
+        /// <summary>What the configured roles of the page's assignments grant (doc 15), by role id: none for those that grant nothing.</summary>
+        public Dictionary<Guid, ItemAccess> RoleGrants { get; init; } = [];
+
         public Dictionary<Guid, (string Title, MilestoneKind Kind, DateOnly? Due, bool Deleted)> Milestones { get; init; } = [];
 
         public Dictionary<Guid, (string Text, Guid MilestoneId, bool Deleted)> Dods { get; init; } = [];
@@ -244,8 +247,12 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         var assignmentIds = Of("assignments");
         var dodIds = Of("dod_items");
         var linkIds = Of("item_links");
+        var roleIds = parsed.Where(p => p.Row.Entity == "assignments").SelectMany(p => p.List).Where(c => Field(c) == "roleId")
+            .SelectMany(c => IdsIn(c["old"]).Concat(IdsIn(c["new"]))).Distinct().ToList();
         var lookups = new Lookups
         {
+            RoleGrants = roleIds.Count == 0 ? []
+                : await db.AssignmentRoles.AsNoTracking().Where(r => roleIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Grants, ct),
             ValueFields = (await db.FieldValues.AsNoTracking().Where(v => valueIds.Contains(v.Id)).Select(v => new { v.Id, v.FieldId }).ToListAsync(ct))
                 .ToDictionary(v => v.Id, v => v.FieldId),
             ItemSections = (await db.ItemSections.AsNoTracking().Where(s => sectionRowIds.Contains(s.Id)).Select(s => new { s.Id, s.SectionId })
@@ -497,7 +504,7 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
                         continue;
                     }
                     var change = Change(row, field, c["old"]?.DeepClone(), c["new"]?.DeepClone(), itemType, lookups);
-                    if (row.Action == ChangeActions.Create && change.New is null)
+                    if ((row.Action == ChangeActions.Create && change.New is null) || (change.Type == HistoryTypes.Access && change.Old is null && change.New is null))
                     {
                         continue;
                     }
@@ -529,6 +536,14 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             };
         }
         var known = HistoryCatalog.FieldOf(row.Entity, field);
+        if (row.Entity == "assignments" && field == "roleId")
+        {
+            // doc 15: a role is shown as the access it grants on the item – none on a milestone (decision #8), nothing when it grants none.
+            var onItem = !(lookups.Assignments.TryGetValue(row.EntityId, out var a) && a.MilestoneId is not null);
+            JsonNode? Grants(JsonNode? id) => onItem && IdsIn(id).FirstOrDefault() is var roleId && lookups.RoleGrants.TryGetValue(roleId, out var g)
+                && g != ItemAccess.None ? EnumText.Of(g) : null;
+            return new HistoryChange(field, known.Label, known.Type, Grants(old), Grants(@new));
+        }
         var label = row.Entity == "items" && field == "description" && itemType == ItemType.Note ? "Content" : known.Label;
         if (known.Type == HistoryTypes.Raw && (HoldsId(old) || HoldsId(@new)))
         {

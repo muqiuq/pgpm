@@ -31,6 +31,8 @@ const info = computed(() => itemTypes[props.type])
 const open = ref<'person' | 'status' | 'color' | null>(null)
 const personId = ref<string | null>(null)
 const role = ref<string | null>(null)
+/** The configured role picked; undefined until then: the one named like the typed role. */
+const roleId = ref<string | null | undefined>(undefined)
 const statusId = ref<string | null>(null)
 const color = ref<string | null>(null)
 const busy = ref(false)
@@ -43,6 +45,7 @@ const what = computed(() =>
 watch(open, () => {
   personId.value = null
   role.value = null
+  roleId.value = undefined
   statusId.value = null
   color.value = null
 })
@@ -72,7 +75,7 @@ async function run(action: () => Promise<BulkResult>, done: string) {
 
 const apply = () => {
   if (open.value === 'person' && personId.value) {
-    void run(() => bulkAssign(repo, props.ids, personId.value!, role.value), 'Assigned')
+    void run(() => bulkAssign(repo, props.ids, personId.value!, role.value, roleId.value), 'Assigned')
   } else if (open.value === 'status' && statusId.value) {
     void run(() => bulkPatch(repo, props.ids, { statusId: statusId.value }), 'Status changed')
   } else if (open.value === 'color') {
@@ -134,7 +137,7 @@ const headers = { person: 'Assign a person', status: 'Change the status', color:
         </div>
         <div class="field">
           <label for="bulk-role">Role</label>
-          <RoleInput v-model="role" input-id="bulk-role" />
+          <RoleInput v-model="role" v-model:role-id="roleId" input-id="bulk-role" />
         </div>
       </template>
       <div v-else-if="open === 'status'" class="field">

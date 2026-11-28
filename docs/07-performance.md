@@ -60,6 +60,34 @@ Not changed, for later if the numbers ever require it: the per-pull `ItemAccessA
 `access` of delivered items), one pull per connection even for users of the same groups (a shared page would need
 per-user visibility anyway), the debounce of 25 ms.
 
+### 1.1 Roles in the pull (P6, doc 15 §6)
+
+Project owners ([15](15-project-owners.md)) add an access path: an item is readable through an assignment of the user's
+person with a role that grants access. `Readable` gains `OR id IN (the person's items through a granting role)` – an
+uncorrelated set the database reads once per query – and, for deleted items only, an `EXISTS` on the assignments deleted
+with them; `ItemAccessAsync` reads the groups' shares and the person's role grants in one `UNION ALL`, so a pull makes
+no more queries than before. The baseline is the same code for a user without a person, which leaves the roles term out
+(`PGPM_LOAD_UNLINKED=1` for the live feed). Measured on the machine of §1 while other jobs kept it at a load average of
+11–13 (of 14 cores), so single runs vary more than the variants do.
+
+| What | without the roles term | with it | How measured |
+|---|---|---|---|
+| First sync, 10,000 shared notes (100 of them also through a report role), median of 5 | 1,018–1,438 ms | 1,036–1,433 ms (ratio 1.00–1.03) | `ProjectOwnerLoadTests` |
+| A pull's page: 500 items and their access, median of 200 | 3.5–7.4 ms | 3.8–6.6 ms (ratio 0.90–1.08) | 〃 |
+| Live feed, 5/s, 4 runs each: delivery p50 / p95 | 68–83 / 85–105 ms | 72–80 / 88–228 ms (one run's p95 228) | `LiveLoadTests` |
+| 〃 CPU (server and clients) | 71–78 % | 72–80 % | 〃 |
+
+Within the 10 % of doc 15 §6. Two first attempts cost more and were dropped: the roles term as a correlated `EXISTS`
+(first sync +9 %), and the roles folded into `ItemAccessAsync`'s items query as a collection (a page +12 %, for the
+baseline too). At 20 commits/s – near the knee of §1 on a loaded machine – both variants scattered (p50 93–193 ms
+without, 97–892 ms with, the pushes themselves queuing); that row wants a run on an idle machine.
+
+```
+PGPM_LOAD=1 dotnet test --project PGPM.Tests/PGPM.Tests.csproj --filter "FullyQualifiedName~ProjectOwnerLoadTests" --output detailed
+PGPM_LOAD=1 PGPM_LOAD_RATE=5 PGPM_LOAD_PUSHES=100 [PGPM_LOAD_UNLINKED=1] dotnet test --project PGPM.Tests/PGPM.Tests.csproj \
+  --filter "FullyQualifiedName~LiveLoadTests" --output detailed
+```
+
 ## 2. Client
 
 ### 2.1 Lists with 10,000 items

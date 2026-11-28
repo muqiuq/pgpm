@@ -235,6 +235,28 @@ describe('historyText: one line per change', () => {
     ])
   })
 
+  it('says what access a role grants: on the assignment and when the role changes (doc 15)', () => {
+    const lines = [
+      entry('assignments', 'create', 'Anna Muster', [
+        change('text', null, 'Project owner', { field: 'role', label: 'Role' }),
+        change('access', null, 'report', { field: 'roleId', label: 'Access' }),
+      ]),
+      entry('assignments', 'update', 'Anna Muster', [
+        change('text', 'Project owner', 'Contact', { field: 'role', label: 'Role' }),
+        change('access', 'report', null, { field: 'roleId', label: 'Access' }),
+      ]),
+      entry('assignments', 'update', 'Ben Keller', [
+        change('access', null, 'edit', { field: 'roleId', label: 'Access' }),
+      ]),
+    ].flatMap((e) => entryLines(e, refs).map(text))
+    expect(lines).toEqual([
+      'Assigned Anna Muster as Project owner → report access',
+      'Changed Anna Muster Role Project owner → Contact',
+      'Changed Anna Muster Access report → no access',
+      'Changed Ben Keller Access no access → edit',
+    ])
+  })
+
   it('lists a create of the item key by key, for *Show details*', () => {
     const op = operation('2026-11-26T15:10:00Z', [
       entry('items', 'create', null, [

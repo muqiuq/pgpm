@@ -53,8 +53,11 @@ public sealed class AssignmentEntity : SyncedEntity
 
     public Guid PersonId { get; set; }
 
-    /// <summary>Free text with suggestions (<c>assignment_roles</c>).</summary>
+    /// <summary>The role as shown: a configured role's name, or free text (<i>Other: …</i>).</summary>
     public string? Role { get; set; }
+
+    /// <summary>The configured role (<c>assignment_roles</c>), if any: only such a role can grant access (doc 15 §2.2, decision #3).</summary>
+    public Guid? RoleId { get; set; }
 
     /// <summary>Fractional index.</summary>
     public string SortOrder { get; set; } = "a0";

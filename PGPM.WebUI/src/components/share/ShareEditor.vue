@@ -5,21 +5,27 @@ import type { Access, GroupRow } from '@/local/rows'
 import GroupAccessList, { type GroupAccessEntry } from './GroupAccessList.vue'
 
 /**
- * The groups an item or a map is shared with, each with *read*, *edit* or *manage* (docs/01 §4.2): the groups with
- * access only, and *Add group…* to search one (GroupAccessList, docs/12 §3.2). Used by the create dialogs (local
- * inserts, offline), template default shares, the personal default sharing and the Share dialog (online).
+ * The groups an item or a map is shared with, each with *read*, *report* (items only, doc 15 §2.1), *edit* or *manage*
+ * (docs/01 §4.2): the groups with access only, and *Add group…* to search one (GroupAccessList, docs/12 §3.2). Used by
+ * the create dialogs (local inserts, offline), template default shares, the personal default sharing and the Share
+ * dialog (online). `map`: a map's shares, which have no *report* (decision #9).
  */
-const props = withDefaults(defineProps<{ groups: readonly GroupRow[]; disabled?: boolean; idPrefix?: string }>(), {
-  disabled: false,
-  idPrefix: 'share',
-})
+const props = withDefaults(
+  defineProps<{ groups: readonly GroupRow[]; disabled?: boolean; idPrefix?: string; map?: boolean }>(),
+  {
+    disabled: false,
+    idPrefix: 'share',
+    map: false,
+  },
+)
 const shares = defineModel<ShareSpec[]>({ required: true })
 
-const levels: { label: string; value: Access }[] = [
+const levels = computed<{ label: string; value: Access }[]>(() => [
   { label: 'Read', value: 'read' },
+  ...(props.map ? [] : [{ label: 'Report', value: 'report' as const }]),
   { label: 'Edit', value: 'edit' },
   { label: 'Manage', value: 'manage' },
-]
+])
 
 const entries = computed<GroupAccessEntry[]>({
   get: () => shares.value.map((s) => ({ groupId: s.groupId, level: s.access })),

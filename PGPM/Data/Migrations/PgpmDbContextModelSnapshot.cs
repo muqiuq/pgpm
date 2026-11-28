@@ -398,6 +398,12 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<string>("Grants")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("grants")
+                        .HasDefaultValueSql("'none'");
+
                     b.Property<bool>("IsArchived")
                         .HasColumnType("boolean")
                         .HasColumnName("is_archived");
@@ -438,7 +444,10 @@ namespace PGPM.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_assignment_roles_seq");
 
-                    b.ToTable("assignment_roles", (string)null);
+                    b.ToTable("assignment_roles", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_assignment_roles_grants", "grants IN ('none', 'read', 'report', 'edit', 'manage')");
+                        });
                 });
 
             modelBuilder.Entity("PGPM.Config.ConfigKeyEntity", b =>
@@ -1556,6 +1565,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("role");
 
+                    b.Property<Guid?>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
                     b.Property<long>("Seq")
                         .HasColumnType("bigint")
                         .HasColumnName("seq");
@@ -1583,6 +1596,9 @@ namespace PGPM.Data.Migrations
 
                     b.HasIndex("PersonId")
                         .HasDatabaseName("ix_assignments_person_id");
+
+                    b.HasIndex("RoleId")
+                        .HasDatabaseName("ix_assignments_role_id");
 
                     b.HasIndex("Seq")
                         .IsUnique()
@@ -2197,7 +2213,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("item_shares", null, t =>
                         {
-                            t.HasCheckConstraint("ck_item_shares_access", "access IN ('read', 'edit', 'manage')");
+                            t.HasCheckConstraint("ck_item_shares_access", "access IN ('read', 'report', 'edit', 'manage')");
                         });
                 });
 
@@ -3858,6 +3874,12 @@ namespace PGPM.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_assignments_persons_person_id");
+
+                    b.HasOne("PGPM.Config.AssignmentRoleEntity", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_assignments_assignment_roles_role_id");
                 });
 
             modelBuilder.Entity("PGPM.Items.DodItemEntity", b =>

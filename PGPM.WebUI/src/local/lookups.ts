@@ -1,10 +1,10 @@
 import { getActivePinia } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 import { localDb } from './db'
-import { defaultRoles } from './items'
 import type { UnknownPersons } from './persons'
-import type { AssignmentRoleRow, GroupRow, PersonRow, StatusRow } from './rows'
+import type { AssignmentRoleRow, AssignmentRow, GroupRow, PersonRow, StatusRow, Stored } from './rows'
 import { useLive } from './useLive'
 
 /**
@@ -80,17 +80,57 @@ export function usePersons() {
   return { all: live.value, byId }
 }
 
-/** The role suggestions: the configured ones (`assignment_roles`, phase 4), else docs/01 §4.1's defaults. */
-export function useRoleSuggestions() {
+/**
+ * The configured roles (`assignment_roles`, doc 15 §2.2) in their order, with what each grants; archived ones too (they
+ * still name what assignments have), by id.
+ */
+export function useRoles() {
   const live = useLive(
     async () =>
       ((await localDb().synced('assignment_roles').toArray()) as unknown as AssignmentRoleRow[])
-        .filter((r) => !r.deleted && !r.isArchived)
-        .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map((r) => r.name),
-    [] as string[],
+        .filter((r) => !r.deleted)
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)),
+    [] as AssignmentRoleRow[],
   )
-  return computed(() => (live.value.value.length ? live.value.value : defaultRoles))
+  const byId = computed(() => new Map(live.value.value.map((r) => [r.id, r])))
+  return { all: live.value, byId, loaded: live.loaded }
+}
+
+/** The signed-in user's person (`/auth/me`'s personId), from the local directory; null until it is there. */
+export function useMyPerson() {
+  const session = useSession()
+  const live = useLive(
+    async () => {
+      const id = session.personId
+      const row = id ? ((await localDb().synced('persons').get(id)) as PersonRow | undefined) : undefined
+      return row && !row.deleted ? row : null
+    },
+    null as PersonRow | null,
+    () => session.personId,
+  )
+  return live.value
+}
+
+/**
+ * The live item assignments of the signed-in user's person (doc 15 §2.4, *My work*): on the items the device has – a
+ * role that grants access brings its item with it. Milestone assignments are left out.
+ */
+export function useMyAssignments() {
+  const session = useSession()
+  const live = useLive(
+    async () => {
+      const id = session.personId
+      if (!id) return []
+      return (
+        (await localDb().synced('assignments').where('personId').equals(id).toArray()) as unknown as Stored<
+          AssignmentRow[]
+        >
+      ).filter((a) => !a.deleted && !!a.itemId)
+    },
+    [] as Stored<AssignmentRow>[],
+    () => session.personId,
+  )
+  return { assignments: live.value, loaded: live.loaded }
 }
 
 /** Whether the server is reachable as far as this tab knows: the browser is online and the sync isn't offline. */
@@ -134,6 +174,7 @@ export function fieldLabel(table: string, key: string, type?: string): string {
     statusLine: 'Status line',
     fileName: 'File name',
     role: 'Role',
+    roleId: 'Role',
   }
   if (labels[key]) return labels[key]
   const words = key
