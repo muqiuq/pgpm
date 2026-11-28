@@ -73,8 +73,9 @@ describe('an item’s Maps tab (doc 01 §4.4, §12.4)', () => {
     const item = (await db.synced('items').get(IDEA)) as unknown as Stored<ItemRow>
     const wrapper = mountPage(ItemMapsTab, { item })
     mounted.push(wrapper)
-    await until(() => wrapper.text().includes('Review board'), 'the matrix map')
-    await until(() => wrapper.text().includes('Test map'), 'the canvas')
+    // The quadrant needs the item's field values, which load after the map list: wait for it, not just the names.
+    await until(() => /Review board.*Matrix.*Stars/.test(wrapper.text()), 'the matrix map with its quadrant')
+    await until(() => /Test map.*Canvas.*Placed 2×/.test(wrapper.text()), 'the canvas with its count')
     const rows = [...document.querySelectorAll('[data-map]')].map((r) => r.textContent!)
     expect(rows).toHaveLength(2)
     expect(rows[0]).toMatch(/Review board.*Matrix.*Stars/)
