@@ -78,7 +78,8 @@ public sealed class SystemTests
         // Overdue, but the background tasks are off here: nothing is stale.
         Assert.IsFalse(status.Tasks.Single(t => t.Key == "task.log_pruner").Stale);
         Assert.IsTrue(status.Tasks.Any(t => t.Key == "task.file_check" && t.LastRunAt is null));
-        Assert.IsFalse(status.Tasks.Any(t => t.Key == "task.directory_sync"), "the directory sync is off");
+        // The directory sync is off: not listed as a task to come; a run stored by another test (DirectorySyncTests, same database) may be listed.
+        Assert.IsFalse(status.Tasks.Any(t => t.Key == "task.directory_sync" && t.LastRunAt is null), "the directory sync is off");
     }
 
     [TestMethod]
