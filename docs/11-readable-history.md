@@ -1,6 +1,6 @@
 # PGPM – Readable history (plan)
 
-> Status: proposed (2026-11-28) · package **P2** of [09](09-roadmap-1.x.md) · wishes W11, W8 · not built yet
+> Status: built (2026-11-28) · package **P2** of [09](09-roadmap-1.x.md) · wishes W11, W8
 > Changes: [01](01-functional-overview.md) §4.8, §15.3 · [02](02-data-model.md) §3 `group_rights`, §12 `change_log` ·
 > [03](03-implementation-reference.md) (History endpoint, client History tab) · decisions to confirm: §9
 
@@ -224,3 +224,27 @@ and has the same visibility as the tab.
 | 6 | MCP `get_history` | Yes, small, read token, with *History: View*. |
 | 7 | Who gets *History: View*: seeds and upgrade | `core`: *Members*. Upgrade: every group with a *Create* right; *Viewers* and the others not (§2.5). |
 | 8 | Do the overview's *Created / Changed by* lines need the right too? | No. They show the current state, not the History. |
+
+## Deviations
+
+What the build did differently from the plan above (decisions #1–#8 as recommended):
+
+- **Option labels** come with a field value's change as the field's `config` (options, scale, unit), not as `refs`
+  entries: the client shows a value exactly as the field does (`renderValue`), *(removed option)* included. A share's
+  group names its change (`label`) instead of a ref. `refs` name statuses, users, persons, templates and items.
+- **The response has more than §4 lists:** `summary` (a create's counts) on the operation; `type` (how to read the
+  values), `config`, `afterDays`, `lateDays`, `by` and `resolution` on a change; `detail` (a file's purpose, a
+  milestone's kind) on an entry; `deleted` besides `archived` on a ref. `GET /api/v1/history?operation=` answers the page
+  that holds an operation (the timeline's jump), and **`GET /api/v1/history/overview`** the item's start, the persons who
+  changed it (the *Who* filter) and the timeline's points; both need *History: View*.
+- **MCP without *History: View*:** `get_history` is not offered, and a call is refused `not_available` (strike), as for
+  every tool outside a token's rights – not `missing_right`. Both tokens' caps include *History: View*.
+- **`batch_id`** is stored for the browser's pushes only; an MCP call's rows stay one operation by their request.
+- **Durations** are whole days: *after N days* from one day on, *N days late* only when late.
+- **The upgrade grant** is plain SQL in the migration (no audit entry); it includes deleted groups with a *Create* right.
+- **Not synced yet** shows the item's own pending changes, as before (not those of rows below it), in the same words.
+- **Collapsing** happens within the page shown, for edits whose first and last are at most 10 minutes apart.
+- **Seeds:** besides *Members* (`core`), `innovation-ai` grants *History: View* to *Innovation team*, the one other seeded
+  group with a *Create* right – so a fresh installation matches an upgraded one. Both packages are version 1.1.0.
+- **When** is two date inputs (*From*, *To*, both inclusive). The rights catalogue lists *History* after *Maps*.
+  `DiffView.vue` needed no change.

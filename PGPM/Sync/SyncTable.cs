@@ -104,6 +104,13 @@ public abstract class SyncTable(string name, Type entityType)
     /// <summary>Wire keys left out of the History (derived values; a change of nothing else is not recorded).</summary>
     public virtual IReadOnlySet<string> NotInHistory => None;
 
+    /// <summary>
+    /// Wire keys recorded but never shown in the History tab (docs/11 §2.2): the parent ids that make up an entry's subject,
+    /// sort orders, hashes, sizes, upload states, server stamps. A change of nothing else is no entry. Every table with
+    /// <see cref="History"/> declares them; the rest is shown with the labels of <c>History.HistoryCatalog</c>.
+    /// </summary>
+    public virtual IReadOnlySet<string> HistoryHidden => None;
+
     public virtual IReadOnlyList<ParentRef> Parents => [];
 
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<WireColumn>> ColumnCache = new();

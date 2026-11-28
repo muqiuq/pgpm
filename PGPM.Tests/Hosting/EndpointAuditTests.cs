@@ -88,7 +88,8 @@ public sealed class EndpointAuditTests
         ["GET /api/v1/trash"] = "signed-in",
         ["POST /api/v1/trash/{batchId:guid}/restore"] = "signed-in",
         ["DELETE /api/v1/trash/{batchId:guid}"] = "admin",
-        ["GET /api/v1/history"] = "signed-in",
+        ["GET /api/v1/history"] = "History:View",
+        ["GET /api/v1/history/overview"] = "History:View",
         ["POST /api/v1/editing"] = "signed-in",
         ["DELETE /api/v1/editing"] = "signed-in",
         // Phases 3–5: map sharing and files decide by the object's access; the configuration needs Configuration: Manage.

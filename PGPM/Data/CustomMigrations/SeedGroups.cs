@@ -8,7 +8,7 @@ namespace PGPM.Data.CustomMigrations;
 
 /// <summary>
 /// The seeded groups of docs/03 §6.2, with fixed ids, once per database (a key_values marker, so a group an admin deleted
-/// stays deleted): <b>Members</b> (Notes, Ideas, Leads, Projects: Create; Maps: Create; MCP: Use) and <b>Viewers</b> (no
+/// stays deleted): <b>Members</b> (Notes, Ideas, Leads, Projects: Create; Maps: Create; History: View; MCP: Use) and <b>Viewers</b> (no
 /// rights: they see what is shared with them). Phase 4's <c>core</c> configuration package takes them over.
 /// </summary>
 public sealed class SeedGroups : ICustomMigration
@@ -21,8 +21,9 @@ public sealed class SeedGroups : ICustomMigration
     {
         var groups = new[]
         {
-            (GroupEntity.MembersId, "Members", "Create notes, ideas, leads, projects and maps; own MCP tokens.",
-                new[] { Area.Notes, Area.Ideas, Area.Leads, Area.Projects, Area.Maps }.Select(a => (a, Level.Create)).Append((Area.Mcp, Level.Use)).ToArray()),
+            (GroupEntity.MembersId, "Members", "Create notes, ideas, leads, projects and maps; see their History; own MCP tokens.",
+                new[] { Area.Notes, Area.Ideas, Area.Leads, Area.Projects, Area.Maps }.Select(a => (a, Level.Create))
+                    .Append((Area.History, Level.View)).Append((Area.Mcp, Level.Use)).ToArray()),
             (GroupEntity.ViewersId, "Viewers", "No rights: they see what is shared with them.", Array.Empty<(Area, Level)>()),
         };
         foreach (var (id, name, description, rights) in groups)

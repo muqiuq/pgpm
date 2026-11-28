@@ -57,6 +57,7 @@ test.beforeEach(async ({ baseURL }) => {
     Leads: 'Create',
     Projects: 'Create',
     Maps: 'Create',
+    History: 'View',
   })
 })
 

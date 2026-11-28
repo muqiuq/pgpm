@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +8,7 @@ using PGPM.Data;
 using PGPM.Items;
 using PGPM.Sharing;
 using PGPM.Sync;
+using PGPM.Sync.History;
 using PGPM.Sync.Live;
 
 namespace PGPM.Api.V1;
@@ -62,36 +62,51 @@ public sealed class TrashController(TrashService trash) : V1ControllerBase
     }
 }
 
-/// <summary>The History of an item (docs/01 §4.8): every change with who, the source and when; online only.</summary>
+/// <summary>
+/// The History of an item (docs/01 §4.8, docs/11): operations with who, the source and when, in words; online only. Needs
+/// <i>History: View</i> before anything else, then read access to the item; shows only what the user may see (docs/06 S-01).
+/// </summary>
 [Route("api/v1/history")]
+[RequireRight(Area.History, Level.View)]
 public sealed class HistoryController(PgpmDbContext db) : V1ControllerBase
 {
     /// <summary>
-    /// Newest first; needs read access to the item. The entries of field values and item sections the user may not see (a
-    /// section restricted to other groups' view) are left out, as the sync leaves out the rows (docs/06 S-01).
+    /// Newest first, one entry per operation (an outbox batch, else a request), never split across pages; filtered by
+    /// <c>what</c>, <c>userId</c>, <c>from</c> and <c>to</c>. With <c>operation</c>: the page that holds it (404 when the filters
+    /// leave it out).
     /// </summary>
     [HttpGet]
-    public async Task<Paged<HistoryEntryItem>> List([FromQuery] HistoryQuery query, CancellationToken ct)
+    public async Task<Paged<HistoryOperation>> List([FromQuery] HistoryQuery query, CancellationToken ct)
     {
-        var itemId = query.ItemId ?? throw ApiException.Invalid("itemId", "The item.");
+        var (itemId, viewer, filter) = await PrepareAsync(query.ItemId, query, ct);
+        var (page, size) = Paging.Normalize(query);
+        var presenter = new HistoryPresenter(db, viewer);
+        if (query.Operation is { Length: > 0 } operation)
+        {
+            page = await presenter.PageOfAsync(itemId, filter, operation, size, ct) ?? throw ApiException.NotFound("Operation");
+        }
+        var (items, total) = await presenter.ReadAsync(itemId, filter, (page - 1) * size, size, ct);
+        return new Paged<HistoryOperation>(items, page, size, total);
+    }
+
+    /// <summary>Since when the item exists, who changed it, and the timeline strip's points (docs/11 §2.3).</summary>
+    [HttpGet("overview")]
+    public async Task<HistoryOverview> Overview([FromQuery] Guid? itemId, CancellationToken ct)
+    {
+        var (id, viewer, _) = await PrepareAsync(itemId, null, ct);
+        return await new HistoryPresenter(db, viewer).OverviewAsync(id, ct);
+    }
+
+    private async Task<(Guid ItemId, Viewer Viewer, HistoryFilter Filter)> PrepareAsync(Guid? itemId, HistoryQuery? query, CancellationToken ct)
+    {
+        var id = itemId ?? throw ApiException.Invalid("itemId", "The item.");
+        new ApiValidator()
+            .Check(query?.What is null || HistoryWhat.All.Contains(query.What), "what", $"One of {string.Join(", ", HistoryWhat.All)}.")
+            .Check(query?.From is null || query.To is null || query.From < query.To, "to", "After from.")
+            .ThrowIfInvalid();
         var viewer = await Viewer.OfAsync(HttpContext, ct);
-        var access = new AccessService(db);
-        await access.RequireItemAsync(viewer, itemId, ItemAccess.Read, ct);
-        var fields = access.VisibleFields(db.FieldDefinitions, viewer);
-        var sections = access.VisibleSections(db.Sections, viewer);
-        var entries = db.ChangeLog.AsNoTracking().Where(c => c.ItemId == itemId)
-            .Where(c => c.Entity != "field_values" || db.FieldValues.Any(v => v.Id == c.EntityId && fields.Any(f => f.Id == v.FieldId)))
-            .Where(c => c.Entity != "item_sections" || db.ItemSections.Any(s => s.Id == c.EntityId && sections.Any(x => x.Id == s.SectionId)))
-            .OrderByDescending(c => c.At).ThenByDescending(c => c.Id)
-            .Select(c => new
-            {
-                c.Id, c.At, c.UserId, UserName = db.Users.Where(u => u.Id == c.UserId).Select(u => u.DisplayName).FirstOrDefault(), c.Source, c.Entity,
-                c.EntityId, c.Action, c.Changes, c.ClientChangedAt,
-            });
-        var page = await Paging.PageAsync(entries, query, ct);
-        return new Paged<HistoryEntryItem>(page.Items.Select(e => new HistoryEntryItem(e.Id, e.At, e.UserId, e.UserName,
-            e.Source.ToString().ToLowerInvariant(), e.Entity, e.EntityId, e.Action, JsonNode.Parse(e.Changes), e.ClientChangedAt)).ToList(),
-            page.Page, page.PageSize, page.TotalCount);
+        await new AccessService(db).RequireItemAsync(viewer, id, ItemAccess.Read, ct);
+        return (id, viewer, new HistoryFilter(query?.What, query?.UserId, query?.From, query?.To));
     }
 }
 

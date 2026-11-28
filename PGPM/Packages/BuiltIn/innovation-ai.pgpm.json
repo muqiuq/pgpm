@@ -5,13 +5,13 @@
   "name": "innovation-ai",
   "title": "Innovation – AI use cases",
   "description": "The use-case method of the digitalswitzerland AI playbook (docs/04): assessment sections and fields with the impact score and the feasibility index, the project statuses and templates AI use case (gates G0–G3 with the playbook checklists) and AI ambition, the groups Innovation team, Review board and Compliance, assignment roles, saved views, workshop map templates and the prioritization matrix.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "requires": ["core"],
   "groups": {
     "group:innovation_team": {
       "name": "Innovation team",
       "description": "Moderates ideation workshops, matures ideas and manages the use-case projects (playbook p. 46).",
-      "rights": { "Notes": "Create", "Ideas": "Create", "Projects": "Create", "Maps": "Create" }
+      "rights": { "Notes": "Create", "Ideas": "Create", "Projects": "Create", "Maps": "Create", "History": "View" }
     },
     "group:review_board": {
       "name": "Review board",

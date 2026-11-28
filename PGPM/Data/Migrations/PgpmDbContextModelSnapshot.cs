@@ -197,7 +197,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("group_rights", null, t =>
                         {
-                            t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'maps', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system')");
+                            t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'maps', 'history', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system')");
 
                             t.HasCheckConstraint("ck_group_rights_level", "level IN ('create', 'edit', 'use', 'view', 'manage')");
                         });
@@ -3265,6 +3265,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("at");
 
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
                     b.Property<string>("Changes")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -3313,6 +3317,9 @@ namespace PGPM.Data.Migrations
                     b.HasIndex("ItemId", "At")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_change_log_item_id_at");
+
+                    b.HasIndex("ItemId", "BatchId")
+                        .HasDatabaseName("ix_change_log_item_id_batch_id");
 
                     b.HasIndex("MapId", "At")
                         .IsDescending(false, true)

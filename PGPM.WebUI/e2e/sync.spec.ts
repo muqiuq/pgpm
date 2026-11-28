@@ -20,7 +20,7 @@ let team: Team
 const contexts: BrowserContext[] = []
 
 test.beforeEach(async ({ baseURL }) => {
-  team = await createTeam(baseURL)
+  team = await createTeam(baseURL, ['Ana', 'Ben'], { Notes: 'Create', History: 'View' })
 })
 
 test.afterEach(async () => {
@@ -310,7 +310,8 @@ test.describe('sync between two browsers', () => {
 
     // The History (online) has the conflicts and their resolutions.
     await ben.page.getByRole('link', { name: 'History', exact: true }).click()
-    await expect(ben.page.getByText('Conflict resolved').first()).toBeVisible()
+    await expect(ben.page.getByText(/^Conflict$/).first()).toBeVisible()
+    await expect(ben.page.getByText('kept mine').first()).toBeVisible()
     expectNoProblems(ana, ben)
   })
 

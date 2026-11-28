@@ -277,6 +277,7 @@ public sealed class ChangeLogInterceptor : SaveChangesInterceptor
                 Changes = changes.ToJsonString(WireJson.Options),
                 ClientChangedAt = who.ClientChangedAt,
                 CorrelationId = who.CorrelationId,
+                BatchId = who.BatchId,
             });
         }
     }

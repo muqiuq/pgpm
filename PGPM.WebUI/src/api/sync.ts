@@ -112,15 +112,33 @@ export const trashApi = {
   purge: (batchId: string) => call(client.DELETE('/api/v1/trash/{batchId}', { params: { path: { batchId } } })),
 }
 
-// --- history (docs/02 §12) -----------------------------------------------------------------------------------------
+// --- history (docs/11) ---------------------------------------------------------------------------------------------
 
-/** `changes`: `[{field, old, new}]`, a share's `[{field: "share", groupId, old, new}]`, a conflict's `{field, yours,
- * theirs, by}`, a resolution's `{field, resolution}` (field null: the whole row). */
-export type HistoryEntry = Schemas['HistoryEntryItem']
+/**
+ * One operation of an item's History (docs/11 §2.1): the rows of one outbox batch (else one request), with its entries –
+ * one per row, its subject in words – and the names of the ids in their values (`refs`).
+ */
+export type HistoryOperation = Schemas['HistoryOperation']
+export type HistoryEntry = Schemas['HistoryEntry']
+/** A key's change: `type` says how to read `old` and `new` (a field value's: its field type, with `config`). */
+export type HistoryChange = Schemas['HistoryChange']
+export type HistoryRef = Schemas['HistoryRef']
+export type HistoryOverview = Schemas['HistoryOverview']
+export type HistoryTimelineItem = Schemas['HistoryTimelineItem']
+
+/** The filters of docs/11 §2.4: what (a category), who (a user), when (`from` inclusive, `to` exclusive, instants). */
+export interface HistoryFilters {
+  what?: string
+  userId?: string
+  from?: string
+  to?: string
+}
 
 export const historyApi = {
-  list: (query: { itemId: string; page?: number; pageSize?: number }) =>
+  list: (query: { itemId: string; page?: number; pageSize?: number; operation?: string } & HistoryFilters) =>
     call(client.GET('/api/v1/history', { params: { query } })),
+  /** Since when the item exists, who changed it, and the timeline strip's points. */
+  overview: (itemId: string) => call(client.GET('/api/v1/history/overview', { params: { query: { itemId } } })),
 }
 
 // --- who else is editing (docs/03 §18.6) ---------------------------------------------------------------------------

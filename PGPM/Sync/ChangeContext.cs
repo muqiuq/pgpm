@@ -8,10 +8,11 @@ public enum ChangeSource { Ui, Mcp, Admin, Directory, Restore, System }
 /// <summary>
 /// Who changes synced rows right now, for <see cref="SyncStampInterceptor"/> (<c>created_by</c>, <c>updated_by</c>) and
 /// <see cref="ChangeLogInterceptor"/> (<c>change_log</c>). It lives in an <see cref="AsyncLocal{T}"/>: the request's signed-in
-/// user (<see cref="SyncSetup.UseChangeContext"/>), overridden by the sync push per mutation (its client time) and by
-/// restore; nothing outside a request (the CLI, seeds, background tasks) is the system.
+/// user (<see cref="SyncSetup.UseChangeContext"/>), overridden by the sync push per mutation (its client time and outbox
+/// batch, <c>change_log.batch_id</c>: the History's operations, docs/11 §2.1) and by restore; nothing outside a request (the
+/// CLI, seeds, background tasks) is the system.
 /// </summary>
-public sealed record ChangeContext(Guid? UserId, ChangeSource Source, string? CorrelationId, DateTime? ClientChangedAt = null)
+public sealed record ChangeContext(Guid? UserId, ChangeSource Source, string? CorrelationId, DateTime? ClientChangedAt = null, Guid? BatchId = null)
 {
     public static readonly ChangeContext System = new(null, ChangeSource.System, null);
 

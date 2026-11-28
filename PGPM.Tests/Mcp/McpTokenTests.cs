@@ -238,9 +238,12 @@ public sealed class McpTokenTests
     {
         var admin = McpRights.For(new UserRights(true, new Dictionary<Area, Level>()), McpTokenKind.Write);
         Assert.IsFalse(admin.IsAdmin);
-        CollectionAssert.AreEquivalent(new[] { Area.Notes, Area.Ideas, Area.Leads, Area.Projects, Area.Maps }, admin.Levels.Keys.ToList());
+        CollectionAssert.AreEquivalent(new[] { Area.Notes, Area.Ideas, Area.Leads, Area.Projects, Area.Maps, Area.History }, admin.Levels.Keys.ToList());
         Assert.IsFalse(admin.Has(Area.Configuration, Level.Manage));
-        Assert.IsEmpty(McpRights.For(new UserRights(true, new Dictionary<Area, Level>()), McpTokenKind.Read).Levels, "the read token creates nothing");
+        var read = McpRights.For(new UserRights(true, new Dictionary<Area, Level>()), McpTokenKind.Read);
+        CollectionAssert.AreEquivalent(new[] { Area.History }, read.Levels.Keys.ToList(), "the read token creates nothing, and reads the History");
+        Assert.IsEmpty(McpRights.For(new UserRights(false, new Dictionary<Area, Level> { [Area.Notes] = Level.Create }), McpTokenKind.Read).Levels,
+            "never more than the user");
         var member = McpRights.For(new UserRights(false, new Dictionary<Area, Level> { [Area.Notes] = Level.Create, [Area.Mcp] = Level.Manage }),
             McpTokenKind.Write);
         CollectionAssert.AreEquivalent(new[] { Area.Notes }, member.Levels.Keys.ToList(), "never more than the user, never MCP itself");

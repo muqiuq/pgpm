@@ -59,6 +59,7 @@ public sealed class LoginTests
         CollectionAssert.AreEqual(new[] { GroupEntity.MembersId }, me.User.GroupIds.ToArray());
         Assert.AreEqual(Level.Create, me.User.Rights[Area.Projects]);
         Assert.AreEqual(Level.Use, me.User.Rights[Area.Mcp]);
+        Assert.AreEqual(Level.View, me.User.Rights[Area.History]);
         Assert.IsFalse(me.User.Rights.ContainsKey(Area.AuditLog));
         Assert.AreEqual(AuthMethod.Password, me.Session.AuthMethod);
         Assert.IsNotNull(me.Session.SignedInUntil);

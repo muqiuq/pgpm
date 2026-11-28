@@ -279,34 +279,43 @@ public sealed class SyncAccessTests
         }
     }
 
+    /// <summary>
+    /// The History (docs/11): one operation per outbox batch, newest first, with who and when and the change in words; it
+    /// needs History: View before anything else (403 missing_right), then read access to the item (403 missing_access), and
+    /// an item that doesn't exist is 404.
+    /// </summary>
     [TestMethod]
     public async Task TheHistoryNamesWhoChangedWhat()
     {
         var team = await GroupAsync(app, "team");
         var owner = await UserAsync(app, "owner", team);
         var stranger = await UserAsync(app, "stranger");
-        var client = new SyncClient(app.ClientFor(owner, Notes));
+        var client = new SyncClient(app.ClientFor(owner, Notes + ",History:View"));
         var id = Ids.New();
         await client.SyncAllAsync([Insert("items", id, Note("Draft"))]);
         await client.SyncAllAsync([Patch("items", id, 1, ("title", "Draft", "Final"))]);
 
         var history = await (await client.Http.GetAsync($"/api/v1/history?itemId={id}")).JsonAsync();
-        var entries = history.Arr("items");
+        var operations = history.Arr("items");
         Assert.AreEqual(2, history.Int("totalCount"));
-        var update = entries[0]!;
-        Assert.AreEqual("update", update.Str("action"));
+        var update = operations[0]!;
+        Assert.AreEqual("change", update.Str("kind"));
         Assert.AreEqual("ui", update.Str("source"));
-        Assert.AreEqual(await DisplayNameAsync(app, owner), update.Str("userName"));
-        Assert.AreEqual("title", update["changes"]![0].Str("field"));
-        Assert.AreEqual("Draft", update["changes"]![0].Str("old"));
-        Assert.AreEqual("Final", update["changes"]![0].Str("new"));
-        Assert.AreEqual("create", entries[1].Str("action"));
-        Assert.IsNotNull(entries[1].Str("clientChangedAt"));
+        Assert.AreEqual(await DisplayNameAsync(app, owner), update["user"].Str("name"));
+        var change = update.Arr("entries")[0]!.Arr("changes")[0];
+        Assert.AreEqual(("title", "Title", "Draft", "Final"), (change.Str("field"), change.Str("label"), change.Str("old"), change.Str("new")));
+        Assert.AreEqual("Title: Draft → Final", update.Str("headline"));
+        Assert.AreEqual("create", operations[1].Str("kind"));
+        StringAssert.StartsWith(operations[1].Str("headline"), "Created note N-");
+        Assert.IsNotNull(operations[1].Str("clientChangedAt"));
 
-        using var refused = await app.ClientFor(stranger).GetAsync($"/api/v1/history?itemId={id}");
+        using var noRight = await app.ClientFor(owner, Notes).GetAsync($"/api/v1/history?itemId={id}");
+        Assert.AreEqual(HttpStatusCode.Forbidden, noRight.StatusCode);
+        Assert.AreEqual("missing_right", await noRight.CodeAsync());
+        using var refused = await app.ClientFor(stranger, "History:View").GetAsync($"/api/v1/history?itemId={id}");
         Assert.AreEqual(HttpStatusCode.Forbidden, refused.StatusCode);
         Assert.AreEqual("missing_access", await refused.CodeAsync());
         using var missing = await client.Http.GetAsync($"/api/v1/history?itemId={Ids.New()}");
-        Assert.AreEqual(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NotFound, missing.StatusCode, "an item that doesn't exist");
     }
 }

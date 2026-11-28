@@ -1,0 +1,649 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using PGPM.Api.V1.Contracts;
+using PGPM.Config;
+using PGPM.Data;
+using PGPM.Items;
+using PGPM.Lib.Helper;
+using PGPM.Sharing;
+
+namespace PGPM.Sync.History;
+
+/// <summary>The History's filters (docs/11 §2.4): what, who, when (<see cref="From"/> inclusive, <see cref="To"/> exclusive).</summary>
+public sealed record HistoryFilter(string? What = null, Guid? UserId = null, DateTime? From = null, DateTime? To = null);
+
+/// <summary>An operation's grouping key and its newest row: the unit the History pages over.</summary>
+internal sealed class OperationKey
+{
+    public string Key { get; init; } = "";
+
+    public long Last { get; init; }
+}
+
+/// <summary>
+/// The History of an item as a diary (docs/11 §4): <c>change_log</c> rows grouped into operations – the rows of one outbox
+/// batch (<c>batch_id</c>), else of one request (<c>correlation_id</c>) –, paged over operations, newest first, with the
+/// filters run by the database. Each row becomes an entry with its subject in words and its changes with labels; ids in
+/// values are named by the operation's <c>refs</c>. Names are read now (renames show the current name, decision #4),
+/// deleted and archived ones marked, and only what the viewer may see: the rows of field values and item sections whose
+/// section they can't view are left out (docs/06 S-01), a link's target they can't read stays <i>a restricted item</i>.
+/// The visibility rules of the History live here, for the tab and MCP alike; a new table's rows are filtered here too.
+/// </summary>
+public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
+{
+    /// <summary>The name of an item the viewer may not read.</summary>
+    public const string RestrictedItem = "a restricted item";
+
+    public const string FormerUser = "A former user";
+
+    private readonly AccessService access = new(db);
+
+    /// <summary>An item's rows the viewer may see, with the filter; tombstoned rows keep their entries.</summary>
+    public IQueryable<ChangeLogEntity> Rows(Guid itemId, HistoryFilter? filter = null)
+    {
+        var fields = access.VisibleFields(db.FieldDefinitions, viewer);
+        var sections = access.VisibleSections(db.Sections, viewer);
+        var rows = db.ChangeLog.AsNoTracking().Where(c => c.ItemId == itemId)
+            .Where(c => c.Entity != "field_values" || db.FieldValues.Any(v => v.Id == c.EntityId && fields.Any(f => f.Id == v.FieldId)))
+            .Where(c => c.Entity != "item_sections" || db.ItemSections.Any(s => s.Id == c.EntityId && sections.Any(x => x.Id == s.SectionId)))
+            .Where(HistoryCatalog.Shown(db));
+        if (filter?.What is { } what)
+        {
+            rows = rows.Where(HistoryCatalog.Filter(what));
+        }
+        if (filter?.UserId is { } user)
+        {
+            rows = rows.Where(c => c.UserId == user);
+        }
+        if (filter?.From is { } from)
+        {
+            var start = Clock.AsUtc(from);
+            rows = rows.Where(c => c.At >= start);
+        }
+        if (filter?.To is { } to)
+        {
+            var end = Clock.AsUtc(to);
+            rows = rows.Where(c => c.At < end);
+        }
+        return rows;
+    }
+
+    /// <summary>The operations of the rows: one per batch, else per request, else per row (the system's).</summary>
+    private static IQueryable<OperationKey> Operations(IQueryable<ChangeLogEntity> rows) =>
+        rows.GroupBy(c => c.BatchId != null ? c.BatchId.Value.ToString() : c.CorrelationId ?? "e" + c.Id.ToString())
+            .Select(g => new OperationKey { Key = g.Key, Last = g.Max(c => c.Id) });
+
+    private static string KeyOf(ChangeLogEntity row) => row.BatchId?.ToString() ?? row.CorrelationId ?? "e" + row.Id;
+
+    /// <summary>A page of operations, newest first: never one split across pages. And how many there are.</summary>
+    public async Task<(List<HistoryOperation> Items, int Total)> ReadAsync(Guid itemId, HistoryFilter filter, int skip, int take, CancellationToken ct)
+    {
+        var rows = Rows(itemId, filter);
+        var operations = Operations(rows);
+        var total = await operations.CountAsync(ct);
+        var keys = await operations.OrderByDescending(o => o.Last).Skip(skip).Take(take).Select(o => o.Key).ToListAsync(ct);
+        if (keys.Count == 0)
+        {
+            return ([], total);
+        }
+        var page = await rows.Where(c => keys.Contains(c.BatchId != null ? c.BatchId.Value.ToString() : c.CorrelationId ?? "e" + c.Id.ToString()))
+            .OrderBy(c => c.Id).ToListAsync(ct);
+        return (await PresentAsync(itemId, page, keys, filter.What, ct), total);
+    }
+
+    /// <summary>The page (of <paramref name="pageSize"/>) that holds an operation; null when the filter leaves it out.</summary>
+    public async Task<int?> PageOfAsync(Guid itemId, HistoryFilter filter, string operation, int pageSize, CancellationToken ct)
+    {
+        var operations = Operations(Rows(itemId, filter));
+        var last = await operations.Where(o => o.Key == operation).Select(o => (long?)o.Last).FirstOrDefaultAsync(ct);
+        if (last is not { } l)
+        {
+            return null;
+        }
+        return await operations.CountAsync(o => o.Last > l, ct) / pageSize + 1;
+    }
+
+    /// <summary>Since when the item exists, who changed it, and its timeline: status changes, gate decisions, milestones done.</summary>
+    public async Task<HistoryOverview> OverviewAsync(Guid itemId, CancellationToken ct)
+    {
+        var item = await db.Items.AsNoTracking().Where(i => i.Id == itemId).Select(i => new { i.CreatedAt }).FirstAsync(ct);
+        var rows = Rows(itemId);
+        var userIds = await rows.Where(c => c.UserId != null).Select(c => c.UserId!.Value).Distinct().ToListAsync(ct);
+        var names = await UserNamesAsync(userIds, ct);
+        var users = userIds.Select(id => new HistoryUser(id, names.GetValueOrDefault(id, FormerUser)))
+            .OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+        var status = new JsonArray(new JsonObject { ["field"] = "statusId" }).ToJsonString();
+        var decision = new JsonArray(new JsonObject { ["field"] = "decision" }).ToJsonString();
+        var done = new JsonArray(new JsonObject { ["field"] = "status", ["new"] = "done" }).ToJsonString();
+        var points = await rows.Where(c => (c.Entity == "items" && c.EntityId == itemId && (c.Action == ChangeActions.Create || c.Action == ChangeActions.Update)
+                && EF.Functions.JsonContains(c.Changes, status))
+            || (c.Entity == "milestones" && c.Action == ChangeActions.Update
+                && (EF.Functions.JsonContains(c.Changes, decision) || EF.Functions.JsonContains(c.Changes, done))))
+            .OrderBy(c => c.Id).ToListAsync(ct);
+        var statusIds = points.Where(p => p.Entity == "items").Select(p => NewOf(p, "statusId")).OfType<Guid>().Distinct().ToList();
+        var statuses = await db.Statuses.AsNoTracking().Where(s => statusIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+        var milestoneIds = points.Where(p => p.Entity == "milestones").Select(p => p.EntityId).Distinct().ToList();
+        var milestones = await db.Milestones.AsNoTracking().Where(m => milestoneIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Title, ct);
+        var timeline = new List<HistoryTimelineItem>();
+        foreach (var p in points)
+        {
+            var changes = JsonNode.Parse(p.Changes) as JsonArray ?? [];
+            if (p.Entity == "items")
+            {
+                if (NewOf(p, "statusId") is { } s)
+                {
+                    timeline.Add(new HistoryTimelineItem(p.At, "status", statuses.GetValueOrDefault(s, "?"), KeyOf(p)));
+                }
+                continue;
+            }
+            var title = milestones.GetValueOrDefault(p.EntityId, "?");
+            if (HistoryText.Text(changes.OfType<JsonObject>().FirstOrDefault(c => Field(c) == "decision")?["new"]) is { } value && value != "pending")
+            {
+                timeline.Add(new HistoryTimelineItem(p.At, "decision", $"{title}: {HistoryText.Choice(HistoryTypes.GateDecision, value)}", KeyOf(p)));
+            }
+            if (changes.OfType<JsonObject>().Any(c => Field(c) == "status" && HistoryText.Text(c["new"]) == "done"))
+            {
+                timeline.Add(new HistoryTimelineItem(p.At, "done", $"{title} done", KeyOf(p)));
+            }
+        }
+        return new HistoryOverview(item.CreatedAt, users, timeline);
+    }
+
+    private static Guid? NewOf(ChangeLogEntity row, string field) =>
+        (JsonNode.Parse(row.Changes) as JsonArray)?.OfType<JsonObject>().FirstOrDefault(c => Field(c) == field)?["new"] is { } value
+        && IdsIn(value).Select(id => (Guid?)id).FirstOrDefault() is { } id ? id : null;
+
+    // --- presenting a page --------------------------------------------------------------------------------------------
+
+    /// <summary>A row with its changes parsed.</summary>
+    private sealed record Parsed(ChangeLogEntity Row, JsonNode? Changes)
+    {
+        public IEnumerable<JsonObject> List => Changes switch
+        {
+            JsonArray a => a.OfType<JsonObject>(),
+            JsonObject o => [o],
+            _ => [],
+        };
+    }
+
+    /// <summary>What a page's rows name, read once per page (deleted rows included).</summary>
+    private sealed class Lookups
+    {
+        public Dictionary<Guid, Guid> ValueFields { get; init; } = [];
+
+        public Dictionary<Guid, FieldDefinitionEntity> Fields { get; init; } = [];
+
+        public Dictionary<Guid, (string Name, bool Archived, bool Deleted)> Sections { get; init; } = [];
+
+        public Dictionary<Guid, Guid> ItemSections { get; init; } = [];
+
+        public Dictionary<Guid, (Guid PersonId, Guid? MilestoneId)> Assignments { get; init; } = [];
+
+        public Dictionary<Guid, (string Title, MilestoneKind Kind, DateOnly? Due, bool Deleted)> Milestones { get; init; } = [];
+
+        public Dictionary<Guid, (string Text, Guid MilestoneId, bool Deleted)> Dods { get; init; } = [];
+
+        public Dictionary<Guid, (string Name, Files.FilePurpose Purpose, bool Deleted)> Files { get; init; } = [];
+
+        public Dictionary<Guid, (Guid To, LinkRelation Relation)> Links { get; init; } = [];
+
+        public Dictionary<Guid, (string Name, bool Deleted)> Groups { get; set; } = [];
+
+        public Dictionary<Guid, (string Name, bool Deleted)> Persons { get; set; } = [];
+
+        /// <summary>The types of the items the viewer may read, by id.</summary>
+        public Dictionary<Guid, ItemType> ItemTypes { get; } = [];
+
+        public Dictionary<string, HistoryRef> Refs { get; } = new(StringComparer.Ordinal);
+    }
+
+    private async Task<List<HistoryOperation>> PresentAsync(Guid itemId, List<ChangeLogEntity> rows, List<string> order, string? what, CancellationToken ct)
+    {
+        var item = await db.Items.AsNoTracking().Where(i => i.Id == itemId).Select(i => new { i.Type, i.Number }).FirstAsync(ct);
+        var parsed = rows.Select(r => new Parsed(r, JsonNode.Parse(r.Changes))).ToList();
+        var lookups = await LookupsAsync(parsed, ct);
+        var durations = await StatusDurationsAsync(itemId, parsed, ct);
+        var users = await UserNamesAsync(rows.Select(r => r.UserId).OfType<Guid>(), ct);
+        var byKey = parsed.GroupBy(p => KeyOf(p.Row)).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var result = new List<HistoryOperation>();
+        foreach (var key in order)
+        {
+            if (!byKey.TryGetValue(key, out var group))
+            {
+                continue;
+            }
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            var entries = group.Select(p => Entry(p, item.Type, lookups, durations, what, used))
+                .Where(e => e.Changes.Count > 0 || e.Action is not (ChangeActions.Update or ChangeActions.Share)).ToList();
+            var refs = used.Where(lookups.Refs.ContainsKey).ToDictionary(id => id, id => lookups.Refs[id], StringComparer.Ordinal);
+            var first = group[0].Row;
+            var user = first.UserId is { } u ? new HistoryUser(u, users.GetValueOrDefault(u, FormerUser)) : null;
+            var (kind, headline, summary) = Describe(itemId, item.Type, item.Number, group, entries, refs, lookups);
+            result.Add(new HistoryOperation(key, group.Max(p => p.Row.At), group.Select(p => p.Row.ClientChangedAt).Min(), user,
+                first.Source.ToString().ToLowerInvariant(), kind, headline, summary, entries, refs));
+        }
+        return result;
+    }
+
+    /// <summary>Reads everything the page's subjects and values name, then the names of their references.</summary>
+    private async Task<Lookups> LookupsAsync(List<Parsed> parsed, CancellationToken ct)
+    {
+        List<Guid> Of(string table) => parsed.Where(p => p.Row.Entity == table).Select(p => p.Row.EntityId).Distinct().ToList();
+        var valueIds = Of("field_values");
+        var sectionRowIds = Of("item_sections");
+        var assignmentIds = Of("assignments");
+        var dodIds = Of("dod_items");
+        var linkIds = Of("item_links");
+        var lookups = new Lookups
+        {
+            ValueFields = (await db.FieldValues.AsNoTracking().Where(v => valueIds.Contains(v.Id)).Select(v => new { v.Id, v.FieldId }).ToListAsync(ct))
+                .ToDictionary(v => v.Id, v => v.FieldId),
+            ItemSections = (await db.ItemSections.AsNoTracking().Where(s => sectionRowIds.Contains(s.Id)).Select(s => new { s.Id, s.SectionId })
+                .ToListAsync(ct)).ToDictionary(s => s.Id, s => s.SectionId),
+            Assignments = (await db.Assignments.AsNoTracking().Where(a => assignmentIds.Contains(a.Id)).Select(a => new { a.Id, a.PersonId, a.MilestoneId })
+                .ToListAsync(ct)).ToDictionary(a => a.Id, a => (a.PersonId, a.MilestoneId)),
+            Dods = (await db.DodItems.AsNoTracking().Where(d => dodIds.Contains(d.Id)).Select(d => new { d.Id, d.Text, d.MilestoneId, d.Deleted })
+                .ToListAsync(ct)).ToDictionary(d => d.Id, d => (d.Text, d.MilestoneId, d.Deleted)),
+            Links = (await db.ItemLinks.AsNoTracking().Where(l => linkIds.Contains(l.Id)).Select(l => new { l.Id, l.ToItemId, l.Relation })
+                .ToListAsync(ct)).ToDictionary(l => l.Id, l => (l.ToItemId, l.Relation)),
+        };
+        var fieldIds = lookups.ValueFields.Values.Distinct().ToList();
+        foreach (var field in await db.FieldDefinitions.AsNoTracking().Where(f => fieldIds.Contains(f.Id)).ToListAsync(ct))
+        {
+            lookups.Fields[field.Id] = field;
+        }
+        var sectionIds = lookups.Fields.Values.Select(f => f.SectionId).Concat(lookups.ItemSections.Values).Distinct().ToList();
+        foreach (var s in await db.Sections.AsNoTracking().Where(s => sectionIds.Contains(s.Id)).Select(s => new { s.Id, s.Name, s.IsArchived, s.Deleted })
+                     .ToListAsync(ct))
+        {
+            lookups.Sections[s.Id] = (s.Name, s.IsArchived, s.Deleted);
+        }
+        var milestoneIds = Of("milestones").Concat(lookups.Assignments.Values.Select(a => a.MilestoneId).OfType<Guid>())
+            .Concat(lookups.Dods.Values.Select(d => d.MilestoneId)).Distinct().ToList();
+        foreach (var m in await db.Milestones.AsNoTracking().Where(m => milestoneIds.Contains(m.Id)).Select(m => new { m.Id, m.Title, m.Kind, m.DueDate, m.Deleted })
+                     .ToListAsync(ct))
+        {
+            lookups.Milestones[m.Id] = (m.Title, m.Kind, m.DueDate, m.Deleted);
+        }
+        var fileIds = Of("files");
+        foreach (var f in await db.Files.AsNoTracking().Where(f => fileIds.Contains(f.Id)).Select(f => new { f.Id, f.FileName, f.Purpose, f.Deleted })
+                     .ToListAsync(ct))
+        {
+            lookups.Files[f.Id] = (f.FileName, f.Purpose, f.Deleted);
+        }
+
+        // The ids in values, by what they name.
+        var ids = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal);
+        void Add(string kind, JsonNode? value)
+        {
+            foreach (var id in IdsIn(value))
+            {
+                (ids.TryGetValue(kind, out var set) ? set : ids[kind] = []).Add(id);
+            }
+        }
+        foreach (var p in parsed)
+        {
+            foreach (var change in p.List)
+            {
+                var field = Field(change);
+                if (field is null)
+                {
+                    continue;
+                }
+                if (p.Row.Action == ChangeActions.Share)
+                {
+                    Add(HistoryRefKinds.Group, change["groupId"]);
+                    continue;
+                }
+                var type = TypeOf(p.Row, field, lookups);
+                var kind = type switch
+                {
+                    HistoryTypes.Status or HistoryTypes.User or HistoryTypes.Template or HistoryTypes.Item => type,
+                    "person" => HistoryRefKinds.Person,
+                    _ => null,
+                };
+                if (kind is not null)
+                {
+                    foreach (var member in new[] { "old", "new", "yours", "theirs" })
+                    {
+                        Add(kind, change[member]);
+                    }
+                }
+            }
+        }
+        foreach (var a in lookups.Assignments.Values)
+        {
+            Add(HistoryRefKinds.Person, a.PersonId.ToString());
+        }
+        foreach (var l in lookups.Links.Values)
+        {
+            Add(HistoryRefKinds.Item, l.To.ToString());
+        }
+        List<Guid> Ids(string kind) => ids.TryGetValue(kind, out var set) ? [.. set] : [];
+
+        var statusIds = Ids(HistoryRefKinds.Status);
+        foreach (var s in await db.Statuses.AsNoTracking().Where(s => statusIds.Contains(s.Id)).Select(s => new { s.Id, s.Name, s.IsArchived, s.Deleted })
+                     .ToListAsync(ct))
+        {
+            lookups.Refs[s.Id.ToString()] = new HistoryRef(HistoryRefKinds.Status, s.Name, s.IsArchived, s.Deleted);
+        }
+        var templateIds = Ids(HistoryRefKinds.Template);
+        foreach (var t in await db.ProjectTemplates.AsNoTracking().Where(t => templateIds.Contains(t.Id))
+                     .Select(t => new { t.Id, t.Name, t.IsArchived, t.Deleted }).ToListAsync(ct))
+        {
+            lookups.Refs[t.Id.ToString()] = new HistoryRef(HistoryRefKinds.Template, t.Name, t.IsArchived, t.Deleted);
+        }
+        foreach (var (id, name) in await UserNamesAsync(Ids(HistoryRefKinds.User), ct))
+        {
+            lookups.Refs[id.ToString()] = new HistoryRef(HistoryRefKinds.User, name, false, false);
+        }
+        foreach (var id in Ids(HistoryRefKinds.User).Where(id => !lookups.Refs.ContainsKey(id.ToString())))
+        {
+            lookups.Refs[id.ToString()] = new HistoryRef(HistoryRefKinds.User, FormerUser, false, true);
+        }
+        var personIds = Ids(HistoryRefKinds.Person);
+        lookups.Persons = (await db.Persons.AsNoTracking().Where(p => personIds.Contains(p.Id)).Select(p => new { p.Id, p.DisplayName, p.Deleted })
+            .ToListAsync(ct)).ToDictionary(p => p.Id, p => (p.DisplayName, p.Deleted));
+        foreach (var (id, (name, deleted)) in lookups.Persons)
+        {
+            lookups.Refs[id.ToString()] = new HistoryRef(HistoryRefKinds.Person, name, false, deleted);
+        }
+        var groupIds = Ids(HistoryRefKinds.Group);
+        lookups.Groups = (await db.Groups.IgnoreQueryFilters().AsNoTracking().Where(g => groupIds.Contains(g.Id)).Select(g => new { g.Id, g.Name, g.Deleted })
+            .ToListAsync(ct)).ToDictionary(g => g.Id, g => (g.Name, g.Deleted));
+        // Items: named only when the viewer may read them.
+        var itemIds = Ids(HistoryRefKinds.Item);
+        var readable = await access.Readable(db.Items.AsNoTracking(), viewer).Where(i => itemIds.Contains(i.Id))
+            .Select(i => new { i.Id, i.Type, i.Number, i.Title, i.Deleted }).ToListAsync(ct);
+        foreach (var i in readable)
+        {
+            lookups.Refs[i.Id.ToString()] = new HistoryRef(HistoryRefKinds.Item, $"{ItemKey(i.Type, i.Number)} {i.Title}", false, i.Deleted);
+            lookups.ItemTypes[i.Id] = i.Type;
+        }
+        foreach (var id in itemIds.Where(id => !lookups.Refs.ContainsKey(id.ToString())))
+        {
+            lookups.Refs[id.ToString()] = new HistoryRef(HistoryRefKinds.Item, RestrictedItem, false, false);
+        }
+        return lookups;
+    }
+
+    [GeneratedRegex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")]
+    private static partial Regex UuidPattern();
+
+    /// <summary>The ids in a value: a uuid, or a list of them (a person field).</summary>
+    private static IEnumerable<Guid> IdsIn(JsonNode? value) => value switch
+    {
+        JsonValue v when v.GetValueKind() == JsonValueKind.String && Guid.TryParse(v.GetValue<string>(), out var id) => [id],
+        JsonArray a => a.SelectMany(IdsIn),
+        _ => [],
+    };
+
+    /// <summary>Whether a value holds an id anywhere: an unknown key's value is never shown then.</summary>
+    private static bool HoldsId(JsonNode? value) => value switch
+    {
+        JsonValue v => v.GetValueKind() == JsonValueKind.String && UuidPattern().IsMatch(v.GetValue<string>()),
+        JsonArray a => a.Any(HoldsId),
+        JsonObject o => o.Any(m => HoldsId(m.Value)),
+        _ => false,
+    };
+
+    /// <summary>The item's key as its page shows it: <c>N-12</c>, <c>P-0042</c>.</summary>
+    public static string ItemKey(ItemType type, int? number) =>
+        number is not { } n ? ItemEntity.Prefix(type) : type == ItemType.Project ? $"P-{n:D4}" : $"{ItemEntity.Prefix(type)}-{n}";
+
+    private async Task<Dictionary<Guid, string>> UserNamesAsync(IEnumerable<Guid> ids, CancellationToken ct)
+    {
+        var list = ids.Distinct().ToList();
+        return list.Count == 0 ? [] : await db.Users.AsNoTracking().Where(u => list.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
+    }
+
+    /// <summary>
+    /// How long the item was in the previous status, per status change on the page (one query): the whole days since the
+    /// item's status was set before, by its create or its last change.
+    /// </summary>
+    private async Task<Dictionary<long, int>> StatusDurationsAsync(Guid itemId, List<Parsed> parsed, CancellationToken ct)
+    {
+        var changes = parsed.Where(p => p.Row.Entity == "items" && p.Row.Action == ChangeActions.Update && p.List.Any(c => Field(c) == "statusId"))
+            .Select(p => p.Row).ToList();
+        if (changes.Count == 0)
+        {
+            return [];
+        }
+        var last = changes.Max(c => c.Id);
+        var status = new JsonArray(new JsonObject { ["field"] = "statusId" }).ToJsonString();
+        var before = await db.ChangeLog.AsNoTracking()
+            .Where(c => c.ItemId == itemId && c.Entity == "items" && c.EntityId == itemId && c.Id < last
+                && (c.Action == ChangeActions.Create || c.Action == ChangeActions.Update) && EF.Functions.JsonContains(c.Changes, status))
+            .OrderBy(c => c.Id).Select(c => new { c.Id, c.At }).ToListAsync(ct);
+        var result = new Dictionary<long, int>();
+        foreach (var change in changes)
+        {
+            if (before.LastOrDefault(b => b.Id < change.Id) is { } previous && (int)Math.Floor((change.At - previous.At).TotalDays) is var days and > 0)
+            {
+                result[change.Id] = days;
+            }
+        }
+        return result;
+    }
+
+    private static string? Field(JsonObject change) => change["field"] is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
+
+    /// <summary>How a key's values are read: a field value's by its field's type, the rest by the catalog.</summary>
+    private static string TypeOf(ChangeLogEntity row, string field, Lookups lookups)
+    {
+        if (row.Entity == "field_values" && field == "value")
+        {
+            return lookups.ValueFields.TryGetValue(row.EntityId, out var fieldId) && lookups.Fields.TryGetValue(fieldId, out var f)
+                ? EnumText.Of(f.Type) : HistoryTypes.Raw;
+        }
+        return HistoryCatalog.FieldOf(row.Entity, field).Type;
+    }
+
+    private static HistoryEntry Entry(Parsed p, ItemType itemType, Lookups lookups, IReadOnlyDictionary<long, int> durations, string? what, HashSet<string> used)
+    {
+        var row = p.Row;
+        var table = SyncTables.Find(row.Entity);
+        var hidden = table?.HistoryHidden ?? new HashSet<string>();
+        var changes = new List<HistoryChange>();
+        void Use(params JsonNode?[] values)
+        {
+            foreach (var id in values.SelectMany(IdsIn))
+            {
+                used.Add(id.ToString());
+            }
+        }
+        switch (row.Action)
+        {
+            case ChangeActions.Conflict:
+            case ChangeActions.ConflictResolved:
+                foreach (var c in p.List)
+                {
+                    var field = Field(c);
+                    var change = field is null ? new HistoryChange(null, "The whole row", HistoryTypes.Raw, null, null)
+                        : Change(row, field, c["theirs"]?.DeepClone(), c["yours"]?.DeepClone(), itemType, lookups);
+                    Use(change.Old, change.New);
+                    changes.Add(change with
+                    {
+                        By = HistoryText.Text(c["by"]),
+                        Resolution = row.Action == ChangeActions.ConflictResolved ? HistoryText.Text(c["resolution"]) : null,
+                    });
+                }
+                break;
+            case ChangeActions.Share:
+                foreach (var c in p.List)
+                {
+                    var group = IdsIn(c["groupId"]).FirstOrDefault() is var groupId && lookups.Groups.TryGetValue(groupId, out var known)
+                        ? Mark(known.Name, false, known.Deleted) : "A deleted group";
+                    changes.Add(new HistoryChange("share", group, HistoryTypes.Access, c["old"]?.DeepClone(), c["new"]?.DeepClone()));
+                }
+                break;
+            case ChangeActions.Create:
+            case ChangeActions.Update:
+                foreach (var c in p.List)
+                {
+                    if (Field(c) is not { } field || hidden.Contains(field)
+                        || (what is not null && row.Action == ChangeActions.Update && HistoryCatalog.WhatOf(row.Entity, field) != what))
+                    {
+                        continue;
+                    }
+                    var change = Change(row, field, c["old"]?.DeepClone(), c["new"]?.DeepClone(), itemType, lookups);
+                    if (row.Action == ChangeActions.Create && change.New is null)
+                    {
+                        continue;
+                    }
+                    if (field == "statusId" && row.Entity == "items" && durations.TryGetValue(row.Id, out var days))
+                    {
+                        change = change with { AfterDays = days };
+                    }
+                    if (field == "decision" && row.Entity == "milestones" && Late(row, change.New, lookups) is { } late)
+                    {
+                        change = change with { LateDays = late };
+                    }
+                    Use(change.Old, change.New);
+                    changes.Add(change);
+                }
+                break;
+        }
+        return new HistoryEntry(row.Entity, row.EntityId, row.Action, Subject(row, lookups), changes) { Detail = Detail(row, lookups) };
+    }
+
+    /// <summary>One key's change: label and type, a field value's configuration, an unknown key's id never shown.</summary>
+    private static HistoryChange Change(ChangeLogEntity row, string field, JsonNode? old, JsonNode? @new, ItemType itemType, Lookups lookups)
+    {
+        if (row.Entity == "field_values" && field == "value" && lookups.ValueFields.TryGetValue(row.EntityId, out var fieldId)
+            && lookups.Fields.TryGetValue(fieldId, out var definition))
+        {
+            return new HistoryChange(field, Mark(definition.Label, definition.IsArchived, definition.Deleted), EnumText.Of(definition.Type), old, @new)
+            {
+                Config = JsonNode.Parse(definition.Config),
+            };
+        }
+        var known = HistoryCatalog.FieldOf(row.Entity, field);
+        var label = row.Entity == "items" && field == "description" && itemType == ItemType.Note ? "Content" : known.Label;
+        if (known.Type == HistoryTypes.Raw && (HoldsId(old) || HoldsId(@new)))
+        {
+            // Never an id: only that it changed.
+            return new HistoryChange(field, label, HistoryTypes.Changed, old is null ? null : true, @new is null ? null : true);
+        }
+        return new HistoryChange(field, label, known.Type, old, @new);
+    }
+
+    /// <summary>A gate decision's days after the gate's due date (the server's day), when it came late.</summary>
+    private static int? Late(ChangeLogEntity row, JsonNode? decision, Lookups lookups) =>
+        HistoryText.Text(decision) is { } value && value != "pending" && lookups.Milestones.TryGetValue(row.EntityId, out var m) && m.Due is { } due
+        && DateOnly.FromDateTime(Clock.ToLocal(row.At)).DayNumber - due.DayNumber is var days and > 0 ? days : null;
+
+    private static string Mark(string name, bool archived, bool deleted) => deleted ? $"{name} (deleted)" : archived ? $"{name} (archived)" : name;
+
+    /// <summary>What a row is about, in words (docs/11 §2.2): never an id, never a name the viewer may not see.</summary>
+    private static string? Subject(ChangeLogEntity row, Lookups lookups)
+    {
+        var deleting = row.Action == ChangeActions.Delete;
+        string Section(Guid id) => lookups.Sections.TryGetValue(id, out var s) ? Mark(s.Name, s.Archived, s.Deleted && !deleting) : "A section";
+        string Milestone(Guid? id) => id is { } m && lookups.Milestones.TryGetValue(m, out var x) ? Mark(x.Title, false, x.Deleted && !deleting) : "A milestone";
+        string Person(Guid id) => lookups.Persons.TryGetValue(id, out var p) ? Mark(p.Name, false, p.Deleted) : "A person";
+        return row.Entity switch
+        {
+            "items" => null,
+            "field_values" => lookups.ValueFields.TryGetValue(row.EntityId, out var fieldId) && lookups.Fields.TryGetValue(fieldId, out var f)
+                ? $"{Section(f.SectionId)} › {Mark(f.Label, f.IsArchived, f.Deleted)}" : "A field",
+            "item_sections" => lookups.ItemSections.TryGetValue(row.EntityId, out var sectionId) ? Section(sectionId) : "A section",
+            "assignments" => lookups.Assignments.TryGetValue(row.EntityId, out var a)
+                ? Person(a.PersonId) + (a.MilestoneId is { } on ? $" on {Milestone(on)}" : "") : "A person",
+            "milestones" => Milestone(row.EntityId),
+            "dod_items" => lookups.Dods.TryGetValue(row.EntityId, out var d) ? $"{Milestone(d.MilestoneId)} › {Mark(d.Text, false, d.Deleted && !deleting)}"
+                : "A criterion",
+            "files" => lookups.Files.TryGetValue(row.EntityId, out var file) ? Mark(file.Name, false, file.Deleted && !deleting) : "A file",
+            "item_links" => lookups.Links.TryGetValue(row.EntityId, out var l)
+                ? $"{HistoryText.Relation(l.Relation)} {lookups.Refs.GetValueOrDefault(l.To.ToString())?.Name ?? RestrictedItem}" : "A link",
+            _ => HistoryCatalog.Humanize(row.Entity),
+        };
+    }
+
+    private static string? Detail(ChangeLogEntity row, Lookups lookups) => row.Entity switch
+    {
+        "files" => lookups.Files.TryGetValue(row.EntityId, out var f) ? EnumText.Of(f.Purpose) : null,
+        "milestones" => lookups.Milestones.TryGetValue(row.EntityId, out var m) ? EnumText.Of(m.Kind) : null,
+        "dod_items" => null,
+        "assignments" => lookups.Assignments.TryGetValue(row.EntityId, out var a) && a.MilestoneId is not null ? "milestone" : null,
+        _ => null,
+    };
+
+    /// <summary>The operation's kind, its headline (plain text, MCP's line) and a create's counts.</summary>
+    private static (string Kind, string Headline, string? Summary) Describe(Guid itemId, ItemType type, int? number, List<Parsed> rows,
+        List<HistoryEntry> entries, IReadOnlyDictionary<string, HistoryRef> refs, Lookups lookups)
+    {
+        var own = rows.Where(p => p.Row.Entity == "items" && p.Row.EntityId == itemId).ToList();
+        var label = EnumText.Of(type);
+        var key = ItemKey(type, number);
+        if (own.FirstOrDefault(p => p.Row.Action == ChangeActions.Create) is { } created)
+        {
+            var values = created.List.Where(c => Field(c) is not null).GroupBy(c => Field(c)!).ToDictionary(g => g.Key, g => g.First()["new"], StringComparer.Ordinal);
+            Guid? IdOf(string field) => IdsIn(values.GetValueOrDefault(field)).Select(id => (Guid?)id).FirstOrDefault();
+            var origin = IdOf("originItemId") is { } o ? lookups.Refs.GetValueOrDefault(o.ToString()) : null;
+            var originType = IdOf("originItemId") is { } t && lookups.ItemTypes.TryGetValue(t, out var ot) ? $"{EnumText.Of(ot)} " : "";
+            var template = IdOf("projectTemplateId") is { } p ? lookups.Refs.GetValueOrDefault(p.ToString())?.Name : null;
+            var headline = $"Created {label} {key}" + (origin is not null ? $" from {originType}{origin.Name}" : "")
+                + (template is not null ? $" from template {template}" : "");
+            return (origin is null ? "create" : "convert", headline, CreateSummary(entries));
+        }
+        if (own.Any(p => p.Row.Action == ChangeActions.Delete))
+        {
+            return ("delete", $"Deleted {label} {key}", null);
+        }
+        if (own.Any(p => p.Row.Action == ChangeActions.Restore))
+        {
+            return ("restore", $"Restored {label} {key} from the Trash", null);
+        }
+        var lines = HistoryText.Lines(entries, refs);
+        var text = lines.Count == 0 ? "Changed" : lines.Count <= 3 ? string.Join("; ", lines) : $"{string.Join("; ", lines.Take(3))}; and {lines.Count - 3} more";
+        var kind = rows.All(p => p.Row.Action is ChangeActions.Conflict or ChangeActions.ConflictResolved) ? "conflict"
+            : rows.All(p => p.Row.Action == ChangeActions.Share) ? "share" : "change";
+        return (kind, text, null);
+    }
+
+    /// <summary>A create's counts (docs/11 §2.2): <i>5 sections · 7 milestones and gates · shared with Innovation team (edit)</i>.</summary>
+    private static string? CreateSummary(List<HistoryEntry> entries)
+    {
+        static string Count(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n} {many}";
+        var created = entries.Where(e => e.Action == ChangeActions.Create).ToList();
+        var parts = new List<string>();
+        var sections = created.Count(e => e.Entity == "item_sections");
+        if (sections > 0)
+        {
+            parts.Add(Count(sections, "section", "sections"));
+        }
+        var milestones = created.Count(e => e.Entity == "milestones" && e.Detail != "gate");
+        var gates = created.Count(e => e.Entity == "milestones" && e.Detail == "gate");
+        if (milestones + gates > 0)
+        {
+            parts.Add(gates == 0 ? Count(milestones, "milestone", "milestones") : milestones == 0 ? Count(gates, "gate", "gates")
+                : $"{milestones + gates} milestones and gates");
+        }
+        var persons = created.Count(e => e.Entity == "assignments");
+        if (persons > 0)
+        {
+            parts.Add(Count(persons, "person", "persons"));
+        }
+        var files = created.Count(e => e.Entity == "files");
+        if (files > 0)
+        {
+            parts.Add(Count(files, "file", "files"));
+        }
+        var links = created.Count(e => e.Entity == "item_links");
+        if (links > 0)
+        {
+            parts.Add(Count(links, "link", "links"));
+        }
+        var shares = entries.Where(e => e.Action == ChangeActions.Share).SelectMany(e => e.Changes).Where(c => c.New is not null)
+            .Select(c => $"{c.Label} ({HistoryText.Text(c.New)})").ToList();
+        if (shares.Count > 0)
+        {
+            parts.Add($"shared with {string.Join(", ", shares)}");
+        }
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+}

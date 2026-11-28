@@ -9,10 +9,10 @@ namespace PGPM.Contract.Tests;
 
 /// <summary>
 /// The sync round trip of a running PGPM (docs/03 §11.4, §11.13), as the browser client (PGPM.WebUI/src/local) talks
-/// to it: the admin creates a group with Notes: Create and two users in it; Ana creates a note with its share in one
-/// batch; Ben pulls it (access <c>edit</c>), follows the live channel and gets Ana's edit there, acknowledges it, and his
-/// stale edit of the same field is a <c>conflict</c> of kind <c>field</c> with the server's row. Every name, status and
-/// format the client relies on is asserted here against the real image.
+/// to it: the admin creates a group with Notes: Create and History: View and two users in it; Ana creates a note with its
+/// share in one batch; Ben pulls it (access <c>edit</c>), follows the live channel and gets Ana's edit there, acknowledges
+/// it, and his stale edit of the same field is a <c>conflict</c> of kind <c>field</c> with the server's row. Every name,
+/// status and format the client relies on is asserted here against the real image.
 /// </summary>
 [TestClass]
 public sealed partial class SyncContractTests
@@ -27,7 +27,7 @@ public sealed partial class SyncContractTests
         using var admin = await FirstAdmin.SignInAsync();
         var stamp = Guid.NewGuid().ToString("N")[..8];
         var group = await admin.CallAsync(HttpMethod.Post, "/api/v1/groups",
-            new { name = $"Contract team {stamp}", rights = new Dictionary<string, string> { ["Notes"] = "Create" } }, HttpStatusCode.Created);
+            new { name = $"Contract team {stamp}", rights = new Dictionary<string, string> { ["Notes"] = "Create", ["History"] = "View" } }, HttpStatusCode.Created);
         var groupId = group.GetProperty("id").GetString()!;
         using var ana = await UserAsync(admin, $"ana-{stamp}", $"Ana {stamp}", groupId);
         using var ben = await UserAsync(admin, $"ben-{stamp}", $"Ben {stamp}", groupId);
@@ -130,7 +130,8 @@ public sealed partial class SyncContractTests
             resolved: [new { table = "items", id = noteId, field = "title", resolution = "mine" }]);
         Assert.AreEqual("accepted", mine.GetProperty("results")[0].GetProperty("status").GetString());
         var history = await ana.CallAsync(HttpMethod.Get, $"/api/v1/history?itemId={noteId}");
-        var actions = history.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("action").GetString()).ToList();
+        var actions = history.GetProperty("items").EnumerateArray().SelectMany(o => o.GetProperty("entries").EnumerateArray())
+            .Select(e => e.GetProperty("action").GetString()).ToList();
         CollectionAssert.IsSubsetOf(new[] { "create", "update", "conflict", "conflict_resolved" }, actions);
 
         // A row Ben may not see (or that doesn't exist): missing_access without current – the client drops its row.

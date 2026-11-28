@@ -28,6 +28,12 @@ public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
     /// <summary>A rename, a new thumbnail.</summary>
     public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal) { "fileName", "thumbnail" };
 
+    /// <summary>The History names a file and what it is for (docs/11 §2.2): never its bytes' hash, size, thumbnail or upload state.</summary>
+    public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "itemId", "mapId", "purpose", "contentType", "sizeBytes", "sha256", "width", "height", "thumbnail", "status",
+    };
+
     public const int MaxThumbnailBytes = 32 * 1024;
 
     protected override FileEntity Create() => new();

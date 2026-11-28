@@ -18,7 +18,7 @@ namespace PGPM.Tests.Sync;
 public sealed class SyncSecurityTests
 {
     private const string AllButPersonsAndConfiguration = "Notes:Create,Ideas:Create,Leads:Create,Projects:Create,Maps:Create";
-    private const string Everything = AllButPersonsAndConfiguration + ",Persons:Edit";
+    private const string Everything = AllButPersonsAndConfiguration + ",Persons:Edit,History:View";
 
     private static TestApp app = null!;
 
@@ -306,7 +306,9 @@ public sealed class SyncSecurityTests
 
     /// <summary>
     /// A section only the board may view (docs/02 §7.3): its item sections, values, field definitions and template defaults never
-    /// reach a colleague who reads the idea – not by the pull, not by the History (docs/06 S-01) – and do reach a board member.
+    /// reach a colleague who reads the idea – not by the pull, not by the History (docs/06 S-01): neither the section's name, a
+    /// field's label nor an option's label is in it – and do reach a board member. A link to an item the colleague can't read
+    /// names no title in their History (docs/11 §4).
     /// </summary>
     [TestMethod]
     public async Task AHiddenSectionNeverReachesOthersByPullOrHistory()
@@ -320,25 +322,36 @@ public sealed class SyncSecurityTests
         var open = await SectionAsync(app, ["idea"]);
         var secret = await FieldAsync(app, hidden, FieldType.Text, new JsonObject { ["allowComment"] = true });
         var visible = await FieldAsync(app, open, FieldType.Text);
+        var stamp = Tag();
+        var verdict = await FieldAsync(app, hidden, FieldType.Select, new JsonObject
+        {
+            ["options"] = new JsonArray(new JsonObject { ["id"] = "o1", ["label"] = $"Unacceptable {stamp}" }, new JsonObject { ["id"] = "o2", ["label"] = $"Fine {stamp}" }),
+        });
         var template = await TemplateAsync(app);
+        string hiddenName;
         await using (var db = app.NewDb())
         {
             db.TemplateFieldDefaults.Add(new TemplateFieldDefaultEntity { Id = Ids.New(), TemplateId = template, FieldId = secret.Id, Value = "\"default\"" });
+            (await db.FieldDefinitions.SingleAsync(f => f.Id == verdict.Id)).Label = $"Board verdict {stamp}";
+            hiddenName = (await db.Sections.SingleAsync(s => s.Id == hidden)).Name;
             await db.SaveChangesAsync();
         }
         var ownerClient = new SyncClient(app.ClientFor(owner, Everything));
         var memberClient = new SyncClient(app.ClientFor(member, Everything));
         var colleagueClient = new SyncClient(app.ClientFor(colleague, Everything));
-        var (idea, hiddenSection, hiddenValue, openValue) = (Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        var (idea, hiddenSection, hiddenValue, openValue, target) = (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
         var batch = Ids.New();
         await ownerClient.SyncAllAsync([Insert("items", idea, Item("idea", "Assessed", await StatusAsync(app, ItemType.Idea)), batch),
             Insert("item_shares", Ids.New(), Share(idea, team, "edit"), batch),
-            Insert("field_values", openValue, Row(("itemId", idea.ToString()), ("fieldId", visible.Id.ToString()), ("value", "open")))]);
+            Insert("field_values", openValue, Row(("itemId", idea.ToString()), ("fieldId", visible.Id.ToString()), ("value", "open"))),
+            Insert("items", target, Note($"Owner's private plan {stamp}")),
+            Insert("item_links", Ids.New(), Row(("fromItemId", idea.ToString()), ("toItemId", target.ToString()), ("relation", "related")))]);
         var byMember = await memberClient.SyncAllAsync(
         [
             Insert("item_sections", hiddenSection, Row(("itemId", idea.ToString()), ("sectionId", hidden.ToString()), ("sortOrder", 10))),
             Insert("field_values", hiddenValue, Row(("itemId", idea.ToString()), ("fieldId", secret.Id.ToString()), ("value", "Compliance: high risk"),
                 ("comment", "Per the legal opinion"))),
+            Insert("field_values", Ids.New(), Row(("itemId", idea.ToString()), ("fieldId", verdict.Id.ToString()), ("value", "o1"))),
         ]);
         Assert.IsTrue(byMember.Arr("results").All(r => r.Str("status") == "accepted"), byMember["results"]!.ToJsonString());
         // The colleague may edit the idea, not see the section: a value pushed into it is refused as if the field didn't exist.
@@ -375,12 +388,28 @@ public sealed class SyncSecurityTests
         Assert.DoesNotContain("legal opinion", theirs);
         Assert.DoesNotContain(hiddenSection.ToString(), theirs);
         Assert.DoesNotContain(hiddenValue.ToString(), theirs);
+        Assert.DoesNotContain(hiddenName, theirs, "the hidden section's name");
+        Assert.DoesNotContain($"Board verdict {stamp}", theirs, "the hidden field's label");
+        Assert.DoesNotContain($"Unacceptable {stamp}", theirs, "an option's label");
+        Assert.DoesNotContain($"Fine {stamp}", theirs, "an option's label");
+        Assert.DoesNotContain($"Owner's private plan {stamp}", theirs, "a restricted link target's title");
+        StringAssert.Contains(theirs, "related to a restricted item");
         StringAssert.Contains(theirs, openValue.ToString(), "the visible section's values stay in the History");
         var boards = await HistoryAsync(memberClient);
         StringAssert.Contains(boards, "limited risk");
         StringAssert.Contains(boards, "second legal opinion");
         StringAssert.Contains(boards, hiddenSection.ToString());
-        StringAssert.Contains(await HistoryAsync(new SyncClient(app.Client(TestUsers.Admin))), "limited risk");
+        StringAssert.Contains(boards, $"{hiddenName} › Board verdict {stamp}");
+        StringAssert.Contains(boards, $"Unacceptable {stamp}", "the field's options come with its value");
+        var admins = await HistoryAsync(new SyncClient(app.Client(TestUsers.Admin)));
+        StringAssert.Contains(admins, "limited risk");
+        StringAssert.Contains(admins, $"Owner's private plan {stamp}", "an admin reads every item");
+
+        // The overview (the timeline and the Who filter) has the same visibility.
+        using var overview = await colleagueClient.Http.GetAsync($"/api/v1/history/overview?itemId={idea}");
+        var text = await overview.Content.ReadAsStringAsync();
+        Assert.AreEqual(HttpStatusCode.OK, overview.StatusCode, text);
+        Assert.DoesNotContain(hiddenName, text);
     }
 
     /// <summary>

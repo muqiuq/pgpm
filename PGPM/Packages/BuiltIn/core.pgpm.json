@@ -5,13 +5,13 @@
   "name": "core",
   "title": "Core",
   "description": "Base configuration of every PGPM installation: the status lists of ideas, leads and general projects, the groups Members and Viewers, the template General project, the base assignment roles and the shared view Learnings (docs/01 §4.7, §5, §10.2; docs/03 §6.2).",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "requires": [],
   "groups": {
     "group:members": {
       "name": "Members",
-      "description": "Everybody who works with PGPM: creates notes, ideas, leads, projects and maps and may use MCP. What a member sees is decided by sharing.",
-      "rights": { "Notes": "Create", "Ideas": "Create", "Leads": "Create", "Projects": "Create", "Maps": "Create", "Mcp": "Use" }
+      "description": "Everybody who works with PGPM: creates notes, ideas, leads, projects and maps, sees their History and may use MCP. What a member sees is decided by sharing.",
+      "rights": { "Notes": "Create", "Ideas": "Create", "Leads": "Create", "Projects": "Create", "Maps": "Create", "History": "View", "Mcp": "Use" }
     },
     "group:viewers": { "name": "Viewers", "description": "No rights: viewers see what is shared with them.", "rights": {} }
   },

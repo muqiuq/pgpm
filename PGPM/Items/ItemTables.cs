@@ -42,6 +42,12 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
         "statusLineChangedAt", "statusLineChangedBy",
     };
 
+    /// <summary>The History shows the key and the status's age instead (docs/11 §2.2); P1's server stamps of the status line.</summary>
+    public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "type", "number", "statusChangedAt", "statusLineChangedAt", "statusLineChangedBy",
+    };
+
     /// <summary>The types a client may create.</summary>
     public static readonly IReadOnlySet<ItemType> Creatable = new HashSet<ItemType> { ItemType.Note, ItemType.Idea, ItemType.Lead, ItemType.Project };
 

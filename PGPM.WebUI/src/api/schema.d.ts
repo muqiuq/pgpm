@@ -2374,6 +2374,11 @@ export interface paths {
             parameters: {
                 query?: {
                     itemId?: string;
+                    what?: string;
+                    userId?: string;
+                    from?: string;
+                    to?: string;
+                    operation?: string;
                     page?: number;
                     pageSize?: number;
                     sort?: string;
@@ -2391,7 +2396,44 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["PagedOfHistoryEntryItem"];
+                        "application/json": components["schemas"]["PagedOfHistoryOperation"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/history/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    itemId?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HistoryOverview"];
                     };
                 };
             };
@@ -3573,7 +3615,7 @@ export interface components {
             version: string;
         };
         /** @enum {unknown} */
-        Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Maps" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System";
+        Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Maps" | "History" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System";
         /** @enum {unknown} */
         AuditActor: "User" | "Mcp" | "System" | "Entra";
         AuditChange: {
@@ -3832,6 +3874,29 @@ export interface components {
                 [key: string]: components["schemas"]["Level"];
             };
         };
+        HistoryChange: {
+            field: null | string;
+            label: string;
+            type: string;
+            old: null | components["schemas"]["JsonNode"];
+            new: null | components["schemas"]["JsonNode"];
+            config?: null | components["schemas"]["JsonNode"];
+            /** Format: int32 */
+            afterDays?: null | number;
+            /** Format: int32 */
+            lateDays?: null | number;
+            by?: null | string;
+            resolution?: null | string;
+        };
+        HistoryEntry: {
+            entity: string;
+            /** Format: uuid */
+            entityId: string;
+            action: string;
+            subject: null | string;
+            changes: components["schemas"]["HistoryChange"][];
+            detail?: null | string;
+        };
         HistoryEntryItem: {
             /** Format: int64 */
             id: number;
@@ -3848,6 +3913,46 @@ export interface components {
             changes: null | components["schemas"]["JsonNode"];
             /** Format: date-time */
             clientChangedAt: null | string;
+        };
+        HistoryOperation: {
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            clientChangedAt: null | string;
+            user: null | components["schemas"]["HistoryUser"];
+            source: string;
+            kind: string;
+            headline: string;
+            summary: null | string;
+            entries: components["schemas"]["HistoryEntry"][];
+            refs: {
+                [key: string]: components["schemas"]["HistoryRef"];
+            };
+        };
+        HistoryOverview: {
+            /** Format: date-time */
+            start: string;
+            users: components["schemas"]["HistoryUser"][];
+            timeline: components["schemas"]["HistoryTimelineItem"][];
+        };
+        HistoryRef: {
+            kind: string;
+            name: string;
+            archived: boolean;
+            deleted: boolean;
+        };
+        HistoryTimelineItem: {
+            /** Format: date-time */
+            at: string;
+            kind: string;
+            label: string;
+            operation: string;
+        };
+        HistoryUser: {
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         /** @enum {unknown} */
         ItemAccess: "none" | "read" | "edit" | "manage";
@@ -4153,8 +4258,8 @@ export interface components {
             /** Format: int32 */
             totalCount: number;
         };
-        PagedOfHistoryEntryItem: {
-            items: components["schemas"]["HistoryEntryItem"][];
+        PagedOfHistoryOperation: {
+            items: components["schemas"]["HistoryOperation"][];
             /** Format: int32 */
             page: number;
             /** Format: int32 */

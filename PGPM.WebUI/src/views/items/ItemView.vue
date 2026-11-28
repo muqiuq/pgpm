@@ -34,8 +34,8 @@ import { useItemFields } from './useItemFields'
 
 /**
  * An item's page (docs/01 §4.4): the header line with type icon, key, title, status (with *overdue*), *Share* and the
- * ⋯ menu (delete); the tabs Overview · Milestones (projects: ItemMilestones) · Links · Maps · History, each
- * with its own route (`/<list>/:id/<tab>`). Ideas and leads offer *Convert to project*. Everything is written to the local data
+ * ⋯ menu (delete); the tabs Overview · Milestones (projects: ItemMilestones) · Links · Maps · History (with *History:
+ * View*), each with its own route (`/<list>/:id/<tab>`). Ideas and leads offer *Convert to project*. Everything is written to the local data
  * and synced; with *read* access the page is read-only.
  */
 const props = defineProps<{ type: ItemType; id: string; tab?: string }>()
@@ -64,12 +64,14 @@ const tabLabels: Record<ItemTab, string> = {
   maps: 'Maps',
   history: 'History',
 }
+// The History only with its right (docs/11 §2.5): without it, /…/history shows the overview.
+const tabOptions = computed(() => ({ history: session.allows(['History', 'View']) }))
 const activeTab = computed<ItemTab>(() => {
-  const tabs = itemTabs(props.type)
+  const tabs = itemTabs(props.type, tabOptions.value)
   return tabs.includes(props.tab as ItemTab) ? (props.tab as ItemTab) : 'overview'
 })
 const tabs = computed(() =>
-  itemTabs(props.type).map((key) => ({
+  itemTabs(props.type, tabOptions.value).map((key) => ({
     key,
     label: tabLabels[key],
     to: itemRoute({ type: props.type, id: props.id }, key === 'overview' ? undefined : key),
@@ -226,7 +228,7 @@ const more = computed<MenuItem[]>(() =>
       <ItemLinks v-else-if="activeTab === 'links'" :item="item" :can-edit="canEdit" />
       <ItemMilestones v-else-if="activeTab === 'milestones'" :item="item" :can-edit="canEdit" />
       <ItemMapsTab v-else-if="activeTab === 'maps'" :item="item" />
-      <ItemHistory v-else :item-id="id" :type="type" />
+      <ItemHistory v-else-if="activeTab === 'history'" :item-id="id" :type="type" />
       <ShareDialog
         v-model:visible="sharing"
         :item-id="id"

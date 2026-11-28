@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using PGPM.Auth;
+using PGPM.Auth.Rights;
 using PGPM.Config;
 using PGPM.Data;
 using PGPM.Items;
@@ -201,7 +202,8 @@ public sealed class PackageImportTests
         }
         var members = await db.Groups.Include(g => g.Rights).SingleAsync(g => g.Id == GroupEntity.MembersId);
         Assert.AreEqual(core["groups"]!["group:members"]!["description"]!.GetValue<string>(), members.Description);
-        Assert.AreEqual(6, members.Rights.Count);
+        Assert.AreEqual(7, members.Rights.Count);
+        Assert.IsTrue(members.Rights.Any(r => r.Area == Area.History && r.Level == Level.View), "core seeds History: View for Members");
         Assert.AreEqual(5, await db.Groups.CountAsync(), "Members, Viewers, Innovation team, Review board, Compliance");
         Assert.IsTrue(await db.ConfigKeys.AnyAsync(k => k.Key == "group:members" && k.Id == GroupEntity.MembersId && k.Package == "core"));
         // The template AI use case: its statuses, sections, defaults, gates with their checklists (as fractional orders).

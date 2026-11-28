@@ -160,4 +160,7 @@ public sealed class ChangeLogEntity
     public DateTime? ClientChangedAt { get; set; }
 
     public string? CorrelationId { get; set; }
+
+    /// <summary>The outbox batch of the push's mutation (docs/02 §14.1): one operation of the History; null for MCP, admin, system.</summary>
+    public Guid? BatchId { get; set; }
 }

@@ -188,6 +188,17 @@ describe('an item’s page (docs/01 §4.4)', () => {
     await until(() => project.text().includes('ACME deal'), 'the incoming link')
   })
 
+  it('has a History tab only with History: View (docs/11 §2.5)', async () => {
+    const tabs = (w: ReturnType<typeof open>) => w.findAll('a').map((a) => a.text())
+    const without = open({ type: 'lead', id: 'l1', tab: 'history' }, { Leads: 'Create' })
+    await until(() => without.text().includes('ACME AG'), 'the lead')
+    expect(tabs(without)).not.toContain('History')
+    expect(without.text()).toContain('Organisation')
+    const withRight = open({ type: 'lead', id: 'l1' }, { Leads: 'Create', History: 'View' })
+    await until(() => withRight.text().includes('ACME AG'), 'the lead')
+    expect(tabs(withRight)).toContain('History')
+  })
+
   it('converts the lead into a project on the device and opens it', async () => {
     const wrapper = open({ type: 'lead', id: 'l1' }, { Leads: 'Create', Projects: 'Create' })
     await until(() => !!button('Convert to project'), 'the button')

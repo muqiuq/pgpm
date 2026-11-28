@@ -8,6 +8,7 @@ export const catalogue: RightsAreaItem[] = (
     ['Leads', 'Leads', ['Create']],
     ['Projects', 'Projects', ['Create']],
     ['Maps', 'Maps', ['Create']],
+    ['History', 'History', ['View']],
     ['Persons', 'Persons', ['Edit']],
     ['Configuration', 'Configuration', ['Manage']],
     ['Directory', 'Directory', ['Manage']],

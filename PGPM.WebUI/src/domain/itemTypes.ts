@@ -68,11 +68,16 @@ export const itemTypeList: readonly ItemType[] = ['note', 'idea', 'lead', 'proje
 
 export type ItemTab = 'overview' | 'milestones' | 'links' | 'maps' | 'history'
 
-/** An item page's tabs (docs/01 §4.4), linkable as `/<list>/:id/<tab>`: milestones for projects only. */
-export function itemTabs(type: ItemType): ItemTab[] {
-  return type === 'project'
-    ? ['overview', 'milestones', 'links', 'maps', 'history']
-    : ['overview', 'links', 'maps', 'history']
+/**
+ * An item page's tabs (docs/01 §4.4), linkable as `/<list>/:id/<tab>`: milestones for projects only; the History only
+ * with *History: View* (docs/11 §2.5) – `history: false` leaves it out.
+ */
+export function itemTabs(type: ItemType, { history = true }: { history?: boolean } = {}): ItemTab[] {
+  const tabs: ItemTab[] =
+    type === 'project'
+      ? ['overview', 'milestones', 'links', 'maps', 'history']
+      : ['overview', 'links', 'maps', 'history']
+  return history ? tabs : tabs.filter((t) => t !== 'history')
 }
 
 /** The type a route path segment names (`ideas` → idea); undefined for any other. */

@@ -112,6 +112,7 @@
         "Leads": { "enum": ["Create"] },
         "Projects": { "enum": ["Create"] },
         "Maps": { "enum": ["Create"] },
+        "History": { "enum": ["View"] },
         "Persons": { "enum": ["Edit"] },
         "Configuration": { "enum": ["Manage"] },
         "Directory": { "enum": ["Manage"] },

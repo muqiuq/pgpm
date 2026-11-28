@@ -85,9 +85,11 @@ public sealed class SyncWrite : IAsyncDisposable
 
     public IReadOnlyList<SyncConflict> Conflicts => conflicts;
 
-    /// <summary>Who changes rows now: the user, the source, the request, and (in a push) the mutation's client time.</summary>
-    public ChangeContext Context(DateTime? clientChangedAt = null) =>
-        new(Viewer.UserId, Source, correlationId, clientChangedAt is { } at ? Clock.AsUtc(at) : null);
+    /// <summary>
+    /// Who changes rows now: the user, the source, the request, and (in a push) the mutation's client time and outbox batch.
+    /// </summary>
+    public ChangeContext Context(DateTime? clientChangedAt = null, Guid? batch = null) =>
+        new(Viewer.UserId, Source, correlationId, clientChangedAt is { } at ? Clock.AsUtc(at) : null, batch);
 
     /// <summary>
     /// One mutation (docs/03 §11.5 step 2): a known mutation id answers with the stored result; otherwise the table applies
@@ -96,7 +98,8 @@ public sealed class SyncWrite : IAsyncDisposable
     /// </summary>
     public async Task<SyncMutationResult> ApplyAsync(SyncMutationIn m, Guid? clientId, CancellationToken ct)
     {
-        using var _ = ChangeContext.Use(Context(m.ClientChangedAt));
+        // The outbox batch is one operation of the History (docs/11 §2.1); an MCP call is one by its request.
+        using var _ = ChangeContext.Use(Context(m.ClientChangedAt, Source == ChangeSource.Ui ? m.Batch : null));
         CurrentBatch = m.Batch;
         var stored = await Db.SyncMutations.AsNoTracking().FirstOrDefaultAsync(x => x.MutationId == m.MutationId, ct);
         if (stored is not null)
@@ -207,6 +210,7 @@ public sealed class SyncWrite : IAsyncDisposable
             Changes = changes.ToJsonString(WireJson.Options),
             ClientChangedAt = who.ClientChangedAt,
             CorrelationId = who.CorrelationId ?? correlationId,
+            BatchId = who.BatchId,
         });
     }
 

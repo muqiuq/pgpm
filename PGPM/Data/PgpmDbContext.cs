@@ -297,6 +297,8 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
             });
             e.Property(c => c.Changes).HasColumnType("jsonb");
             e.HasIndex(c => new { c.ItemId, c.At }).IsDescending(false, true);
+            // The History's operations (docs/11 §3): an item's rows by outbox batch.
+            e.HasIndex(c => new { c.ItemId, c.BatchId });
             e.HasIndex(c => new { c.MapId, c.At }).IsDescending(false, true);
             e.HasIndex(c => new { c.Entity, c.EntityId });
         });

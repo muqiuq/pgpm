@@ -27,16 +27,10 @@ public sealed record TrashItem(Guid BatchId, string RootKind, Guid RootId, strin
 /// <summary>What a restore did: rows un-deleted, rows left in the trash (their parent is gone, or a duplicate exists).</summary>
 public sealed record TrashRestoreResult(Guid BatchId, int Restored, int Skipped);
 
-/// <summary><c>GET /api/v1/history?itemId=</c>.</summary>
-public sealed class HistoryQuery : PageQuery
-{
-    public Guid? ItemId { get; set; }
-}
-
 /// <summary>
-/// A History entry (docs/02 §12): <see cref="Changes"/> is <c>[{"field","old","new"}]</c> (field = wire key), for a
-/// <c>share</c> <c>[{"field": "share", "groupId", "old", "new"}]</c>, a <c>conflict</c> <c>{"field","yours","theirs","by"}</c>,
-/// a <c>conflict_resolved</c> <c>{"field","resolution"}</c>.
+/// A <c>change_log</c> row as stored (docs/02 §12), for the MCP log's detail: <see cref="Changes"/> is
+/// <c>[{"field","old","new"}]</c> (field = wire key), for a <c>share</c> <c>[{"field": "share", "groupId", "old", "new"}]</c>,
+/// a <c>conflict</c> <c>{"field","yours","theirs","by"}</c>, a <c>conflict_resolved</c> <c>{"field","resolution"}</c>.
 /// </summary>
 public sealed record HistoryEntryItem(long Id, DateTime At, Guid? UserId, string? UserName, string Source, string Entity, Guid EntityId,
     string Action, JsonNode? Changes, DateTime? ClientChangedAt);

@@ -5,19 +5,14 @@ import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
 import Tooltip from 'primevue/tooltip'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HistoryEntry } from '@/api/sync'
+import type { HistoryOperation } from '@/api/sync'
 import type { ConflictEntry } from '@/local/conflicts'
 import { useDatabase, type PgpmDb } from '@/local/db'
 import { fields, seedConfig } from '@/test/configFixture'
 import { memoryDb, until } from '@/test/memoryDb'
-import ItemHistory from '@/views/items/ItemHistory.vue'
+import { operationLines } from '@/views/items/historyText'
 import ConflictResolver from './ConflictResolver.vue'
 
-const { list } = vi.hoisted(() => ({ list: vi.fn() }))
-vi.mock('@/api/sync', async (original) => ({
-  ...(await original<typeof import('@/api/sync')>()),
-  historyApi: { list },
-}))
 vi.mock('@/local/boot', async () => {
   const { reactive } = await import('vue')
   return { conflicts: {}, engine: { syncNow: vi.fn(), status: reactive({ connection: 'live', syncing: false }) } }
@@ -78,27 +73,22 @@ describe('a comment’s name in the History and the conflict dialog (docs/08 §2
     [VueQueryPlugin, { queryClient: new QueryClient() }],
   ]
 
-  it('History: a line of its own, named after the field, the texts quoted', async () => {
-    const entry: HistoryEntry = {
-      id: 7,
-      at: '2026-11-28T10:00:00Z',
-      userId: null,
-      userName: 'Ana',
-      source: 'ui',
-      entity: 'field_values',
-      entityId: VALUE,
-      action: 'update',
-      changes: [{ field: 'comment', old: 'First take', new: 'Second take' }],
-      clientChangedAt: null,
+  it('History: a line of its own, named after the field (docs/11: the server names the subject)', () => {
+    const op: Pick<HistoryOperation, 'entries' | 'refs'> = {
+      entries: [
+        {
+          entity: 'field_values',
+          entityId: VALUE,
+          action: 'update',
+          subject: 'Feasibility › Statement 1',
+          changes: [{ field: 'comment', label: 'Comment', type: 'text', old: 'First take', new: 'Second take' }],
+        },
+      ],
+      refs: {},
     }
-    list.mockResolvedValue({ items: [entry], page: 1, pageSize: 25, totalCount: 1 })
-    const w = mount(ItemHistory, {
-      props: { itemId: ITEM, type: 'idea' },
-      global: { plugins: plugins() as never[], directives: { tooltip: Tooltip } },
-    })
-    mounted.push(w)
-    await until(() => w.text().includes('Statement 1 comment'), 'the line')
-    expect(w.find('.change').text()).toBe('Statement 1 comment: “First take” → “Second take”')
+    expect(operationLines(op)).toMatchObject([
+      { verb: 'Changed', subject: 'Feasibility › Statement 1 – comment', from: 'First take', to: 'Second take' },
+    ])
   })
 
   it('conflict dialog: the comment as "<field> – comment", apart from the value', async () => {

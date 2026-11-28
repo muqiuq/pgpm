@@ -46,6 +46,12 @@ public sealed class AssignmentsTable() : SyncTable<AssignmentEntity>("assignment
 
     public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal) { "role", "sortOrder" };
 
+    /// <summary>The person and the milestone are the History's subject.</summary>
+    public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "itemId", "milestoneId", "personId", "sortOrder",
+    };
+
     protected override AssignmentEntity Create() => new();
 
     public override IQueryable<AssignmentEntity> Visible(IQueryable<AssignmentEntity> rows, Viewer viewer, AccessService access)
@@ -104,6 +110,9 @@ public sealed class ItemLinksTable() : SyncTable<ItemLinkEntity>("item_links")
     public override IReadOnlyList<ParentRef> Parents { get; } =
         [new("items", "fromItemId", DeletedWithParent: true), new("items", "toItemId", DeletedWithParent: true)];
 
+    /// <summary>The relation and its target are the History's subject.</summary>
+    public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal) { "fromItemId", "toItemId", "relation" };
+
     protected override ItemLinkEntity Create() => new();
 
     public override IQueryable<ItemLinkEntity> Visible(IQueryable<ItemLinkEntity> rows, Viewer viewer, AccessService access)
@@ -143,6 +152,9 @@ public sealed class ItemSectionsTable() : SyncTable<ItemSectionEntity>("item_sec
         [new("items", "itemId", DeletedWithParent: true), new("sections", "sectionId", DeletedWithParent: true)];
 
     public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal) { "sortOrder" };
+
+    /// <summary>The section is the History's subject: <i>added</i>, <i>removed</i>.</summary>
+    public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal) { "itemId", "sectionId", "sortOrder" };
 
     protected override ItemSectionEntity Create() => new();
 
@@ -192,6 +204,9 @@ public sealed class FieldValuesTable() : SyncTable<FieldValueEntity>("field_valu
     protected override DuplicateMerge Merge => DuplicateMerge.PatchFromNull;
 
     protected override IReadOnlyList<string> MergeKeys { get; } = ["value", "comment"];
+
+    /// <summary>The field (<i>Section › Field</i>) is the History's subject.</summary>
+    public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal) { "itemId", "fieldId" };
 
     protected override FieldValueEntity Create() => new();
 
@@ -310,6 +325,12 @@ public sealed class MilestonesTable() : SyncTable<MilestoneEntity>("milestones")
         "title", "description", "dueDate", "status", "decision", "decisionNote", "onGoStatusId", "onNoGoStatusId", "color", "sortOrder",
     };
 
+    /// <summary>The server's stamps; the kind is in the subject (<i>Gate G1</i>).</summary>
+    public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "itemId", "kind", "sortOrder", "completedAt", "decidedAt", "decidedBy",
+    };
+
     protected override MilestoneEntity Create() => new();
 
     public override IQueryable<MilestoneEntity> Visible(IQueryable<MilestoneEntity> rows, Viewer viewer, AccessService access)
@@ -398,6 +419,12 @@ public sealed class DodItemsTable() : SyncTable<DodItemEntity>("dod_items")
     public override IReadOnlySet<string> ServerOwned { get; } = new HashSet<string>(StringComparer.Ordinal) { "stateChangedBy", "stateChangedAt" };
 
     public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal) { "text", "state", "note", "sortOrder" };
+
+    /// <summary>The milestone is in the subject (<i>Milestone › criterion</i>); who changed the state when is the entry's.</summary>
+    public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "milestoneId", "sortOrder", "stateChangedBy", "stateChangedAt",
+    };
 
     protected override DodItemEntity Create() => new();
 
