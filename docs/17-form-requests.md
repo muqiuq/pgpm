@@ -2,9 +2,9 @@
 
 > Status: built (2026-11-28) · package **P8** of [09](09-roadmap-1.x.md) · wish W6 · needs the *report* level and
 > *My work* of P6 ([15](15-project-owners.md) steps 1 and 4)
-> Changes: [01](01-functional-overview.md) §6 (sections), new § *Form requests* · [02](02-data-model.md) new table,
-> §7.10 · [03](03-implementation-reference.md) (sync tables, field-value rules, MCP, client) · decisions to confirm:
-> §10
+> Changes: [01](01-functional-overview.md) §6.5 *Form requests*, §4.8 · [02](02-data-model.md) §7.10, §7.12, §14 ·
+> [03](03-implementation-reference.md) §3.3, §6.4 (field-value rule), §7.3–§7.4 (MCP), §9, §11.14 (sync tables), §11.15, §12.13 (client) ·
+> decisions to confirm: §10
 
 ## 1. Goal
 

@@ -1,8 +1,8 @@
 # PGPM – Status line (plan)
 
 > Status: built (2026-11-28) · package **P1** of [09](09-roadmap-1.x.md) · wish W1
-> Changes: [01](01-functional-overview.md) §10.1, §12.3, §12.5 · [02](02-data-model.md) §6 `items`, §9 `maps.settings` ·
-> [03](03-implementation-reference.md) §7.3 (MCP), §12 (client) · decisions to confirm: §9
+> Changes: [01](01-functional-overview.md) §10.1, §4.3, §12.3, §12.5 · [02](02-data-model.md) §6 `items`, §9 `maps.settings` ·
+> [03](03-implementation-reference.md) §7.3–§7.4 (MCP), §11.14, §12.11, §13.9 (client) · decisions to confirm: §9
 
 ## 1. Goal
 

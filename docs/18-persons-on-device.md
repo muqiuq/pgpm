@@ -1,8 +1,8 @@
 # PGPM – Only the persons one works with on the device (plan)
 
 > Status: built (2026-11-28) · package **P9** of [09](09-roadmap-1.x.md) · wish W12 · independent
-> Changes: [01](01-functional-overview.md) §4.6, §16, §14.2 · [02](02-data-model.md) §5 `persons`, new table ·
-> [03](03-implementation-reference.md) (pull, `PersonsTable`, person pickers, MCP) · [06](06-security-review.md) ·
+> Changes: [01](01-functional-overview.md) §4.6, §16, §14.2 · [02](02-data-model.md) §5 `persons`, `person_refs` ·
+> [03](03-implementation-reference.md) §3.3, §8.4 (`person_refs`, reconcile, directory), §11.6 (pull), §12.12 (person pickers) · [06](06-security-review.md) ·
 > decisions to confirm: §10
 
 ## 1. Goal

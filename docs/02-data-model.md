@@ -1,9 +1,14 @@
 # PGPM – Data Model
 
-> Status: v0.3 (2026-11-27) – object sharing, generic statuses, sections for
+> Status: v0.4 (2026-11-28) – object sharing, generic statuses, sections for
 > ideas, rating/score fields, gates, item links, matrix maps, map templates,
 > saved views, trash, evictions, user-resolved conflicts; phases 3–5 as built
-> (assignment roles, import hashes, the file pipeline's columns)
+> (assignment roles, import hashes, the file pipeline's columns); the 1.x roadmap
+> as built ([09](09-roadmap-1.x.md): field comments, status line, History batches
+> and *History: View*, group preselection, person cards and videos,
+> confidentiality levels, `person_refs`, the *report* level and roles that grant
+> access, `form_requests`, `report_types` and `status_reports`; IndexedDB versions
+> 3–5)
 > Related: [01-functional-overview.md](01-functional-overview.md) · [03-implementation-reference.md](03-implementation-reference.md) · [04-innovation-methodology.md](04-innovation-methodology.md) · [05-build-plan.md](05-build-plan.md)
 
 ## 1. Conventions
@@ -47,12 +52,13 @@ not stored:
 
 | Table | Computed column | Values |
 |---|---|---|
-| `items` | `access` | `read` \| `edit` \| `manage` |
+| `items` | `access` | `read` \| `report` \| `edit` \| `manage` (shares and roles, §4.1) |
 | `maps` | `access` | `read` \| `edit` \| `manage` |
-| `sections` | `can_edit` | bool |
+| `sections` | `can_edit` | bool (the section's own rule; an open form request is the item's, §7.12) |
+| `groups` | `managed_by_entra` | bool: an Entra app role manages the members (the picker's *Microsoft* tag); the app role itself is not delivered |
 
-When the underlying shares change, the affected rows are **re-stamped** (new
-`seq`, same `rev`) so every client receives them again (§11.5).
+When the underlying shares or roles change, the affected rows are **re-stamped**
+(new `seq`, same `rev`) so every client receives them again (§11.5).
 
 ## 2. Overview (ER)
 
@@ -72,6 +78,8 @@ erDiagram
     items ||--o{ assignments : ""
     items ||--o{ files : ""
     items ||--o{ item_links : "from / to"
+    items ||--o{ status_reports : "idea, lead, project"
+    items ||--o{ form_requests : "idea, project"
     items }o--|| statuses : "idea, lead, project"
     items }o--o| project_templates : "project"
     items }o--o| items : "origin"
@@ -79,11 +87,19 @@ erDiagram
     milestones ||--o{ dod_items : ""
     milestones ||--o{ assignments : ""
     persons ||--o{ assignments : ""
+    assignments }o--o| assignment_roles : "role, may grant access"
+    persons ||--o{ person_refs : "why on a device"
+    persons ||--o{ form_requests : "requested"
+
+    report_types ||--o{ status_reports : ""
+    status_reports ||--o{ files : "attachments, images"
 
     sections ||--o{ field_definitions : ""
     sections ||--o{ section_groups : ""
     groups ||--o{ section_groups : ""
     sections ||--o{ item_sections : ""
+    sections ||--o{ form_requests : ""
+    sections ||--o{ files : "embedded images"
     field_definitions ||--o{ field_values : ""
     project_templates ||--o{ template_statuses : ""
     statuses ||--o{ template_statuses : ""
@@ -98,7 +114,8 @@ erDiagram
     map_layers ||--o{ map_elements : ""
     map_elements }o--o| items : "item card (n per map)"
     map_elements }o--o| milestones : "milestone / gate"
-    map_elements }o--o| files : "image"
+    map_elements }o--o| persons : "person card"
+    map_elements }o--o| files : "image, video"
     map_elements }o--o| map_elements : "connector ends"
 ```
 
@@ -149,7 +166,9 @@ person for Microsoft users, otherwise a manual person created with the user.
 | `name` | text | delivered to clients |
 | `normalized_name` | text | unique |
 | `description` | text null | max 500; delivered to clients |
-| `entra_app_role` | text null | membership managed by this Entra app role (set at every SSO sign-in); unique where set, upper-cased; **not delivered** |
+| `entra_app_role` | text null | membership managed by this Entra app role (set at every SSO sign-in); unique where set, upper-cased; **not delivered** (only the computed `managed_by_entra`, §1.2) |
+| `preselect_for_new_items` | bool not null default false | delivered: the creator's groups with the flag are preselected at *edit* for a new item without a template or personal default (docs/01 §4.2) |
+| `clearance` | smallint not null default 1 | CHECK 1–3 (*Normal*, *Confidential*, *Strictly confidential*, §7.2); **not delivered** – a user's own clearance (the highest of their groups', 3 for admins) comes with `/auth/me`. A change resets the members whose clearance changes (§11.5); audited `group.clearance_changed` |
 | + synced-row columns | | `normalized_name` unique where not deleted |
 
 Deleting a group (admin) leaves a tombstone (hidden from everything but the sync by a query filter): its memberships and
@@ -167,11 +186,14 @@ The current user's group ids are part of `/auth/me`.
 | Column | Type | Notes |
 |---|---|---|
 | `group_id` | uuid → groups | PK part, cascade |
-| `area` | text | PK part; catalogue in doc 03 §6.2; lower-case with a CHECK (`notes`, …, `auditlog`, `system`) |
+| `area` | text | PK part; catalogue in doc 03 §6.2; lower-case with a CHECK (`notes`, `ideas`, `leads`, `projects`, `maps`, `history`, `persons`, `configuration`, `directory`, `mcp`, `auditlog`, `system`) |
 | `level` | text | ordered per area; higher includes lower; `create` \| `edit` \| `use` \| `view` \| `manage` (CHECK) |
 
 Rights are capabilities (create, configure, administer). **Visibility is decided
-by shares** (§4).
+by shares and roles** (§4). The area `history` (level `view`, *History: View*,
+docs/01 §4.8) only lets a user see the History of what they can read; the
+migration that added it granted it to every group with a `create` row (deleted
+groups included).
 
 ### `mcp_tokens` (PNMTD)
 
@@ -203,7 +225,11 @@ kept. Phase 6 adds PNMTD's `kind`, `username`, `ip`, `user_agent`, `client`,
 `method` (`tools/call`, `tools/list`, `auth`), `tool_kind`, `error_code`, `error`,
 `summary`, `truncated`, `strike`, `targets` (jsonb), and the outcome
 `unauthenticated` for a refused token (doc 03 §15 #52). `mcp_tokens.hash` is
-null until a value is made (and after *Revoke all*); unique where set.
+null until a value is made (and after *Revoke all*); unique where set. The
+confidentiality levels add `clearance` smallint not null default 1 (CHECK 1–3):
+the caller's clearance for a `tools/call`; the log shows another user's call with
+a higher clearance than the viewer's without arguments, result and error
+(`withheld`, doc 03 §7.4).
 
 ### `key_values` (PNMTD)
 
@@ -219,14 +245,27 @@ Effective access of a user to an **item** or **map**:
 ```
 access = manage                       if user.is_admin
        = manage                       if owner_user_id = user.id
-       = max(share.access)            over shares whose group_id ∈ user's groups
+       = max( max(share.access)       over shares whose group_id ∈ user's groups,
+              max(role.grants) )      over the item's assignments of the user's person
+                                      (assignments.item_id = item, a live role with grants ≠ none)
        = none                         otherwise
 ```
 
-Order: `read` < `edit` < `manage`. Everything below an item (field values,
-item sections, milestones, DoD items, assignments, files, outgoing links, shares)
-inherits the item's access; everything on a map inherits the map's access.
-Section restrictions (§7.3) narrow field visibility/editability further.
+Order: `read` < `report` < `edit` < `manage`. Everything below an item (field
+values, item sections, milestones, DoD items, assignments, files, outgoing links,
+shares, status reports, form requests) inherits the item's access; everything on
+a map inherits the map's access. Section restrictions (§7.3) and levels (§7.2)
+narrow field visibility/editability further. Maps know no `report` and no roles.
+
+- **Roles** (docs/01 §4.6): only assignments on the item count, not on its
+  milestones; the person is the user's through `persons.user_id`. A deleted item
+  keeps the assignments deleted with it (same delete batch) as access rules, as
+  it keeps its shares.
+- **`report`** writes only `status_reports` (§6) and the values and comments of a
+  section an open form request names the user's person for (§7.12); every other
+  table needs `edit`.
+- MCP tokens cap the result (read token *read*, write token *edit*); write tokens
+  never add, change or remove an assignment whose role grants access.
 
 ### `item_shares` [S, ro after creation]
 
@@ -235,7 +274,7 @@ Section restrictions (§7.3) narrow field visibility/editability further.
 | `id` | uuid PK | |
 | `item_id` | uuid → items | |
 | `group_id` | uuid → groups | |
-| `access` | text | `read` \| `edit` \| `manage` |
+| `access` | text | `read` \| `report` \| `edit` \| `manage` |
 | + synced-row columns | | |
 
 Unique (`item_id`, `group_id`) where not deleted. Index (`group_id`, `item_id`).
@@ -247,7 +286,8 @@ them; deleting a group tombstones its shares.
 
 ### `map_shares` [S, ro after creation]
 
-Same columns with `map_id` instead of `item_id`.
+Same columns with `map_id` instead of `item_id`; `access` is `read` \| `edit` \|
+`manage` (maps have nothing to report).
 
 ## 5. Persons directory
 
@@ -271,8 +311,55 @@ Same columns with `map_id` instead of `item_id`.
 | `user_id` | uuid null → users | unique where not null; set null when the user is deleted |
 | + synced-row columns | | (phase 2) |
 
-All users receive all persons. Directory fields of `microsoft` persons are
-written only by the directory job; patches on them are rejected.
+A user's devices receive only the persons a `person_refs` row makes visible to
+them (below; docs/01 §16); the whole directory is read online through
+`GET /api/v1/persons` (doc 03 §8.4). Directory fields of `microsoft` persons are
+written only by the directory job; patches on them are rejected. Person writes
+(*Persons: Edit*) reach the whole directory, also persons not on the writer's
+device.
+
+### `person_refs` (server-only)
+
+Why a person is visible to whom, kept up to date on every write, so that the
+persons' visibility is a few indexed `EXISTS`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `person_id` | uuid → persons | cascade |
+| `kind` | text | `assigned` \| `field` \| `map` \| `owner` \| `author` \| `self` (CHECK) |
+| `item_id` | uuid null → items | cascade; for `assigned`, `field`, `owner`, `author` |
+| `map_id` | uuid null → maps | cascade; for `map`, `owner`, `author` |
+| `section_id` | uuid null → sections | cascade; a `field` ref, or an `author` ref from a section's rows (a field value, an item section): visible only with the section |
+| `user_id` | uuid null → users | cascade; for `self`: the user's own person, and a manual person without a user for the user who created it |
+
+Unique (`person_id`, `kind`, `item_id`, `map_id`, `section_id`, `user_id`) `NULLS
+NOT DISTINCT`; indexes on `item_id`, `map_id`, `section_id` and `user_id`.
+
+| Kind | Source |
+|---|---|
+| `assigned` | an assignment on the item or one of its milestones |
+| `field` | a value of a `person` field (in that field's section) |
+| `map` | a person card on the map |
+| `owner` | the owner of the item or map |
+| `author` | the changing user's person, per item or map (and section); also from `created_by`, `updated_by`, `decided_by`, `state_changed_by`, `status_line_changed_by` |
+| `self` | see `user_id` |
+
+- **Maintained** by an EF Core save interceptor (`PersonRefsInterceptor`) for
+  every writer – the sync push, the sharing and owner endpoints, restore, MCP,
+  the directory job, a Microsoft sign-in, the package import: before a save it
+  notes the items and maps whose assignments, person fields, person cards and
+  owners changed, and after it, in the same transaction, recomputes their refs.
+- `assigned`, `field`, `map` and `owner` refs go with their last source;
+  `author` refs stay (the person stays in the History).
+- A person that becomes a user's (a Microsoft link) takes over the owner refs of
+  the user's items and maps and the author refs of the user's earlier persons.
+- **Visible** to a user: a `self` ref of the user, or a ref of a **live** item
+  the user can read (one with `section_id` only with the section visible, §7.3,
+  §7.2), or of a live map the user can read. Admins by the same rule. Items and
+  maps in the Trash count for nothing; their refs stay for a restore.
+- Backfilled by the migration from assignments, person field values, owners, the
+  persons of users and the columns above.
 
 ### `directory_sync_state`
 
@@ -312,6 +399,9 @@ run is due `Directory:FullSyncDays` after it) and `last_succeeded_at`.
 | `lead_source` | text null | lead | |
 | `project_template_id` | uuid null → project_templates | project | |
 | `project_start_date`, `project_end_date` | date null | project | |
+| `status_line` | text null | project | one line, 1–200 characters, no control characters (docs/01 §10.1); `CHECK (status_line IS NULL OR (type = 'project' AND char_length(status_line) BETWEEN 1 AND 200))` |
+| `status_line_changed_at` | timestamptz null | project | set by the server when `status_line` changes (push, conflict resolution, MCP, a status report); null exactly when `status_line` is |
+| `status_line_changed_by` | uuid null | project | 〃, the user (no foreign key, as `owner_user_id`) |
 | + synced-row columns | | | |
 | *`access`* | computed | all | §1.2 |
 
@@ -329,6 +419,9 @@ a project's insert (conversion), the server then sets the origin's
 `converted_to_item_id`; the trigram index on `title` exists (`pg_trgm`). The
 children's tables have foreign keys to their parents (cascade) and to the
 configuration they use (restrict), none for references a row may outlive.
+`statusLine` is insertable and patchable (its own conflict key);
+`statusLineChangedAt` and `statusLineChangedBy` are read-only and not recorded in
+the History (the entry's user and time say who and when).
 
 ### `assignments` [S]
 
@@ -338,12 +431,17 @@ configuration they use (restrict), none for references a row may outlive.
 | `item_id` | uuid null → items | exactly one of `item_id`/`milestone_id` (`CHECK`) |
 | `milestone_id` | uuid null → milestones | |
 | `person_id` | uuid → persons | |
-| `role` | text null | free text with suggestions |
+| `role` | text null | the role's name as shown: a configured role's, or free text |
+| `role_id` | uuid null → assignment_roles | the configured role (§7.10), `ON DELETE SET NULL`; only a configured role can grant access (§4.1). Typed text that is a role's name gets that role; the migration matched existing assignments by name (ignoring case) |
 | `sort_order` | text | fractional index (§10) |
 | + synced-row columns | | |
 
 Unique (`item_id`, `person_id`) and (`milestone_id`, `person_id`) where not
-deleted – a duplicate insert is merged automatically (doc 03 §11.5).
+deleted – a duplicate insert is merged automatically (doc 03 §11.5). Index
+`role_id`. A write that adds, changes or removes an item assignment whose role
+grants *read* or *report* needs *edit* on the item, one whose role grants *edit*
+or *manage* needs *manage*; such a change re-stamps the item's subtree (and
+evicts users who lost access, §11.5).
 
 ### `item_links` [S]
 
@@ -360,14 +458,16 @@ merged). Delivered to a user when the source item is readable; the client
 resolves the target locally. Deleting the target item tombstones incoming links
 in the same delete batch.
 
-### `files` [S] (attachments, cover images, map images)
+### `files` [S] (attachments, cover images, map images and videos)
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | client-generated |
 | `item_id` | uuid null → items | owner item |
 | `map_id` | uuid null → maps | owner map |
-| `purpose` | text | `attachment` \| `cover` \| `map_image` \| `embedded` (image inserted into Markdown text; not listed among attachments) |
+| `section_id` | uuid null → sections | restrict; an `embedded` image of an item's Markdown field: visible (and downloadable) only with that section (§7.3, §7.2). `CHECK (section_id IS NULL OR (purpose = 'embedded' AND item_id IS NOT NULL))`. The migration gave existing images the section of the Markdown fields that show them, when those are of one section and neither the description nor a milestone shows them |
+| `report_id` | uuid null → status_reports | cascade; an attachment or embedded image of a status report (§6 `status_reports`): visible with the report, changed by whoever may change the report, not listed among the item's attachments. `item_id` stays set. `CHECK (report_id IS NULL OR (item_id IS NOT NULL AND section_id IS NULL AND purpose IN ('attachment', 'embedded')))` |
+| `purpose` | text | `attachment` \| `cover` \| `map_image` \| `embedded` (image inserted into Markdown text; not listed among attachments) \| `map_video` (a map's uploaded video, MP4 or WebM, up to `Files:MaxVideoBytes`; its poster is a `map_image`) |
 | `file_name` | text | editable (rename) |
 | `content_type` | text | validated server-side |
 | `size_bytes` | bigint | |
@@ -380,16 +480,44 @@ in the same delete batch.
 
 | `unreferenced_since` | timestamptz null | server-only, never sent: an `embedded` file no text of its item names, since (counted from its creation) |
 
-`CHECK (num_nonnulls(item_id, map_id) = 1)`; index on `sha256`. Files with the
-same bytes may share `storage_path` (an insert of bytes the user can read already
-is `available` at once; doc 03 §10.3); stored files no row names are removed by
-the cleanup.
+`CHECK (num_nonnulls(item_id, map_id) = 1)`; index on `sha256`, `section_id`,
+`report_id`. Files with the same bytes may share `storage_path` (an insert of
+bytes the user can read already is `available` at once; doc 03 §10.3); stored
+files no row names are removed by the cleanup.
 
 Markdown text (descriptions, note content, milestone descriptions, `markdown`
-fields) references files as `/api/v1/files/{id}/{name}` – images as
-`![alt](…)`, other files as links. `embedded` files no longer referenced by any
-text of their item for 30 days are deleted by `FileCleanupTask` (the delay keeps
-History restores working).
+fields, report bodies) references files as `/api/v1/files/{id}/{name}` – images
+as `![alt](…)`, other files as links. `embedded` files no longer referenced by
+any text of their item (or report) for 30 days are deleted by `FileCleanupTask`
+(the delay keeps History restores working).
+
+### `status_reports` [S]
+
+A status report on an idea, lead or project (docs/01 §4.11).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | client-generated |
+| `item_id` | uuid → items | cascade; not a note (the server's rule) |
+| `type_id` | uuid → report_types | restrict; a live, not archived type that applies to the item's type |
+| `title` | text | 1–200 characters, one line (CHECK on the length) |
+| `summary` | text | the short description: 1–500 characters, plain text, line breaks allowed |
+| `body` | text null | the long description, Markdown |
+| `occurred_on` | date | when it happened |
+| `level` | smallint default 1 | CHECK 1–3 (§7.2); at most the author's clearance when set or changed |
+| `status_line` | text null | 1–200 characters; projects only. On insert the server copies it to the item's `status_line` (with the author and now) in the same transaction; not patchable |
+| + synced-row columns | | `created_by` is the author |
+
+Index (`item_id`, `occurred_on` desc), `type_id`. **Written** with *report*
+access: an insert by anyone with *report* on the item; a patch (`type_id`,
+`title`, `summary`, `body`, `occurred_on`, `level`) by the author while they have
+*report*, or with *manage*; a delete by the author within 24 hours, or with
+*manage*. **Visible** with the item (readable) and `level` ≤ the user's clearance;
+a patch that raises the level evicts the report (and its files) from the readers
+no longer cleared (`sync_evictions.root_kind = 'report'`, §11.4). In the History;
+part of the item's delete batch. Its History entries are shown while its row
+exists: once a deleted report's tombstone is pruned (`Sync:TombstoneDays`),
+nothing tells their level any more, and they are no longer shown.
 
 ### `file_uploads` (server-only)
 
@@ -430,11 +558,22 @@ scores, filters, templates).
 | `default_for` | text[] | ⊆ `applies_to`; added automatically to new items of that type (projects: only without template) |
 | `sort_order` | int | |
 | `collapsed_by_default` | bool | |
+| `level` | smallint not null default 1 | the confidentiality level, CHECK 1–3: 1 *Normal*, 2 *Confidential*, 3 *Strictly confidential* (docs/01 §6.3) |
 | `is_archived` | bool | |
 | + synced-row columns | | |
 | *`can_edit`* | computed | §1.2 |
 
-Sections the user may not view are not delivered.
+Sections the user may not view are not delivered: those restricted by their
+groups (§7.3), and those whose `level` is above the user's clearance (the highest
+`groups.clearance` of their groups, 1 without groups, 3 for admins; an MCP token
+has its user's). The same rule covers their field definitions, field values and
+comments, item sections, embedded files (`files.section_id`), template field
+defaults, person refs, form requests, History entries and *… is editing*. A
+level change resets the users whose view changes (§11.5); it is refused (409
+`score_inputs_above_level`, `used_by_matrix`) while a score of a lower section
+uses its fields or a matrix map uses one of its fields above level 1 (scores may
+take inputs of their own level or lower only; matrix axes and size only fields
+of level 1). Audited `section.level_changed`.
 
 ### 7.3 `section_groups` (server-only)
 
@@ -448,7 +587,10 @@ No `view` rows → visible to everyone with access to the item (with `view` rows
 to the groups with any row – `edit` implies `view`); no `edit` rows → editable by
 everyone who sees it and has *edit* on the item. Effective field access = min(item
 access, section access); admins see and edit every section. Delivered as the
-computed `sections.can_edit` (the section's part; doc 03 §15 #47).
+computed `sections.can_edit` (the section's part; doc 03 §15 #47). The section's
+`level` (§7.2) applies on top of the `view` rows; an open form request lets its
+person's user edit the section without an `edit` row, with *report* access
+(§7.12), never see it without visibility.
 
 ### 7.4 `field_definitions` [S, ro]
 
@@ -492,7 +634,14 @@ computed `sections.can_edit` (the section's part; doc 03 §15 #47).
   "scale": 1,                             // multiply result (e.g. 0.01 for % × %)
   "normalize": false,                     // true → 0–100 using max
   "decimals": 0 }
+// every type except score (like `subheading`): field comments, docs/01 §6.4
+{ "allowComment": true,                   // absent or false: off
+  "commentPlaceholder": "Why this rating?" }  // 1–100 characters, only with allowComment
 ```
+
+Switching `allowComment` off keeps the stored comments (no longer shown, nor
+returned through MCP, nor accepted when new). A score's inputs must come from
+sections of the same or a lower level than the score's own (§7.2).
 
 Score evaluation is specified once and implemented identically in TypeScript
 (client) and C# (MCP/server), with shared test vectors (doc 03 §16). Score
@@ -506,11 +655,16 @@ are **never stored**.
 | `id` | uuid PK | |
 | `item_id` | uuid → items | idea or project |
 | `field_id` | uuid → field_definitions | not of type `score` |
-| `value` | jsonb | see below |
+| `value` | jsonb | see below; may be null (a cleared value, or a comment without a value) |
+| `comment` | text null | the field comment (docs/01 §6.4): one line, 1–500 characters after trimming, no control characters (U+2028/U+2029 included); only where the field's `config.allowComment` is set (else `comment_not_allowed`), clearing to null always accepted |
 | + synced-row columns | | |
 
 Unique (`item_id`, `field_id`) where not deleted. Concurrent offline inserts of
-the same pair are turned into a patch by the server (doc 03 §11.5).
+the same pair are turned into a patch by the server (doc 03 §11.5) that carries
+only the keys the insert set. `value` and `comment` are patchable separately, so
+they conflict separately; a comment alone doesn't re-check the stored value. With
+*report* access a user writes the values and comments of a section only while an
+open form request names their person for it (§7.12).
 
 | Field type | `value` |
 |---|---|
@@ -549,7 +703,7 @@ Removing a section tombstones the row; `field_values` stay.
 | `description` | text null | |
 | `color`, `icon` | text null | |
 | `default_status_id` | uuid null → statuses | must be allowed |
-| `default_shares` | jsonb | `[{"groupId": "…", "access": "edit"}]` – preselected in the create dialog |
+| `default_shares` | jsonb | `[{"groupId": "…", "access": "edit"}]` (`read` \| `report` \| `edit` \| `manage`) – preselected in the create dialog |
 | `sort_order` | int | |
 | `is_archived` | bool | |
 | + synced-row columns | | |
@@ -586,7 +740,12 @@ synced-row columns.
 
 Applying a template happens **on the client** (offline-capable): it inserts the
 project, `item_shares`, `item_sections`, `field_values` (defaults), `milestones`
-and `dod_items` in one outbox batch.
+and `dod_items` in one outbox batch. The device knows only the sections its user
+may see; after the item's insert the server adds the template's (or the type's
+default) sections and default values the creator couldn't see, in an operation
+of its own as the system (`change_log.source = 'system'`). A conversion's values
+of sections the converting user can't see are copied the same way, with their
+embedded images.
 
 ### 7.8 `saved_views` [S]
 
@@ -616,10 +775,78 @@ package updates the entities with known keys instead of duplicating them.
 
 ### 7.10 `assignment_roles` [S, ro]
 
-Suggestions for `assignments.role` (configuration packages' `roles`, doc 03 §17):
+The configured roles of `assignments` (configuration packages' `roles`, doc 03 §17):
 `id`, `name` (unique among live ones, ignoring case), `description` null (max 500),
-`sort_order` int, `is_archived`, synced-row columns. Written by
-`/api/v1/config/roles`; deleting one changes no assignment.
+`sort_order` int, `is_archived`, synced-row columns, and:
+
+| Column | Type | Notes |
+|---|---|---|
+| `grants` | text not null default `none` | `none` \| `read` \| `report` \| `edit` \| `manage` (CHECK): the access an item assignment with this role gives its person's user (§4.1) |
+| `receives_requests` | bool not null default false | a section's ⋯ menu offers *Request from project owner…* when a person with such a role is assigned, and preselects them (§7.12) |
+
+Written by `/api/v1/config/roles` (*Configuration: Manage*). A change of
+`grants`, or deleting a role that grants access, resets the users holding it on
+an item (§11.5); deleting a role sets `assignments.role_id` null when its
+tombstone is pruned and changes no assignment's text. `core` seeds *Project
+owner* (`grants = report`, `receives_requests`); every other seeded role grants
+nothing.
+
+### 7.11 `report_types` [S, ro]
+
+The types of status reports (docs/01 §4.11), configuration packages'
+`reportTypes`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `name` | text | 1–100 characters; unique among live, not archived types, ignoring case |
+| `description` | text null | max 500; help in the picker |
+| `icon` | text null | PrimeIcons name |
+| `color` | text | `#rrggbb` |
+| `applies_to` | text[] | ⊆ {`idea`, `lead`, `project`}, not empty (CHECK) |
+| `needs_attention` | bool | highlighted, counted, filterable |
+| `body_template` | text null | Markdown for an empty long description, max 10,000 |
+| `sort_order` | int | |
+| `is_archived` | bool | |
+| + synced-row columns | | |
+
+Written by `/api/v1/config/report-types`; a type with reports (deleted ones
+included) can only be archived (409 `report_type_in_use`). Seeded by `core` (15
+types) and `innovation-ai` (*Experiment result*).
+
+### 7.12 `form_requests` [S]
+
+A request to a person on an idea or project to fill out one section (docs/01
+§6.5).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | client-generated |
+| `item_id` | uuid → items | cascade; an idea or project |
+| `section_id` | uuid → sections | restrict; the section must be on the item |
+| `person_id` | uuid → persons | cascade; the requested person, assigned to the item, whose user has at least *report* and sees the section |
+| `message` | text null | 1–1,000 characters, plain text |
+| `due_on` | date null | |
+| `state` | text | `open` \| `submitted` \| `cancelled` (CHECK); last writer wins, changed only from `open` |
+| `submitted_at`, `submitted_by` | timestamptz null, uuid null | set by the server at submit |
+| `ended_why` | text null | `cancelled` \| `access_lost` \| `section_removed` \| `section_hidden` (CHECK) |
+| `revision` | int null | set by the server at submit: 1, 2, … per item and section (CHECK > 0) |
+| `submitted_values` | jsonb null | set by the server at submit: `{ "<field id>": value }` of the section (values, not comments); **never delivered**, read through `GET /api/v1/history/revisions/{id}` |
+| + synced-row columns | | `created_by` is the requester |
+
+Unique (`item_id`, `section_id`, `person_id`) where `state = 'open'` and not
+deleted (asking again edits the open one); indexes `person_id`, `section_id`.
+**Visible** like the section's values: the item readable and the section visible
+(§7.2, §7.3). **Written**: an insert by a user with *edit* on the item for whom
+the section is editable; the message and due date by the requester (or with
+*manage*) while open; `state` → `submitted` by the requested person's user only,
+with the section's required fields filled; → `cancelled` by the requester or
+with *manage*. Clients never delete a request. The system cancels it (with
+`ended_why`) when the person no longer qualifies – checked at once by the changes
+that can cause it, and by a sweep every ten minutes. While it is open, the
+requested person's user may write the section's `field_values` (values and
+comments) with *report* access, even where `section_groups` restricts editing.
+In the History; part of the item's delete batch.
 
 ## 8. Milestones and gates
 
@@ -669,7 +896,7 @@ Suggestions for `assignments.role` (configuration packages' `roles`, doc 03 §17
 | `name` | text | |
 | `description` | text null | |
 | `owner_user_id` | uuid → users | |
-| `settings` | jsonb | `{ "background": "#f8fafc", "grid": true, "snap": false, "gridSize": 20, "cardBadges": ["feasibility_index"] }` |
+| `settings` | jsonb | `{ "background": "#f8fafc", "grid": true, "snap": false, "gridSize": 20, "cardBadges": ["feasibility_index", "report:last"], "cardStatusLine": true }` – `cardBadges`: field keys and `report:last` (the *Last report* badge); `cardStatusLine`: projects' status lines on cards, absent = true |
 | `matrix` | jsonb null | `kind = matrix`, see below |
 | `default_view` | jsonb null | default visibility filter |
 | `is_template` | bool | canvas templates (*Configuration: Manage*) |
@@ -692,6 +919,9 @@ the client. Matrix presets of packages are matrix map templates with one layer.
   "filter": { "types": ["idea", "project"], "statusIds": [], "templateIds": [], "groupIds": [] } }
 ```
 
+`x`, `y` and `size` may only name fields of level-1 sections (§7.2), checked on
+every insert or change of `matrix`; a key no field has is still accepted.
+
 ### `map_layers` [S]
 
 | Column | Type | Notes |
@@ -713,14 +943,15 @@ Every map has at least one layer.
 | `id` | uuid PK | |
 | `map_id` | uuid → maps | |
 | `layer_id` | uuid → map_layers | |
-| `kind` | text | `item` \| `milestone` \| `timeline` \| `rect` \| `ellipse` \| `line` \| `text` \| `image` |
+| `kind` | text | `item` \| `milestone` \| `timeline` \| `rect` \| `ellipse` \| `line` \| `text` \| `image` \| `person` \| `video` |
 | `z` | text | fractional index within the layer |
 | `x`, `y` | double precision | finite, within ±1,000,000, rounded to 2 decimals |
 | `width`, `height` | double precision | > 0 |
 | `item_id` | uuid null → items | `kind = item`; **not unique** – any number of cards per item and map |
 | `milestone_id` | uuid null → milestones | `kind = milestone` (milestone or gate) |
 | `project_id` | uuid null → items | `kind = timeline` |
-| `file_id` | uuid null → files | `kind = image` |
+| `person_id` | uuid null → persons | `kind = person` (cascade); a live person; any number of cards per person and map |
+| `file_id` | uuid null → files | `kind = image` (a `map_image` of this map); `kind = video` with an upload (a `map_video` of this map) |
 | `text` | text null | text elements, labels |
 | `points` | jsonb null | `line`: `[[x1,y1],[x2,y2]]` relative to `x`,`y` |
 | `start_element_id`, `end_element_id` | uuid null → map_elements | connected line ends |
@@ -729,7 +960,13 @@ Every map has at least one layer.
 | + synced-row columns | | |
 
 On matrix maps, item cards are **computed** from `maps.matrix` and have no rows;
-only free elements (text, shapes, lines, images) are stored.
+only free elements (text, shapes, lines, images, person cards, videos) are stored.
+
+CHECKs: each reference column is set exactly for its kind (`item_id` for `item`,
+`milestone_id` for `milestone`, `project_id` for `timeline`, `person_id` for
+`person`), `image` needs `file_id`, only `image` and `video` may have one; a
+`video` has either `file_id` or `config.url` (`num_nonnulls(file_id, config ->>
+'url') = 1`). Index `person_id`.
 
 `style` (all keys optional):
 
@@ -747,7 +984,16 @@ only free elements (text, shapes, lines, images) are stored.
 { "size": "compact" }
 // timeline
 { "orientation": "horizontal", "spacing": "even", "milestoneIds": null, "showDates": true, "showLabels": true }
+// person – expanded unless compact
+{ "size": "compact" }
+// video – an upload (file_id) or a link; the poster is a map_image of the map
+{ "source": "file" | "link", "url": "https://…",   // link: https, a site of Maps:VideoSites, ≤ 2,000 characters
+  "posterFileId": "…" | null, "durationS": 222, "title": "Customer pitch – v2" }
 ```
+
+Deleting a person (manual persons only) removes their cards; directory persons
+are never deleted, inactive ones stay on maps. Map templates copy videos, not
+person cards.
 
 Item color, image and status come from the item – identical on every card.
 
@@ -807,20 +1053,26 @@ columns let a share insert find its item's insert in an earlier request.
   physically removed. A cursor below it resets only if the horizon rose after the
   device's last pull from 0.
 - `sync_evictions`: `id` bigint PK, `user_id`, `seq` (from `sync_counter`),
-  `root_kind` (`item` \| `map`), `root_id`, `at`. Written when a user **loses** access
-  to an item or map; delivered with the pull/live feed to that user only; the
-  client deletes the root and everything below it. Pruned after 90 days (older
-  cursors reset anyway).
+  `root_kind` (`item` \| `map` \| `report`), `root_id`, `at`. Written when a user
+  **loses** access to an item or map, or when a status report's level is raised
+  above their clearance (`report`: the report and its files); delivered with the
+  pull/live feed to that user only; the client deletes the root and everything
+  below it. Pruned after 90 days (older cursors reset anyway).
+  `delete_batches.root_kind` keeps its three kinds: reports and requests are
+  deleted with their item.
 
 ### 11.5 Visibility in the pull and access changes
 
 | Table | Delivered to a user when |
 |---|---|
-| `items` | access ≠ none (§4.1) |
-| `item_shares`, `item_sections`, `milestones`, `dod_items`, `assignments` (item/milestone), `files` (item), `item_links` (from) | parent item readable |
-| `field_values` | item readable **and** section visible (§7.3) |
+| `items` | access ≠ none (§4.1: shares, roles) |
+| `item_shares`, `milestones`, `dod_items`, `assignments` (item/milestone), `item_links` (from) | parent item readable |
+| `item_sections`, `field_values`, `form_requests` | item readable **and** section visible (§7.3, level §7.2) |
+| `files` (item) | item readable, and the section visible (`section_id`), and the report's level within the clearance (`report_id`) |
+| `status_reports` | item readable **and** `level` ≤ the user's clearance |
 | `maps`, `map_shares`, `map_layers`, `map_elements`, `files` (map) | map readable, or map is a template |
-| `persons`, `groups`, configuration tables | always (`sections`: only if visible) |
+| `persons` | a `person_refs` row makes the person visible (§5): own, of a live readable item (section visible), of a live readable map |
+| `groups`, configuration tables | always (`sections`, `field_definitions`, `template_field_defaults`: only if visible) |
 | `saved_views` | own or shared |
 | `user_settings` | own |
 
@@ -828,8 +1080,12 @@ columns let a share insert find its item's insert in an earlier request.
 |---|---|
 | Share **added or raised** (item/map) | **re-stamp** the root and all rows below it → normal pull/live feed delivers them (with the new computed `access`) |
 | Share **removed or lowered** | re-stamp (users keeping access get the new `access`); for users who **lost** access entirely: insert `sync_evictions` rows |
+| An item assignment with a granting role added, its role raised, lowered or removed | as a share: re-stamp the item's subtree; evictions for users who lost access entirely |
 | Owner transferred | re-stamp; eviction for the old owner if no access remains |
-| Group membership changed, admin flag changed, `section_groups` changed | `users.access_epoch += 1` for affected users → `reset` |
+| Group membership changed, admin flag changed, `section_groups` changed, a section's `level` changed, a group's `clearance` changed (members whose clearance changes), a role's `grants` changed or a granting role deleted (the users holding it on an item), a person linked to or unlinked from a user | `users.access_epoch += 1` for affected users → `reset` |
+| A status report's `level` raised | `sync_evictions` (`report`) for the item's readers no longer cleared; lowered: the patch's new seq delivers it |
+| A person becomes visible or stops being visible | no re-stamp: the device asks `POST /api/v1/persons/reconcile` for the persons it misses (`rows`) and those it holds (`gone`), after pulls that name unknown persons, after removals and evictions, and once a day |
+| A form request's person no longer qualifies (access, assignment, section, visibility) | the system cancels it (`ended_why`) |
 | Client cursor < `tombstone_horizon_seq` | `reset` |
 
 Reset = the client pushes its outbox, wipes the synced stores and pulls from 0.
@@ -851,16 +1107,29 @@ Reset = the client pushes its outbox, wipes the synced stores and pulls from 0.
 | `changes` | jsonb | `[{"field":"title","old":"A","new":"B"}]`; `conflict`: `{"field","yours","theirs","by"}`; `conflict_resolved`: `{"field","resolution":"mine"|"theirs"|"edited"}` |
 | `client_changed_at` | timestamptz null | |
 | `correlation_id` | text | |
+| `batch_id` | uuid null | the outbox batch (§14.1) of a browser's push; null for MCP, admin and system writes (grouped by `correlation_id`) |
 
-Indexes (`item_id`, `at desc`), (`map_id`, `at desc`), (`entity`, `entity_id`).
-Map element moves are logged compactly and pruned after 90 days.
+Indexes (`item_id`, `at desc`), (`map_id`, `at desc`), (`entity`, `entity_id`),
+(`item_id`, `batch_id`). Map element moves are logged compactly and pruned after
+90 days.
+
+The History (docs/01 §4.8) is built from these rows when it is read, on the
+server (doc 03 §11.15): one entry per operation (`batch_id`, else
+`correlation_id`), names resolved with the viewer's visibility (current names,
+*archived* / *deleted* marked), the columns each table hides left out (ids,
+`sort_order`, hashes, sizes, upload states). Nothing of the names is stored. Field comments are `field_values` rows' `comment` key; a
+status report's rows are shown only within the viewer's clearance; the values a
+requested person entered while a form request was open are marked as the
+request's when read (no column). Reading needs *History: View*
+(`group_rights.area = 'history'`).
 
 ### `audit_log` (server-only, PNMTD)
 
 Security and administration events: sign-in, SSO provisioning, Microsoft
 account linked/unlinked, membership (source `entra`/`ui`), rights, users,
-MCP tokens, configuration changes, sharing changes, restore/purge, denied
-requests. Columns: `id` (uuid v7), `at`, `event` (dotted lower case: `auth.login_failed`, `user.provisioned`),
+MCP tokens, configuration changes (a role's `grants` among them), sharing
+changes, confidentiality levels and clearances (`section.level_changed`,
+`group.clearance_changed`), restore/purge, denied requests. Columns: `id` (uuid v7), `at`, `event` (dotted lower case: `auth.login_failed`, `user.provisioned`),
 `actor` (`user` \| `mcp` \| `system` \| `entra`; the CLI and the seeds are `system` with `actor_ref` `cli` /
 `seed`), `actor_user_id`, `actor_ref`, `subject_type` (`user` \| `group` \| `person`, …), `subject_id`, `detail`
 jsonb, `ip`, `correlation_id`. No foreign keys: an entry outlives its user. `detail` holds what PNMTD has columns
@@ -882,9 +1151,13 @@ offline) becomes a patch of `value` – the later one wins, no conflict.
 { "viewId": null, "search": "", "filters": { "statusIds": ["…"] }, "sort": ["-updated_at"],
   "columns": ["key","title","status","field:feasibility_index"] }
 // map:<id> – personal map view
-{ "types": ["note","idea","lead","project","milestone","drawing"], "statusIds": null,
+{ "types": ["note","idea","lead","project","milestone","person","drawing"], "statusIds": null,
   "personIds": null, "quadrants": null, "hiddenLayerIds": [], "showLinks": false,
-  "viewport": { "x": 0, "y": 0, "k": 1 } }
+  "showAssignments": false, "viewport": { "x": 0, "y": 0, "k": 1 } }
+// share:default – Account → Default sharing (docs/01 §4.2); no shares: no personal default
+{ "shares": [ { "groupId": "…", "access": "edit" } ] }
+// share:recent – the last 10 groups picked to share with, most recent first (the group picker)
+{ "groupIds": ["…"] }
 ```
 
 Device-local UI state (theme, sidebar, column widths, Markdown editor modes
@@ -892,16 +1165,32 @@ Device-local UI state (theme, sidebar, column widths, Markdown editor modes
 
 ## 14. Client database (IndexedDB, Dexie)
 
-Database `pgpm`, additive versioned migrations.
+Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
+`dbVersion` 5).
 
 | Store | Key | Indexes | Content |
 |---|---|---|---|
-| one store per synced table | `id` | parent ids (`item_id`, `map_id`, `milestone_id`, `from_item_id`, `to_item_id`, `section_id`), `type`, `status_id` | server row **with pending outbox changes applied** |
+| one store per synced table | `id` | parent ids (`item_id`, `map_id`, `milestone_id`, `from_item_id`, `to_item_id`, `section_id`, `person_id`, `report_id`), `type`, `status_id` | server row **with pending outbox changes applied** |
 | `outbox` | `seq` autoIncrement | `table+id`, `batch` | pending mutations (§14.1) |
 | `conflicts` | `id` | `table+id`, `map_id` | held-back changes awaiting a decision (§14.2) |
-| `blobs` | file `id` | `cached_at` | file bytes (cover/map images eager, attachments on demand; 200 MB budget) |
-| `drafts` | key | | unsaved description/create-dialog state |
-| `meta` | key | | `cursor`, `accessEpoch`, `clientId`, `lastSyncAt`, `userId` (whose data it is), `resolved` (decisions not reported yet); the cached `/auth/me` stays in localStorage (read synchronously at start) |
+| `blobs` | file `id` | `cached_at`, `held` | file bytes (cover/map images eager, attachments on demand; 200 MB budget); `held`: the files of a status report not submitted yet, by the draft that holds them (no `files` row yet) |
+| `uploads` | file `id` | `error` | a map video's upload bookkeeping (next chunk, refusal, waiting) beside its bytes, so progress never rewrites the video |
+| `drafts` | key | | unsaved description/create-dialog state, report drafts |
+| `meta` | key | | `cursor`, `accessEpoch`, `clientId`, `lastSyncAt`, `userId` (whose data it is), `resolved` (decisions not reported yet), `personsReconciledAt` and `personsUnknown` (the persons' reconcile, §11.5); the cached `/auth/me` stays in localStorage (read synchronously at start) |
+
+| Version | Adds |
+|---|---|
+| 1 | the local stores, `items`, `item_shares`, `groups`, `persons`, `user_settings` |
+| 2 | every other synced table of release 1.0; the index `items.originItemId` |
+| 3 | the index `map_elements.personId` (person cards); the store `uploads` |
+| 4 | `form_requests` (indexes `itemId`, `personId`) |
+| 5 | `report_types`; `status_reports` (indexes `itemId`, `typeId`); the index `files.reportId`; `blobs` by `held` |
+
+Rows are stored whole, so new columns without an index need no version:
+`field_values.comment`, `items.statusLine…`, `sections.level`,
+`files.sectionId`, `assignments.roleId`, `groups.preselectForNewItems` and
+`managedByEntra`. Persons the server no longer gives (`gone`) are deleted
+locally, never pushed.
 
 ### 14.1 Outbox entry
 

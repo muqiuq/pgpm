@@ -1,6 +1,7 @@
 # PGPM – Performance (release 1.0)
 
-> Status: v1.0 (2026-11-27) · phase 7 hardening, track H1; §2.3's list during a first sync: follow-up after H2
+> Status: v1.1 (2026-11-28) · phase 7 hardening, track H1; §2.3's list during a first sync: follow-up after H2; the 1.x
+> packages: roles in the pull (§1.1, P6), persons in the first sync (§1.2, P9), guards (§3)
 > Targets: [05 Build plan](05-build-plan.md) §3 phase 7 (10,000 items in lists, 1,000-element maps, 50 concurrent live
 > clients on one instance), §7 spikes S1/S2 · implementation: [03](03-implementation-reference.md) §11.6, §12.3, §13.1
 
@@ -16,6 +17,8 @@
 | First sync, ~10,000 rows (the admin of the used e2e stack) | 12.2 s | **2.8 s** | §2.3 |
 | First sync of 10,000 notes with the notes list open, until it counts them | 11.3–12.8 s | **3.3–4.6 s** | §2.3, `e2e/perf.spec.ts` |
 | 1,000-element map, real app: pan and zoom | spike S2 (playground): 60 fps, throttled zooms 43–54 fps | **60 fps in every phase**; 4× throttled 55–60 fps | §2.2, `e2e/perf.spec.ts` |
+| First sync of 10,000 shared notes, roles that grant access in the pull (P6) | 1,018–1,438 ms (without the roles term) | 1,036–1,433 ms (ratio 1.00–1.03) | §1.1, `ProjectOwnerLoadTests` |
+| A teammate's first sync, 5,000 persons in the tenant (P9): persons delivered | 5,006 (the whole directory, 3.1 MB more) | **502**; the sync 4.2 MB in 215 ms | §1.2, `PersonsPullLoadTests` |
 
 ## 1. Server: the live feed under load
 
@@ -86,6 +89,30 @@ without, 97–892 ms with, the pushes themselves queuing); that row wants a run 
 PGPM_LOAD=1 dotnet test --project PGPM.Tests/PGPM.Tests.csproj --filter "FullyQualifiedName~ProjectOwnerLoadTests" --output detailed
 PGPM_LOAD=1 PGPM_LOAD_RATE=5 PGPM_LOAD_PUSHES=100 [PGPM_LOAD_UNLINKED=1] dotnet test --project PGPM.Tests/PGPM.Tests.csproj \
   --filter "FullyQualifiedName~LiveLoadTests" --output detailed
+```
+
+### 1.2 Persons in the first sync (P9, doc 18 §8)
+
+Since persons on the device ([18](18-persons-on-device.md)) a device receives only the persons a `person_refs` row makes
+visible to its user (docs/02 §5), not the whole directory. `PersonRefs.Visible` is three `EXISTS`, one per reason (own,
+item, map), each an index probe by person; one `EXISTS` with the three reasons OR-ed made PostgreSQL hash every
+readable item first. The persons' page of the pull and the reconcile run with `SET LOCAL jit = off`: for a directory of
+thousands the planner's estimate passed `jit_above_cost`, and compiling took longer than the query.
+
+**Setup.** `PGPM.Tests/Sync/PersonsPullLoadTests.cs` (category `Load`): 5,000 directory persons, 2,000 notes shared
+with a team, 500 of them with a person assigned; a teammate's first sync in pages of 500. In the browser,
+`e2e/persons-on-device.spec.ts` with 5,000 manual persons in the tenant (the e2e stack has no Microsoft Graph).
+
+| What | Measured |
+|---|---|
+| The teammate's first sync | 4.2 MB in 215 ms, with 502 persons (the whole directory would have added 4,504 persons and 3.1 MB) |
+| The persons' part of that pull | 11 ms for its 502 rows (a plain page-through of all 5,006 rows: 14 ms), about 5 % of the pull; with JIT 68 ms |
+| A fresh device in the browser, 5,000 persons in the tenant | *Live* after 1.7 s, 4 persons stored instead of 5,000 (its user's own, the note's owner, the assigned person, the owners of the seeded map templates) |
+
+Within doc 18 §8's 10 % of the pull.
+
+```
+PGPM_LOAD=1 dotnet test --project PGPM.Tests/PGPM.Tests.csproj --filter "FullyQualifiedName~PersonsPullLoadTests" --output detailed
 ```
 
 ## 2. Client
@@ -210,3 +237,7 @@ per page without the coalescing) and checks that the held queries run together.
   has them, now without the empty tables' queries.
 - For H2 (views, not changed here): the item list renders the page's rows with PrimeVue's DataTable; with 200 rows per
   page and many dynamic columns this, not the computation, is the larger cost of a keystroke.
+- **Guards of the 1.x packages** (end-to-end checks, their numbers not kept here): with 2,000 groups the *Share* dialog
+  opens in under 200 ms (`e2e/groups.spec.ts`, doc 12 §7); offline, a map with 50 videos opens within 10 % (and one
+  frame) of the same map with 50 images, median of four opens each, and nothing is requested for the videos while it
+  opens (`e2e/map-media.spec.ts`, doc 13 §2.3).

@@ -2,7 +2,7 @@
 
 > Status: built (2026-11-28) · package **P2** of [09](09-roadmap-1.x.md) · wishes W11, W8
 > Changes: [01](01-functional-overview.md) §4.8, §15.3 · [02](02-data-model.md) §3 `group_rights`, §12 `change_log` ·
-> [03](03-implementation-reference.md) (History endpoint, client History tab) · decisions to confirm: §9
+> [03](03-implementation-reference.md) §3.3 (History endpoints), §6.2, §7.3–§7.4, §11.15 (presenter), §12.11 (History tab) · decisions to confirm: §9
 
 ## 1. Goal
 

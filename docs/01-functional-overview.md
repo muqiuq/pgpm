@@ -1,7 +1,8 @@
 # PGPM – Functional Overview
 
-> Status: v0.2 (2026-11-26) – includes the decisions of 2026-11-26 (§18) and the
-> innovation-method recommendations R1–R8 of [04-innovation-methodology.md](04-innovation-methodology.md)
+> Status: v0.3 (2026-11-28) – includes the decisions of 2026-11-26 and 2026-11-28 (§18), the
+> innovation-method recommendations R1–R8 of [04-innovation-methodology.md](04-innovation-methodology.md), and the
+> packages of the 1.x roadmap as built ([09-roadmap-1.x.md](09-roadmap-1.x.md), plans 08 and 10–19)
 > Related: [02-data-model.md](02-data-model.md) · [03-implementation-reference.md](03-implementation-reference.md) · [05-build-plan.md](05-build-plan.md)
 
 ## 1. Purpose
@@ -24,9 +25,14 @@ changes reach all other connected users live.
    everywhere.
 3. **Offline by default, live when online.** The UI reads from and writes to a
    local database. Online, a live connection spreads changes within about a
-   second; offline, changes are queued and synced later.
+   second; offline, changes are queued and synced later, and a red note says so
+   while they wait (§14.3). A device stores only what its user may see: every
+   confidentiality level, but only on the devices of users cleared for it
+   (offline there too, §6.3), and of the people directory only the persons of
+   the user's data (§16).
 4. **Shared by groups.** Every item and map is shared with groups (read, edit or
-   manage). Admins see everything.
+   manage; items also *report*). A person assigned to an item with a role can
+   get access through that role (§4.2). Admins see everything.
 5. **Method built in, not hard-wired.** The innovation method (statuses, assessment
    fields, scores, gates, checklists, matrix) is delivered as a configuration
    package on top of generic features – it can be changed or replaced.
@@ -41,12 +47,20 @@ changes reach all other connected users live.
 |---|---|
 | **Item** | Collective term for Note, Idea, Lead and Project. |
 | **Owner** | The user who created an item or map (transferable). Always has *manage* access. |
-| **Share** | Grants a group *read*, *edit* or *manage* access to an item or map. |
-| **Person** | An entry in the people directory (full name, e-mail). Synced from Microsoft Entra ID (whole tenant) or created manually. Every user has a person. |
+| **Share** | Grants a group *read*, *report*, *edit* or *manage* access to an item, or *read*, *edit* or *manage* to a map. |
+| **Report access** | The access level between *read* and *edit*: read, write status reports, fill out sections requested from one (§4.2). |
+| **Person** | An entry in the people directory (full name, e-mail). Synced from Microsoft Entra ID (whole tenant) or created manually. Every user has a person. A device holds only the persons of its user's data (§16). |
+| **Role** | The role of a person assigned to an item: a configured role (*Project owner*, *Sponsor* …) or free text. A configured role can grant access to the item (§4.6). |
 | **User** | Someone who can log in. |
-| **Group** | A set of users. Shares, rights and section visibility are granted to groups. |
+| **Group** | A set of users. Shares, rights and section visibility are granted to groups; a group's **clearance** says which confidentiality levels its members see. |
 | **Status** | Configurable lifecycle state of an idea, lead or project (e.g. *Assessed*, *Won*, *Prototype / PoC*). |
+| **Status line** | One line of free text on a project saying where it stands, with who wrote it when (§10.1). |
 | **Section / Field** | A configurable attribute (field) of ideas and/or projects, grouped in a section. |
+| **Confidentiality level** | *Normal*, *Confidential* or *Strictly confidential*: every section has one; a user sees the section only if one of their groups is cleared for it (§6.3). |
+| **Field comment** | One line of text beside a field's value, where an administrator switched comments on for the field (§6.4). |
+| **Form request** | A request to a person on an item to fill out one section; each submission is a revision in the History (§6.5). |
+| **Status report** | A report on an idea, lead or project: a type (e.g. *Delay*), title, short and long description, and when it happened (§4.11). |
+| **My work** | Everyone's page of their requests, items and recent reports; the landing page of users who create nothing (§4.12). |
 | **Rating** | A field type: score 0–5 (or *n/a*). |
 | **Score** | A computed, read-only field (sum, average, product … of other fields), e.g. the feasibility index. |
 | **Template** | A blueprint for new projects: allowed statuses, sections, default values, default shares, milestones and gates. |
@@ -55,7 +69,7 @@ changes reach all other connected users live.
 | **Link** | A typed relation between two items: *contributes to*, *is learning of*, *depends on*, *related*. |
 | **Ambition** | A project (template *AI ambition*) that ideas and projects contribute to. |
 | **Map** | An infinite canvas (kind *canvas*) or a value-driven portfolio chart (kind *matrix*). |
-| **Map element** | Anything on a canvas: item card, milestone/gate, timeline, shape, line, text, image. |
+| **Map element** | Anything on a canvas: item card, milestone/gate, timeline, person card, shape, line, text, image, video. |
 | **Layer** | A named, orderable level of a map; elements live on a layer and are z-ordered within it. |
 | **Saved view** | A stored search/filter/sort/column setup of a list; personal or shared. |
 | **Sync conflict** | A local change that couldn't be applied because someone else changed the same field meanwhile; the user decides. |
@@ -68,24 +82,33 @@ icon rail, overlay on phones). Entries are shown only if the user has the
 respective right; empty groups disappear.
 
 - **Work**
-  1. **Maps** – maps the user can see (tabs: Maps · Templates) → map
-  2. **Projects**
-  3. **Leads**
-  4. **Ideas**
-  5. **Notes**
-  6. **Trash**
+  1. **My work** – the user's requests, items and recent reports (§4.12); a
+     badge counts the open requests for them
+  2. **Maps** – maps the user can see (tabs: Maps · Templates) → map
+  3. **Projects**
+  4. **Leads**
+  5. **Ideas**
+  6. **Notes**
+  7. **Reports** – status reports on all items the user can read (§4.11)
+  8. **Trash**
 - **Directory**
-  7. **Persons**
+  9. **Persons**
 - **Administration** (folded by default; admins / users with the respective rights)
   - Users · Groups & Rights · MCP
-  - Statuses · Sections & Fields · Project Templates · Configuration packages
+  - Statuses (tabs: Statuses · Assignment roles · Report types) · Sections & Fields ·
+    Project Templates · Configuration packages
   - Microsoft integration (SSO + directory sync settings, last sync result, *Run now*)
   - Audit log · System (sync clients, live connections, storage, version)
 
-Top bar: global search (`Ctrl/Cmd + K`, searches all item types offline),
-**sync indicator** (live / syncing / offline / pending changes / conflicts,
-§14.3), theme toggle (light/dark/system), user menu (account, security incl. own
-MCP tokens, install app, logout).
+The landing page is *Maps*, or *My work* for users without any *Create* right
+(e.g. project owners who only report).
+
+Top bar: global search (`Ctrl/Cmd + K`, searches all item types, status reports
+and the persons on the device offline; online a last entry *Search the directory
+for "…"*), **sync indicator** (live / syncing / offline / pending changes /
+conflicts, and a big red note while changes don't get through, §14.3), theme
+toggle (light/dark/system), user menu (account incl. *Default sharing*, security
+incl. own MCP tokens, install app, logout).
 
 ## 4. Common behaviour of all items
 
@@ -99,11 +122,12 @@ MCP tokens, install app, logout).
 | Image | Optional cover image (upload or paste). Shown on map cards and in the detail header. |
 | Key | Running number per type assigned by the server (`N-12`, `I-42`, `L-7`, `P-0042`); "pending" for items created offline until the first sync. |
 | Owner | User who created the item; can be transferred by someone with *manage* access. |
-| Sharing | Groups with *read* / *edit* / *manage* access (§4.2). |
+| Sharing | Groups with *read* / *report* / *edit* / *manage* access (§4.2). |
 | Status | Ideas, leads and projects (§5). Notes have no status. |
-| Assigned persons | Zero or more persons, each with an optional role (free text with suggestions: *Responsible*, *Contact*, *Contributor*, *Innovation team*, *Review board*, *Domain expert*, *Delivery team*, *Sponsor*, *Data owner*, *AI champion*). |
+| Assigned persons | Zero or more persons, each with an optional role: a configured role (*Responsible*, *Contact*, *Contributor*, *Project owner*, and with the innovation package *Innovation team*, *Review board*, *Domain expert*, *Delivery team*, *Sponsor*, *Data owner*, *AI champion*) or free text. A configured role can grant access (§4.6). |
 | Attachments | Zero or more documents. |
 | Links | Typed relations to other items (§4.7). |
+| Status reports | Ideas, leads and projects (§4.11). |
 | Created / modified | Who and when; maintained automatically. |
 
 ### 4.2 Sharing and access
@@ -112,40 +136,72 @@ Access to an item is decided **per item**:
 
 | Access | Allows |
 |---|---|
-| **Read** | see the item and everything below it (fields, milestones, attachments, links); place it on maps one can edit |
-| **Edit** | + change fields and status, assign persons, attach files, edit milestones, gates and DoD, add links |
+| **Read** | see the item and everything below it that the user's groups and clearance allow (fields, milestones, attachments, links, reports); place it on maps one can edit |
+| **Report** | + write status reports (§4.11), fill out sections requested from one (§6.5); nothing else can be changed |
+| **Edit** | + change fields, status and status line, assign persons, attach files, edit milestones, gates and DoD, add links, request sections |
 | **Manage** | + change sharing, transfer ownership, delete and restore |
 
 - **Admins** have *manage* access to everything.
 - The **owner** has *manage* access.
-- Everybody else gets access through **shares**: an item is shared with one or
-  more groups, each with *read*, *edit* or *manage*. A user's access is the highest
-  level granted by any of their groups.
-- An item without shares is **private** (owner and admins only).
-- **New items**: the *Share with* field of the create dialog is preselected – for
-  projects with the template's default shares, otherwise with all groups of the
-  creator at *edit* – and can be changed before saving (works offline).
-- **Changing sharing** later needs *manage* access and a connection.
+- Everybody else gets access through **shares** and **roles**:
+  - an item is shared with one or more groups, each with *read*, *report*,
+    *edit* or *manage*;
+  - a person assigned to the item with a configured role that **grants access**
+    gives their user that role's level (seeded: *Project owner* → *report*;
+    §4.6);
+  - a user's access is the highest level of their groups' shares and their
+    roles on the item.
+- An item without shares and without granting roles is **private** (owner and
+  admins only).
+- Users with *read* or *report* access see the item read-only; with *report*
+  the header says *You can read this item and report on it*.
+- **Groups are picked by searching** (name and description, accents ignored;
+  offline over the groups on the device): the user's own groups first, then
+  the groups they shared with recently, then by name. Access lists show only
+  the groups that have access, each with its level and a remove button – the
+  same in the create dialogs, the *Share* dialog, template default shares, new
+  maps and the section dialog.
+- **New items**: the *Share with* field of the create dialog is preselected and
+  can be changed before saving (works offline). The preselection is the first of:
+  1. for projects from a template, the template's default shares;
+  2. the user's **default sharing** (*Account → Default sharing*);
+  3. the creator's groups an admin marked **Preselect for new items**, at
+     *edit* (seeded: *Members*, *Innovation team*);
+  4. nothing: the item is private, and the dialog says *Only you and admins will
+     see it* before saving.
+
+  The dialog names where its preselection comes from.
+- **Changing sharing** later needs *manage* access and a connection. The *Share*
+  dialog says how many people have access now (*About 140 people have access*)
+  and lists **Access through roles** (person, role, level) read-only; the
+  persons panel changes those.
 - Losing access removes the item (and everything below it) from the user's device
   immediately when live, otherwise at the next sync.
 - **Sections** can restrict visibility and editability of their fields further
-  (§6.1). Hidden fields never reach the device of users who may not see them.
-- Maps are shared the same way (§12.1). Map access and item access are
-  independent: a card of an item the user may not read is shown as a grey
-  *restricted* placeholder without title.
+  (§6.1), and have a confidentiality level (§6.3). Hidden fields never reach the
+  device of users who may not see them.
+- Maps are shared the same way (§12.1), with *read*, *edit* or *manage* (maps
+  have nothing to report). Map access and item access are independent: a card
+  of an item the user may not read is shown as a grey *restricted* placeholder
+  without title.
 
 ### 4.3 List page (table)
 
 One list page per item type with:
 
-- **Search**: full-text over key, title, description and text fields.
+- **Search**: full-text over key, title, description, text fields, field
+  comments and (projects) the status line.
 - **Filter**: per column; at least status, assigned person, owner, color,
-  created/modified date ranges, "assigned to me", "shared with group …", overdue
-  (status aging, §5). Ideas and projects additionally filter on dynamic fields
-  (text contains, number/rating/score range, date range, select in, boolean).
+  created/modified date ranges, "assigned to me", "shared with group …" (groups
+  picked by searching, §4.2), overdue (status aging, §5). Ideas and projects
+  additionally filter on dynamic fields (text contains, number/rating/score
+  range, date range, select in, boolean).
 - **Sort**: click on column header, multi-column with Shift.
 - **Column chooser**: show/hide/reorder columns; every visible dynamic field and
-  score can be a column; *days in status* column.
+  score can be a column, and so can the comment of a field with comments
+  (*\<field\> – comment*, §6.4); *days in status* column; projects: *Status line*
+  and *Status line updated*; ideas, leads and projects: *Last report* (date and
+  type) and *Attention reports (30 days)* (§4.11).
 - **Saved views**: the current search/filter/sort/columns can be saved as a named
   view – personal, or shared with everybody (needs *Configuration: Manage*). A view
   selector sits next to the search box. Seeded examples: *Review board agenda*,
@@ -161,10 +217,12 @@ All data is local, so search/filter/sort run client-side, instantly and offline.
 - Header line (PNMTD style): breadcrumbs, type icon, key, title, status badge
   (with *overdue* marker), owner, **Share** button; actions on the right,
   destructive actions in the ⋯ menu.
-- Tabs (linkable, e.g. `/projects/:id/milestones`): **Overview** (fields by
-  section, description, color, image, persons, attachments), **Milestones**
-  (projects), **Links**, **Maps** (where the item is placed; "add to map…"),
-  **History**.
+- Tabs (linkable, e.g. `/projects/:id/milestones`): **Overview** (a project's
+  status line box (§10.1), the latest report (§4.11), fields by section,
+  description, color, image, persons, attachments), **Reports** (ideas, leads,
+  projects, §4.11), **Milestones** (projects), **Links**, **Maps** (where the
+  item is placed; "add to map…"), **History** (only with the right *History:
+  View*, §4.8).
 - **Inline editing** (PNMTD pattern): a field shows its value; click → editor with
   Save/Discard, Enter saves, Esc discards. A saved field is written to the local
   database immediately (works offline) and synced.
@@ -174,7 +232,8 @@ All data is local, so search/filter/sort run client-side, instantly and offline.
   (§4.10).
 - *New …* opens a small dialog (title, *Share with*; template for projects) and
   then lands on the detail page.
-- Users with *read* access see everything read-only.
+- Users with *read* or *report* access see everything read-only; a section
+  requested from them is editable until they submit it (§6.5).
 
 ### 4.5 Attachments
 
@@ -191,11 +250,37 @@ All data is local, so search/filter/sort run client-side, instantly and offline.
   upload (as in PNMTD): photos lose their metadata, images over 2 MB are
   recompressed and scaled to max. 3,840 px – the user is told and can attach the
   original instead.
+- The files of a status report belong to the report: they are listed with it,
+  not among the item's attachments (§4.11). Images pasted into a Markdown field
+  are visible only with the field's section (§6.3).
 
 ### 4.6 Person assignment
 
-- Pick persons from the directory with type-ahead search (name or e-mail).
-- Each assignment can carry a role. A person can be assigned once per item.
+- Pick persons with type-ahead search (name, e-mail, department): the persons on
+  the device first; online a second block **From the directory** searches the
+  whole directory on the server (§16). A person picked from there is stored on
+  the device at once, so the name shows offline too.
+- **Offline** only persons already on the device can be picked. The picker says
+  so as soon as it opens (*Offline: only people already on this device can be
+  picked. The whole directory is searchable when you're online.*), and a search
+  without results says *Not on this device. Connect to search the whole
+  directory.*
+- Each assignment can carry a role: a **configured role** (*Administration →
+  Statuses → Assignment roles*) or free text (*Other: …*). Typed text that is a
+  configured role's name is that role. A person can be assigned once per item.
+- **Roles that grant access**: a configured role can grant *read*, *report*,
+  *edit* or *manage* on the item (*Grants access*, default *None*; seeded:
+  *Project owner* → *report*). The persons panel shows the level after the role.
+  - Assigning, changing or removing a role that grants *read* or *report* needs
+    *edit* on the item; one that grants *edit* or *manage* needs *manage*. The
+    device checks this before offering a role, the server again at the push; a
+    refused change is rolled back with the usual notice.
+  - The access goes to the person's user. A directory person without an account
+    gets it at their first Microsoft sign-in; until then the panel says *No
+    account yet: access at first sign-in*.
+  - Only assignments on the item grant access, not those on its milestones.
+  - Changing what a role grants, or a person's link to a user, resets the
+    devices of the users concerned.
 - "Assigned to me" works via the person linked to the current user.
 
 ### 4.7 Links between items
@@ -218,19 +303,53 @@ All data is local, so search/filter/sort run client-side, instantly and offline.
 
 ### 4.8 History
 
-Every change (field old → new, status, sharing, assignment, attachment,
-milestone, gate decision, DoD, link) is recorded on the server with user, source
-(UI, MCP, directory sync, restore) and timestamp, and shown in the History tab.
-Sync conflicts and how they were resolved are recorded too. The History tab needs
-a connection; offline it shows only the local changes not yet synced.
+Every change (field and comment old → new, status, status line, sharing,
+assignment, attachment, milestone, gate decision, DoD, link, report, request) is
+recorded on the server with user, source (UI, MCP, directory sync, restore,
+system) and timestamp. Sync conflicts and how they were resolved are recorded
+too. The **History** tab shows it as a diary of the item:
+
+- **Who sees it**: users with the right **History: View** (§15.3), for the items
+  they can read, filtered by their groups and clearance like everything else;
+  the right never shows more. Without it the item has no *History* tab. The
+  overview's *Created … by* and *Changed … by* lines, a report's *edited* mark
+  and a request's state stay: they are states, not the History.
+- **One entry per operation**: everything one action did – a create dialog with
+  its shares, sections and milestones, a conversion, a restore, a conflict
+  resolution – is one entry with a headline (*Created project P-0042 from
+  template AI use case*, with counts) and *Show details*. Edits of the same field
+  by the same person within 10 minutes are shown as one line (*3 changes*).
+- **Words, not ids**: *Feasibility › We have access to the data 2 → 4*, *Status
+  Preparing test → Prototype / PoC (after 12 days)*, option labels, person and
+  group names, *a restricted item* for a link target the user can't read. Names
+  are the current ones, marked *archived* or *deleted*. Markdown and long texts
+  show *changed* with *Show changes* (a diff).
+- **Time**: entries are grouped by day (*Today*, *Yesterday*, *Thursday, 26
+  November 2026*), each with its time (the relative time and the full timestamp
+  in the tooltip); changes made offline add *made offline at 08:40, synced at
+  09:05*; a gate decision after its due date says *3 days late*.
+- **Filters** by what (content, status, fields, persons, milestones and gates,
+  files, links, sharing, conflicts, requests, reports), by who and by period
+  (*From*, *To*); a deep link keeps them (`…/history?what=status`).
+- A **timeline strip** above the list shows status changes, gate decisions and
+  milestones done, from the item's creation to today; a click jumps to the entry.
+- **Restore this value** on a field value's line writes the old value back as a
+  normal change (itself a line in the History), for users who may edit the
+  field; when the field changed after the entry, it asks first. Form requests
+  add their revisions: *Show revision*, *Compare with …* (§6.5).
+
+The History tab needs a connection; offline it shows only the local changes not
+yet synced, in the same words. AI assistants read it through MCP's
+`get_history`, with the same right (§15.4).
 
 ### 4.9 Delete, trash and restore
 
 - Deleting an item (needs *manage*) moves it to the **Trash** together with
   everything that belongs to it (fields, milestones, attachments, assignments,
-  links, its cards on all maps).
-- *Work → Trash* lists deleted items and maps the user may manage (admins: all),
-  with who deleted them and when.
+  links, reports, requests, its cards on all maps).
+- *Work → Trash* lists deleted items and maps the user may manage (admins: all;
+  a role granting *manage* on the item counts, as its share would), with who
+  deleted them and when.
 - **Restore** brings the item back with everything that was deleted with it,
   including its cards on maps that still exist. Restoring needs a connection.
 - Admins can **delete permanently** (single entries, or everything deleted before
@@ -238,8 +357,9 @@ a connection; offline it shows only the local changes not yet synced.
 
 ### 4.10 Rich text (Markdown)
 
-Descriptions, note content, milestone descriptions and fields of type *Markdown*
-use PNMTD's Markdown editor and renderer:
+Descriptions, note content, milestone descriptions, fields of type *Markdown*
+and the long description of status reports use PNMTD's Markdown editor and
+renderer:
 
 - **Dialect**: GitHub Flavored Markdown (tables, task lists, strikethrough,
   autolinks), fenced code blocks with highlighting, and **Mermaid diagrams**
@@ -266,8 +386,10 @@ use PNMTD's Markdown editor and renderer:
   who else is editing, *Cancel* and *Save* (Ctrl/⌘S). From a map's side panel,
   *Edit* opens this page and returns to the map afterwards.
 - **Files**: pasting or dropping an image inserts it at the cursor; any other
-  file becomes an attachment of the item and a chip in the text (icon, name,
-  size). Works offline: the file shows at once and uploads when online.
+  file becomes an attachment of the item (in a report: of the report) and a chip
+  in the text (icon, name, size). Works offline: the file shows at once and
+  uploads when online. An image in a Markdown field belongs to the field's
+  section: who can't see the section never receives it (§6.3).
 - **Links**: *Link to an item…* searches items and inserts a link
   (`[P-0042 Website relaunch](/projects/…)`) that opens inside the app; external
   links open in a new tab.
@@ -282,6 +404,87 @@ use PNMTD's Markdown editor and renderer:
   shown as links), code blocks with a copy button, wide tables scroll, diagrams
   with *Show source*, *Copy source*, *Download SVG*; print-friendly. Note cards
   on maps show the beginning of the content, rendered.
+
+### 4.11 Status reports
+
+Whoever runs an idea, lead or project – including people with *report* access
+only – tells the others what happened, in particular the unplanned things: a
+delay, a blocker, a scope change, a decision needed. Notes have no reports.
+
+- **Reports tab** (with the number of reports): newest first by *occurred on*.
+  Each report shows its type (icon, colour, name), date, author, the level tag
+  for cleared users (§6.3), title and short description, the number of files,
+  and *edited* when it was changed; expanding it shows the long description,
+  rendered, and its files. Filters: type, *Needs attention only*; a deep link
+  opens one report (`…/reports/<id>`).
+- **New report** needs *report* access (so editors and managers too) and opens a
+  full-window page like the description's (§4.10):
+
+  | Field | Rule |
+  |---|---|
+  | Type | required; only types that apply to the item's type; picking one fills an empty long description with the type's template |
+  | Title | required, one line, up to 200 characters |
+  | Short description | required, plain text, up to 500 characters, line breaks allowed |
+  | Long description | optional, Markdown, with pasted images and documents, diagrams and item links |
+  | Occurred on | when it happened, not when it was written; default today |
+  | Confidentiality | *Normal* by default, at most the author's clearance (§6.3) |
+  | Update the project's status line | projects, new reports only: optional, prefilled with the current line |
+
+- Unsubmitted reports are kept as crash-safe **drafts** on the device; a report
+  exists for others once it is submitted, and then they see it live. It works
+  **offline**: the report and its files wait on the device and are sent
+  together. If the server refuses it (e.g. the author lost access meanwhile), it
+  becomes a draft again, with a notice; the tab lists the drafts on the device
+  (*Continue*, *Discard*).
+- **The status line from a report**: when it is filled, the server sets the
+  project's status line (§10.1) as part of accepting the report, with the
+  author as its writer – so users with *report* access keep the line current.
+  Every reader of the project sees it, whatever the report's level; the editor
+  says so.
+- **Changing and deleting**: the author edits their report (all but the status
+  line) as long as they have *report* access. The author deletes it within 24
+  hours, anyone with *manage* at any time. Deleting the item takes its reports
+  to the Trash with it. The History keeps every change.
+- **Report types** (*Administration → Statuses → Report types*, *Configuration:
+  Manage*): name, description (help in the picker), icon, colour, applies to
+  (ideas, leads, projects), **needs attention** (highlighted, counted,
+  filterable), a template for the long description (Markdown), order, archived.
+  A type in use can only be archived. Seeded: *Progress update*, *Milestone
+  reached*, *Delay*, *Risk identified*, *Blocker – help needed*, *Scope change*,
+  *Budget or cost change*, *Staffing change*, *Decision needed*, *External
+  change*, *Quality problem or incident*, *Stakeholder feedback*, *Customer
+  contact*, *Lessons learned*, *Closing report*; the innovation package adds
+  *Experiment result*.
+- **Elsewhere**:
+
+  | Place | Shown |
+  |---|---|
+  | Overview | the latest report in one line (below a project's status line), linking to the tab |
+  | *Work → Reports* | the reports on all items the user can read; filters by type, *needs attention*, item type, period, author; a row opens the report |
+  | *My work* | recent reports on one's items (§4.12) |
+  | Item lists | the columns *Last report* and *Attention reports (30 days)* (§4.3) |
+  | Map cards | an optional *Last report* badge (§12.3) |
+  | Global search | titles and short descriptions |
+  | History | written, changed, deleted (filter *Reports*) |
+  | MCP | listed and written (§15.4) |
+
+### 4.12 My work
+
+A page for everyone (*Work → My work*), and the landing page of users without
+any *Create* right, e.g. project owners who only report. It lists in blocks
+(the request blocks only when there are requests):
+
+- **Requests for me** (§6.5): item, section, from whom, due date (*overdue*
+  marked), message; a click opens the item at the section.
+- **My items**: the items the user's person is assigned to, grouped by role,
+  with status, status line, the access the role gives and the date of the last
+  report.
+- **Recent reports** on these items: the last 30 days, at most 10, newest
+  first; types that need attention highlighted.
+- **Requests I sent**: open ones, and those submitted within 14 days.
+
+A badge on the sidebar entry counts the open requests for the user. Everything
+comes from the local data and works offline.
 
 ## 5. Statuses (ideas, leads, projects)
 
@@ -327,10 +530,15 @@ and idea → project conversion possible.
 - **Visible for groups** (empty = everyone with access to the item).
 - **Editable for groups** (empty = everyone with *edit* access to the item).
   Edit implies visible.
+- **Confidentiality**: *Normal* (default), *Confidential* or *Strictly
+  confidential* (§6.3). Groups are picked by searching, and the list shows only
+  the groups granted (§4.2).
 
 **Field** (belongs to exactly one section)
 - Label, key (stable technical name, used in scores, MCP, API, export), help
   text, sort order, required (yes/no), default value.
+- **Allow a comment** (every type except score; off by default) with an optional
+  comment placeholder (§6.4).
 - Type:
 
   | Type | Options |
@@ -363,7 +571,120 @@ and idea → project conversion possible.
   or **remove** a section from an item (values are kept but hidden until it is
   re-added).
 - **Idea → project conversion** carries all sections that apply to projects and
-  their values (same field = same value).
+  their values and comments (same field = same value).
+- The device applies a template with the sections it knows. The sections and
+  default values its user can't see (§6.3) are added by the server when it
+  receives the new item, as the system (History: *Added by the template*,
+  *Added by default*); a conversion's values the converting user can't see are
+  carried over the same way.
+
+### 6.3 Confidentiality levels
+
+| Level | Seen by |
+|---|---|
+| **Normal** | everyone the section's groups allow (the default; the behaviour before levels) |
+| **Confidential** | of those, users cleared for *Confidential* or *Strictly confidential* |
+| **Strictly confidential** | of those, users cleared for *Strictly confidential* |
+
+- Every section has a level (*Administration → Sections & Fields*); every group
+  has a **clearance** (*Administration → Groups*, default *Normal*, audited). A
+  user's clearance is the highest of their groups'; without groups it is
+  *Normal*. **Admins** are cleared for every level. AI assistants (MCP) read
+  with their user's clearance, every level included.
+- The level adds to the section's groups (§6.1): both must allow. The groups say
+  *which* groups, the level *how sensitive*; with many groups the level is the
+  practical tool – e.g. report-only users at *Normal*, staff at *Confidential*,
+  the board at *Strictly confidential*.
+- **Hidden without a trace**: users below a section's level don't see that
+  something is hidden. The section, its fields, values, comments and the images
+  in its Markdown fields never reach their device, nor their History, MCP or
+  *… is editing* notices. So that nothing else gives it away:
+  - a score may use only fields of its own section's level or lower; raising a
+    section's level, or moving a field into a higher section, is refused while
+    a score of a lower section uses its fields (the answer names the scores);
+  - matrix maps place items by fields of *Normal* sections only; raising the
+    level of a field a matrix map uses is refused (naming the maps);
+  - templates and conversions are completed on the server (§6.2);
+  - the MCP log shows the arguments and results of another user's call only to
+    viewers cleared as high as that user.
+- **Stored on cleared devices only**: every level is stored on the device and
+  works offline, but only for users cleared for it. Nothing above a user's
+  clearance reaches their device – not the local database, the file cache or
+  the outbox.
+- Cleared users see a tag on the section header: *Confidential* or *Strictly
+  confidential*. Status reports have a level too (§4.11). Whole items,
+  milestones, links and attachments have none: sharing hides whole items.
+- **Changing** a section's level or a group's clearance (online, in the
+  administration) resets the devices of the users whose view changes: they send
+  their pending changes, clear the synced data and load it again. A pending
+  change to a field that became hidden is refused and rolled back with the usual
+  notice.
+- *Sections & Fields* shows a configuration manager the sections within their
+  clearance only (admins all).
+
+### 6.4 Field comments
+
+An administrator switches on **Allow a comment** for a field (§6.1); it is off
+by default, also for every field of the built-in packages. Users can then write
+**one line** beside the field's value: *Only via a CSV export, API planned for
+Q2*, *Source: finance report 2026*, *n/a – no personal data involved*.
+
+- The comment sits after compact values (rating, yes/no, select, number, date,
+  URL, e-mail, single person, single-line text) and below wide ones (text area,
+  Markdown, multi-select, several persons); on phones always below.
+- Without a comment, users who may edit the field see a small *Add comment*
+  button; a comment is edited inline like a field (Enter saves, Esc cancels, an
+  empty text removes it). Read-only users see the text only.
+- 1–500 characters, no line breaks; never required; no effect on scores, matrix
+  positions or markers. A comment can exist without a value and the other way
+  round.
+- Access, offline use, live updates and *… is editing* are as for the value.
+  Value and comment are separate: one user changing the rating while another
+  changes the comment is no conflict.
+- Comments appear in the map's quick edit, as optional list columns, in the list
+  search, the History and the conflict dialog, through MCP and in configuration
+  packages; *Convert to project* copies them.
+- Switching comments off for a field keeps them, hidden; switching on again
+  shows them.
+
+### 6.5 Form requests
+
+From a section of an idea or project, a user asks a person on the item –
+typically the project owner – to **fill the section out**.
+
+- **Asking**: the section's ⋯ menu offers *Request from project owner…* when a
+  person whose role receives requests is assigned (*Receives requests* on the
+  role; seeded: *Project owner*), otherwise *Request from…*. It needs *edit* on
+  the item and the section editable for the requester: one delegates only what
+  one could do oneself. The dialog lists the persons assigned to the item and
+  greys out, with the reason, those who don't qualify: *no account*, less than
+  *report* access, *can't see this section* (offline it knows only who has no
+  account; the server checks the rest). A message (up to 1,000 characters) and a
+  due date are optional. There is one open request per section and person;
+  asking again edits it. Works offline.
+- **For the requested person**: *My work → Requests for me* (§4.12), and on the
+  item page and in the map's side panel a **banner** on the section – message,
+  due date, progress over the required fields, **Submit**. While the request is
+  open, the section's fields and comments are editable for them – also with
+  *report* access only, and also when the section is editable only for some
+  groups (it must be visible to them) – saved as they go, offline too. Nothing
+  else on the item becomes editable. *Submit* checks the section's required
+  fields and names those missing; afterwards the section is read-only for them
+  again.
+- **For everyone who sees the section**: the header shows *Requested from Clara
+  Roth · due 5 Dec · open*, after a submission *Revision 2 submitted by Clara
+  Roth on 2 Dec · History* for 14 days. The ⋯ menu offers *Edit request…*,
+  *Cancel request* and, after a submission, *Request again…*.
+- Entries **apply directly**; there is no approval. Each submission is a
+  **revision** of the section, numbered per item and section, in the History
+  (§4.8): *Show revision* shows the section as submitted, *Compare with …* what
+  changed since the previous revision (of any person); the values entered are
+  marked *for Anna Muster's request*; the filter *Requests* shows only the
+  requests' lines. *Restore this value* undoes a wrong entry.
+- **Ending by themselves**: the system cancels a request, with a History line,
+  when the person loses *report* access to the item or their assignment, the
+  section is removed from the item, or the person can no longer see the
+  section.
 
 ## 7. Notes
 
@@ -428,12 +749,29 @@ Action **Convert to project**, typically when the lead is won (same as for ideas
 | Key | | `P-0042` |
 | Description | rich text | |
 | Status | project status | allowed statuses depend on the template |
+| Status line | text | optional; one line, up to 200 characters, on where the project stands, with who wrote it when (below) |
 | Template | reference | the template the project was created from (informational) |
 | Start / end date | date | optional, planned period; start date anchors template milestones |
 | Origin | link | idea or lead it was converted from |
 | + common attributes | | |
 | + sections & fields | | §6 |
 | + milestones and gates | | §11 |
+
+The **status line** is not the status. The status is the configured lifecycle
+state and drives filters, aging and gates; the status line is what a reader
+wants to know at a glance – *Waiting for the vendor's contract, PoC starts on 3
+Dec*.
+
+- A box above the description on the *Overview* and in the map's side panel: the
+  text, who wrote it and when (*Not synced yet* while the change waits on the
+  device). Edited inline with *edit* access, offline too; others see *… is
+  editing*. Editors see *No status line yet* with *Add*, readers nothing.
+- Clearing it clears who and when; the History keeps who cleared it.
+- On map cards (expanded and compact, switchable per map, §12.3), as list
+  columns *Status line* and *Status line updated* (§4.3), in the list and global
+  search, in the History and the conflict dialog, and through MCP.
+- A status report can set it (§4.11): that is how users with *report* access
+  keep it current.
 
 ### 10.2 Project templates
 
@@ -442,13 +780,15 @@ Users with *Configuration: Manage* maintain templates:
 - Name, description, color, icon.
 - **Allowed statuses** (empty = all project statuses) and default status.
 - Sections included (ordered) and default values for fields.
-- **Default shares** (groups and access levels preselected in the create dialog).
+- **Default shares** (groups and access levels, *report* included, preselected
+  in the create dialog).
 - **Milestones and gates**: title, description, kind (milestone/gate), DoD items,
   due date **relative to the project start** (e.g. "+8 weeks"), order; for gates
   optionally the status to suggest on *go* and on *no-go*.
 
 *New project* asks for a template (or "blank"). The template is applied once,
-also offline; later template changes do not alter existing projects.
+also offline (the server adds what the creator can't see, §6.2); later template
+changes do not alter existing projects.
 
 Seeded templates: **AI use case** and **AI ambition** (doc 04 §4.2), **General
 project** (general statuses, no sections).
@@ -491,8 +831,8 @@ Each project has an ordered list of milestones. A milestone is either a plain
 - Two kinds:
   - **Canvas** – the infinite, freely arranged map (§12.2–12.7).
   - **Matrix** – items positioned automatically by two field values (§12.8).
-- **Sharing**: like items (§4.2) – groups with *read*, *edit* or *manage*; owner
-  and admins have *manage*. Sharing needs a connection.
+- **Sharing**: like items (§4.2) – groups with *read*, *edit* or *manage* (no
+  *report*, no roles); owner and admins have *manage*. Sharing needs a connection.
 - **New map from template** copies a template's layers and drawings (not item
   cards) – §12.9.
 
@@ -525,17 +865,30 @@ Each project has an ordered list of milestones. A milestone is either a plain
 
 | Element | Description |
 |---|---|
-| **Item card** (Note, Idea, Lead, Project) | A reference to an item. Shows type icon, key, title, color, image, status (+ *overdue*), and type-specific badges: assigned persons, milestone progress, key scores (configurable, e.g. *Feasibility 58/65*). **An item can be placed any number of times on the same and on different maps.** Card size adjustable (compact ↔ expanded). |
+| **Item card** (Note, Idea, Lead, Project) | A reference to an item. Shows type icon, key, title, color, image, status (+ *overdue*), a project's **status line** (one muted line below the title on expanded and compact cards; the full text, who and when in the tooltip), and type-specific badges: assigned persons, milestone progress, key scores (configurable, e.g. *Feasibility 58/65*), *Last report* (the type's icon and the age; types that need attention within 14 days in the warning colour). **An item can be placed any number of times on the same and on different maps.** Card size adjustable (compact ↔ expanded). |
 | **Milestone / gate** | One milestone (dot) or gate (diamond) of a project with title and due date, colored by status / decision. |
 | **Milestone timeline** | A line with dots and diamonds – all milestones and gates of a project (or a subset), horizontal or vertical, evenly spaced or by date. Updates automatically. |
+| **Person card** | A person of the directory: an avatar with initials and a colour from the name, the name, job title, department and company; *Guest* for Entra guests; inactive persons faded with *Inactive*. Expanded (the default) or compact (name only). For stakeholder maps and team set-ups; a person can be placed any number of times. |
 | **Rectangle / rounded box** | Fill, border color/width/style, corner radius, optional text. For areas, quadrants, swimlanes. |
 | **Ellipse / circle** | As rectangles. |
-| **Line / arrow** | Straight or elbow, arrow heads, stroke color/width/style, optional label. Ends can be **connected** to elements and follow them. |
+| **Line / arrow** | Straight or elbow, arrow heads, stroke color/width/style, optional label. Ends can be **connected** to elements (person cards included) and follow them. |
 | **Text** | Font size, bold, italic, color, alignment, optional background. |
 | **Image** | Uploaded or pasted; resizable, optional border. |
+| **Video** | Uploaded (MP4 or WebM, up to 500 MB, configurable) or linked from an allowed site (YouTube, played through youtube-nocookie.com, and Vimeo by default; Microsoft Stream / SharePoint per installation). Drawn like an image: the poster frame (uploads; a link shows a neutral tile with the site's name, or a poster image chosen for it), a play icon, the title (editable) and the duration. It plays only in the side panel (§12.5). |
 
 *Show links* (toggle) additionally draws the item links (§4.7) between placed
-cards as dashed connectors; they are derived, not stored on the map.
+cards as dashed connectors, and *Show assignments* dashed connectors from person
+cards to the cards of the items the person is assigned to, labelled with the
+role; both are derived, not stored on the map.
+
+**Videos never slow a map down**, online or offline: nothing is requested for
+them when a map opens – no video bytes, nothing from other sites –, and offline a
+map with videos opens as fast as without. The browser makes the poster (at most
+640 px wide) from the file before uploading; it is an image of the map, so it is
+downloaded with the map and shows offline. A missing poster shows the neutral
+tile at once. Uploads are chunked, queued while offline (*Uploads when online*)
+and resumable, and run after every other file; a video's bytes are not kept on
+the device once uploaded. Offline the element says *Plays when online*.
 
 Not in scope: freehand drawing, rotation, gradients, custom fonts, grouping of
 elements, alignment guides.
@@ -543,13 +896,18 @@ elements, alignment guides.
 ### 12.4 Adding items to a canvas
 
 - **Toolbar**: Select, Hand, Note, Idea, Lead, Project, Milestone, Timeline,
-  Rectangle, Ellipse, Line/Arrow, Text, Image.
+  Rectangle, Ellipse, Line/Arrow, Text, Image, Person, Video.
 - An item tool + click on the canvas offers **Create new** (inline title; shares
   preselected as in §4.2) or **Add existing** (search dialog; items already on
   the map are marked but can be added again).
+- The *Person* tool + click picks a person (the persons on the device; online
+  also the directory, §4.6). The *Video* tool takes a file or a link; video files
+  can also be dropped or pasted.
 - A collapsible **library panel** lists items (searchable, filterable by type and
-  status) that can be dragged onto the canvas.
-- From any item detail page: *Add to map…*.
+  status) and, in its *Persons* tab, the persons on the device; both can be
+  dragged onto the canvas.
+- From any item detail page: *Add to map…*; in an item card's side panel, *Place
+  on map* next to each assigned person.
 
 ### 12.5 Side panel
 
@@ -559,15 +917,25 @@ stays usable, clicking another element swaps the content, background click or
 the close button closes it. Header (colored avatar with type icon, key, title,
 status badge, close), a row of action buttons, then stacked sections (no tabs):
 
-- **Item card** → quick edit of title, color, image, status, persons, key fields
-  and scores, description (rendered; *Edit* opens the Markdown editor and
-  returns to the map), attachments, milestones (projects), links; *Open
-  details*; "this item appears 3× on this map".
+- **Item card** → quick edit of title, color, image, status, the status line box
+  (projects), persons (*Place on map* each), key fields with their comments and
+  scores, the banner of a section requested from the user (§6.5), description
+  (rendered; *Edit* opens the Markdown editor and returns to the map),
+  attachments, milestones (projects), links; *Open details*; "this item appears
+  3× on this map".
 - **Milestone / gate / timeline** → details, DoD checklist, gate decision.
+- **Person card** → the directory details (e-mail, phones, department, company,
+  notes), **Assigned on** (the items the viewer can read where the person is
+  assigned, with roles – a milestone's under its project –, each opening its
+  item), *Open in directory*.
+- **Video** → the player (the browser's controls for an upload, the site's
+  player in a frame for a link) with *Full screen* (a double-click on the map
+  too); for a link *Poster image…*. Offline nothing is tried: *Plays when
+  online*.
 - **Shape / line / text / image** → style properties.
 - **Multi-selection** → common style properties, layer actions.
 - **Nothing selected** → map properties (name, description, background, grid,
-  sharing for managers).
+  *Show status lines on cards*, sharing for managers).
 
 ### 12.6 Layers
 
@@ -585,8 +953,10 @@ status badge, close), a row of action buttons, then stacked sections (no tabs):
 
 A filter bar controls what is displayed – a per-user view setting:
 
-- By element type: Notes, Ideas, Leads, Projects, Milestones, Drawings.
-- By status, assigned person, color, template, quadrant, score range.
+- By element type: Notes, Ideas, Leads, Projects, Milestones, Persons, Drawings
+  (videos among them).
+- By status, assigned person, color, template, quadrant, score range. The
+  assigned-person choice also highlights those persons' cards.
 - Hidden elements are not deleted; lines connected to hidden elements are hidden.
 - Users with *manage* access can save the current filter as the map's **default
   view**.
@@ -596,7 +966,8 @@ A filter bar controls what is displayed – a per-user view setting:
 A matrix map places item cards **automatically** by two field values – the
 prioritization matrix of doc 04 §2.6, but usable for any pair of fields.
 
-- Configuration: x field and y field (number, rating or score), axis labels,
+- Configuration: x field and y field (number, rating or score of a *Normal*
+  section, §6.3; so is the size field), axis labels,
   min/max, split lines, labels of the four quadrants (default *Star initiatives*,
   *Quick wins*, *Difficult but impactful*, *Limited interest*), optional bubble
   size field (e.g. business value), and which items appear (types, statuses,
@@ -606,14 +977,15 @@ prioritization matrix of doc 04 §2.6, but usable for any pair of fields.
 - Items without values are listed in a side tray *Not yet assessed*.
 - The quadrant of each item is available as a badge on cards and as a list
   column/filter.
-- Free elements (text, shapes, lines, images) and layers can be added on top –
-  e.g. notes taken during a review-board meeting.
+- Free elements (text, shapes, lines, images, person cards, videos) and layers
+  can be added on top – e.g. notes taken during a review-board meeting.
 
 ### 12.9 Map templates
 
 - Any canvas can be marked as a **template** (needs *Configuration: Manage*);
   templates appear in the *Templates* tab.
-- *New map from template* copies layers and drawing elements, not item cards.
+- *New map from template* copies layers and drawing elements (videos included),
+  not item cards or person cards.
 - Seeded: **Impact field canvas** (2×2 of doc 04 §2.3), **Crazy 8s**, **Customer
   journey**, **Use-case funnel** (columns per idea status).
 
@@ -646,8 +1018,10 @@ changed afterwards:
 | Learnings | notes linked *is learning of* |
 | AI-system inventory | saved view on projects with *AI system* = yes and EU AI Act class |
 
-The package also seeds the groups *Innovation team*, *Review board* and
-*Compliance*, the assignment roles and the saved views. Details: doc 04 §4.2.
+The package also seeds the groups *Innovation team* (preselected for new items,
+with *History: View*), *Review board* and *Compliance*, the assignment roles, the
+report type *Experiment result* (hypothesis, set-up, result, decision proposed
+for the gate) and the saved views. Details: doc 04 §4.2.
 
 ## 14. Offline, live sync, PWA
 
@@ -661,13 +1035,19 @@ The package also seeds the groups *Innovation team*, *Review board* and
 
 | Works offline | Online only |
 |---|---|
-| Browse, search, filter all items, persons, maps (incl. matrix maps) | Login (local and Microsoft SSO), password/2FA changes |
-| Create / edit / delete items, milestones, gates, DoD, links | Downloading attachments not yet cached; uploading (queued) |
-| Create projects from templates, convert ideas | Changing sharing of existing items and maps |
-| Assign persons, edit fields and ratings (scores update) | Administration (users, groups, rights, statuses, sections, fields, templates, packages, Microsoft settings) |
-| Edit maps (all element types, layers) | Trash: restore and permanent delete |
-| Share new items (create dialog) | History tab, audit log, MCP token management |
-| Markdown editing in both modes, pasting images and files, diagrams | *… is editing* notice |
+| Browse, search, filter all items, maps (incl. matrix maps) and the persons on the device (§16) | Login (local and Microsoft SSO), password/2FA changes |
+| Create / edit / delete items, milestones, gates, DoD, links; the status line, field comments | Downloading attachments not yet cached; uploading (queued) |
+| Create projects from templates, convert ideas | Changing sharing of existing items and maps; the *Share* dialog's count of people |
+| Assign the persons on the device (the picker warns, §4.6), edit fields and ratings (scores update) | Searching the whole directory: the pickers' *From the directory*, the Persons page's search, *Search the directory* |
+| Edit maps (all element types, layers); video posters show | Playing videos (*Plays when online*) |
+| Share new items (create dialog) | Administration (users, groups, rights, statuses, roles, report types, sections, fields, templates, packages, Microsoft settings) |
+| Markdown editing in both modes, pasting images and files, diagrams | Trash: restore and permanent delete |
+| Write and submit status reports (files queued), drafts | History tab with revisions and *Restore this value*, audit log, MCP token management |
+| Ask for, fill out and submit form requests | *… is editing* notice |
+| *My work* and its badge | Checking who qualifies for a form request (offline only *no account* is known) |
+
+Every confidentiality level works offline on the devices of users cleared for
+it (§6.3).
 
 ### 14.3 Synchronization
 
@@ -682,6 +1062,36 @@ The package also seeds the groups *Innovation team*, *Review board* and
 - The **sync indicator** shows: live / syncing / offline, number of pending
   changes, number of conflicts, last sync time; click → sync details with *Sync
   now* and the conflict list.
+- **Not synced: a big red note.** Whenever changes wait on the device and don't
+  get through, the indicator becomes a red note where *Live* usually is – red
+  background, a warning icon, white bold text, larger than anything else in the
+  top bar:
+
+  | Situation | Text |
+  |---|---|
+  | the browser is offline, or the server can't be reached | *Offline · 3 changes not synced* |
+  | the session expired or the user was signed out | *Sign in to sync · 3 changes not synced* |
+  | the server answered the last request with an error, or a request has waited more than 5 s for an answer | *Not syncing · 3 changes not synced* |
+
+  - It turns red the moment a change is saved when the app already knows it is
+    offline, otherwise when a request fails, after 5 s at the latest – so a
+    silent network loss no longer shows *Live* for up to a minute.
+  - On phones it never collapses (*3 not synced*). Each further change pulses it
+    once (not with reduced motion). Screen readers hear it once as it turns red.
+  - Without pending changes *Offline* stays grey: browsing offline is normal.
+    While a catch-up runs and the server answers, it says *Syncing*. Conflicts
+    stay orange beside it.
+  - A click opens the sync details with a red explanation on top: the changes
+    are saved on this device only, are sent automatically when the connection is
+    back, and nobody else sees them until then; don't sign out, flush the cache
+    or clear the browser's data on this device.
+  - Back online it turns *Syncing*, then *Live*, and a short message confirms
+    *3 changes synced*.
+- The confirmations of local actions (*Added to …*, *Map deleted*, creating,
+  converting and deleting items, bulk actions, gate decisions, persons, reports,
+  requests) get a second line *Saved on this device – sent when online* while
+  not synced. Administration pages save on the server directly; inline edits have
+  no message – the red note covers them.
 - A change the server refuses (e.g. access was revoked meanwhile) is rolled back
   locally and the user is told why.
 - When a user loses access to data, it is removed from the device.
@@ -724,8 +1134,10 @@ offline.
   worker with the stored app, the browser's PGPM settings – and signs out; the
   app then loads again from the server. It always asks first, naming pending
   changes and unresolved conflicts, and needs a connection.
-- Local data is stored **unencrypted** in the browser (decision §18); logging out
-  on shared devices is recommended.
+- Local data is stored **unencrypted** in the browser (decision §18.1 #9). A
+  device holds only what its user may see: nothing above their clearance (§6.3),
+  and of the directory only the persons of their data (§16). Logging out on
+  shared devices is recommended.
 
 ## 15. Users, groups, rights, login
 
@@ -742,7 +1154,8 @@ PNMTD model, Microsoft SSO from GGITSV (doc 03 §4–§7).
   - **Entra app roles → groups**: membership of bound groups is set from the
     user's roles at every sign-in;
   - users without any group after sign-in go into a configurable default group;
-  - the user is linked to their directory person (same object id);
+  - the user is linked to their directory person (same object id); from then
+    on the person's roles on items grant the user access (§4.6);
   - MFA is Entra's job; logging out of PGPM doesn't log out of Microsoft.
 - **Local login** (username + password, optional TOTP): initial admin, externals,
   break-glass. Lockout after 5 failures, rate limited, optionally restricted to
@@ -757,9 +1170,19 @@ PNMTD model, Microsoft SSO from GGITSV (doc 03 §4–§7).
 - Admin actions: create (temporary password, 7 days), reset password, reset 2FA,
   unlock, deactivate (ends sessions and MCP tokens), link/unlink Microsoft
   account. The last active admin can't be removed.
-- Groups: name, description, members, rights, optional Entra app role.
-- Seeded groups: **Members**, **Viewers**, and with the innovation package
-  **Innovation team**, **Review board**, **Compliance**.
+- Groups: name, description, members, rights, **clearance** (§6.3), **Preselect
+  for new items** (§4.2), optional Entra app role.
+- Built for thousands of groups: the groups list is searched, sorted (name,
+  members, created, clearance) and paged on the server; a group's members are
+  searched and paged; *Add members* searches users on the server and adds
+  several at once; *Paste a list* takes usernames or e-mail addresses (one per
+  line, also as Outlook copies them) and names those it didn't find. The user
+  drawer shows a user's groups as chips, with *Add group* (the group picker);
+  groups managed by an Entra app role are locked there and tagged *Microsoft* in
+  the picker.
+- Seeded groups: **Members** (preselected for new items), **Viewers**, and with
+  the innovation package **Innovation team** (preselected), **Review board**,
+  **Compliance**.
 
 ### 15.3 Rights (capabilities)
 
@@ -771,15 +1194,21 @@ admins have every right.
 |---|---|---|
 | Notes · Ideas · Leads · Projects (each) | Create | create items of this type (and become owner); converting needs *Projects: Create* |
 | Maps | Create | create maps |
-| Persons | Edit | create/edit manual persons (all users can see the directory) |
-| Configuration | Manage | statuses, sections, fields, templates, map templates, shared saved views, configuration packages |
+| History | View | the History of the items one can read (§4.8); it never shows more than sharing, sections and clearance allow |
+| Persons | Edit | create/edit manual persons (all users can search the directory, §16) |
+| Configuration | Manage | statuses, assignment roles, report types, sections, fields, templates, map templates, shared saved views, configuration packages |
 | Directory | Manage | Microsoft integration settings, run directory sync |
 | MCP | Use < View < Manage | Use: own tokens · View: MCP log · Manage: switch off tokens of others |
 | Audit log | View | |
 | System | View | sync clients, live connections, storage, version |
 
 Users, groups and rights: admins only. Seeded: **Members** = all *Create*, *Maps:
-Create*, *MCP: Use*; **Viewers** = nothing (they see what is shared with them).
+Create*, *History: View*, *MCP: Use*; **Viewers** = nothing (they see what is
+shared with them, without the History); with the innovation package **Innovation
+team** = *Create* for notes, ideas and projects, *Maps: Create*, *History: View*.
+The upgrade that introduced *History: View* granted it to every group with a
+*Create* right; users only in groups without one (such as *Viewers*) no longer
+see the History until an admin grants it.
 
 ### 15.4 MCP access
 
@@ -788,16 +1217,22 @@ the PNMTD token model:
 
 - Each user can switch on a **read token** and a **write token** (value shown
   once, stored as a hash).
-- A token acts with the user's access (sharing) and rights, **capped**: the read
-  token only reads; the write token can create and change, but never delete,
-  change sharing or administer.
+- A token acts with the user's access (sharing and roles), clearance (every
+  level the user sees, §6.3) and rights, **capped**: the read token only reads
+  (the History too, with *History: View*); the write token can create and change
+  – status lines, field comments, status reports and form requests included –
+  but never delete, change sharing, assign or remove roles that grant access, or
+  administer.
 - Write token: needs 2FA (TOTP, or a linked Microsoft account), expires after
   12 h. Read token: expires 7 days after the user was last active. Password/2FA
   changes and deactivation end both. 3 refused calls in 24 h block a token. Rate
   limit 120 calls / 20 writes per minute.
-- Every call is logged; changes appear live for all users and in the History
-  with source *MCP*.
-- Tools: doc 03 §7.3.
+- Every call is logged with the caller's clearance; changes appear live for all
+  users and in the History with source *MCP*. The MCP log shows another user's
+  call in full only to viewers cleared as high as that user (§6.3).
+- Tools: doc 03 §7.3 – among them `get_history`, `list_reports`,
+  `create_report`, `list_requests`, `create_request`, `submit_request` and
+  `add_person_to_map`.
 
 ## 16. Persons directory
 
@@ -810,9 +1245,35 @@ the PNMTD token model:
 - **Manual**: users with *Persons: Edit* create persons for externals; every
   local user automatically gets a manual person. Directory fields of Microsoft
   persons are read-only.
-- All users can see the directory. Persons page: search, filter (source, active,
-  member/guest, department), detail with all assignments of the person and the
-  linked user.
+- **What a device holds**: only the persons of the data its user may see, not
+  the whole directory:
+
+  | Reason | Example |
+  |---|---|
+  | the user's own person | the signed-in user |
+  | assigned to an item the user can read, or to one of its milestones | the project owner, a gate's review board |
+  | the value of a person field in a section the user sees (§6.3) | *Business owner: Anna Muster* |
+  | on a map the user can read (§12.3) | a stakeholder map |
+  | owner of an item or map the user can read | *Owner: Ben Keller* |
+  | changed an item or map the user can read, or something on it (created, edited, decided a gate, checked a DoD item, uploaded a file, wrote a comment, report or request) | *Changed by Clara Roth* |
+  | a manual person the user created | an external contact |
+
+  Items and maps in the Trash don't count. When nothing the user may see names
+  a person any more, the person leaves the device; the device asks the server
+  after a sync that removed rows and once a day. Directory updates reach only the
+  devices that hold the person. Names in the History come from the server.
+- **Everyone searches the whole directory online** – project owners are internal
+  staff, and the rule changes what is stored, not who may look someone up:
+  - person pickers' *From the directory* block (§4.6);
+  - the **Persons page**: search (every word in name, e-mail, job title,
+    department or company), filters (source, active, member/guest, department),
+    sorting and paging on the server; offline it lists the persons on the device
+    and says so;
+  - a person's page, online for anyone in the directory, offline for the persons
+    on the device: details, all assignments on items the viewer can read, the
+    linked user;
+  - the global search's last entry *Search the directory for "…"*;
+  - the owner transfer in the *Share* dialog (persons of active users).
 - *Microsoft integration* admin page: last run (time, created / updated /
   deactivated counts, error).
 
@@ -822,14 +1283,32 @@ The build order is in [05-build-plan.md](05-build-plan.md).
 
 **Version 1** – everything in this document except the items below.
 
+**Version 1.x** – the packages of the roadmap ([09](09-roadmap-1.x.md), one plan
+each), built on 2026-11-28 and described in this document: the red "not synced"
+note (§14.3), field comments (§6.4), the status line (§10.1), the readable
+History and *History: View* (§4.8, §15.3), groups at scale (§4.2, §15.2),
+persons and videos on maps (§12.3–§12.5), confidentiality levels (§6.3), only
+the persons one works with on the device (§16), *report* access and roles that
+grant access with *My work* (§4.2, §4.6, §4.12), status reports (§4.11) and form
+requests (§6.5).
+
 **Later**
 - KPI tracking (baseline, target, measurements), funnel and ambition dashboard,
   MCP tools for assessment drafts (doc 04 F9–F11)
 - Tags, export (PNG/SVG/PDF), import (CSV)
 - Element grouping, alignment guides, "arrange selection" on maps
 - Share target (share text/links from other apps into a new note)
-- Push notifications (milestone due, assignment, gate decision)
+- Notifications by e-mail or push (milestone due, assignment, gate decision,
+  new reports and requests, reminders; doc 09 P10); today *My work* and its
+  badge show what is new in the app
 - Presence on maps (who is viewing), live preview of others' dragging
+- Scheduled reporting (*monthly report due*), comments or approvals on reports,
+  a health rating per report; requests for several sections at once, approval of
+  entries
+- A *stale* marker for old status lines; status lines on ideas and leads
+- Levels for attachments, milestones or whole items; a directory sync of Entra
+  security groups into groups; photos of persons
+- Videos as item attachments with a player, inline playback on the canvas
 
 ## 18. Decisions and open questions
 
@@ -837,22 +1316,52 @@ The build order is in [05-build-plan.md](05-build-plan.md).
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Item visibility | Admins see everything; everything else is **object sharing per group** (an item or map can be shared with one or more groups; users are members of groups). Access levels read / edit / manage; owner has manage. |
+| 1 | Item visibility | Admins see everything; everything else is **object sharing per group** (an item or map can be shared with one or more groups; users are members of groups). Access levels read / edit / manage; owner has manage. Since 2026-11-28 also the level *report* for items and roles that grant access (§18.3). |
 | 2 | Multiple placements | Allowed – any number of times on the same and on different maps. |
 | 3 | Lead stages | Configurable – leads use the generic per-type status lists (§5). |
 | 4 | Deleted items | Soft delete with Trash and restore; no automatic purge; admins can purge. |
-| 5 | Persons sync scope | Whole tenant. |
+| 5 | Persons sync scope | Whole tenant, on the server. Since 2026-11-28 a device holds only the persons of its user's data (§16). |
 | 6 | Single tenant | Yes. |
 | 7 | Dynamic fields for leads | No. (Ideas and projects: yes, recommendation R3.) |
 | 8 | Languages | English only. |
-| 9 | Local encryption | Not needed – everything stored unencrypted. |
+| 9 | Local encryption | Not needed – everything stored unencrypted. Since 2026-11-28 a device stores only what its user may see: no section above their clearance (§6.3), and of the directory only the persons of their data (§16). |
 | 10 | Conflicts | Live sync over a WebSocket while online prevents most; remaining conflicts are shown to the user, who decides per object or for all. |
 | 11 | Innovation method | Recommendations R1–R8 of doc 04 accepted; R9 later. Seed package in English. |
 
 ### 18.2 Open questions
 
-1. **Default sharing of new items** – proposal: preselect all groups of the
-   creator with *edit* (projects: template default shares). Alternative: private
-   by default.
+1. **Default sharing of new items** – decided on 2026-11-28 (§18.3): the
+   template's default shares, else the personal default, else the groups marked
+   *Preselect for new items*, else private (§4.2).
 2. **Hosting** – domain name and reverse proxy for production (needed for the
    Entra redirect URI and WebSocket configuration) – see doc 05 §2.
+3. **Notifications** – in the app only (*My work*, its badge, the *Reports*
+   list, card badges), or e-mail too? E-mail needs SMTP or Microsoft Graph
+   `Mail.Send`, templates and opt-outs: a package of its own (doc 09 Q7, P10).
+4. **Where the many groups come from** – manual, Entra app roles, or Entra
+   security groups, and how many? The pickers and lists are built and tested for
+   2,000 groups; a directory sync of Entra security groups would be a package of
+   its own (doc 09 Q8).
+
+### 18.3 Decisions (2026-11-28)
+
+The questions of the 1.x roadmap ([09](09-roadmap-1.x.md) §6), as decided and
+built:
+
+| # | Question | Decision |
+|---|---|---|
+| Q1 | Who are the project owners? | Internal staff, signing in with Microsoft. No external users. |
+| Q2 | May everyone see the History? | No: a right *History: View* (§4.8, §15.3). |
+| Q3 | Confidentiality levels | Three: *Normal*, *Confidential*, *Strictly confidential*; fixed names (§6.3). |
+| Q4 | Which level is never stored in the browser? | None. Every level is stored and works offline, but only on the devices of users cleared for it. |
+| Q5 | Do admins see every level? | Yes. |
+| Q6 | Form entries: directly, or after approval? | Directly, with a revision per submission in the History, comparable, old values restorable (§6.5). |
+| Q9 | Videos: uploaded or linked? | Both: uploads up to 500 MB, links to a configured list of sites (§12.3). |
+| Q10 | May AI assistants (MCP) read confidential levels? | The same as their user, every level included. |
+| Q11 | Offline, only persons on the device can be assigned? | Yes, with a warning in the picker (§4.6). |
+| Q12 | Who gets *History: View*? | *Members* (and the innovation package's *Innovation team*); on the upgrade every group with a *Create* right. |
+| Q13 | Restore an old value from the History? | Yes, *Restore this value* on field lines, for users who may edit the field (§4.8). |
+| – | Persons on devices | Only the persons of the user's data; everyone searches the whole directory online (§16). |
+| – | Roles that grant access | *Project owner* gives *report*; *edit* on the item assigns roles granting read or report, *manage* those granting edit or manage (§4.6). |
+| – | Default sharing of new items | Template → personal default → groups preselected for new items → private (§4.2). |
+| – | When the not-synced note is red | Only while changes are waiting (§14.3). |

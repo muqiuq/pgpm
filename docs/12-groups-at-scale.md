@@ -2,7 +2,7 @@
 
 > Status: built (2026-11-28) · package **P3** of [09](09-roadmap-1.x.md) · wish W2
 > Changes: [01](01-functional-overview.md) §4.2, §15.2 · [02](02-data-model.md) §3 `groups`, §13 `user_settings` ·
-> [03](03-implementation-reference.md) (admin endpoints, share UI) · decisions to confirm: §9
+> [03](03-implementation-reference.md) §3.3 (admin endpoints), §6.3, §7.3–§7.4, §12.6, §12.11 (share UI), §17 · decisions to confirm: §9
 
 ## 1. Goal
 

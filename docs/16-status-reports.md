@@ -2,8 +2,8 @@
 
 > Status: built (2026-11-28) · package **P7** of [09](09-roadmap-1.x.md) · wish W5 (reports) ·
 > needs the *report* level of P6 ([15](15-project-owners.md) step 1); uses P1 (status line) and P5 (levels) where built
-> Changes: [01](01-functional-overview.md) §4.4, new § *Status reports* · [02](02-data-model.md) new tables, §6 `files` ·
-> [03](03-implementation-reference.md) (sync tables, MCP, client) · decisions to confirm: §10
+> Changes: [01](01-functional-overview.md) §4.4, §4.11 *Status reports* · [02](02-data-model.md) §6 `files`, `status_reports`, §7.11, §11.4, §14 ·
+> [03](03-implementation-reference.md) §3.3, §7.3–§7.4 (MCP), §10.4, §11.14 (sync tables), §12.13, §13.9 (client), §17 · decisions to confirm: §10
 
 ## 1. Goal
 

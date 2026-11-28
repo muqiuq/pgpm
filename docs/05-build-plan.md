@@ -1,9 +1,9 @@
 # PGPM – Build Plan
 
-> Status: v1.0 (2026-11-27)
+> Status: v1.1 (2026-11-28) – release 1.0, and the 1.x roadmap as built
 > Specification: [01-functional-overview.md](01-functional-overview.md) · [02-data-model.md](02-data-model.md) · [03-implementation-reference.md](03-implementation-reference.md) · [04-innovation-methodology.md](04-innovation-methodology.md)
 
-## Status (2026-11-27)
+## Status (2026-11-28)
 
 | Phase | State |
 |---|---|
@@ -15,6 +15,7 @@
 | 5 Maps | done (canvas, matrix, templates, wired to the local database) |
 | 6 Directory and MCP | done, pulled forward after phase 2 (the dev-tenant check, P1, is by hand) |
 | 7 Hardening and release 1.0 | done (version 1.0.0): H1 MCP tools, System page, security review ([06](06-security-review.md)), performance ([07](07-performance.md)), e2e robustness · H2 client polish, accessibility (axe WCAG 2.1 A/AA green on every audited page), phone layout · H3 deploy scripts (`init`, `backup`, `restore`, `update`, `info`), the `deploy` test group, CI with caches and the image release on tags, README, [admin guide](admin-guide.md), [user guide](user-guide.md), [release notes](release-notes-1.0.md). Running in production needs P2 and P3 |
+| 1.x roadmap ([09](09-roadmap-1.x.md)) | built on main (2026-11-28): P0–P9 and field comments, each with its tests; packages `core` 1.3.0 and `innovation-ai` 1.2.0; docs 01–03 describe it (see *Later (version 1.x)* below) |
 
 Open before production: P2 (host, domain, TLS, proxy) and P3 (image name, registry and its secrets).
 
@@ -40,7 +41,7 @@ Open before production: P2 (host, domain, TLS, proxy) and P3 (image name, regist
 | P2 | Production host, domain, TLS, reverse proxy with WebSocket support (`Upgrade` headers, idle ≥ 60 s) | phase 7 (spike S3 earlier) | Philipp |
 | P3 | Container image name (PNMTD: `uisach/pnmtd`) – proposal `uisach/pgpm` | phase 0 | Philipp |
 | P4 | Dev port – proposal **7330** (PNMTD uses 7327) | phase 0 | – |
-| P5 | Default sharing of new items (doc 01 §18.2 Q1) – proposal: creator's groups with *edit* | phase 3 | Philipp |
+| P5 | Default sharing of new items (doc 01 §18.2 Q1) – proposal: creator's groups with *edit*; decided 2026-11-28 otherwise: template → personal default → groups preselected for new items → private (doc 01 §4.2) | phase 3 | Philipp |
 
 Nothing else blocks phase 0.
 
@@ -241,20 +242,27 @@ production deployment (P2, P3) and the dev-tenant check of SSO and the directory
 
 ### Later (version 1.x)
 
-KPI tracking (F9), funnel/ambition dashboard (F10), MCP assessment drafts (F11),
-tags, export, import, presence on maps, push notifications (doc 01 §17).
+**Built** (2026-11-28, on main): the roadmap of [09 Roadmap 1.x](09-roadmap-1.x.md), one plan per package, each plan
+ending with a *Deviations* section on what was built differently; docs 01–03 describe the result.
 
-Planned for 1.1: comments on fields, a single line beside a field's value, switched on
-per field ([08 Field comments](08-field-comments.md)).
+| Wave | Package | Plan | Where described |
+|---|---|---|---|
+| 1.0.1 | P0 red "not synced" note | [19](19-offline-warning.md) | doc 01 §14.3 |
+| 1 | field comments | [08](08-field-comments.md) | doc 01 §6.4 |
+| 1 | P1 status line | [10](10-status-line.md) | doc 01 §10.1 |
+| 1 | P2 readable History, *History: View* | [11](11-readable-history.md) | doc 01 §4.8, §15.3 |
+| 1 | P3 groups at scale | [12](12-groups-at-scale.md) | doc 01 §4.2, §15.2 |
+| 1 | P4 persons and videos on maps | [13](13-map-persons-videos.md) | doc 01 §12.3–§12.5 |
+| 2 | P5 confidentiality levels | [14](14-confidentiality.md) | doc 01 §6.3 |
+| 2 | P9 only the persons one works with on the device | [18](18-persons-on-device.md) | doc 01 §16 |
+| 3 | P6 *report* access, roles that grant access, *My work* | [15](15-project-owners.md) | doc 01 §4.2, §4.6, §4.12 |
+| 3 | P7 status reports | [16](16-status-reports.md) | doc 01 §4.11 |
+| 3 | P8 form requests, revisions, *Restore this value* | [17](17-form-requests.md) | doc 01 §6.5 |
 
-Proposed for 1.0.1–1.3 ([09 Roadmap 1.x](09-roadmap-1.x.md), one plan per package):
-- **1.0.1:** a red warning when changes are not synced ([19](19-offline-warning.md));
-- **wave 1:** status line ([10](10-status-line.md)), readable history ([11](11-readable-history.md)), groups at scale
-  ([12](12-groups-at-scale.md)), persons and videos on maps ([13](13-map-persons-videos.md));
-- **wave 2:** confidentiality levels ([14](14-confidentiality.md)), only the persons one works with on the device
-  ([18](18-persons-on-device.md));
-- **wave 3:** project owners with *report* access ([15](15-project-owners.md)), status reports
-  ([16](16-status-reports.md)), form requests ([17](17-form-requests.md)).
+Measurements: [07](07-performance.md) §1.1 (roles in the pull), §1.2 (persons in the first sync).
+
+**Still later**: KPI tracking (F9), funnel/ambition dashboard (F10), MCP assessment drafts (F11), tags, export,
+import, presence on maps, e-mail or push notifications (P10), and the rest of doc 01 §17.
 
 ## 4. Definition of done for every feature
 

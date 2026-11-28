@@ -1,8 +1,12 @@
 # PGPM – Implementation Reference
 
-> Status: v0.2 (2026-11-26) – live sync (WebSocket), object sharing, user-resolved
-> conflicts, trash, innovation features R1–R8 (doc 04)
-> Related: [01-functional-overview.md](01-functional-overview.md) · [02-data-model.md](02-data-model.md) · [04-innovation-methodology.md](04-innovation-methodology.md) · [05-build-plan.md](05-build-plan.md)
+> Status: v0.3 (2026-11-28) – live sync (WebSocket), object sharing, user-resolved
+> conflicts, trash, innovation features R1–R8 (doc 04); the 1.x roadmap as built (doc 09: the not-synced warning,
+> field comments, status line, readable History, groups at scale, persons and videos on maps, confidentiality levels,
+> persons on the device, report access and roles that grant access, status reports, form requests). Labels such as
+> *(1.1)*, *since 1.2* name the roadmap's waves (doc 09 §4: 1.0.1 = P0, 1.1 = wave 1, 1.2 = wave 2, 1.3 = wave 3),
+> not shipped versions; all of them are built on main.
+> Related: [01-functional-overview.md](01-functional-overview.md) · [02-data-model.md](02-data-model.md) · [04-innovation-methodology.md](04-innovation-methodology.md) · [05-build-plan.md](05-build-plan.md) · [09-roadmap-1.x.md](09-roadmap-1.x.md)
 
 This document records **what PGPM takes over from existing projects**, where it
 lives there, and how it has to be adapted. It is the "copy list" for the
@@ -50,6 +54,7 @@ Paths below are relative to the respective project root.
 | Live sync channel (WebSocket) | NEW | – (PLM polls on purpose; PNMTD has no live channel) |
 | Object sharing per group, trash/restore, user-resolved sync conflicts | NEW | – |
 | Score fields, matrix maps, gates, configuration packages | NEW | – (method: doc 04) |
+| Confidentiality levels, report access and roles that grant access, status reports, form requests, persons on the device | NEW | – (the 1.x roadmap, docs 08–19; §6.4–§6.5, §8.4, §11.14, §12.11–§12.13, §13.9) |
 
 ---
 
@@ -103,7 +108,7 @@ Additions for PGPM:
 pgpm/
 ├── PGPM/                     ASP.NET Core host, one project with feature folders (PNMTD style)
 │   ├── Api/V1/               controllers + Contracts/ (DTO records)
-│   ├── Auth/                 local login, sessions, rights, Microsoft SSO, AccessService (sharing)
+│   ├── Auth/                 local login, sessions, rights, Microsoft SSO, groups
 │   ├── Audit/                audit_log, change_log, interceptors
 │   ├── Cli/                  `pgpm users|groups|db …` (no web host)
 │   ├── Config/               statuses, sections, fields, templates
@@ -116,7 +121,10 @@ pgpm/
 │   ├── Maps/                 maps, layers, elements, sharing
 │   ├── Mcp/  Tools/          MCP server, token model, tool catalogue
 │   ├── Packages/             configuration packages (import/export, built-in JSON)
-│   └── Sync/                 sync endpoint, live WebSocket hub, SyncWriter, pull, evictions, trash
+│   ├── Reports/              status reports and report types (1.3, doc 16)
+│   ├── Requests/             form requests, their endings (1.3, doc 17)
+│   ├── Sharing/              AccessService + Viewer (sharing, report access, roles, levels), SharingService, Confidentiality
+│   └── Sync/                 sync endpoint, live WebSocket hub, SyncWriter, pull, evictions, trash, History/ (the presenter)
 ├── PGPM.Lib/                 PasswordHasher, TotpService, small shared helpers
 ├── PGPM.WebUI/               Vue app incl. src/sw.ts
 ├── PGPM.Tests/               MSTest + WebApplicationFactory (TestApp)
@@ -196,7 +204,11 @@ simpler at the root scope).
 CSP additions for PGPM (PNMTD allows only `'self'`): `worker-src 'self'`,
 `manifest-src 'self'`, `img-src 'self' blob:` (images and thumbnails are shown
 from IndexedDB via `URL.createObjectURL`; no `data:` – the phase-0 shell needs
-none). Keep `assetsInlineLimit: 0` in `vite.config.ts`. The live channel is a
+none). Map videos (1.1, doc 13 §4) add `media-src 'self' blob:` (uploads streamed from PGPM, and a video's local bytes
+before its upload) and `frame-src 'self'` plus the players' origins of `Maps:VideoSites` (§14; an empty list leaves
+`'self'` only); `frame-ancestors 'none'` stays. A site's player frame carries
+`referrerpolicy="strict-origin-when-cross-origin"`: with the app's `Referrer-Policy: no-referrer` YouTube's embedded
+player refuses to play. Keep `assetsInlineLimit: 0` in `vite.config.ts`. The live channel is a
 same-origin WebSocket (`wss://<host>/api/v1/sync/live`, `app.UseWebSockets()`
 with `KeepAliveInterval = 25 s`); add the `wss://<host>` origin to `connect-src`
 explicitly (older Safari versions don't match `ws(s)` with `'self'`): taken from
@@ -236,7 +248,10 @@ connections ≥ 60 s.
 - DTOs in `Api/V1/Contracts/`, `sealed record` responses, request classes with
   writable fields only; entities are never returned.
 - Paging `Paged<T>(Items, Page, PageSize, TotalCount)` – only needed for
-  online-only lists (history, audit log, MCP log, users).
+  online-only lists (history, audit log, MCP log, users, groups, the persons directory).
+- Searches (`search` of the lists, MCP's `text`) are case-insensitive substrings through `ILIKE` with `%` and `_` taken
+  literally: `SearchText.Pattern` escapes them with a backslash and every `EF.Functions.ILike` call names `\` as the
+  escape character (Npgsql turns escaping off otherwise, so a search with an underscore found nothing).
 - JSON: web defaults (camelCase), `JsonStringEnumConverter`, `NumberHandling.Strict`.
 - Errors: `ApiException(status, code, detail, errors?, extensions?)`, helpers
   `NotFound`, `Conflict`, `Invalid(field, msg)`, `MissingRight(area, level)`;
@@ -253,7 +268,8 @@ admin (users, groups, rights, configuration, configuration packages, directory),
 sharing (`PUT /api/v1/items/{id}/shares`, `PUT /api/v1/maps/{id}/shares`,
 `POST /api/v1/items/{id}/owner`), trash (`GET /api/v1/trash`,
 `POST /api/v1/trash/{batchId}/restore`, `DELETE /api/v1/trash/{batchId}`), files,
-history, MCP token management, system diagnostics.
+history, MCP token management, system diagnostics, and since 1.x the persons directory and its reconcile (§8.4), the
+report types (§11.14) and the request dialog's check (§6.4).
 
 **Phases 3–5 endpoints (as built).** Reads of configuration come from the sync; every write goes through a `SyncWrite`
 (source `admin`), so devices get it live. Errors are ProblemDetails with `code`; validation is 400 `validation_failed`
@@ -265,17 +281,17 @@ with `errors` by field.
 | `PUT /api/v1/config/statuses/{id}` | 〃 | the same; `itemType` may be sent but not changed (400) → `StatusItem`; 409 `default_required` for `isDefault: false` on the default, `status_archived` to make an archived one the default |
 | `POST /api/v1/config/statuses/{id}/archive` · `/unarchive` | 〃 | → `StatusItem`; 409 `default_status` for the default |
 | `PUT /api/v1/config/statuses/order` | 〃 | `{itemType, ids: [all of the type]}` → `[StatusItem]` (sort orders 10, 20, …) |
-| `POST /api/v1/config/sections` · `PUT …/{id}` | 〃 | `{name, description?, appliesTo: [idea, project], defaultFor ⊆ appliesTo, collapsedByDefault?, access?: [{groupId, level: view\|edit}]}` (`access` null on PUT: unchanged) → `SectionItem {id, …, access: [{groupId, groupName, level}], rev}`; a change of who may *view* bumps the affected users' `access_epoch` (reset), the row is re-stamped for `canEdit`; 409 `section_in_template` when `project` is dropped while templates use it |
+| `POST /api/v1/config/sections` · `PUT …/{id}` | 〃 | `{name, description?, appliesTo: [idea, project], defaultFor ⊆ appliesTo, collapsedByDefault?, access?: [{groupId, level: view\|edit}], level?: 1–3}` (`access` null on PUT: unchanged; `level`, 1.2: null is Normal on create, unchanged on update) → `SectionItem {id, …, access: [{groupId, groupName, level}], rev, level}`; a change of who may *view*, or of the level, bumps the affected users' `access_epoch` (reset), the row is re-stamped for `canEdit`; 409 `section_in_template` when `project` is dropped while templates use it, 409 `score_inputs_above_level` / `used_by_matrix` (listing the scores or maps) when the level would break a score's or a matrix map's rule (§6.5) |
 | `POST /api/v1/config/sections/{id}/archive` · `/unarchive`, `PUT …/sections/order {ids}` | 〃 | → `SectionItem` / `[SectionItem]` |
 | `GET /api/v1/config/sections` · `GET …/{id}` | 〃 | → `[SectionItem]` (archived ones too, in order) / `SectionItem` with `access: [{groupId, groupName, level}]` – the groups aren't synced (`section_groups` is server-only), the section dialog reads them here (phases 4–5 integration); 404 for an unknown id |
-| `POST /api/v1/config/fields` · `PUT …/{id}` | 〃 | `{sectionId, key (create only, ^[a-z][a-z0-9_]{1,62}$, unique → 409 duplicate_key), label, helpText?, type (create only), config {…}, required?, defaultValue?}` → `FieldItem {id, sectionId, key, label, helpText, type, config, required, defaultValue, sortOrder, isArchived, rev}`; config checked by type, scores by `ScoreConfigValidator` (codes in `errors.config`: `cycle`, `input_max_required`, …), also every score that uses the field; another key/type on PUT → 400 |
+| `POST /api/v1/config/fields` · `PUT …/{id}` | 〃 | `{sectionId, key (create only, ^[a-z][a-z0-9_]{1,62}$, unique → 409 duplicate_key), label, helpText?, type (create only), config {…}, required?, defaultValue?}` → `FieldItem {id, sectionId, key, label, helpText, type, config, required, defaultValue, sortOrder, isArchived, rev}`; config checked by type (`FieldValueRules.CheckConfig`; 1.1: `allowComment` and `commentPlaceholder` on every type but score, docs/08 §3.1), scores by `ScoreConfigValidator` (codes in `errors.config`: `cycle`, `input_max_required`, `input_above_level: <key>`, …), also every score that uses the field; another key/type on PUT → 400; moving a field into a section of a higher level is refused like a level change (409 `score_inputs_above_level`, `used_by_matrix`) |
 | `POST /api/v1/config/fields/{id}/archive` · `/unarchive` | 〃 | → `FieldItem`; 409 `used_by_score` |
 | `GET /api/v1/config/fields/{id}/usage` | 〃 | → `{id, key, values, items, scores: [keys], templates}` |
 | `DELETE /api/v1/config/fields/{id}?confirm=<values>` | 〃 | → 204; the field, its values and template defaults tombstoned in one `other` batch; 409 `confirmation_required` (+ `values`) without the right count, 409 `used_by_score` |
 | `PUT /api/v1/config/fields/order` | 〃 | `{sectionId, ids}` → `[FieldItem]` |
 | `POST /api/v1/config/templates` · `PUT …/{id}` | 〃 | `{name, description?, color?, icon?, defaultStatusId?, statusIds: [], sectionIds: [] (in order), fieldDefaults: [{fieldId, value}], defaultShares: [{groupId, access}], milestones: [{id?, kind, title, description?, offsetDays?, dod: [""], onGoStatusId?, onNoGoStatusId?}] (in order)}` – every list complete → `TemplateDetail` (the same with ids and the milestones' fractional `sortOrder`); a milestone with the id of an existing one is updated, others created, missing ones tombstoned |
 | `POST /api/v1/config/templates/{id}/archive` · `/unarchive`, `PUT …/templates/order {ids}` | 〃 | → `TemplateDetail` / `[TemplateDetail]` |
-| `POST /api/v1/config/roles` · `PUT …/{id}` · `DELETE …/{id}` | 〃 | `{name, description?, sortOrder?}` → `RoleItem {id, name, description, sortOrder, isArchived, rev}` / 204; 409 `duplicate_name` |
+| `POST /api/v1/config/roles` · `PUT …/{id}` · `DELETE …/{id}` | 〃 | `{name, description?, sortOrder?, grants?: none\|read\|report\|edit\|manage, receivesRequests?}` (1.3; null: none/false on create, unchanged on update) → `RoleItem {id, name, description, sortOrder, isArchived, rev, grants, receivesRequests}` / 204; 409 `duplicate_name`; a change of `grants`, and deleting a role that grants access, resets the users holding it on an item (§6.4) |
 | `GET /api/v1/config/packages` | 〃 | → `[{name, title, description, version, builtIn, imported: {version, importedAt, importedBy, importedByName} \| null}]` |
 | `POST /api/v1/config/packages/dry-run` | 〃 | `{package: {…} \| builtIn: "core", overwrite?: [keys]}` → `{name, version, entries: [{key, entity, name, action: create\|update\|unchanged\|conflict, adopted, changed: [members]}], counts {create, update, unchanged, conflict}, needsAdmin, isAdmin}`; 400 `invalid_package` with `problems: [""]` |
 | `POST /api/v1/config/packages/apply` | 〃 (+ admin when `needsAdmin`: 403 `admin_required`) | the same body → `{diff, created, updated, skipped}` (skipped = conflicts not overwritten) |
@@ -301,6 +317,29 @@ accepted only in the batch that inserts their map (`missing_access` later); `PUT
 map and its rows and evicts users who lost access (`kind: "map"`). The contract tests cover a section/field/template
 round trip and a map's sharing round trip (`ConfigContractTests`, `MapsContractTests`).
 
+**1.x endpoints (as built).** New or changed by the packages of doc 09 (the release in brackets); every one is in
+`EndpointAuditTests`' matrix.
+
+| Endpoint | Needs | Body → answer |
+|---|---|---|
+| `GET /api/v1/history?itemId&what&userId&from&to&operation&page&pageSize` (1.1, doc 11) | *History: View* (403 `missing_right` before anything else), then read on the item | → `Paged<HistoryOperation>`, newest first, one entry per operation, never split across pages (§11.14). `what` ∈ `content`, `status`, `fields`, `persons`, `milestones`, `files`, `links`, `sharing`, `conflicts`, `requests`, `reports`; `from` inclusive, `to` exclusive; `operation`: the page that holds it (404 when the filters leave it out). The old shape (one row per change) is gone. |
+| `GET /api/v1/history/overview?itemId` (1.1) | 〃 | → `{start, users: [{id, name}], timeline: [{at, kind: status\|decision\|done, label, operation}]}`: since when the item exists, who changed it (the *Who* filter), the timeline strip's points, oldest first |
+| `GET /api/v1/history/revisions/{requestId}` (1.3, doc 17) | 〃, the request's section visible | → `{itemId, sectionId, section, fields: [{id, key, label, type, config, sortOrder, archived, deleted}], revision: {requestId, revision, submittedAt, submittedBy, person, requester, values: {fieldId: value}}, previous (the revision before it, of any request of the item and section) \| null, refs}`; 404 when the item isn't readable, the section not visible or the request not submitted |
+| `GET /api/v1/groups?search&sort&page&pageSize` (1.1, doc 12) | admin | → `Paged<GroupItem {id, name, description, entraAppRole, preselectForNewItems, rights, members, createdAt, clearance}>`; search in name, description and Entra app role; sort `name` (default), `members`, `created`, `clearance` (1.2) |
+| `GET /api/v1/groups/{id}` · `POST /api/v1/groups` · `PUT …/{id}` | admin | `GroupDetail` carries the member count only (the members come paged from `GET /api/v1/users?groupId=`, which searches username, name and e-mail); requests take `preselectForNewItems?` and `clearance?` (1–3, 1.2; none: Normal on create, unchanged on update) – a clearance change resets the members whose own clearance changes (audit `group.clearance_changed`) |
+| `POST /api/v1/groups/{id}/members` · `DELETE …/members/{userId}` | admin | `{userIds}` adds several (members stay) → `GroupDetail` / removes one → 204; 409 `membership_managed_by_entra` |
+| `POST /api/v1/groups/{id}/members/resolve` | admin | `{text}`: one username or e-mail address per line (also separated by commas or semicolons, `Name <address>` as Outlook copies it; at most 1,000) → `{users: [{id, username, displayName, email, isActive, isMember}], notFound: [""]}` |
+| `GET /api/v1/items/{id}/shares/reach` · `GET /api/v1/maps/{id}/shares/reach` (1.1) | manage | → `{users}`: the active users who may read it now – admins, the owner, the members of its groups, the users assigned with a role that grants access (1.3; `AccessService.ItemReachAsync`), each once; a map template: every active user |
+| `GET /api/v1/items/{id}/sections/{sectionId}/requestable` (1.3, doc 17) | edit on the item and the section editable for the user | → `[{personId, reason}]` per person assigned to the item: `no_account`, `no_access` (less than *report*), `hidden` (can't see the section) or null |
+| `GET /api/v1/persons?search&source&active&userType&department&users&sort&page&pageSize` (1.2, doc 18) | signed in | → `Paged<person row>` over the whole directory, rows as the pull delivers them: every word in name, e-mail, job title, department or company; `users=true` the persons of active users (owner transfer); sort `name` (default, also `displayName`), `email`, `jobTitle`, `department`, `source`; at most 50 per page |
+| `GET /api/v1/persons/departments` · `GET /api/v1/persons/{id}` | 〃 | → the active persons' departments (the Persons page's filter) / one person of the directory (404 when unknown or deleted) |
+| `POST /api/v1/persons/reconcile` (1.2) | 〃 | `{have, need, needUsers}` (at most 5,000 / 1,000 / 1,000 ids) → `{gone, rows}` (§8.4) |
+| `GET /api/v1/config/report-types` · `POST` · `PUT …/{id}` · `POST …/{id}/archive` · `/unarchive` · `PUT …/order {ids}` · `DELETE …/{id}` (1.3, doc 16) | Configuration: Manage | `{name (1–100), description? (≤ 500), icon?, color, appliesTo ⊆ [idea, lead, project] (not empty), needsAttention?, bodyTemplate? (≤ 10,000)}` → `ReportTypeItem {id, name, description, icon, color, appliesTo, needsAttention, bodyTemplate, sortOrder, isArchived, rev, reports}` (`reports`: how many reports have it, deleted ones included); 409 `duplicate_name` (live, not archived types, ignoring case), 409 `report_type_in_use` for deleting a type with reports |
+| `GET /api/v1/info` (anonymous) | – | 1.1: also `maps: {videoSites, maxVideoBytes}` (`Maps:VideoSites`, `Files:MaxVideoBytes`), kept by the client for an offline start (`maps/media.ts`) |
+| `GET /api/v1/auth/me` | signed in | 1.2: `user.clearance` (1–3: the level tags) |
+| `POST` / `DELETE /api/v1/editing` | §18.6 | targets also `status_line` (1.1) and `comment:<key>` (1.1); a field or its comment also with *report* access while a form request for the user names its section (1.3) |
+| `GET /api/v1/mcp/log` · `…/log/{id}` | MCP: View (or one's own call) | 1.2: a call of another user cleared higher than the viewer comes `withheld` (§7.4) |
+
 ### 3.4 Audit
 
 PNMTD's `AuditChangesInterceptor` (EF `SaveChangesInterceptor`) with entity
@@ -321,7 +360,8 @@ a minute per user). PGPM's shape (docs/02 §12, §15 #25): events are dotted low
 `user.provisioned`, `membership.added`, `group.rights_changed` – `AuditEvents`, labelled by `AuditCatalog`); the
 actor is `user`, `entra` (a Microsoft sign-in's provisioning and app-role memberships), `system` with `actor_ref`
 `cli` or `seed`, or `mcp` (phase 6); PNMTD's extra columns (username, outcome, target name, request, browser,
-changes) live in the `detail` jsonb.
+changes) live in the `detail` jsonb. 1.2 adds `section.level_changed` and `group.clearance_changed`; a role's new
+`grants` (1.3) is a `config.updated` entry that names the old and new access in its summary.
 
 ### 3.5 Tests [PNMTD]
 
@@ -342,6 +382,13 @@ changes) live in the `detail` jsonb.
   (`E2E_PERF=1 tools/e2e.sh perf.spec.ts`). Every e2e spec leaves shared configuration as it found it (`statuses.spec.ts`
   restores order and default in `afterEach`), so the specs after the first admin's (`identity.spec.ts`, §15 #69) pass in
   any order and again on a used stack.
+- The 1.x packages' tests (each plan's *Tests*): server `FieldCommentTests`, `HistoryTests`, `GroupScaleTests`,
+  `MapTests`, `ConfidentialityTests` (one test per channel of docs/14 §2.4), `PersonRefsTests`,
+  `PersonRefsBackfillTests`, `PersonDirectoryTests`, `ProjectOwnerTests`, `ReportTests`, `FormRequestTests`,
+  `McpProjectOwnerTests`, `McpReportToolTests`, `McpRequestTests`, extended `SyncSecurityTests`; opt-in load tests
+  `ProjectOwnerLoadTests` (docs/07 §1.1) and `PersonsPullLoadTests` (doc 18); e2e `offline-warning`, `comments`,
+  `status-line`, `history`, `groups` (2,000 groups), `map-media`, `confidentiality` (the browser-storage check),
+  `persons-on-device`, `project-owners`, `reports` and `form-requests`.
 
 ---
 
@@ -382,7 +429,9 @@ chars without look-alikes. Temporary passwords valid 7 days, must be changed.
   active flag, rights and group ids per request through `IMemoryCache` (1 min TTL), rejects
   on stamp mismatch, inactive user or the end of `Auth:LoginDays` (401 `login_expired`), adds `pgpm:admin` /
   `pgpm:right` / **new** `pgpm:group` claims (`User.GroupIds()` – the sharing checks of phase 2 read them).
-  `SessionCache.Forget(userId)` on group/right changes.
+  `SessionCache.Forget(userId)` on group/right changes. Since 1.x the entry also holds the user's person id (its
+  assignments' roles grant access, §6.4) and clearance (the highest of the groups', every level for admins, §6.5), which
+  `Viewer.OfAsync` takes; a change of either forgets the session too.
 - `last_seen_at` written at most every 5 minutes (also by sync requests – keeps
   the MCP read token alive while the user works offline-first).
 - Session rules (`Auth/SessionRules.cs`): `Auth:LoginDays=30` (re-authenticate at
@@ -419,12 +468,12 @@ without a password (Microsoft only) has no PGPM TOTP: setup answers 409 `passwor
 |---|---|
 | `POST /api/v1/auth/login` | `{next:"done"\|"totp", me}` (`me` as `/auth/me` when done); for `totp` a 5-min `pgpm.2fa` cookie (path `/api/v1/auth`); 401 `invalid_credentials`, 429 `locked_out`, 403 `local_login_not_allowed` |
 | `POST /api/v1/auth/login/totp`, `POST /auth/totp/daily`, `POST /auth/logout` | |
-| `GET /api/v1/auth/me` | `{user: {id, username, displayName, email, isAdmin, rights: {Area: Level}, groupIds, personId, isTotpEnabled, hasPassword, hasMicrosoftAccount}, flags, session: {totpDue, signedInUntil, authMethod}}`, issues XSRF cookie; kept for an offline start (phase 1: `localStorage` `pgpm.session` with the rights catalogue; phase 2 moves it into IndexedDB `meta`, §15 #22) |
+| `GET /api/v1/auth/me` | `{user: {id, username, displayName, email, isAdmin, rights: {Area: Level}, groupIds, personId, isTotpEnabled, hasPassword, hasMicrosoftAccount, clearance}, flags, session: {totpDue, signedInUntil, authMethod}}` (`clearance` 1–3 since 1.2), issues XSRF cookie; kept for an offline start (phase 1: `localStorage` `pgpm.session` with the rights catalogue; phase 2 moves it into IndexedDB `meta`, §15 #22) |
 | `GET /api/v1/auth/options` | `{microsoft: bool, local: bool}` **[GGITSV]** – `local` is whether `Auth:LocalLoginNetworks` allows the caller's address |
 | `GET /api/v1/auth/sso/microsoft?returnTo=` | SSO start **[GGITSV]** |
 | `/api/v1/account/{password, sessions/revoke, totp/*, access, mcp/*}` | own account |
 | `/api/v1/users`, `/{id}/reset-password`, `/{id}/reset-totp`, `/{id}/unlock`, `/{id}/access`, `/{id}/microsoft-account` | admin only (`[RequireAdmin]`) |
-| `/api/v1/groups`, `/{id}`, `PUT /{id}/members`, `PUT /{id}/rights` | admin only; `PUT /{id}` without `rights` leaves them |
+| `/api/v1/groups`, `/{id}`, `PUT /{id}/members`, `PUT /{id}/rights` | admin only; `PUT /{id}` without `rights` leaves them; since 1.1 the list is searched, sorted and paged, members are added in bulk, removed one by one and resolved from a pasted list (§3.3, 1.x endpoints) |
 | `GET /api/v1/rights` | the catalogue (areas, levels in order, what each allows), every signed-in user |
 | `GET /api/v1/audit`, `GET /api/v1/audit/events` | *Audit log: View*; paged, newest first; filters `event`, `prefix` (`auth`, `user`, …), `actor`, `outcome`, `userId` (by or about), `subjectId`, `from`/`to`, `search` |
 
@@ -608,8 +657,9 @@ decided by sharing (§6.3, data model §4).
 |---|---|---|
 | `Notes`, `Ideas`, `Leads`, `Projects` | `Create` | create items of the type (creator becomes owner); converting needs `Projects:Create` |
 | `Maps` | `Create` | create maps |
+| `History` | `View` | the History of the items one can read (1.1, docs/11 §2.5): the tab, `GET /api/v1/history` and MCP's `get_history`; it never widens what one sees |
 | `Persons` | `Edit` | manual persons, notes on persons (everybody can read the directory) |
-| `Configuration` | `Manage` | statuses, sections, fields, templates, map templates, shared saved views, configuration packages |
+| `Configuration` | `Manage` | statuses (with assignment roles and report types), sections, fields, templates, map templates, shared saved views, configuration packages |
 | `Directory` | `Manage` | Microsoft integration settings, run directory sync now |
 | `Mcp` | `Use` < `View` < `Manage` | Use: own tokens · View: MCP log of all users · Manage: switch off others' tokens |
 | `AuditLog` | `View` | |
@@ -618,10 +668,12 @@ decided by sharing (§6.3, data model §4).
 Users, groups and rights themselves: **admin only** (as in PNMTD).
 
 Seed groups (`core` package): **Members** (`Notes/Ideas/Leads/Projects:Create`,
-`Maps:Create`, `Mcp:Use`), **Viewers** (no rights – they see what is shared with
+`Maps:Create`, `History:View`, `Mcp:Use`), **Viewers** (no rights – they see what is shared with
 them). Package `innovation-ai`: **Innovation team** (`Notes/Ideas/Projects:Create`,
-`Maps:Create`), **Review board** and **Compliance** (no rights; they get *edit* on
-their sections via `section_groups`).
+`Maps:Create`, `History:View`), **Review board** and **Compliance** (no rights; they get *edit* on
+their sections via `section_groups`). The migration `ReadableHistory` granted *History: View* once to every group that
+had a *Create* right (deleted groups included; plain SQL, no audit entry), so the users working before 1.1 keep the
+History and *Viewers* don't. The catalogue lists *History* after *Maps*.
 
 Rights don't change visibility, so a rights change needs no sync reset – only
 `SessionCache.Forget(user)` and a live `session/rights_changed` message so the
@@ -632,12 +684,15 @@ client refetches `/auth/me`.
 PNMTD has no per-object ACL (only special cases like `Knowledge/MachineAccess.cs`).
 PGPM shares items and maps with groups (decision 2026-11-26 #1, data model §4):
 
-- **`AccessService`** (scoped per request and per live connection; group ids of
-  the user loaded once via `SessionCache`):
-  - `ItemAccess(id)`, `MapAccess(id)` → `none | read | edit | manage`;
+- **`AccessService`** (`PGPM/Sharing/`, scoped per request and per live connection; group ids, person id and clearance
+  of the user loaded once via `SessionCache` into the `Viewer`):
+  - `ItemAccessAsync(viewer, id)`, `MapAccessAsync(viewer, id)` → `none | read | report | edit | manage` (`ItemAccess`,
+    ordered; *report* for items only, §6.4);
   - `ReadableItems()` / `ReadableMaps()` – `IQueryable` predicates:
-    `is_admin OR owner_user_id = @me OR EXISTS (SELECT 1 FROM item_shares s WHERE s.item_id = i.id AND s.group_id = ANY(@groups) AND NOT s.deleted)`;
-  - `VisibleSectionIds()`, `EditableSectionIds()` (`section_groups`).
+    `is_admin OR owner_user_id = @me OR EXISTS (SELECT 1 FROM item_shares s WHERE s.item_id = i.id AND s.group_id = ANY(@groups) AND NOT s.deleted)`,
+    for items since 1.3 `OR id IN (the person's items through a role that grants access)` (§6.4);
+  - `VisibleSections()`, `VisibleFields()`, `EditableSectionsAsync()` (`section_groups`, since 1.2 also the section's
+    level against the viewer's clearance, §6.5; since 1.3 an item-aware overload, §6.4).
 - Used by the sync pull (visibility), the sync push (per mutation: *edit* on the
   item for item rows and children, *manage* for item delete, section edit for
   `field_values`, map *edit* for layers/elements, item *read* for placing a card),
@@ -659,6 +714,87 @@ PGPM shares items and maps with groups (decision 2026-11-26 #1, data model §4):
   returns `personId` and `groupIds`.
 - Indexes: `item_shares (group_id, item_id) WHERE NOT deleted`,
   `map_shares (group_id, map_id) WHERE NOT deleted`, `items (owner_user_id)`.
+- **Default sharing of a new item** (1.1, docs/12 §3.3) is the client's: the template's default shares, else the user's
+  `share:default` setting, else the creator's groups flagged `preselect_for_new_items` at *edit*, else none (private).
+  The server only checks the shares inserted with the item, as before.
+
+### 6.4 Report access and roles that grant access (1.3, doc 15) [NEW]
+
+- **The level *report*** sits between *read* and *edit* (`ItemAccess`: `none < read < report < edit < manage`; every
+  check compares by the order). It reads and may write exactly two things: status reports (§11.14) and the values of a
+  section requested from the user (below). Every other table below an item keeps requiring *edit*
+  (`ProjectOwnerTests` enumerates `SyncTables.All` against the allow-list). Item shares may grant it (the Share dialog,
+  the create dialogs, template default shares, the personal default sharing, MCP's `share_with`); map shares never
+  (`ck_item_shares_access` allows it, `map_shares` stays read/edit/manage), and a map created with a personal default of
+  *report* gets *read*.
+- **Roles that grant access**: `assignment_roles.grants` (`none` … `manage`) and `assignments.role_id` (the configured
+  role; `role` stays the shown text, free text grants nothing; `ON DELETE SET NULL`, §15 #90). A user's access to an item
+  is the highest of admin/owner (*manage*), their groups' shares and **the roles of their person's live item
+  assignments** (`Viewer.PersonId`; milestone assignments grant nothing), capped by `Viewer.MaxAccess`.
+  `Readable` adds `id IN (the person's items through a granting role)` – a set the database reads once per query –
+  plus, for tombstones only, the assignments deleted with the item (same `delete_batch_id`): as a deleted item keeps its
+  shares, it keeps those as access rules (who sees the tombstone, whose Trash lists it). `ItemAccessAsync` reads the
+  shares and the roles in one `UNION ALL`. `UsersWithItemAccessAsync`, `ItemReachAsync` (the Share dialog's reach) and
+  the Trash count the roles too. Measured: the first sync of 10,000 items 2–3 % slower, a pull's page 8 %
+  ([07](07-performance.md) §1.1).
+- **Assign rules** (`AssignmentsTable`): a role granting *read* or *report* needs *edit* on the item, one granting *edit*
+  or *manage* needs *manage* (`NeededToAssign`) – for adding, changing the role and removing alike; the device checks
+  the same before offering a role and before the outbox, the server again at the push (`missing_access`). A
+  `role_id` must be a live role. Typed text that is a configured role's name (any case) is that role – in the picker,
+  the bulk action, the gate preset *Review board* and MCP. MCP writes (source `mcp`) of an assignment whose role grants
+  access are refused with `access_change_not_allowed`, as sharing is.
+- **What follows a change** (as for shares, docs/02 §11.5): a granting assignment added or its role raised re-stamps
+  the item's subtree; removed or lowered re-stamps and evicts the users who lost access entirely; a role's `grants`
+  changed, or a granting role deleted, bumps the `access_epoch` of the users holding it on an item
+  (`ConfigService.RoleHoldersResetAsync`); every person ↔ user link change – the Microsoft sign-in, the admin's link,
+  the directory job, a link that moves to another account – bumps the users' epochs and forgets their sessions after
+  the commit, so the reset pulls with the new person.
+- **Upgrade**: the migration `ProjectOwners` sets `role_id` where `lower(btrim(role))` is a live role's name (new seqs,
+  so devices get it); every role starts with `grants = none`, so nobody's access changes. *Project owner* comes with the
+  `core` package (1.2.0: *report*; 1.3.0: `receivesRequests`), not with the migration (§17).
+- **Form requests – a temporary write path** (doc 17): `EditableSectionsAsync(viewer, itemId, sectionIds)` is the one
+  question every writer of a section's values asks – the sync's `field_values` (values and comments), MCP's
+  `update_item`, a section's embedded images (insert and upload), *… is editing*: with *edit* on the item the
+  section's own rule (the item-less overload, also the pull's `canEdit`); with at least *report* also the sections an
+  open request names the user's person for, as long as they are visible to them – the section's *editable for groups*
+  doesn't apply then, its visibility always does. A request that isn't ended yet never writes for someone who lost
+  access: the rule is asked at every write.
+
+### 6.5 Confidentiality levels (1.2, doc 14) [NEW]
+
+- **Levels** (`Confidentiality`: 1 *Normal*, 2 *Confidential*, 3 *Strictly confidential*, fixed names):
+  `sections.level` (delivered), `groups.clearance` (never delivered: `GroupsTable.Hidden`), `mcp_log.clearance`.
+  `Viewer.Clearance` is the highest of the user's groups' (Normal without groups), 3 for admins; an MCP token acts with
+  its user's (no cap). `/auth/me` returns it, so the device shows the level tags.
+- **One predicate**: `VisibleSections` adds `level <= viewer.Clearance` to the group rule, so the pull, the live feed,
+  the History, MCP (`ToolConfig`), the persons' refs (§8.4), `ConfigTables` and the field-value writes all follow.
+  Nothing above a user's clearance reaches their device – not IndexedDB, the file cache or the outbox
+  (`e2e/confidentiality.spec.ts` reads every store, Cache Storage, localStorage and sessionStorage of a clearance-1 and a
+  clearance-2 device after their sync). The browser's own HTTP cache may still hold an image downloaded before a
+  clearance was lowered (no page reads it).
+- **Without a trace** (docs/14 §2.4): a score's inputs may not come from a section of a higher level than the score's
+  own (`ScoreConfigValidator`: 400 `input_above_level: <key>`; raising or lowering a level, or moving a field, that
+  breaks it: 409 `score_inputs_above_level` listing the scores); a matrix map's axes and bubble size take Normal fields
+  only (`MapsTable` on every insert or change of `matrix`: `validation_failed`; a level change or field move that breaks
+  a map: 409 `used_by_matrix` listing the maps; a key no field has is still accepted); *… is editing* on `field:` and
+  `comment:` targets goes only to connections whose viewer sees the field (`FieldSeenByAsync`, also the open editors a
+  new connection hears at its `hello`); the MCP log withholds calls of users cleared higher than the viewer (§7.4).
+- **Item insert completion** (gap 1 of 1.0, `ItemCompletion`): after an item's insert in a push the server adds, in an
+  operation of its own as the system, the template's (or the type's default) sections and their default values the
+  creator couldn't see, placed between the sections the device numbered (History *Added by the template*, *Added by
+  default*); a conversion copies the origin's values of sections the converting user can't see (*Carried over by the
+  conversion*), Markdown values with their embedded images (new files of the project and the section sharing the stored
+  bytes, the text pointed at them).
+- **Embedded files of a section** (gap 2): `files.section_id` (§10.4); a file with it is visible, downloadable and
+  writable only with the section (`FilesTable.OwnerAccessAsync`: none otherwise, as if it didn't exist).
+- **Changes reset**: a section's level or a group's clearance changed (endpoints and the package importer alike)
+  bumps the `access_epoch` of the users whose view changes (`Confidentiality.UsersClearedBetween`,
+  `MembersWhoseClearanceChangesAsync`) and forgets their sessions; audit `section.level_changed`,
+  `group.clearance_changed`. The reset empties the synced stores; the bytes of rows no longer delivered go with the
+  file pipeline's sweep after the reset's run, the drafts of fields no longer on the device at once.
+- **Configuration managers** below a section's level don't see it in *Sections & Fields* either (the page reads the
+  synced catalogue); a template saved by them keeps the defaults of fields they can't see (the server leaves them).
+  MCP's `list_config` shows `level` only with *Configuration: Manage*.
 
 ## 7. MCP [PNMTD]
 
@@ -716,8 +852,8 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
   unchanged with `User.Has(…)`.
 - **Capped rights** (`McpRights.cs`): min of (user level; write `Ceiling`; read
   `ReadOnlyCap`). PGPM write ceiling: `Notes/Ideas/Leads/Projects:Create`,
-  `Maps:Create`; object access is capped at *edit* (no sharing changes, no
-  deletes, no owner transfer). No admin/config areas.
+  `Maps:Create`, `History:View` (1.1); read cap: `History:View` only (`get_history`); object access is capped at *edit*
+  (no sharing changes, no deletes, no owner transfer, no roles that grant access). No admin/config areas.
 - Tools (`Tools/ToolSpec.cs`, `Tools/ToolCatalog.cs`):
 
   ```csharp
@@ -747,7 +883,9 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
   clients see the change live.
 - Access: the token's user via `AccessService`; read tokens are capped at *read*,
   write tokens at *edit*. Section visibility applies – tools never return or
-  accept values of fields the user can't see/edit.
+  accept values of fields the user can't see/edit; since 1.2 with the user's clearance, every level included (doc 14
+  decision #8), since 1.3 with the user's *report* access (a token's *report* is below its cap) and the sections a form
+  request opens to them (§6.4).
 - Concurrency: write tools accept an optional `expectedRev`; on mismatch they
   return `changed_meanwhile` with the current values so the assistant re-reads.
   Without `expectedRev` the change is applied as a normal patch whose `old`
@@ -758,16 +896,17 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
 
   | Tool | Arguments | Kind | Requires |
   |---|---|---|---|
-  | `search_items` | `type`, `text`, `status`, `owner` (`me`/user id), `person`, `sharedWith` (group), `fields: [{field, min, max}]` (numbers, ratings, a select's points, scores – computed), `map` + `quadrant` (`tl`/`tr`/`bl`/`br` of a matrix map), `limit`, `cursor` | Read | item *read* |
-  | `get_item` | `id` → the item with status, template, origin/conversion, shares, `persons`, `links` (out, and in from readable items), `attachments`, `sections` (visible ones: fields, values, option labels, computed scores, `canEdit`), `milestones` (gates with decision, suggestions, DoD criteria, persons) | Read | item *read* |
-  | `list_config` | `include` ⊆ `groups`, `itemTypes`, `statuses`, `sections` (visible, with fields incl. score definitions, `canEdit`), `templates` (statuses, sections, milestones, DoD, default shares), `roles` | Read | – |
+  | `search_items` | `type`, `text` (title, description, a project's status line), `status`, `owner` (`me`/user id), `person`, `sharedWith` (group), `fields: [{field, min, max}]` (numbers, ratings, a select's points, scores – computed), `map` + `quadrant` (`tl`/`tr`/`bl`/`br` of a matrix map), `limit`, `cursor` → results with `statusLine`, `statusLineChangedAt`, `statusLineChangedBy` (the name) | Read | item *read* |
+  | `get_item` | `id` → the item with status, a project's `statusLine` with who and when, template, origin/conversion, shares, your `access` (`report` too), `persons` (role, and the access a role `grants`), `links` (out, and in from readable items), `attachments`, `sections` (visible ones: fields, values, option labels, computed scores, a field's `comment` where comments are on, an item-aware `canEdit`, open `requests`), `milestones` (gates with decision, suggestions, DoD criteria, persons), `reports` (the last three: type, title, date, author; not for notes) | Read | item *read* |
+  | `list_config` | `include` ⊆ `groups`, `itemTypes`, `statuses`, `sections` (visible, with fields incl. score definitions, `allowComment`/`commentPlaceholder`, `canEdit`; `level` only with *Configuration: Manage*), `templates` (statuses, sections, milestones, DoD, default shares), `roles` (with `grants`), `reportTypes` (applies to, needs attention, template); `groupQuery` (name contains) – at most 100 groups, `groupsTruncated` when there are more | Read | – |
+  | `get_history` (1.1) | `id`, `what` (the History filter, §3.3), `since` (date or time), paging → one text line per operation, newest first (`HistoryText`, the tab's visibility) | Read | *History: View*, item *read* |
   | `search_persons` | `text`, `userType`, `source`, `includeInactive`, paging | Read | – |
   | `list_maps` | `kind`, `text`, `templates`, paging → access (capped), element count | Read | map *read* |
-  | `get_map` | `id`, `limit` → layers, element counts, elements (cards with their items – an unreadable one only its id –, texts, milestones); matrix maps: axes, quadrants, `cards` (values, `position` 0–1 per axis, world `point`, quadrant and label), `tray` | Read | map *read* |
-  | `create_note`, `create_idea`, `create_lead` | `title`, `description`, `color`, the type's fields (note `pinned`; lead `organisation`, `value`, `currency`, `probability`, `decisionDate`, `nextAction`, `nextActionDue`, `source`), `status`, `fields` (ideas), `share_with: [{group, access read\|edit}]` | Write | type `Create` |
-  | `create_project` | as above with `startDate`, `endDate`, `template` (applied as the client does: allowed/default status, sections, field defaults, milestones and gates due start + offset with DoD and status suggestions, default shares – at most edit – unless `share_with`), `fields` | Write | `Projects:Create` |
-  | `update_item` | `id`, `title`, `description`, `color`, type fields, `status`, `fields` (null removes a value; the field's section is added to the item), `expectedRev` | Write | item *edit*, section edit |
-  | `assign_person`, `unassign_person` | `item` or `milestone`, `person`, `role` (a gate's default *Review board*) | Write | item *edit* |
+  | `get_map` | `id`, `limit` → layers, element counts, elements (cards with their items – an unreadable one only its id –, person cards with their persons, videos with title, source and link, texts, milestones); matrix maps: axes, quadrants, `cards` (values, `position` 0–1 per axis, world `point`, quadrant and label), `tray` | Read | map *read* |
+  | `create_note`, `create_idea`, `create_lead` | `title`, `description`, `color`, the type's fields (note `pinned`; lead `organisation`, `value`, `currency`, `probability`, `decisionDate`, `nextAction`, `nextActionDue`, `source`), `status`, `fields` and `field_comments` (ideas), `share_with: [{group, access read\|report\|edit}]` | Write | type `Create` |
+  | `create_project` | as above with `startDate`, `endDate`, `statusLine`, `template` (applied as the client does: allowed/default status, sections, field defaults, milestones and gates due start + offset with DoD and status suggestions, default shares – at most edit – unless `share_with`), `fields`, `field_comments` | Write | `Projects:Create` |
+  | `update_item` | `id`, `title`, `description`, `color`, type fields (a project's `statusLine`, null clears it), `status`, `fields` (null removes a value; the field's section is added to the item), `field_comments` (field key or label → text or null; only fields with comments on), `expectedRev` → `changed` (a comment as `comment:<key>`) | Write | item *edit*, section edit – or *report* with an open form request for the section (§6.4) |
+  | `assign_person`, `unassign_person` | `item` or `milestone`, `person`, `role` (a configured role's name is that role, any case; a gate's default *Review board*) – a role that grants access is refused (`access_change_not_allowed`) | Write | item *edit* |
   | `link_items`, `unlink_items` | `from`, `to`, `relation` (`contributes_to`, `learning_of`, `depends_on`, `related`) | Write | *edit* on source, *read* on target |
   | `add_milestone` | `project`, `kind`, `title`, `description`, `dueDate`, `dod: [""]`, `onGoStatus`, `onNoGoStatus` | Write | item *edit* |
   | `update_milestone` | `id`, `title`, `description`, `dueDate`, `status`, `color`, `onGoStatus`, `onNoGoStatus`, `expectedRev` → `dodOpen` | Write | item *edit* |
@@ -775,20 +914,27 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
   | `record_gate_decision` | `id`, `decision`, `note`, `applyStatus` (the suggestion: go → on-go, no-go → on-no-go, allowed by the template) or `status` → `suggestedStatus`, `statusChanged` | Write | item *edit* |
   | `add_item_to_map` | `map`, `item`, `x`+`y` or `near` (an element: to its right) or the map's centre, `layer` (default the top visible, unlocked one) – canvas maps only | Write | map *edit*, item *read* |
   | `convert_to_project` | `id` (idea/lead), `title`, `template`, `status`, `startDate` – as the client converts (shares at most edit, cover and attachments sharing the stored bytes, sections and values for projects the user may edit, persons, outgoing links to readable items, a *related* link back, source → *Selected*/*Won*); `already_converted` once done | Action | source *edit* + `Projects:Create` |
+  | `add_person_to_map` (1.1) | `map`, `person` (id, e-mail or `me`), `x`+`y` or `near` or the map's centre, `layer` – canvas and matrix maps; an expanded card (240 × 76) | Write | map *edit* |
+  | `list_reports` (1.3) | `item`, `type`, `since` (occurred on or after), `attentionOnly`, paging (`limit`, `cursor`, `total`) → reports on readable items within the user's clearance, newest first | Read | item *read* |
+  | `create_report` (1.3) | `item`, `type` (id or name, applying to the item's type), `title`, `summary`, `body`, `occurredOn` (default today), `statusLine` (projects: also sets the project's status line), `level` 1–3 (default Normal, at most the user's clearance) | Write | item *report* |
+  | `list_requests` (1.3) | `mine`, `sent` (neither: both), `state` (`open` default, `submitted`, `cancelled`, `all`), paging → item, section, person, requester, message, due date (*overdue*), state, revision | Read | item *read* |
+  | `create_request` (1.3) | `item`, `section` (id or name), `person` (an id or an e-mail; assigned to the item, with an account of at least *report* that sees the section), `message`, `dueOn`; asking again while open edits it | Write | item *edit*, the section editable |
+  | `submit_request` (1.3) | `id` – every required field of the section needs a value (the answer names those without) | Write | the requested person's user |
 
-  Delete, sharing and owner tools are not offered in v1.
+  Delete, sharing, owner and access-granting role tools are not offered (a write token never changes access).
 
 ### 7.4 Implementation (phase 6, pulled forward)
 
 **Server** (`PGPM/Mcp/`): `McpEntities` (`mcp_tokens`, `mcp_log`; `ended_why` and `outcome` are text with a CHECK –
 `user_inactive`, `rate_limited`), `McpOptions`, `McpTokenValues`, `McpTokenService` (+ `McpTokenState`, `McpTokenUser`,
 `McpCaller`), `McpRights` (write ceiling `Notes/Ideas/Leads/Projects/Maps: Create`, read cap empty – reading needs no right –,
-`AccessCap`: read → *read*, write → *edit*), `McpPrincipal`, `McpTokenHandler`, `McpCalls` (`CatalogTool`, `ListFilter`,
+`AccessCap`: read → *read*, write → *edit*; since 1.1 both caps include `History: View`), `McpPrincipal`, `McpTokenHandler`, `McpCalls` (`CatalogTool`, `ListFilter`,
 `CallFilter`, `InvokeAsync`), `McpLimits` + `McpStrikes`, `McpLog`, `McpTokenExpiryTask`, `McpSetup` (`AddPgpmMcp`,
 `UseMcpOriginCheck`, `MapPgpmMcp`, `McpInstructions`). Tools in `PGPM/Mcp/Tools/` (namespace `PGPM.Mcp.Tools`): `ToolSpec`,
 `ToolArgs`, `ToolContext` (+ `ToolPaging`), `ToolResults`, `ToolCatalog`, `ToolWrites`, `ToolConfig`, `ItemKinds`, `ItemTools` (+
 `ItemViews`), `ItemDetails`, `ItemSetup`, `PersonTools`, `LinkTools`, `MilestoneTools`, `MapTools` (+ `MatrixView`), `ConvertTools`,
-`LookupTools` (+ `ConfigParts`); the catalogue is complete in phase 7 (§7.3). Endpoints: `AccountMcpController` (`/api/v1/account/mcp`: `GET`; `POST {read|write}/on|off|regenerate` – *on* and
+`LookupTools` (+ `ConfigParts`); the catalogue is complete in phase 7 (§7.3); 1.x adds `HistoryTools`, `ReportTools` and
+`RequestTools`. Endpoints: `AccountMcpController` (`/api/v1/account/mcp`: `GET`; `POST {read|write}/on|off|regenerate` – *on* and
 *regenerate* need `Mcp:Use`, *off* never; the value only in that response, `no-store`), `McpAdminController` (`/api/v1/mcp`:
 `catalog` for everyone, `status`, `log`, `tokens` with `Mcp:View`, `log/{id}` with `Mcp:View` or one's own, `tokens/{id}/off`
 with a reason and `tokens/revoke-all` with `Mcp:Manage`).
@@ -826,6 +972,37 @@ with a reason and `tokens/revoke-all` with `Mcp:Manage`).
   without a Microsoft link), `no_right` (the user lost `Mcp:Use`: refused, but it stays on and works again with the right),
   `mcp_off`.
 
+**1.x (as built).**
+
+- **`get_history`** (`HistoryTools`, `Area.History`/`View`): `HistoryPresenter` reads the page as the tab does and
+  `HistoryText.Operation` writes each operation as one line (the server's wording of the client's `historyText.ts`).
+  Without *History: View* the tool is not offered, and a call is refused `not_available` with a strike – as every tool
+  outside a token's rights, not `missing_right`. An MCP call's rows carry no `batch_id`: they are one operation by their
+  request's correlation id.
+- **Status line and comments**: `statusLine` is an item field of projects (`ItemKinds.StatusLine`, camelCase like every
+  item argument; the write token may set it – it is no access change); `field_comments` sits where `fields` does
+  (`create_idea`, `create_project`, `update_item`; notes and leads have no configurable fields), with the same rights and
+  caps, `invalid_argument` for a field without comments. A value removed with null keeps its row while it has a comment.
+- **Groups** (`ConfigParts.GroupsAsync`): at most `ConfigParts.MaxGroups` (100) by name, `groupQuery` an `ILIKE` on the
+  name, `groupsTruncated` when more match. `search_persons` and every person argument (`ToolConfig.PersonIdAsync`) search
+  the whole directory, not only the persons a device of the user holds (§8.4).
+- **Roles**: the refusal of granting roles sits in `AssignmentsTable` (every write with source `mcp`), so no tool can
+  get around it; `convert_to_project` copies a granting role as its name only (the project's person grants nothing).
+  `get_item`'s persons and `list_config`'s roles show `grants`.
+- **Reports** (`ReportTools`): `ReportRules` – the table's rules (§11.14) – decide; `get_item` has the part `reports`
+  (`ItemDetails.Parts`), `list_config` the part `reportTypes` (`ConfigParts.All`). Audit `mcp.item_updated`.
+- **Requests** (`RequestTools`): `list_requests` is offered to the read token too (it reads); `create_request` is
+  idempotent (asking again edits the open one); `submit_request` patches `state` like the device. `update_item`'s
+  `fields` fill a requested section under §6.4's rule; `get_item`'s sections carry their open `requests` and an
+  item-aware `canEdit`.
+- **Maps**: `add_person_to_map` (audit `mcp.map_changed`) places an expanded card on canvas and matrix maps; `get_map`
+  lists person cards with their persons and videos with title, source and link.
+- **The MCP log and levels**: a `tools/call` entry stores the caller's clearance (`mcp_log.clearance`; lists and refusals
+  carry no result and stay Normal). `GET /api/v1/mcp/log` and `…/log/{id}` show a call of another user cleared higher
+  than the viewer without arguments, result, error message, audit and History rows (`withheld: true`), its summary
+  replaced by *(withheld: a call with a higher clearance than yours)* in the list and the detail, and a search never
+  matches it by its summary.
+
 **Adding a tool in a later phase** – the catalog is generic, a tool is a spec:
 
 1. Write a `ToolSpec` (name in snake case, title, description, `ToolArgs.Schema(...)`, the right it needs as `Area`/`Level`
@@ -834,8 +1011,9 @@ with a reason and `tokens/revoke-all` with `Mcp:Manage`).
    ToolContext.ApplyAsync(write, mutation, ct))` – never directly. Set `ctx.Summary` / `ctx.Target(...)` and, for writes,
    `AuditLog.Target/Summary`.
 2. Add a new `mcp.*` audit event to `AuditEvents` and `AuditCatalog` if none fits.
-3. Add the list to `ToolCatalog.All` (one `…Tools.All` per area: `ItemTools`, `PersonTools`, `LinkTools`, `MilestoneTools`,
-   `MapTools`, `ConvertTools` – `convert_to_project` is an `Action` with `Requires = [(Projects, Create)]` –, `LookupTools`).
+3. Add the list to `ToolCatalog.All` (one `…Tools.All` per area: `ItemTools`, `HistoryTools`, `RequestTools`, `PersonTools`,
+   `LinkTools`, `MilestoneTools`, `ReportTools`, `MapTools`, `ConvertTools` – `convert_to_project` is an `Action` with
+   `Requires = [(Projects, Create)]` –, `LookupTools`).
    Build mutations with `ToolWrites` (`InsertAsync`, `PatchAsync` with `old` from the row read inside the unit, `DeleteAsync`),
    read configuration through `ctx.ConfigAsync(db, ct)` (never a hidden section's fields).
 4. New item types need no new tools: add an `ItemKind` (fields as `ItemField`s with their wire key, `HasStatus`) to
@@ -950,6 +1128,46 @@ protected override async Task ExecuteAsync(CancellationToken stop)
 - **Web**: *Administration → Microsoft integration* (`views/admin/MicrosoftView.vue`): the SSO settings (read-only), the sync's
   settings, next runs, the last run with its counts and error, the persons by kind, *Run now* and *Full run*.
 
+### 8.4 Persons on the device (1.2, doc 18) [NEW]
+
+The directory job still reads the whole tenant; what changed is what reaches a device. Until 1.1 `PersonsTable.Visible`
+returned every row. Now a device holds only the persons of the data its user may see.
+
+- **`person_refs`** (server only, never synced; migration `PersonsOnDevice` with its backfill): why a person is visible –
+  `kind` `assigned` (an item's or its milestones' assignment), `field` (a person field's value, with its `section_id`),
+  `map` (a person card), `owner` (of an item or map), `author` (who created or changed an item or map or a row below it:
+  created, edited, decided a gate, checked a DoD item, uploaded, commented, reported, requested; with the section for a
+  field value's or an item section's rows), `self` (the user's own person, and a manual person for the user who created
+  it). Unique over all six columns `NULLS NOT DISTINCT`; indexes on `item_id`, `map_id`, `section_id`, `user_id`.
+- **Maintenance – `PersonRefsInterceptor`** (an EF Core save interceptor between the change log's and the stamp's:
+  `AuditChanges`, `ChangeLog`, `PersonRefs`, `SyncStamp`, `SyncCommit`), so every writer of synced rows keeps the refs –
+  the sync push, the sharing and owner endpoints, restore, MCP, the directory job, a Microsoft sign-in, the package
+  import; no table's code changed. Before a save it notes the items and maps whose assignments, person fields, person
+  cards and owners changed, and who changed what; after it, in the save's transaction, one batch of statements
+  recomputes those items' and maps' `assigned`, `field`, `map` and `owner` refs from their rows (a ref goes with its
+  last source) and adds `author` refs once (never removed: the person stays in the History). A person that becomes a
+  user's takes over the owner refs of the user's items and maps and the author refs of the user's earlier persons. Bulk
+  statements (re-stamps, purges) change no source; a purge's cascade removes the refs of what it deletes.
+- **`PersonRefs.Visible`** (`PersonsTable.Visible` – the pull and the live feed – and the reconcile): three `EXISTS`,
+  one per reason – a `self` ref of the user; a ref of a **live** item the user may read (a section's only with the
+  section visible, levels included); a ref of a live map the user may read. One `EXISTS` with the reasons OR-ed made
+  PostgreSQL hash every readable item first. Items and maps in the Trash count for nobody (their refs stay, a restore
+  brings them back). Admins follow the same rule. The persons' page of the pull and the reconcile run with
+  `SET LOCAL jit = off` (the pull's snapshot transaction keeps it for the tables after `persons`): for a directory of
+  thousands the planner's estimate passed `jit_above_cost`, and compiling took ten times the query. Measured
+  (`PersonsPullLoadTests`, 5,000 persons): the persons' part of a first sync 11 ms of 215 ms, 502 persons instead of
+  5,006, 3.1 MB less.
+- **Gaining a person**: a person that becomes visible keeps its old seq, below the device's cursor, so the pull alone
+  never brings it; the device asks (`POST /api/v1/persons/reconcile`, `PersonDirectory.ReconcileAsync`): `gone` – those of
+  `have` no longer visible (deleted ones too) –, `rows` – the visible persons of `need` and of `needUsers` (by user),
+  as the pull delivers them. No re-stamp of person rows is needed.
+- **The directory online** (`PersonsController`, every signed-in user): `GET /api/v1/persons` (search, filters, sort,
+  50 a page), `…/departments`, `…/{id}` (§3.3). With *Persons: Edit* one patches or deletes a person who isn't on one's
+  device (`PersonsTable.FindVisibleAsync` is unfiltered); assigning any active person of the directory is allowed, as
+  before (§6.4's rules unchanged).
+- **Links**: every person ↔ user link change bumps the user's `access_epoch` (§6.4), so the device resets and pulls with
+  the new person.
+
 ---
 
 ## 9. Background tasks
@@ -961,7 +1179,8 @@ protected override async Task ExecuteAsync(CancellationToken stop)
 | `LiveSyncHub` | continuous | NEW | owns WebSocket connections, change feed, heartbeats (§11.6) |
 | `McpTokenExpiryTask` | 5 min | PNMTD | record token ends |
 | `DirectorySyncTask` | 6 h (+ run now) | NEW | §8 |
-| `FileCleanupTask` | 1 h | PNMTD + PLM | stale uploads (24 h), bytes no row names (purged files), `file_uploads` temp files, `embedded` files unreferenced for 30 days (§10.3) |
+| `FileCleanupTask` | 1 h | PNMTD + PLM | stale uploads (24 h), bytes no row names (purged files), `file_uploads` temp files, `embedded` files unreferenced for 30 days (§10.3; since 1.3 the status reports' long descriptions count as texts of the item) |
+| `FormRequestEndingsTask` | 10 min | NEW (1.3) | ends the open form requests whose person no longer qualifies and no service ended at once – a Microsoft sign-in's app roles, a person's link (§11.14); health key `task.form_request_endings` |
 | `FileCheckTask` | 1 h | PNMTD | the folder, free disk space (`Files:MinFreeMb`), missing or changed files |
 | `TombstonePruner` | 1 h | PLM | delete tombstones of `other` delete batches older than `Sync:TombstoneDays` (90) and rows of purged batches; update `sync_state.tombstone_horizon_seq`. Trash batches are never pruned automatically. |
 | `LogPruner` | daily | PNMTD | `mcp_log` (10,000), `sync_mutations` (30 d), `sync_evictions` (90 d), `change_log` map moves (90 d) |
@@ -973,6 +1192,8 @@ catch-and-log, task health timestamp in `key_values`.
 summary, *overdue* when the background tasks are on and the last run is older than twice the task's interval (plus the
 start's minute): tombstone pruner 1 h, log pruner 1 d, file cleanup 1 h, file check 1 h, MCP token expiry 5 min, directory
 sync `Directory:IntervalHours` (listed only while it is on or has run). A failed run writes no key, so it shows as overdue.
+Any other `task.*` key is listed by its name without an interval, so never as overdue – the form request endings
+(1.3) are such a one (`SystemController.KnownTasks` doesn't name them).
 
 Health keys (phase 2 and 6): `task.tombstone_pruner`, `task.log_pruner`, `task.mcp_token_expiry`, `task.directory_sync` (value:
 the last run's summary). `McpTokenExpiryTask` and `DirectorySyncTask` are singletons registered always and hosted with the
@@ -996,7 +1217,7 @@ background tasks, so the tests run them by hand (`RunAsync`, `StartAsync`). The 
   EXIF/XMP, GIF comments); HEIC, AVIF and SVG are refused as images (can be
   attached instead).
 - Limits: `Files:MaxAttachmentBytes` 25 MB, `Files:MaxImageBytes` 2 MB (the
-  browser prepares images first, §18.4),
+  browser prepares images first, §18.4), `Files:MaxVideoBytes` 500 MB (map videos, 1.1, §10.4),
   `Files:BlockedExtensions` (`exe msi dll scr com bat cmd ps1 vbs js jar hta lnk`,
   incl. double extensions), `Files:UploadsPerHour` 200.
 
@@ -1101,6 +1322,31 @@ local ones, so every device holds the same bytes; should that fail, the uploaded
 evicted. A download refused with 404 `file_pending` is *Not uploaded yet*, other 404/403 *gone*. An insert whose bytes
 the server shares arrives as `available`: nothing is uploaded (§12.8, conversion).
 
+### 10.4 Map videos, a section's images, a report's files (1.x, as built)
+
+- **Map videos** (1.1, doc 13): purpose `map_video`, map-owned like `map_image` (the poster is a `map_image` of the map).
+  At most `Files:MaxVideoBytes`; counted against `Files:UploadsPerHour` and the disk reserve like every upload.
+  `VideoCheck` takes the type from the first bytes at the commit, as `ImageCheck` does for images: MP4 (an `ftyp` box
+  with a video brand; HEIC and AVIF refused) or WebM (an EBML header of document type `webm`), else 415 `not_a_video`;
+  the name gets the type's extension. Downloads are inline with ranges (a video streams). On the client a video's bytes
+  don't count against the 200 MB cache while they wait, go up after every other file (a long upload holds up no
+  poster), and leave the device once uploaded (no offline copy, docs/13 decision #4); their upload bookkeeping (next
+  chunk, refusal, waiting) is a store of its own, `uploads` (IndexedDB version 3), so a chunk's progress never rewrites
+  hundreds of megabytes. The browser makes the poster (at most 640 px wide, WebP) and the duration from a `<video>`
+  element before the upload (`local/videos.ts`).
+- **A section's embedded images** (1.2, docs/14 §2.6): `files.section_id` – only `embedded` files of an item (CHECK
+  `ck_files_section`); the Markdown field's editor sends its section (`useUpload.ts`), a conversion's copies keep it.
+  Attachments added from a field's editor stay the item's. Visible, downloadable and changeable only with the section
+  (§6.5). The migration's backfill gave an image the section of the Markdown fields that show it when they are of one
+  section and neither the description nor a milestone shows it (new seqs; the users who can't see such a section reset).
+- **A status report's files** (1.3, doc 16): `files.report_id` – attachments and embedded images of the report (CHECK
+  `ck_files_report`: an item's, never a section's); `item_id` stays set (access, deletion, eviction). Seen with the
+  report (its level), changed by whoever may change the report, read by its other readers; the item's attachments panel
+  leaves them out. A new report's files wait on the device held for its draft (`blobs.held`, IndexedDB version 5) and
+  get their `files` rows when the report is submitted, in its outbox batch after the report – no upload starts before
+  the server has the report; only the files the long description still names are submitted. `FileCleanupTask` reads the
+  reports' bodies too.
+
 ---
 
 ## 11. Offline, PWA and synchronization [PLM, adapted]
@@ -1163,7 +1409,19 @@ precache uses one cache with per-URL revisions.
 Dexie schema = data model §14 (one store per synced table + `outbox`, `conflicts`, `blobs`,
 `drafts`, `meta`). Rules from PLM `db.js`:
 
-- Additive versioned migrations only; backfills inside the upgrade transaction.
+- Additive versioned migrations only; backfills inside the upgrade transaction. The versions so far (`dbVersion` 5 in
+  `local/tables.ts`, the schema per version from the registry, `schemaVersions()`):
+
+  | Version | Adds |
+  |---|---|
+  | 1 (phase 2) | the local stores (`outbox`, `conflicts`, `blobs`, `drafts`, `meta`), `items`, `item_shares`, `groups`, `persons`, `user_settings` |
+  | 2 (phase 3) | every other synced table of 1.0; the index `items.originItemId` |
+  | 3 (1.1, doc 13) | the index `map_elements.personId`; the store `uploads` (a map video's upload bookkeeping, by `error`) |
+  | 4 (1.3, doc 17) | `form_requests` (indexes `itemId`, `personId`) |
+  | 5 (1.3, doc 16) | `report_types`, `status_reports` (indexes `itemId`, `typeId`; eviction root `report`), the index `files.reportId`, `blobs` by `held` |
+
+  Field comments, the status line, levels (`sections.level`, `files.sectionId`) and `assignments.roleId` needed no version:
+  rows are stored whole and nothing new is indexed. `meta` gained `personsReconciledAt` and `personsUnknown` (§12.12).
 - `onblocked` → "PGPM is open in another tab with an older version – close it";
   `versionchange` → close and reload.
 - `wipeLocalData()` on logout / user change / reset (delete DB + caches, keep
@@ -1264,7 +1522,8 @@ messages (only `hello`, `ack`, `pong`), so it adds no CSRF surface.
   ISO form, with an offset converted to UTC, without one taken as UTC), `date` as `yyyy-MM-dd`, `numeric` as a JSON number (`1234.50`),
   enums lower case (`note`, `manual`, `read`), `text[]` as an array, jsonb as JSON, bytea as base64. Every row has
   `seq`, `rev`, `deleted`, `deleteBatchId`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`; `items` also the computed
-  `access` (`read` | `edit` | `manage`). Never delivered: `groups.normalizedName`, `groups.entraAppRole`. A deleted row is
+  `access` (`read` | `edit` | `manage`; since 1.3 also `report`). Never delivered: `groups.normalizedName`,
+  `groups.entraAppRole`, `groups.clearance` (1.2), `form_requests.submittedValues` (1.3). A deleted row is
   `{"id", "seq", "rev", "deleted": true}` (as the `current` of a result also with `deleteBatchId`, for *Restore*).
 - **Applying a page**: evictions first (delete the root and every row whose `itemId` is it), then the rows: a tombstone
   deletes, a row replaces the local one when `rev ≥` the local `rev` (a re-stamp has the same rev and a new `access`),
@@ -1316,6 +1575,11 @@ messages (only `hello`, `ack`, `pong`), so it adds no CSRF surface.
   `canEdit` on `sections` (the section's own rule, docs/02 §7.3 – combine it with the item's access). Never delivered:
   `files.storagePath`, `files.unreferencedSince`; sections a user may not view, their `field_definitions`, their
   `field_values`, `item_sections` and `template_field_defaults`.
+- **1.x tables and members** (§11.14): `report_types` after `assignment_roles`, `status_reports` after `map_shares`
+  (before `files`: a report's files hang below it), `form_requests` after `field_values`. `access` may be `report`
+  (items); `groups` carry the computed `managedByEntra` and never `clearance`; `form_requests.submittedValues` is never
+  delivered; `persons` only by `person_refs` (§8.4). New rejection codes `comment_not_allowed` and
+  `access_change_not_allowed`; evictions may be of kind `report` (`{kind: "report", id}`: the report and its files).
 - **Phases 3–5 writes** (sync): configuration tables (`statuses` … `assignment_roles`) are read-only (`not_supported`).
   `items` of every type with the type's *Create* right; ideas, leads, projects need a status of their type (none sent: the
   template's default, else the type's), not archived, a project's within its template's allowed set; server-owned:
@@ -1343,7 +1607,8 @@ messages (only `hello`, `ack`, `pong`), so it adds no CSRF surface.
   (admin) → 204 (the list also takes `search` – in the title – and `sort` = `-deletedAt` (default), `deletedAt`,
   `title`, `-title`); `GET /api/v1/history?itemId&page&pageSize` → `{items: [{id, at, userId, userName, source, entity,
   entityId, action, changes, clientChangedAt}], …}` – without the entries of `field_values` and `item_sections` of
-  sections the user may not view, as the pull leaves out their rows (docs/06 S-01); `POST` / `DELETE /api/v1/editing
+  sections the user may not view, as the pull leaves out their rows (docs/06 S-01; since 1.1 operations in words with
+  *History: View*, §11.15); `POST` / `DELETE /api/v1/editing
   {itemId, target}` (edit access; the `DELETE` carries the body too) → 204. Errors are ProblemDetails with `code` (`missing_access` + `level`, `item_deleted`).
 
 ```jsonc
@@ -1424,8 +1689,9 @@ data and user-resolved conflicts:
 5. Pull (§11.6) if `pull = true` and no reset.
 
 Patchable whitelist (examples): `items` – title, description, color,
-image_file_id, status_id, pinned, lead_*, project_start/end_date (not type,
-number, owner, origin, template); `map_elements` – layer_id, z, x, y, width,
+image_file_id, status_id, pinned, lead_*, project_start/end_date, status_line (1.1) (not type,
+number, owner, origin, template); `field_values` – value, comment (1.1); `assignments` – role, role_id (1.3), sort_order;
+`map_elements` – layer_id, z, x, y, width,
 height, text, points, start/end_element_id, `style.*`, `config.*`;
 `milestones` – everything except item_id and kind; `dod_items` – text, state,
 note, sort_order. A test pushes every whitelisted key and reads it back (PLM
@@ -1496,8 +1762,17 @@ and round-trips every whitelisted key. A patch whose keys all conflict (or are n
 | share removed or lowered | re-stamp + `sync_evictions` for users who lost access entirely |
 | owner transferred | re-stamp + eviction for the old owner if no access remains |
 | group membership, admin flag, `section_groups` | `users.access_epoch += 1` for affected users → `reset` |
+| assignment with a role that grants access added or raised (1.3, §6.4) | re-stamp the item's subtree |
+| such an assignment removed or lowered | re-stamp + `sync_evictions` for users who lost access entirely |
+| a role's `grants` changed, a granting role deleted, a person ↔ user link changed (1.3) | `access_epoch += 1` for the users holding the role on an item / of the link → `reset` |
+| a section's level, a group's clearance (1.2, §6.5) | `access_epoch += 1` for the users whose view changes → `reset` |
+| a status report's level raised above a reader's clearance (1.3) | `sync_evictions` of kind `report` for those readers (the report and its files); lowered: the patch's new seq delivers it |
 | cursor < `sync_state.tombstone_horizon_seq` (after purge) | `reset` |
 | `sync_clients` row deleted by an admin | `reset` |
+
+Persons follow their refs (§8.4): a person who becomes visible is asked for by the device (the reconcile), one who
+leaves is named in the reconcile's `gone` – neither re-stamps nor evicts. *… is editing* on a field or its comment goes
+only to connections whose viewer sees the field (1.2, §6.5).
 
 **Trash and restore** (REST, online): `GET /api/v1/trash` (batches of roots the
 user may manage), `POST /api/v1/trash/{batchId}/restore` → `SyncWriter`
@@ -1705,6 +1980,69 @@ dialogs (inline edits commit immediately):
   `changes` + `ack`), a `conflict` of kind `field` with `current` and `conflicts[]`, `resolved[]`, `missing_access`
   without `current`, an eviction live.
 
+### 11.14 1.x synced tables and rules (as built)
+
+What the packages of doc 09 added to the sync, by table (migrations `FieldComments`, `StatusLine`, `MapPersonsVideos`,
+`GroupsAtScale`, `ReadableHistory`, `PersonsOnDevice`, `ConfidentialityLevels`, `ProjectOwners`, `FormRequests`,
+`StatusReports`; data model docs/02). Access paths and levels are in §6.4–§6.5, persons in §8.4, files in §10.4.
+
+| Table | Rules |
+|---|---|
+| `field_values.comment` (1.1, doc 08) | patchable apart from `value` (per-key conflicts: one user's rating and another's comment don't collide); one line, 1–500 characters after trimming, no control characters (U+2028/U+2029 included); a non-null comment needs the field's `config.allowComment`, else `comment_not_allowed` (a refused patch carries the row as `current`, the device rolls back; a refused insert none, the device drops the row); null is always accepted. The value's shape and *Required* are checked only when the value changes, so a comment alone never re-checks a stored value, and a new row with only a comment is fine on a required field. A duplicate insert becomes a patch of only the keys it set (`DuplicateMerge.PatchFromNull`): a comment written offline doesn't collide with a value another device inserted. Comments switched off stay stored, hidden. Conversions carry them for fields that take one. |
+| `items.status_line` (1.1, doc 10) | projects only, 1–200 characters, one line (`ck_items_status_line` checks type and length); `status_line_changed_at/by` server-owned, set on insert, patch, conflict resolution and MCP, and null exactly when the line is (clearing clears who and when); per-key conflicts as `title`; the two stamps are `NotInHistory` (the entry's own user and time say it); presence target `status_line`. A status report may set it (below). |
+| `groups.preselect_for_new_items` (1.1, doc 12) | delivered; the computed `managedByEntra` (the app role itself stays server-only) – the migration re-stamped the groups with an app role so devices get it. `clearance` (1.2) is never delivered. |
+| `map_elements` (1.1, doc 13) | kinds `person` (`person_id` → a live person, cascade: a deleted manual person's cards go; inactive ones stay, faded) and `video` (`file_id` a `map_video` of the map xor `config.url`: https, a host of `Maps:VideoSites`, ≤ 2,000 characters; `config {source, url, posterFileId, durationS, title}`, the poster a `map_image` of the map); `ck_map_elements_refs`, `ck_map_elements_video`. Map templates copy videos, not person cards. |
+| `change_log.batch_id` (1.1, doc 11) | the outbox batch of a browser's push (`ChangeContext.BatchId`); null for MCP, admin and system writes, which group by `correlation_id`; index (`item_id`, `batch_id`). |
+| `sections.level`, `files.section_id`, `mcp_log.clearance` (1.2, doc 14) | §6.5, §10.4, §7.4 |
+| `item_shares.access` `report`, `assignments.role_id`, `assignment_roles.grants` (1.3, doc 15) | §6.4; `role_id` patchable, a live role; the History shows `roleId` as a key of its own (*Access*, filter *Sharing*) with the level its role grants when the History is read |
+| `report_types` [S, ro] (1.3, doc 16) | written only by `/api/v1/config/report-types` and the packages (§3.3); name 1–100, unique among live, not archived types ignoring case; `applies_to` ⊆ idea/lead/project; template ≤ 10,000 |
+| `status_reports` (1.3, doc 16) | below its item (in the item's delete batch; parent `items`), visible with the item and `level <= viewer.Clearance` (`ReportRules.Visible`). Insert: *report* on the item, a live, not archived type that applies to the item's type, a level up to the author's clearance, title 1–200 one line, summary 1–500 plain text (line breaks allowed), `status_line` only on projects; on insert the line is copied to the item with the author and now, in the same transaction (`AfterInsertAsync`), so a report-only user keeps it current. Patch: its author while they have *report*, or *manage*; everything but the item and the status line (`statusLine` is not patchable: it went to the project already); a level changed only up to the user's clearance (a manager may leave a higher one). Delete: the author within 24 hours, *manage* at any time. A level raised evicts the report from the readers no longer cleared (kind `report`); lowered, its new seq delivers it. The History keeps a deleted report's entries as long as its tombstone exists (pruned after `Sync:TombstoneDays`). |
+| `form_requests` (1.3, doc 17) | below its item, visible like the section's values (item readable, section visible). Insert: *edit* on the item and the section editable for the requester (one delegates what one could do oneself); the person assigned to the item with a user of at least *report* who sees the section; the section on the item. One open request per item, section and person (`ix_form_requests_open`): asking again overwrites its message and due date (`DuplicateMerge.PatchOverwrite`). Patch: `message`, `dueOn` by the requester (or *manage*) while open; `state` last writer wins, from `open` only – `submitted` by the requested person's user with every required field of the section filled (`validation_failed` naming those that aren't; the server sets `submitted_at/by`, `revision` – 1, 2, … per item and section – and `submitted_values`, the section's values without comments, never delivered), `cancelled` by the requester or *manage*. No client deletes (`not_supported`): a request is cancelled; one the server hasn't seen yet is dropped with its insert. The device holds a *Submit* until the request is on the server. |
+
+**Form requests end by themselves** (`FormRequestEndings`, `ended_why` `access_lost`, `section_removed`,
+`section_hidden`; a user's cancel is `cancelled`), with a History line as the system: checked at once by the shares,
+assignments with a role (and any removed assignment – a requested person is an assigned one), a removed item section,
+group memberships and clearances, a section's groups and level, what a role grants, a user's admin flag, groups or
+active state, and the package importer; `FormRequestEndingsTask` catches the rest every ten minutes. The field-value
+rule asks at every write anyway (§6.4).
+
+**What *report* writes** (1.3): `status_reports`, the `state` of a request for the user, and – while a request is open –
+the requested section's `field_values` (values and comments) and embedded images. `ProjectOwnerTests` enumerates every
+other table below an item and expects `missing_access`.
+
+**Item insert completion** (1.2, `ItemCompletion`): §6.5.
+
+### 11.15 The History presenter (1.1, doc 11)
+
+`PGPM/Sync/History/` – `HistoryPresenter` (the page), `HistoryCatalog` (`HistoryWhat`: the filters; `HistoryTypes`,
+`HistoryRefKinds`; per key its label, how its values read and its filter), `HistoryText` (the operations as text lines,
+for MCP). The visibility rules of the History live here,
+for the tab and MCP alike; a new table's rows are filtered here too.
+
+- **Operations**: `change_log` rows grouped by `batch_id`, else by `correlation_id`; paged over operations, newest first,
+  never split across pages; the filters (`what`, `userId`, `from`, `to`) run in the database. `kind` `create`, `convert`,
+  `delete`, `restore`, `share`, `conflict` or `change`, a `headline`, a create's `summary` (counts: sections, milestones
+  and gates, shares).
+- **Entries**: one per row, with its `subject` in words (*Section › Field*, a milestone, a file, a person, a group; null
+  for the item itself), `detail` (a file's purpose, a milestone's kind), `fieldId` (a field value's: *Restore this
+  value*), `request` (a form request's entry, or a value entered for one). **Changes**: `field`, `label`, `type` (how to
+  read the values: `text`, `markdown`, `date`, `status`, `user`, a field value's field type with its `config` – options,
+  scale, unit – …), `old`, `new`, `afterDays` (a status change: whole days in the previous status), `lateDays` (a gate
+  decided after its due date), `by` and `resolution` for conflicts. `refs` name statuses, users, persons, templates and
+  items by id (`{kind, name, archived, deleted}`), read now – renames show the current name – with `IgnoreQueryFilters`,
+  so deleted things keep theirs. Hidden per table: `SyncTable.HistoryHidden` next to `NotInHistory` (ids that make up the
+  subject, `sort_order`, `z`, hashes, sizes, thumbnails, upload states).
+- **Visibility**: the rows of field values, item sections, form requests and a section's embedded files whose section
+  the viewer can't see (groups or level) are left out (docs/06 S-01), so are status reports above the viewer's clearance
+  with their files; a link target the viewer can't read is *a restricted item*.
+- **Form requests** (1.3): a value of the request's section changed by the requested person's user while the request was
+  open is marked *for <requester>'s request* when read (no column); the filter `requests` selects the same rows in the
+  database; a submission carries its revision, `GET /api/v1/history/revisions/{requestId}` (§3.3) the snapshot and the
+  one before it.
+- **The right**: `HistoryController` requires *History: View* before anything else (class attribute), then read access
+  to the item; the overview's *Created / Changed by* lines, a request's *Submitted by* and a report's *edited* don't
+  need it.
+
 ## 12. Frontend UI [PNMTD]
 
 ### 12.1 Design system (copy)
@@ -1747,11 +2085,14 @@ dialogs (inline edits commit immediately):
   refresh button), theme toggle, avatar menu.
 - `layouts/navigation.ts`: `NavGroup[]` with `NavItem { label, icon, to, name, right? }`,
   `visibleNavigation()` filters by right and drops empty groups. PGPM groups:
-  *Work* (Maps, Projects, Leads, Ideas, Notes, Trash), *Directory* (Persons),
-  *Administration* (folded).
+  *Work* (My work – 1.3 –, Maps, Projects, Leads, Ideas, Notes, Reports – 1.3 –, Trash), *Directory* (Persons),
+  *Administration* (folded; *Report types* is a tab next to *Statuses* and *Assignment roles*).
 - Router: `createWebHistory`, lazy routes, `RouteMeta { layout?, public?, right?, title? }`,
-  guard in `router/guard.ts`; tabs as path params (`/projects/:id/:tab(overview|milestones|history)?`);
-  list state in the URL (`?q&sort&…`).
+  guard in `router/guard.ts`; tabs as path params (`/projects/:id/:tab(overview|reports|milestones|links|maps|history)?`,
+  `domain/itemTypes.ts` `itemTabs`: *Reports* not on notes, *Milestones* on projects only, *History* only with
+  *History: View*); a report's own route `…/reports/:rid` (`/edit`, `…/reports/new`); list state in the URL
+  (`?q&sort&…`). `/` is the route `home`, which the guard sends to *Maps*, or to *My work* for users without any
+  *Create* right (`homeRoute`, 1.3).
 
 ### 12.3 Tables: local instead of server-side [PNMTD adapted]
 
@@ -1794,7 +2135,7 @@ filter/sort – then `ListTable.vue`, `FilterBar.vue`, `useColumnWidths` +
 |---|---|
 | Everything synced (items, maps, persons, configuration, saved views) | `src/local/repo/*` (reads via `liveQuery` → `useLive()` composable returning a Vue `ref`; writes via `create/patch/remove`, which update the row and append the outbox entry in one Dexie transaction) |
 | Live channel | native browser `WebSocket` in `src/local/live.ts` (no library); reconnect and heartbeat logic there |
-| Online-only (auth, admin, sharing changes, trash, history, MCP, diagnostics) | `openapi-fetch` client (`src/api/client.ts`, CSRF middleware, typed `ApiError`) + vue-query (staleTime 10 s, no retry on 4xx), as in PNMTD |
+| Online-only (auth, admin, sharing changes and reach, trash, history, MCP, diagnostics; since 1.2 the persons directory and its reconcile, `api/persons.ts`) | `openapi-fetch` client (`src/api/client.ts`, CSRF middleware, typed `ApiError`) + vue-query (staleTime 10 s, no retry on 4xx), as in PNMTD |
 
 Online-only views show an "Available online only" empty state when offline.
 
@@ -1821,10 +2162,31 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
   *Connecting*, *Signed out*, with the pending count and an orange conflict count; a click opens the
   dialog on the conflicts when there are any. The Share dialog shows the sharing read-only below
   *manage* and disables it offline; the owner is picked from the persons that are users. The create
-  dialog's *Share with* is preselected with the creator's groups at *edit* (docs/01 §18.2 default);
+  dialog's *Share with* was preselected with the creator's groups at *edit* (docs/01 §18.2 default; since 1.1 the
+  default-sharing rule of §6.3, §12.11);
   the item and its shares are one batch. Sign-out with pending changes or conflicts asks first.
 - The dialog's Status tab ends with *Flush local cache* (§11.3 `flushLocalCache()`): it always asks first, naming
   the pending changes and conflicts (`sync.unsent`, shared with the sign-out), and it is disabled offline.
+- **The not-synced warning** (1.0.1, doc 19, as built): `stores/sync.ts` `notSynced` – changes are pending **and** they
+  don't get through: the connection is *offline*, *signed out* or *stopped* (the engine not running), the last sync
+  request failed (`status.lastPushFailed`: an error answer, or no answer – a timeout and a network error are both status
+  0; a stop aborting a request is no failure), or a request has waited longer than `pushPatience` (5 s,
+  `status.pushWaitingSince`; set for every sync request, a pull that hangs holds the changes back too). The browser's
+  `offline` event switches at once, and the first answer ends *Offline* (so the catch-up shows *Syncing*, not red).
+  Then `SyncIndicator` shows a red note instead of the pill – *Offline · 3 changes not synced*, *Sign in to sync · …*
+  (signed out or stopped), *Not syncing · …*; on phones *3 not synced*, never folded away –, 36 px high, white bold text
+  on PrimeVue's danger colour with a warning icon. A visually hidden `role="status"` region beside the button gets its
+  text only as the note turns red (announced once, not with every count); each further change saved while red pulses it
+  once (the latest change time in the outbox; no motion with *prefers-reduced-motion*); once through, a toast confirms
+  the most changes that waited (*3 changes synced*). Without pending changes *Offline* stays grey. `SyncDialog` shows a
+  red block on top (*Your changes are saved on this device only …*) and the last error while live. `useNotify().saved()`
+  adds *Saved on this device – sent when online* to every local action's confirmation while not synced (the toast then
+  stays 5 s). In the dark theme the error message's text is red 300 (`preset.ts`: Aura's red 500 on the tint failed AA).
+- **Sharing** (1.1/1.3): `ShareDialog` and every share editor list only the groups granted (`GroupAccessList`, §12.11),
+  with the levels *Read*, *Report* (items, 1.3), *Edit*, *Manage*, the reach line (`GET …/shares/reach`, read when the
+  dialog opens: exact up to 20 people, then *About 140 people*), and *Access through roles* (1.3: persons, role, level –
+  read-only, the persons panel changes it). The owner transfer searches the active users on the server
+  (`GET /api/v1/persons?users=true`, 1.2).
 
 ### 12.7 Fields, ratings, scores, statuses, gates [NEW]
 
@@ -1842,6 +2204,18 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
 - Saved views: selector in `FilterBar`'s `#end` slot; `useLocalTable` takes a
   view `definition`.
 - As built in phase 4: §12.9.
+- **Field comments** (1.1, docs/08, as built): `components/fields/FieldComment.vue` beside or below a value
+  (`fieldWidget.ts` `commentPlacement`: beside compact widgets, below text areas, Markdown, multi-selects and several
+  persons, always below on phones), placed by `SectionPanel` in the field's `<dd>` – `FieldEditor` is unchanged. A
+  muted line cut with "…" (the whole text in its tooltip), edited in place through `InlineField` (500 characters, the
+  field's placeholder; `InlineField` gained `maxlength`, an input placeholder, an `editing` event and `begin()`); empty
+  and editable an *Add comment to <field>* icon button, always visible; read-only nothing. `local/fields.ts`
+  `setFieldComment` patches, or inserts a row with `value: null`, with `setFieldValue`'s checks plus `allowComment`.
+  Presence `comment:<key>` through a small provider (`provideCommentPresence`) that the item's sections and the map's
+  quick edit install. The admin's field dialog has *Allow a comment* and the placeholder (not for scores), the section's
+  list a *Comment* tag. The conflict dialog labels the key *<field> – comment*, the History *Comment* under the field's
+  subject (`HistoryCatalog`); list columns `comment:<key>` (*<field> – comment*, hidden by default, text sort) are built
+  into `itemList.ts`, and the list search finds comments. Conversions copy them for fields that take one.
 
 ### 12.8 Items, persons, statuses, search (phase 3 client, as built)
 
@@ -1890,12 +2264,13 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
   person with a role, status, colour, delete) run in one outbox batch each; rows without *edit* (*manage* to delete)
   are skipped and counted in the toast. *Add to map* comes with phase 5.
 - **Create dialog** (`ItemCreateDialog`): title, the type's default status (changeable), *Share with* preselected with
-  the creator's groups at *edit*; projects are blank with a `#template` slot for phase 4. Item and shares in one batch
+  the creator's groups at *edit* (since 1.1 the default-sharing rule, §12.11); projects are blank with a `#template` slot for phase 4. Item and shares in one batch
   (`local/items.ts` `createItem`), works offline.
 - **Assignments** (`AssignmentsPanel`, `PersonPicker`, `RoleInput`): type-ahead over the synced persons (inactive ones
   not offered, still shown where assigned), once per item (assigning again changes the role), role free text with the
   `assignment_roles` suggestions (docs/01 §4.1's defaults until phase 4 syncs some), order by fractional
-  `sortOrder`. *Assigned to me* uses `/auth/me`'s `personId`.
+  `sortOrder`. *Assigned to me* uses `/auth/me`'s `personId`. Since 1.2 the picker also searches the directory online,
+  since 1.3 a role is a configured one with the level it grants (§12.12, §12.13).
 - **Links tab** (`ItemLinks`): outgoing and incoming links by relation (*contributes to* / *contributed to by*, *is
   learning of* / *has learning*, *depends on* / *is needed by*, *related to*), the contributing items by their status's
   order (the funnel); an item not on the device shows as *Restricted*. *Add link…* (relation, then `ItemPicker`, a
@@ -1919,7 +2294,8 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
   and field values (§12.9).
 - **Persons, statuses, search** (`views/persons/`, `views/admin/StatusesView.vue`, `components/GlobalSearch.vue`,
   `local/search.ts`): the persons list (`list:person`) searches name, e-mail, job title, department and company, filters
-  source, members/guests and department and shows active persons unless *With inactive*; *New person* (Persons: Edit)
+  source, members/guests and department and shows active persons unless *With inactive* (since 1.2 over the server's
+  directory online, the device's persons offline, §12.12); *New person* (Persons: Edit)
   creates a manual person offline. The person page shows every field, the linked user and *All assignments* (item or
   milestone with the role, *Restricted* for items not on the device); *Edit* changes a manual person (not a user's name
   and e-mail), a Microsoft person's notes only; manual persons can be deactivated. Statuses: one list per type
@@ -1927,7 +2303,8 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
   days), up/down (`PUT …/order` with every id of the type), *Set as default*, archive/unarchive (not the default) through
   `api/config.ts` (the generated client, typed `StatusItem` answers), each followed by `engine.syncNow()`, disabled
   offline (*Available online only*). Errors show under their field: `validation_failed`'s `errors`, and the conflicts
-  `duplicate_name` (name), `default_required` / `status_archived` (default) with the server's `detail`. Global search: local items and active persons, every word must occur, without
+  `duplicate_name` (name), `default_required` / `status_archived` (default) with the server's `detail`. Global search: local items and active persons (1.x: also
+  status lines, report titles and short descriptions, *Search the directory for "…"*), every word must occur, without
   diacritics; key, then title prefix, title, description; grouped *Items* / *Persons* (8 each) in an ARIA
   combobox/listbox with ↑/↓/Enter/Esc; another page closes it, a change of the page's query (a list writing its search
   to the URL) does not.
@@ -2081,6 +2458,125 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
   `/api/v1/files/{id}/…` links, attachment chips included (`rewriteFileLinks`, relative or absolute); an embedded image
   no text shows isn't copied (the server's cleanup would drop it, §10.3).
 
+### 12.11 Status line, History, groups (1.1 client, as built)
+
+The not-synced warning is in §12.6, field comments in §12.7, maps in §13.9.
+
+- **Status line** (doc 10): `components/items/StatusLineBox.vue` – on a project's Overview above the description, in the
+  map's quick edit right after title, status and colour – shows the text, who and when (as the server recorded them;
+  *Not synced yet* while a change waits in the outbox), the help text in the empty state and while editing; edited
+  through `InlineField` (200 characters, presence `status_line`). Readers see nothing without a line, editors *No status
+  line yet* with *Add*. The list's columns `status_line` and `status_line_updated` (projects, hidden by default), the
+  list search, and the global search (the line as a result's subtitle when the words are in it). Saved views and
+  packages may name the columns.
+- **History tab** (doc 11): `views/items/ItemHistory.vue` lays out `GET /api/v1/history`'s operations (§11.15) grouped by
+  day in the browser's zone (*Today*, *Yesterday*, *Thursday, 26 November 2026*), each with its time (`RelativeTime` with
+  `clock`: the time of day, the relative time and the full timestamp in the tooltip), who, and its lines; a create's or
+  other whole operation's headline with *Show details*, long texts with *Show changes* (`DiffView`). The words come
+  from `views/items/historyText.ts` (pure, unit-tested): a verb, the subject, old → new as the field shows its values
+  (`renderValue` with the change's `config`, ids through `refs`), notes (*after 12 days*, *3 days late*), consecutive
+  edits of one field by one person at most 10 minutes apart collapsed within the page shown (*3 changes*), *made offline
+  at 08:40, synced at 09:05* when the device's time is more than a minute before the server's; `HistoryLine.vue` renders
+  one line. Filters *What*, *Who* (the overview's users) and *When* (two date inputs *From*, *To*, both inclusive) and
+  the page live in the URL (`…/history?what=status`). `HistoryTimeline.vue` above the list draws status changes (dots),
+  gate decisions (diamonds) and milestones done (filled) from the item's start to today; a click jumps to the operation
+  (`?operation=`). The device's changes not synced yet stay on top, in the same words. The tab exists only with
+  *History: View* (`session.allows(['History', 'View'])`; `/…/history` shows the Overview otherwise). On phones the time
+  sits above the line.
+- **Groups** (doc 12): `components/share/GroupPicker.vue` – an accessible combobox (PrimeVue `AutoComplete`) over the
+  synced groups, offline too: every word of the search in name or description, accents ignored (`groupSearch.ts`),
+  ranked own groups (*Your group*), the last 10 shared with (*Recent*, `share:recent`), then by name; without a search
+  those two blocks lead and the rest fills up to 20, a search offers at most 50 and says how many more match; a
+  *Microsoft* tag from the computed `managedByEntra`. With `multiple` it is a chip list (filters, the user drawer, with
+  locked chips for groups an app role manages). `GroupAccessList.vue` lists only the groups granted, each with its level
+  and a remove button, and *Add group…* (a new one starts at the level most used in the list, else *Read*); with the
+  levels *View* / *Edit* it is the section dialog's list. `ShareEditor` is a thin wrapper of it (its `v-model` of
+  `ShareSpec[]`), used by the create dialogs, *New map*, *Place*, template default shares and the Share dialog.
+- **Default sharing** (`local/sharing.ts`, docs/12 §3.3): template default shares → `share:default` (*Account → Default
+  sharing*, a `GroupAccessList`; an empty list means none) → the creator's groups flagged *Preselect for new items* at
+  *edit* → private. The create dialogs (`ItemCreateDialog`, `NewMapDialog`, `PlaceDialog`) name where the preselection
+  comes from while it is unchanged and say *Only you and admins will see it* when it is empty. `share:recent` gets the
+  groups a user picks (added to a preselection, or in the Share dialog); an accepted preselection writes nothing, so it
+  adds no pending change offline.
+- **Groups administration** (online, admin): `GroupsView` over `GET /api/v1/groups` (search, sort by name, members,
+  created, clearance; paging; columns members, rights, Microsoft app role, preselect, clearance, created); `GroupView`'s members
+  paged from `GET /api/v1/users?groupId=`, *Add members* (a server search, several at once), *Paste a list* (the resolve
+  endpoint, reporting the lines it didn't find), *Preselect for new items*; the user drawer's groups as chips with
+  *Add group*. The lists' and the gate decisions' *Shared with* filters and the matrix dialog's groups use the picker.
+
+### 12.12 Confidentiality levels and persons on the device (1.2 client, as built)
+
+- **Levels** (doc 14): `stores/session.ts` `clearance` (from `/auth/me`); `domain/confidentiality.ts` the names;
+  `SectionPanel` shows a *Confidential* or *Strictly confidential* tag in a section's header (only cleared users ever
+  have such a section); the admin's section dialog a *Confidentiality* select and the 409 answers explained (which
+  scores, which maps); the groups admin a *Clearance* select and column; the score editor offers inputs only from
+  sections of the same or a lower level, the matrix dialog and *New map* Normal fields only. A Markdown field's editor
+  sends its `sectionId` with an embedded image (`useUpload.ts`). After a reset the file pipeline's sweep removes the
+  bytes of rows no longer delivered, and the drafts of fields no longer on the device are swept at once (a draft's key
+  names its field).
+- **Persons on the device** (doc 18): `local/persons.ts` `PersonsSync`, run in the leader tab after every applied pull
+  or live page and after every run (the engine's `pulled` and `afterRun` hooks, wired in `local/boot.ts`): the persons and users the new rows name
+  (assignments, person cards, person fields, owners, *created/changed/decided/checked by*) that aren't on the device go
+  to `POST /api/v1/persons/reconcile` 0.2 s later as `need` / `needUsers` (online only); after a page with removals (a
+  tombstone, an eviction, a person field's new value), once a day and the first time after the upgrade every local
+  person goes as `have` too, and `gone` ones are removed locally (never pushed) unless an outbox entry names them. The
+  daily round also asks for the persons and owners of the device's assignments, cards, items and maps. Ids the server
+  didn't give are remembered until the next daily round (meta `personsUnknown`, besides `personsReconciledAt`): their
+  names fall back as offline ones do instead of staying *…*. Requests carry at most 2,000 `have` and 1,000 of each other.
+  The upgrade needs no reset: the first round with `have` takes the directory off the device.
+- **Finding persons**: every `PersonPicker` (assign, milestones, bulk assign, person fields, the map's *Person* tool)
+  lists the device's persons first and online a block *From the directory* (the server's search, a moment after
+  typing); a pick from it is stored at once (`storeDirectoryPerson`), so the name shows offline too. Offline
+  `OfflinePersonsNote` (orange) sits above the results as soon as the picker opens and describes its field
+  (`aria-describedby`); a search without results says *Not on this device. Connect to search the whole directory.* The
+  Persons page searches `GET /api/v1/persons` online (filters, the departments from `…/departments`, sort, paging) and
+  the device's persons offline with the same note; a person's page opens online for anyone of the directory. The global
+  search ends with *Search the directory for "…"* online. The owner transfer searches users on the server. The map
+  library's *Persons* tab lists the device's persons only.
+
+### 12.13 Report access, *My work*, status reports, form requests (1.3 client, as built)
+
+- **Report access** (doc 15): `local/rows.ts` `Access` has `report` and `allowsAccess` compares by the order; the item
+  page's header says *Read and report* (*You can read this item and report on it.*), its tabs follow `itemTabs`. The
+  persons panel (`AssignmentsPanel`, `RoleInput`) picks a configured role (*Other: …* for free text; typed text that is
+  a role's name is that role), shows the level after the name and *No account yet: access at first sign-in* for a
+  person without a user, and offers only the roles the user may assign (`local/roles.ts`, §6.4's rule; checked again
+  before the outbox). `views/admin/RolesView.vue` has *Grants access* and *Receives requests*.
+- **My work** (`/my-work`, `views/home/`): everyone's first sidebar entry and the landing page of users without any
+  *Create* right (`router/guard.ts` `homeRoute`). `MyWorkView` lays out `blocks.ts`' blocks in their order – *Requests
+  for me* (10), *My items* (20: items where my person is assigned, by role, with status, status line and the column
+  *Last report*), *Recent reports* (30: of the last 30 days on my items, at most 10), *Requests I sent* (40: open and
+  submitted in the last 14 days) –; a block reads the local data itself and shows nothing when empty. The sidebar's
+  badge sums `myWork.ts`' `myWorkBadgeSources` (the open requests for me). Everything works offline.
+- **Status reports** (doc 16): `local/reports.ts` (reading newest first by *occurred on*, then by creation; the
+  server's rules for who may write, change and delete; the form and its checks; drafts and the writes);
+  `views/items/ItemReports.vue` (the *Reports* tab with its count: filters *type* and *Needs attention only*, the deep
+  link `…/reports/<id>`, the drafts on this device with *Continue* / *Discard*, one the server refused with its answer);
+  `components/reports/ReportCard.vue` (folded and expanded, the level tag, *edited*, attachments);
+  `views/items/ReportEditView.vue` (`…/reports/new`, `…/reports/:rid/edit`: the description's editing page with the type
+  – filling an empty long description with its template –, title, short description, *occurred on*, confidentiality up
+  to the user's clearance and, for a new report on a project, the status line with the note that every reader of the
+  project sees it); crash-safe drafts (`new:status_reports:<item>:<id>`, `status_reports:<id>:edit`) with the new
+  report's files held (§10.4); a refused insert becomes the item's draft again (*Report not submitted … kept as a draft
+  on this device*). `LatestReportLine` on the Overview below the status line; *Work → Reports*
+  (`views/reports/ReportsView.vue`: every report on the device, searched, filtered by type, *needs attention*, item
+  type, period and author, sorted by any column, the filters in the URL); list columns `last_report` and
+  `attention_reports` (30 days); the global search over titles and short descriptions; *Administration → Statuses →
+  Report types* (`views/admin/ReportTypesView.vue`, online); the attachments panel leaves a report's files out.
+- **Form requests** (doc 17): `local/requests.ts` (create, edit, cancel and submit through the outbox; the required
+  check before *Submit*, which waits until the request is on the server); `local/fields.ts` `fieldReadOnly` and
+  `setFieldValue` allow a section while an open request names the user's person; `SectionPanel`'s ⋯ menu *Request from
+  project owner…* (when a person whose role receives requests is assigned) or *Request from…*, *Edit request…*,
+  *Cancel request*, *Request again…*, the state in the header (*Requested from … · due … · open*; *Revision 2 submitted
+  by … on … · History* for 14 days, the link with *History: View*); `components/requests/RequestDialog.vue` (the item's
+  persons, the receiving role's preselected, the others greyed out with the reason – online from `…/requestable`,
+  offline only *no account*); `RequestBanner.vue` above the section's fields for the requested person (message, due,
+  progress over the required fields, *Submit*), on the item page and in the map's side panel (`MapItemSections`). In the
+  History (`HistoryLine`): *for …'s request*, *Show revision* and *Compare with …* (`components/requests/RevisionView.vue`
+  over the revisions endpoint), and *Restore this value* on a value line (not a comment's, not a *Cleared*; a create's
+  line restores *none*) where the user may edit the field – a normal field write through the outbox, asking first when
+  the field changed after the entry.
+
 ## 13. Maps [PNMTD canvas pieces + NEW editing]
 
 ### 13.1 Rendering
@@ -2094,7 +2590,8 @@ PNMTD renders all maps as **plain Vue SVG** – no Cytoscape/vis-network/Konva
 - Item cards, text and shape labels: `<foreignObject>` with HTML (PNMTD overview
   notes: `<rect class="paper">` + `<foreignObject>` with rendered Markdown,
   `boards/boardMarkdown.ts`). Card badges: status (+ overdue), persons, milestone
-  progress, configured scores (`maps.settings.cardBadges`).
+  progress, configured scores (`maps.settings.cardBadges`; since 1.3 also `report:last`), a project's status line
+  (1.1, unless `maps.settings.cardStatusLine` is false) – §13.9.
 - **Level of detail** (`src/maps/culling.ts`): from zoom 0.45 everything is drawn;
   below it cards render as a colored rect + title in plain SVG (no
   `<foreignObject>`); below 0.3 (14 px text under 4.5 px) as the rect only, and
@@ -2377,6 +2874,43 @@ a real editor and offline-first:
   logic of §13.4); names from `project_templates` through the host's `templateNames` prop (MapView → MapCanvas,
   MatrixMap passes it on).
 
+### 13.9 Persons, videos, status lines and reports on maps (1.x client, as built)
+
+- **Person cards** (1.1, doc 13 §2.1): kind `person` (`maps/types.ts`, the toolbar's **Person** tool, `PlaceMediaDialog`
+  with the person picker), `maps/elements/PersonCard.vue` – a `<rect class="paper">` and a `<foreignObject>`: an avatar
+  with the initials in a colour from the name, the name, expanded also job title, department and company; *Guest* and
+  *Inactive* tags (inactive faded); below the level-of-detail zoom the avatar's colour and the name in plain SVG, as item
+  cards. New cards are expanded (240 × 76), compact is the name only. The library panel's *Persons* tab (the device's
+  persons), *Place on map* beside an assigned person in an item's quick edit. The side panel (`#person-panel`,
+  `views/maps/MapPersonPanel.vue` with `maps/chrome/PersonSummary.vue`): the directory's details and *Assigned on* (every
+  item on the device the person is assigned to, a milestone's or gate's assignment under its project, with roles).
+  *Show assignments* (`map:<id>` view `showAssignments`, beside *Show links*) draws dashed connectors labelled with the
+  role from person cards to the cards of their items, derived from `assignments`. Lines connect to person cards; the
+  filter bar has *Persons*; the assigned-person filter rings the chosen persons' cards and hides none. The clipboard
+  copies person cards, map templates don't. A card whose person isn't on the device yet is drawn plain, as at far zoom,
+  until the reconcile brings the person (§12.12).
+- **Videos** (1.1, doc 13 §2.2–§2.3): kind `video`, the **Video** tool, a dropped or pasted video file, or a link from
+  one of the server's sites (`maps/videos.ts`, `maps/media.ts`: `/api/v1/info`'s `maps`, the last answer kept in
+  localStorage for an offline start). `maps/elements/VideoElement.vue` is drawn like an image and never a player: the
+  poster (a `map_image`) or at once a neutral tile (the site's name for a link), a play button, title and duration, and
+  what keeps it from playing (the upload's progress, *Uploads when online*, *Plays when online*). Nothing of a video is
+  requested while a map opens – offline it opens as fast as the same map with images (`e2e/map-media.spec.ts`: the
+  medians of four offline opens of 50 videos against 50 images within 10 % plus one frame). `maps/chrome/VideoPlayer.vue`
+  in the side panel makes the player only on *Play*: the browser's `<video>` controls (streamed with ranges, or the local
+  bytes before the upload, `media-src blob:`) or the site's player in a frame (YouTube through `youtube-nocookie.com`;
+  `referrerpolicy` §3.1), *Full screen* (also a double-click on the map). A link's poster is chosen in the side panel
+  (*Poster image…*) or pasted while the link is selected. Templates and the clipboard copy videos.
+- **Status lines on cards** (1.1, doc 10): `maps/cards.ts` `card.statusLine`, one muted line below the title on expanded
+  and compact cards (not on the low matrix card or at far zoom), the full text, who and when in the tooltip – the
+  author's name through `maps/names.ts`, which the map page provides (the map's data source loads only the assigned
+  persons); the card's accessible name ends with it. *Map properties* → *Show status lines on cards* (a checkbox,
+  `maps.settings.cardStatusLine`, absent: on). The quick edit has the `StatusLineBox`.
+- **Report badge** (1.3, doc 16): `report:last` among `maps.settings.cardBadges` (`LAST_REPORT_BADGE`): the newest
+  report's type icon and its age, in the warning colour for a type needing attention within 14 days; the data source
+  reads each item's newest report and the report types only while the map's cards show the badge.
+- **Levels** (1.2): matrix axes and size take Normal fields only (§6.5); the matrix dialog and *New map* offer only
+  those.
+
 ## 14. Configuration keys
 
 ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
@@ -2402,6 +2936,8 @@ ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
 | `Directory:IntervalHours` / `FullSyncDays` | 6 / 7 | NEW |
 | `Files:Path` | `/var/lib/pgpm/files` | PNMTD |
 | `Files:MaxAttachmentBytes` / `MaxImageBytes` | 25 MiB / 2 MiB (in bytes) | PNMTD |
+| `Files:MaxVideoBytes` | 500 MiB (in bytes; map videos, 1.1, §10.4; `/api/v1/info` tells the client) | NEW |
+| `Maps:VideoSites` | `https://www.youtube-nocookie.com https://player.vimeo.com` – the players' origins (separated by spaces, commas or semicolons; https, nothing after the host; a bad entry stops the start), the CSP's `frame-src`; YouTube's takes youtube.com and youtu.be links, Vimeo's vimeo.com ones, any other origin (Stream on SharePoint: `https://contoso.sharepoint.com`) links of its own host; empty: no video links (1.1, doc 13) | NEW |
 | `Files:BlockedExtensions` / `UploadsPerHour` / `MinFreeMb` | see §10 / 200 / 1024 (an upload's chunk 0 that would leave less is 507 `file_storage_full`, §15 #86) | PNMTD |
 | `Sync:PageLimit` / `MaxMutations` / `MaxBodyBytes` | 500 (1–1000) / 200 / 8 MiB (in bytes) | PLM / NEW |
 | `Sync:TombstoneDays` | 90 (non-trash tombstones only) | PLM |
@@ -2434,7 +2970,7 @@ ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
 | 12 | MCP write token: 2FA satisfied by Microsoft link (PNMTD: TOTP only) | SSO users have Entra MFA |
 | 13 | UI at `/` (PNMTD: `/pnmt-admin/`) | PWA scope |
 | 14 | Rights are capabilities; visibility by **per-object group sharing** (PNMTD: area levels decide visibility, no object ACL) | decision 2026-11-26 #1 |
-| 15 | Persons visible to all users (PNMTD/GGITSV: user lists behind rights) | assignments and sharing need the directory everywhere |
+| 15 | Persons visible to all users (PNMTD/GGITSV: user lists behind rights); since 1.2 a device stores only the persons of its user's data, the whole directory is searched online (§8.4) | assignments and sharing need the directory everywhere; fewer personal data in browsers (doc 18) |
 | 16 | Markdown uploads go through the offline file pipeline (PNMTD: direct `POST /api/v1/files` via XHR) | pasting images must work offline |
 | 17 | Markdown conflicts via the sync conflict model + PNMTD's diff view (PNMTD: 409 `edit_conflict` on save) | one conflict model for all data |
 | 18 | Not taken from PNMTD's editor: credentials warning, *sensitive* mark, AI tags | not relevant for PGPM |
@@ -2472,8 +3008,8 @@ ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
 | 50 | `milestones.completed_at`, `decided_at`, `decided_by` and `dod_items.state_changed_*` are set by the server | "set automatically" (docs/01 §11) |
 | 51 | Foreign keys from children to their parents (cascade) and to configuration (restrict); none to users, nor for references a row may outlive (status, template, cover image, connector ends) | integrity where a purge removes both anyway |
 | 52 | `mcp_log` keeps PNMTD's further columns (kind, username, ip, user agent, client, method, tool kind, error code and text, summary, truncated, strike, targets); outcome `unauthenticated` for a refused token; `ended_why` and `outcome` as text with a CHECK (doc 02: enum-like values) | the admin log's filters and detail; the lower-case enum converter can't write `user_inactive` |
-| 53 | MCP read token: no area levels at all (PNMTD: reading levels) | reading needs no right in PGPM; sharing decides (§6.2) |
-| 54 | Object access capped by `Viewer.MaxAccess` (read/edit), the MCP viewer's visibility from the user's admin flag | every table hook and service is capped without knowing MCP |
+| 53 | MCP read token: no area levels but *History: View* (1.1; PNMTD: reading levels) | reading needs no right in PGPM; sharing decides (§6.2); the History has a right of its own |
+| 54 | Object access capped by `Viewer.MaxAccess` (read/edit), the MCP viewer's visibility from the user's admin flag, its clearance the user's (1.2) | every table hook and service is capped without knowing MCP |
 | 55 | `Mcp:Use` needed to switch a token on or regenerate it, and checked per request (state `no_right`, the token stays on); switching off needs no right | the catalogue's "Use: own tokens" (§6.2) |
 | 56 | A blocked token is reported by an audit entry `mcp.token_blocked` (PNMTD: Pushover and e-mail to every admin) | PGPM has no notifications in v1 |
 | 57 | No delete window endpoints (`write/delete-window`); the columns stay reserved | no delete tools in v1 |
@@ -2505,6 +3041,16 @@ ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
 | 87 | A file of an image purpose (cover, map image, embedded) shares stored bytes only with another image-purpose file, never with an attachment that says `image/*` (§15 #43) | an attachment's bytes are never checked or stripped (docs/06 S-07) |
 | 88 | An upload refused with 507 `file_storage_full` stays queued as *waiting* (not *Failed*, not retried on every sync run like 503/429): tried again after the sync's longest error backoff (5 min) by the pipeline's own timer, or on *Retry*; the next files still go (§10.3) | not the person's fault, space may be freed; a full disk must not draw a 4 MiB chunk per sync run |
 | 89 | While the sync pulls, `useLive` queries re-run together in bursts (≥ 500 ms apart, twice a burst's length if longer) and once after the pull (Dexie's `liveQuery`: each after every transaction that touches what it read; §12.10) | a list open during a large first sync re-read its rows (and the list's lookups theirs, each on its own) after every page, and the next page's write waited for those reads: 10,000 notes 11.3–12.8 → 3.3–4.6 s (docs/07 §2.3) |
+| 90 | `assignments.role_id` → `assignment_roles` is `ON DELETE SET NULL` (doc 15 §3: restrict) | a deleted role is a tombstone of an `other` batch that the tombstone pruner removes physically after `Sync:TombstoneDays`: restrict would make every later run fail; a deleted role grants nothing already |
+| 91 | `person_refs` are kept by an EF Core save interceptor (`PersonRefsInterceptor`, §8.4), not in the push pipeline (doc 18 §4) | every writer of synced rows – sync, sharing and owner endpoints, restore, MCP, the directory job, a sign-in, the package import – keeps them without a table's code knowing |
+| 92 | The persons' visibility is three `EXISTS`, one per reason, and the persons' page of the pull and the reconcile run with `SET LOCAL jit = off` (doc 18 §5: one `EXISTS`) | with the reasons OR-ed PostgreSQL hashed every readable item first; for a directory of thousands JIT compiling took ten times the query |
+| 93 | `Readable` takes the roles as `id IN (the person's items through a granting role)` plus an `EXISTS` for tombstones only, and `ItemAccessAsync` reads shares and roles in one `UNION ALL` (doc 15 §4: a correlated `EXISTS`, a query of its own) | those cost 9–12 %; as built the first sync of 10,000 items costs 2–3 % more, a pull's page 8 % (docs/07 §1.1) |
+| 94 | A deleted item keeps the assignments deleted with it as access rules, as it keeps its shares (doc 15 §2.5: "as today") | the roles' holders see the tombstone, and a role granting *manage* lists it in its holder's Trash |
+| 95 | A status report's level raised above a reader's clearance evicts that report (`sync_evictions.root_kind` `report`; `delete_batches` keeps its three kinds) instead of resetting the reader | an author's change of one report must not reset every reader of the item |
+| 96 | `form_requests.state` is last writer wins (refused unless the request is open), and requests are never deleted by clients (`not_supported`: cancelled instead) | a state change is a transition the server checks, not a value two users decide between |
+| 97 | Without *History: View*, MCP's `get_history` is not offered and a call is refused `not_available` with a strike (doc 11 §2.5: `missing_right`) | as every tool outside a token's rights (§7.2) |
+| 98 | `files.section_id` only for embedded images; attachments added from a Markdown field's editor stay the item's (doc 14 §3: files of a Markdown field) | levels for attachments are left for later (doc 14 decision #4) |
+| 99 | `items.status_line_changed_at/by` are null exactly when `status_line` is, and not in the History (`NotInHistory`) | neither a list nor MCP shows a date without a line; the entry's own user and time say who and when |
 
 ## 16. Score evaluation [NEW]
 
@@ -2578,11 +3124,11 @@ it can be inspected, re-applied and changed.
   [`spec/config-package.schema.json`](../spec/config-package.schema.json)
   (draft 2020-12): `format: "pgpm-config-package"`, `formatVersion: 1`, `name`,
   `title`, `description`, `version`, `requires` and the collections `groups`,
-  `statuses`, `sections`, `fields`, `templates`, `roles`, `savedViews`,
+  `statuses`, `sections`, `fields`, `templates`, `roles`, `reportTypes` (1.3), `savedViews`,
   `mapTemplates`, `matrixPresets` – objects keyed by a stable **key**
   `<entity>:<slug>` (`status:idea.assessed`, `field:feasibility_index`,
   `template:ai_use_case`, `group:review_board`, `view:review_board_agenda`,
-  `maptemplate:impact_field`, `matrixpreset:prioritization`), unique across all
+  `maptemplate:impact_field`, `matrixpreset:prioritization`, `report_type:delay`), unique across all
   packages.
 - **References** use keys, never ids, and resolve within the package or a package
   it `requires` (transitively). Field and map configurations are copied as they
@@ -2606,7 +3152,8 @@ it can be inspected, re-applied and changed.
   §4.2: sections, fields, scores, statuses, templates *AI use case* / *AI
   ambition*, gates with checklists, groups, roles, saved views, map templates,
   matrix preset *Prioritization matrix*). `ConfigPackageSeeder` imports both on
-  the first start (`Packages:SeedOnFirstStart`).
+  the first start (`Packages:SeedOnFirstStart`). Versions as of 1.3: `core` 1.3.0, `innovation-ai` 1.2.0 (1.x
+  below).
 - **Validation**: `tools/check-packages.py` (step *packages* of `./run-tests.sh
   --only shell`) evaluates the schema and the semantic rules – unique keys,
   resolvable references, field keys `^[a-z][a-z0-9_]{1,62}$`, score inputs numeric
@@ -2665,6 +3212,30 @@ none).
 - **Export**: every live, non-archived configuration entity (shared views, map templates) under its key, or a key made up
   from its name where it has none; `?package=` limits it to what a package brought. The export passes the checker.
 
+**1.x (as built).** What the packages of doc 09 added to the format (`spec/config-package.schema.json`, `PackageSchema`,
+`PackageChecker`, `tools/check-packages.py` alike), the importer's diff showing each like any member:
+
+| Entity | New members | Rules |
+|---|---|---|
+| fields (1.1, doc 08) | `config.allowComment`, `config.commentPlaceholder` (1–100) | every type but score; the placeholder only with `allowComment: true` |
+| groups (1.1, 1.2) | `preselectForNewItems`, `clearance` (1–3) | – |
+| sections (1.2) | `level` (1–3) | a score's inputs not above the score's section's level; matrix axes and size of matrix presets Normal fields only |
+| rights (1.1) | `History: View` | – |
+| roles (1.3) | `grants` (`none` … `manage`), `receivesRequests` | `receivesRequests` refused on a role granting *read* |
+| templates (1.3) | default shares' `access` may be `report` | – |
+| `reportTypes` (1.3) | `name`, `description`, `icon`, `color`, `appliesTo`, `needsAttention`, `bodyTemplate`, `sortOrder` | names unique ignoring case; icons of PrimeIcons |
+| saved views (1.1, 1.3) | columns `status_line`, `status_line_updated` (projects), `last_report`, `attention_reports` (ideas, leads, projects) | `COLUMNS` of the checker |
+
+- The package form carries `level` and `clearance` only when they aren't Normal, and a role's `grants` only when it
+  grants something, so entities imported before 1.x keep their hashes (no false *local edit*). A re-import that changes a level or a clearance resets whose view changes and is
+  audited as from the admin endpoints; one that changes what a role grants resets its holders.
+- Seeds: `core` preselects *Members* (`preselectForNewItems`) and grants it *History: View*; `role:project_owner`
+  (*Project owner*, `grants: report`, `receivesRequests`); the 15 report types of doc 16 §2.3 (`report_type:delay`,
+  `report_type:progress_update`, …). `innovation-ai` preselects the *Innovation team* and grants it *History: View*, and
+  adds `report_type:experiment_result` (projects). Every section stays Normal and every group cleared for Normal; the
+  existing roles grant nothing. An installation gets these by importing the new versions under *Configuration packages*
+  (the migrations seed none of them, except the one-time *History: View* grant of §6.2).
+
 ## 18. Markdown editing [PNMTD]
 
 Source: `PNMTD.WebUI/src/components/markdown/*` (about 6,900 lines incl. tests)
@@ -2716,6 +3287,7 @@ by side.
 |---|---|---|
 | Item description (notes: *Content*) | `page` | `/<type>/:id/edit` (EditingPage); the create dialog uses `layout="inline"` |
 | Milestone / gate description | `field` | `/projects/:id/milestones/:mid/edit` |
+| Status report's long description (1.3) | `page` | `/<type>/:id/reports/new`, `…/reports/:rid/edit` (§12.13) |
 | Field of type `markdown` | `field` | `/<type>/:id/fields/:key/edit` |
 | Map side panel | – | rendered with `MarkdownView`; *Edit* → editing page with `?return=` back to the map (and `?focus=`) |
 | Note cards on maps | – | `MarkdownView` compact (first lines, no diagrams) |
@@ -2747,8 +3319,10 @@ Step 4 (XHR `POST /api/v1/files`) is replaced by PGPM's offline file pipeline
 (§10.2):
 
 1. Create a `files` row (`purpose: embedded` for images, `attachment` for other
-   files, `item_id` = the edited item, `status: pending`) and store the bytes in
-   IndexedDB `blobs` (plus thumbnail) – one outbox entry.
+   files, `item_id` = the edited item, an image of a Markdown field with the field's `section_id` – 1.2 –, a report's
+   with its `report_id` – 1.3 –, `status: pending`) and store the bytes in
+   IndexedDB `blobs` (plus thumbnail) – one outbox entry. A new status report's files are only held for its draft until
+   it is submitted (§10.4).
 2. Return `/api/v1/files/{id}/{slug}` immediately; the editor inserts it.
 3. `MarkdownImage` / `AttachmentChip` resolve file URLs through the local blob
    store first (blob URL), then the network; *pending upload* marker until
@@ -2777,12 +3351,13 @@ offline. Unreferenced `embedded` files are deleted after 30 days (data model §6
 
 - PNMTD: `POST …/editing` every 30 s, kept in memory, expires after 90 s,
   blocks nothing.
-- PGPM: `POST /api/v1/editing {itemId, target}` (`target` = `description`,
-  `field:<key>` or `milestone:<id>`) every 30 s while an editor is open,
+- PGPM: `POST /api/v1/editing {itemId, target}` (`target` = `description`, `title`,
+  `field:<key>`, `milestone:<id>`, and since 1.1 `status_line` and `comment:<key>`) every 30 s while an editor is open,
   `DELETE` on close; kept in memory (`EditingRegistry`, singleton);
   `LiveSyncHub` sends `editing` / `editing_end` (§11.4) to live connections
-  whose user can read the item. Shown in the editor header and on the detail
-  page. Online only.
+  whose user can read the item – for `field:` and `comment:` targets since 1.2 only to those who see the field (§6.5).
+  Needs *edit*, or for a field or its comment a section a form request opens to the user (1.3). Shown in the editor
+  header and on the detail page. Online only.
 
 ### 18.7 Bundle and offline
 

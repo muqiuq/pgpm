@@ -2,8 +2,8 @@
 
 > Status: built (2026-11-28) · package **P6** of [09](09-roadmap-1.x.md) · wishes W3, W4, W5 (access) · needs P5
 > ([14](14-confidentiality.md)) to show "only parts"
-> Changes: [01](01-functional-overview.md) §2, §4.1–§4.2, §4.6 · [02](02-data-model.md) §4.1, §5, §6
-> `assignments`, §7.10, §11.5 · [03](03-implementation-reference.md) (`AccessService`, pull, MCP) ·
+> Changes: [01](01-functional-overview.md) §2, §4.1–§4.2, §4.6, §4.12 · [02](02-data-model.md) §1.2, §4.1, §5, §6
+> `assignments`, §7.10, §11.5 · [03](03-implementation-reference.md) §6.4 (`AccessService`, pull), §7.3–§7.4 (MCP), §11.6, §12.13, §17 ·
 > [06](06-security-review.md) · decisions to confirm: §10
 
 ## 1. Goal

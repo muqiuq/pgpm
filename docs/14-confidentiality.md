@@ -1,9 +1,9 @@
 # PGPM – Confidentiality levels (plan)
 
 > Status: built (2026-11-28) · package **P5** of [09](09-roadmap-1.x.md) · wishes W7, W8, W9
-> Changes: [01](01-functional-overview.md) §4.2, §6.1, §18.1 #9 · [02](02-data-model.md) §3 `groups`, §6 `files`,
-> §7.2–§7.3, §11.5 · [03](03-implementation-reference.md) (`AccessService`, pull, live feed, History, MCP, files) ·
-> [06](06-security-review.md) (new areas) · decisions to confirm: §9
+> Changes: [01](01-functional-overview.md) §4.2, §6.1, §6.3, §18.1 #9 · [02](02-data-model.md) §3 `groups`, `mcp_log`, §6 `files`,
+> §7.2–§7.3, §9 `maps.matrix`, §11.5 · [03](03-implementation-reference.md) §6.5 (`AccessService`, pull, live feed, History), §7.4 (MCP),
+> §10.4 (files), §11.6, §12.12, §17 · [06](06-security-review.md) (new areas) · decisions to confirm: §9
 
 ## 1. Goal
 

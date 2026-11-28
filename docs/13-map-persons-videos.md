@@ -1,8 +1,8 @@
 # PGPM – Persons and videos on maps (plan)
 
 > Status: built (2026-11-28) · package **P4** of [09](09-roadmap-1.x.md) · wish W10
-> Changes: [01](01-functional-overview.md) §12.3–§12.7 · [02](02-data-model.md) §6 `files`, §9 `map_elements` ·
-> [03](03-implementation-reference.md) (maps, files, CSP, MCP) · decisions to confirm: §9
+> Changes: [01](01-functional-overview.md) §12.3–§12.9 · [02](02-data-model.md) §6 `files`, §9 `map_elements`, §14 ·
+> [03](03-implementation-reference.md) §3.1 (CSP), §7.3–§7.4 (MCP), §10.4 (files), §11.14, §13.9 (maps), §14 · decisions to confirm: §9
 
 ## 1. Goal
 

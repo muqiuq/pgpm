@@ -1,8 +1,8 @@
 # PGPM – Field comments (plan)
 
 > Status: built (2026-11-28) · for release 1.1 · the decisions of §10 taken as recommended
-> Changes: [01](01-functional-overview.md) §6 (sections and fields) · [02](02-data-model.md) §7.4–§7.5 ·
-> [03](03-implementation-reference.md) §7.3 (MCP), §12.7 (field widgets) · decisions to confirm: §10
+> Changes: [01](01-functional-overview.md) §6.1, §6.4 · [02](02-data-model.md) §7.4–§7.5 ·
+> [03](03-implementation-reference.md) §3.3, §7.3–§7.4 (MCP), §11.14, §12.7 (field widgets), §17 · decisions to confirm: §10
 
 ## 1. Goal
 

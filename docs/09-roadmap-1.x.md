@@ -1,12 +1,14 @@
 # PGPM – Roadmap 1.x: project owners, confidentiality, reporting (overview)
 
-> Status: proposed (2026-11-28) · nothing of it built yet · source: the wish list of 2026-11-28 (§1)
+> Status: built (2026-11-28) · every package P0–P9 and the field comments are on main, each plan ending with its
+> *Deviations* (what was built differently) · described in [01](01-functional-overview.md), [02](02-data-model.md),
+> [03](03-implementation-reference.md) · source: the wish list of 2026-11-28 (§1)
 > Plans: [10 Status line](10-status-line.md) · [11 Readable history](11-readable-history.md) ·
 > [12 Groups at scale](12-groups-at-scale.md) · [13 Persons and videos on maps](13-map-persons-videos.md) ·
 > [14 Confidentiality](14-confidentiality.md) · [15 Project owners](15-project-owners.md) ·
 > [16 Status reports](16-status-reports.md) · [17 Form requests](17-form-requests.md) ·
 > [18 Persons on the device](18-persons-on-device.md) · [19 Not-synced warning](19-offline-warning.md)
-> Already planned for 1.1: [08 Field comments](08-field-comments.md)
+> Built with wave 1: [08 Field comments](08-field-comments.md)
 
 This document analyses the wish list against the code of release 1.0, cuts it into packages, orders them, and collects
 the questions that block the design. Each package has a plan of its own in the style of doc 08: behaviour, data model,
@@ -68,18 +70,24 @@ keeps saying *Live* until the live channel misses two heartbeats, about 50 s. A 
 
 ## 3. Packages
 
-| Package | Plan | Wishes | Size | Depends on |
-|---|---|---|---|---|
-| **P0** Not-synced warning | [19](19-offline-warning.md) | W13 | S | – |
-| **P1** Status line | [10](10-status-line.md) | W1 | S | – |
-| **P2** Readable history, and a right to see it | [11](11-readable-history.md) | W11, W8 | M | – |
-| **P3** Groups at scale | [12](12-groups-at-scale.md) | W2 | M | – |
-| **P4** Persons and videos on maps | [13](13-map-persons-videos.md) | W10 | M | – |
-| **P5** Confidentiality levels | [14](14-confidentiality.md) | W7, W8, W9 | L | – |
-| **P6** Project owners: roles that grant access, *report* access, *My work* | [15](15-project-owners.md) | W3, W4, W5 (access) | L | P5 (to hide parts) |
-| **P7** Status reports | [16](16-status-reports.md) | W5 (reports) | M | P6 (*report* access) |
-| **P8** Form requests | [17](17-form-requests.md) | W6 | M | P6, *My work* |
-| **P9** Persons on the device | [18](18-persons-on-device.md) | W12 (Q1) | L | – |
+| Package | Plan | Wishes | Size | Depends on | State (2026-11-28) |
+|---|---|---|---|---|---|
+| **P0** Not-synced warning | [19](19-offline-warning.md) | W13 | S | – | built · [01](01-functional-overview.md) §14.3 |
+| Field comments | [08](08-field-comments.md) | – | M | – | built · 01 §6.4 |
+| **P1** Status line | [10](10-status-line.md) | W1 | S | – | built (decision #3, the stale marker, left for later) · 01 §10.1 |
+| **P2** Readable history, and a right to see it | [11](11-readable-history.md) | W11, W8 | M | – | built · 01 §4.8, §15.3 |
+| **P3** Groups at scale | [12](12-groups-at-scale.md) | W2 | M | – | built · 01 §4.2, §15.2 |
+| **P4** Persons and videos on maps | [13](13-map-persons-videos.md) | W10 | M | – | built · 01 §12.3–§12.5 |
+| **P5** Confidentiality levels | [14](14-confidentiality.md) | W7, W8, W9 | L | – | built · 01 §6.3 |
+| **P6** Project owners: roles that grant access, *report* access, *My work* | [15](15-project-owners.md) | W3, W4, W5 (access) | L | P5 (to hide parts) | built · 01 §4.2, §4.6, §4.12 |
+| **P7** Status reports | [16](16-status-reports.md) | W5 (reports) | M | P6 (*report* access) | built · 01 §4.11 |
+| **P8** Form requests | [17](17-form-requests.md) | W6 | M | P6, *My work* | built · 01 §6.5 |
+| **P9** Persons on the device | [18](18-persons-on-device.md) | W12 (Q1) | L | – | built · 01 §16 |
+
+Each plan's *Deviations* section records what the build did differently from the plan. The built-in packages followed:
+`core` 1.3.0 (*History: View* and *Preselect for new items* for *Members*, the role *Project owner* granting *report*
+and receiving requests, 15 report types), `innovation-ai` 1.2.0 (*History: View* and *Preselect for new items* for the
+*Innovation team*, the report type *Experiment result*). Measurements: [07](07-performance.md) §1.1 and §1.2.
 
 Sizes as in doc 08: S about a day, M a few days, L a week or more, each including tests and docs.
 
@@ -159,7 +167,9 @@ Suggested releases: **1.0.1** = P0, **1.1** = wave 1, **1.2** = wave 2, **1.3** 
 ### 6.2 Still open
 
 Each plan ends with its own decisions, each with a recommendation; those can be taken as proposed. These are the ones
-that still change scope:
+that still change scope. **As built (2026-11-28):** Q9, Q12 and Q13 as recommended (docs/01 §18.3); Q7 in the app only
+(*My work*, badges), e-mail stays P10; Q8 stays open – the pickers are built and tested for 2,000 groups (docs/01
+§18.2):
 
 | # | Question | Why it matters | Recommendation |
 |---|---|---|---|
