@@ -4,14 +4,23 @@ import type { FilePipeline } from '@/local/files'
 import { createItem } from '@/local/items'
 import { repo as appRepo, type Repo } from '@/local/repo'
 import type { ItemType } from '@/local/rows'
-import { SIZES, type ImageRequest, type ItemRequest, type PlaceRequest } from '@/maps/tools'
+import {
+  SIZES,
+  type ImageRequest,
+  type ItemRequest,
+  type PersonRequest,
+  type PlaceRequest,
+  type VideoRequest,
+} from '@/maps/tools'
+import { DEFAULT_VIDEO_SITES, linkTitle, parseLink, videoSiteOf } from '@/maps/videos'
 
 /**
  * The map page's answers to what the canvas' placing tools ask (docs/03 §13.4, doc 01 §12.4): an item tool's *Create
  * new* (title, status, *Share with* preselected – the item and its shares in one batch, offline) or *Add existing*
  * (the dialog marks the items already on the map, they can be added again); a milestone or gate of a project; a
  * project for a timeline; an image – pasted, or picked – stored through the file pipeline (`map_image`, uploaded
- * after the sync). The canvas adds the element when `place` is called.
+ * after the sync); a person of the directory; a video (doc 13 §2.2) – a file uploaded through the pipeline (`map_video`
+ * with its poster), or a link of a video site. The canvas adds the element when `place` is called.
  */
 export type PendingRequest =
   | { kind: 'item'; request: ItemRequest }
@@ -20,7 +29,9 @@ export type PendingRequest =
 
 export interface MapRequestOptions {
   mapId: () => string
-  files: Pick<FilePipeline, 'attachFile'>
+  files: Pick<FilePipeline, 'attachFile' | 'attachVideo'>
+  /** `Maps:VideoSites` (none: the server's default). */
+  videoSites?: () => readonly string[]
   repo?: Repo
   /** The browser's file chooser (an image); null: cancelled. */
   pickImage: () => Promise<File | null>
@@ -37,7 +48,11 @@ export function imageSize(width: number | null | undefined, height: number | nul
 export function useMapRequests(options: MapRequestOptions) {
   const repo = options.repo ?? appRepo
   const pending = shallowRef<PendingRequest | null>(null)
+  /** The person tool's request and the video tool's, each with its own dialog (PlaceMediaDialog.vue). */
+  const person = shallowRef<PersonRequest | null>(null)
+  const video = shallowRef<VideoRequest | null>(null)
   const uploading = shallowRef(false)
+  const sites = () => options.videoSites?.() ?? DEFAULT_VIDEO_SITES
 
   function settle() {
     pending.value = null
@@ -91,12 +106,110 @@ export function useMapRequests(options: MapRequestOptions) {
     }
   }
 
+  function placePerson(personId: string) {
+    const r = person.value
+    person.value = null
+    r?.place(personId)
+  }
+
+  function cancelPerson() {
+    person.value?.cancel()
+    person.value = null
+  }
+
+  /** Why a link isn't one PGPM plays; null: it is. */
+  function linkProblem(url: string): string | null {
+    if (!parseLink(url)) return 'An https link, at most 2,000 characters.'
+    if (!sites().length) return 'Video links are turned off on this server.'
+    return videoSiteOf(url, sites()) ? null : 'Not a video of a site PGPM plays.'
+  }
+
+  /** A link's video, where the user clicked: its host is the title. Answers why not, or null. */
+  function placeLink(request: VideoRequest, url: string): string | null {
+    const problem = linkProblem(url)
+    if (problem) return problem
+    const link = url.trim()
+    request.place({ fileId: null, url: link, posterFileId: null, durationS: null, title: linkTitle(link) })
+    return null
+  }
+
+  /** An uploaded video: stored with its poster on the device (offline too), uploaded after the sync. */
+  async function placeUpload(request: VideoRequest, file: File) {
+    uploading.value = true
+    try {
+      const attached = await options.files.attachVideo(options.mapId(), file)
+      request.place({
+        fileId: attached.video.id,
+        url: null,
+        posterFileId: attached.poster?.id ?? null,
+        durationS: attached.durationS,
+        title: attached.title,
+        width: attached.width,
+        height: attached.height,
+      })
+      return true
+    } catch (e) {
+      options.onError(e, 'Video not added')
+      return false
+    } finally {
+      uploading.value = false
+    }
+  }
+
+  /** The video tool, a dropped or pasted file or link: a file or a link goes at once, else the dialog asks. */
+  async function onRequestVideo(request: VideoRequest) {
+    if (request.extra.file) {
+      if (!(await placeUpload(request, request.extra.file))) request.cancel()
+      return
+    }
+    if (request.extra.url) {
+      const problem = placeLink(request, request.extra.url)
+      if (problem) {
+        request.cancel()
+        options.onError(new Error(problem), 'Video not added')
+      }
+      return
+    }
+    video.value = request
+  }
+
+  /** The dialog's file. */
+  async function uploadVideo(file: File) {
+    const r = video.value
+    if (!r) return
+    if (await placeUpload(r, file)) video.value = null
+  }
+
+  /** The dialog's link: why not, or null (placed). */
+  function linkVideo(url: string): string | null {
+    const r = video.value
+    if (!r) return null
+    const problem = placeLink(r, url)
+    if (!problem) video.value = null
+    return problem
+  }
+
+  function cancelVideo() {
+    video.value?.cancel()
+    video.value = null
+  }
+
   return {
     pending,
+    person,
+    video,
     uploading,
     cancel,
     place,
     createAndPlace,
+    placePerson,
+    cancelPerson,
+    uploadVideo,
+    linkVideo,
+    linkProblem,
+    cancelVideo,
+    onRequestPerson: (request: PersonRequest) => (person.value = request),
+    onRequestVideo,
     onRequestItem: (request: ItemRequest) => (pending.value = { kind: 'item', request }),
     onRequestMilestone: (request: PlaceRequest) => (pending.value = { kind: 'milestone', request }),
     onRequestProject: (request: PlaceRequest) => (pending.value = { kind: 'project', request }),

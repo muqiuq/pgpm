@@ -33,7 +33,7 @@ export interface TableDef {
 }
 
 /** The Dexie version of the schema; raise it with every change of {@link tables} or the local stores. */
-export const dbVersion = 2
+export const dbVersion = 3
 
 /** Members every synced row has that only the server sets (data model §1.1). */
 export const syncedColumns = [
@@ -205,7 +205,16 @@ export const tables: readonly TableDef[] = [
   },
   { name: 'map_shares', indexes: ['mapId', 'groupId'], parents: [belowMap], writes: 'insert', since: 2 },
   { name: 'map_layers', indexes: ['mapId'], parents: [belowMap], writes: 'all', since: 2 },
-  { name: 'map_elements', indexes: ['mapId', 'layerId', 'itemId'], parents: [belowMap], writes: 'all', since: 2 },
+  {
+    name: 'map_elements',
+    // `personId` (doc 13 §3): a person's cards – the item panel's *Place on map*, a deleted person's cards.
+    indexes: ['mapId', 'layerId', 'itemId', 'personId'],
+    parents: [belowMap],
+    writes: 'all',
+    since: 2,
+    revised: 3,
+    before: ['mapId', 'layerId', 'itemId'],
+  },
 ]
 
 const byName = new Map(tables.map((t) => [t.name, t]))
@@ -225,7 +234,7 @@ export function rootTable(kind: string): TableDef | undefined {
   return tables.find((t) => t.root === kind)
 }
 
-/** The stores the local database has besides the synced tables (data model §14). */
+/** The stores the local database has besides the synced tables (data model §14), as version 1 declared them. */
 export const localStores = {
   outbox: '++seq, [table+id], batch, mutationId',
   conflicts: 'id, [table+rowId], mapId',
@@ -233,6 +242,14 @@ export const localStores = {
   drafts: 'key',
   meta: 'key',
 } as const
+
+/**
+ * Later versions' local stores. 3: `uploads`, the bookkeeping of map videos' uploads beside their bytes (doc 13 §2.3: a
+ * chunk's progress or the video's state never reads or rewrites hundreds of megabytes), refused ones by `error`.
+ */
+export const localStoreRevisions: Readonly<Record<number, Readonly<Record<string, string>>>> = {
+  3: { uploads: 'id, error' },
+}
 
 /** A table's Dexie schema string: the key, then the indexes. */
 export function storeSpec(table: TableDef, version = dbVersion): string {
@@ -247,7 +264,7 @@ export function storeSpec(table: TableDef, version = dbVersion): string {
 export function schemaVersions(): { version: number; stores: Record<string, string> }[] {
   const versions: { version: number; stores: Record<string, string> }[] = []
   for (let version = 1; version <= dbVersion; version++) {
-    const stores: Record<string, string> = version === 1 ? { ...localStores } : {}
+    const stores: Record<string, string> = version === 1 ? { ...localStores } : { ...localStoreRevisions[version] }
     for (const table of tables) {
       if (table.since === version || table.revised === version) stores[table.name] = storeSpec(table, version)
     }

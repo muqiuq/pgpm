@@ -53,7 +53,7 @@ export function mapNameError(name: string): string | null {
 const alive = <T extends StoredRow>(rows: readonly (T | undefined)[]): T[] =>
   rows.filter((r): r is T => !!r && r.deleted !== true)
 
-/** A map with what a copy takes along: its layers, elements and the files of its images. */
+/** A map with what a copy takes along: its layers, elements and the files of its images and videos. */
 export interface MapContent {
   map: MapRow
   layers: LayerRow[]
@@ -87,9 +87,9 @@ function referencesLast(elements: readonly ElementRow[]): ElementRow[] {
 }
 
 /**
- * Copies of the files of a copied map's images (a map image belongs to its map, docs/03 §10.3): the same bytes – the
- * server takes a known SHA-256 at once, no upload – and their local bytes, if any. An image whose file isn't on the
- * device is left out.
+ * Copies of the files of a copied map's images and videos (a map image or video belongs to its map, docs/03 §10.3, doc 13
+ * §3) – a video's poster too: the same bytes – the server takes a known SHA-256 at once, no upload – and their local
+ * bytes, if any. An image (an uploaded video) whose file isn't on the device is left out; a poster that isn't, dropped.
  */
 function copyImages(
   tx: RepoTransaction,
@@ -108,46 +108,55 @@ async function copyImagesIn(
 ): Promise<ElementRow[]> {
   const byId = new Map(files.map((f) => [f.id, f]))
   const copies = new Map<string, string>()
+  /** The copy of a file of the source map (made once); null when it isn't on the device. */
+  const copyOf = async (fileId: string | null | undefined): Promise<string | null> => {
+    const file = fileId ? byId.get(fileId) : undefined
+    if (!file) return null
+    let copy = copies.get(file.id)
+    if (copy) return copy
+    copy = uuidv7()
+    copies.set(file.id, copy)
+    await tx.create('files', {
+      id: copy,
+      itemId: null,
+      mapId,
+      purpose: file.purpose,
+      fileName: file.fileName,
+      contentType: file.contentType,
+      sizeBytes: file.sizeBytes,
+      sha256: file.sha256,
+      width: file.width,
+      height: file.height,
+      thumbnail: file.thumbnail,
+    })
+    const bytes = await tx.db.blobs.get(file.id)
+    if (bytes) {
+      const uploaded = file.status === 'available'
+      await tx.db.blobs.put({
+        ...bytes,
+        id: copy,
+        cachedAt: new Date().toISOString(),
+        origin: uploaded ? 'download' : 'local',
+        uploaded,
+        nextChunk: undefined,
+        error: null,
+      })
+    }
+    return copy
+  }
   const out: ElementRow[] = []
   for (const e of elements) {
-    if (e.kind !== 'image') {
+    if (e.kind === 'image') {
+      const copy = await copyOf(e.file_id)
+      if (copy) out.push({ ...e, file_id: copy })
+    } else if (e.kind === 'video') {
+      const video = e.file_id ? await copyOf(e.file_id) : null
+      if (e.file_id && !video) continue
+      const poster = await copyOf(e.config?.posterFileId)
+      out.push({ ...e, file_id: video, config: { ...e.config, posterFileId: poster } })
+    } else {
       out.push(e)
-      continue
     }
-    const file = e.file_id ? byId.get(e.file_id) : undefined
-    if (!file) continue
-    let copy = copies.get(file.id)
-    if (!copy) {
-      copy = uuidv7()
-      copies.set(file.id, copy)
-      await tx.create('files', {
-        id: copy,
-        itemId: null,
-        mapId,
-        purpose: 'map_image',
-        fileName: file.fileName,
-        contentType: file.contentType,
-        sizeBytes: file.sizeBytes,
-        sha256: file.sha256,
-        width: file.width,
-        height: file.height,
-        thumbnail: file.thumbnail,
-      })
-      const bytes = await tx.db.blobs.get(file.id)
-      if (bytes) {
-        const uploaded = file.status === 'available'
-        await tx.db.blobs.put({
-          ...bytes,
-          id: copy,
-          cachedAt: new Date().toISOString(),
-          origin: uploaded ? 'download' : 'local',
-          uploaded,
-          nextChunk: undefined,
-          error: null,
-        })
-      }
-    }
-    out.push({ ...e, file_id: copy })
   }
   return out
 }
@@ -207,8 +216,8 @@ export function createMap(tx: RepoTransaction, input: NewMap): Promise<Stored<Ma
 
 /**
  * Inside a transaction: a copy of a map – its settings, layers and elements with new ids, connections kept – as a new
- * map of the user's (not a template). Cards, milestones and timelines whose item isn't on the device (the server
- * would refuse them) are left out; lines to them become free ends.
+ * map of the user's (not a template). Cards, milestones, timelines and person cards whose item or person isn't on the
+ * device (the server would refuse them) are left out; lines to them become free ends.
  */
 export function duplicateMap(
   tx: RepoTransaction,
@@ -234,13 +243,19 @@ export function duplicateMap(
           .bulkGet(content.elements.map((e) => e.milestone_id).filter((x): x is string => !!x)),
       ).map((m) => m.id),
     )
+    const persons = new Set(
+      alive(
+        await tx.db.synced('persons').bulkGet(content.elements.map((e) => e.person_id).filter((x): x is string => !!x)),
+      ).map((p) => p.id),
+    )
     const layerIds = new Map(content.layers.map((l) => [l.id, uuidv7()]))
     const kept = content.elements.filter(
       (e) =>
         layerIds.has(e.layer_id) &&
         (e.kind !== 'item' || (!!e.item_id && items.has(e.item_id))) &&
         (e.kind !== 'timeline' || (!!e.project_id && items.has(e.project_id))) &&
-        (e.kind !== 'milestone' || (!!e.milestone_id && milestones.has(e.milestone_id))),
+        (e.kind !== 'milestone' || (!!e.milestone_id && milestones.has(e.milestone_id))) &&
+        (e.kind !== 'person' || (!!e.person_id && persons.has(e.person_id))),
     )
     const elementIds = new Map(kept.map((e) => [e.id, uuidv7()]))
     const rest = fromMapRow({ ...source, id, name: input.name.trim(), is_template: false, template_source_id: null })
@@ -266,6 +281,7 @@ export function duplicateMap(
       item_id: e.item_id ?? null,
       milestone_id: e.milestone_id ?? null,
       project_id: e.project_id ?? null,
+      person_id: e.person_id ?? null,
       file_id: e.file_id ?? null,
       text: e.text ?? null,
       points: e.points ?? null,

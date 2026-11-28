@@ -16,8 +16,8 @@ namespace PGPM.Tests.Content;
 
 /// <summary>
 /// The file pipeline (docs/03 §10): the row through the sync, the bytes in chunks, the commit's checks (size, SHA-256, blocked
-/// names, images by their bytes with their metadata stripped), the download (access, inline or attachment, ranges, ETag), the
-/// shared bytes of a copy, and the cleanup and check tasks.
+/// names, images by their bytes with their metadata stripped, map videos by their first bytes), the download (access, inline or
+/// attachment, ranges, ETag), the shared bytes of a copy, and the cleanup and check tasks.
 /// </summary>
 [TestClass]
 public sealed class FileTests
@@ -308,5 +308,95 @@ public sealed class FileTests
         File.Delete(store.Locate(path)!);
         var report = await FileCheck.RunOnceAsync(db, store, CancellationToken.None);
         Assert.IsGreaterThanOrEqualTo(1, report.Missing, report.ToString());
+    }
+
+    /// <summary>The first bytes of an MP4 (an <c>ftyp</c> box of the brand given), then filler: nothing is decoded.</summary>
+    internal static byte[] Mp4(string brand = "isom", int filler = 200)
+    {
+        var head = new byte[24];
+        BinaryPrimitives.WriteUInt32BigEndian(head, 24);
+        Encoding.ASCII.GetBytes("ftyp").CopyTo(head, 4);
+        Encoding.ASCII.GetBytes(brand).CopyTo(head, 8);
+        Encoding.ASCII.GetBytes(brand == "isom" ? "isomavc1" : "mif1heic").CopyTo(head, 16);
+        return [.. head, .. Enumerable.Repeat((byte)0x2A, filler)];
+    }
+
+    /// <summary>A WebM's EBML header (document type <c>webm</c>), then filler.</summary>
+    internal static byte[] WebM(string docType = "webm") =>
+    [
+        0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 0x01, 0x42, 0xF7, 0x81, 0x01, 0x42, 0xF2, 0x81, 0x04, 0x42, 0xF3, 0x81, 0x08,
+        0x42, 0x82, (byte)(0x80 | docType.Length), .. Encoding.ASCII.GetBytes(docType), 0x42, 0x87, 0x81, 0x04, .. Enumerable.Repeat((byte)0x2A, 200),
+    ];
+
+    [TestMethod]
+    public async Task AMapVideoIsCheckedByItsFirstBytesWithinItsLimitAndStreamed()
+    {
+        // A small limit instead of 500 MB (Files:MaxVideoBytes): the rule, not the size.
+        using var small = new TestApp(new Dictionary<string, string?> { ["Files:MaxVideoBytes"] = "1024" });
+        var client = new SyncClient(small.ClientFor(await UserAsync(small, "videofiles"), "Maps:Create"));
+        var (map, layer) = (Ids.New(), Ids.New());
+        await client.SyncAllAsync(
+        [
+            Insert("maps", map, new JsonObject { ["kind"] = "canvas", ["name"] = "Videos", ["settings"] = new JsonObject(), ["isTemplate"] = false }),
+            Insert("map_layers", layer, new JsonObject { ["mapId"] = map.ToString(), ["name"] = "Base", ["sortOrder"] = "a0", ["isVisible"] = true, ["isLocked"] = false }),
+        ]);
+        var (mp4, webm, exe, heic, mkv) = (Mp4(), WebM(), (byte[])[0x4D, 0x5A, 0x90, 0x00, .. Enumerable.Repeat((byte)0, 300)], Mp4("heic"), WebM("matroska"));
+        var ids = Enumerable.Range(0, 5).Select(_ => Ids.New()).ToArray();
+        const string MapOwner = "mapId";
+        var answer = await client.SyncAllAsync(
+        [
+            Insert("files", ids[0], FileRow(map, "map_video", "Customer pitch.mov", "video/mp4", mp4, MapOwner)),
+            Insert("files", ids[1], FileRow(map, "map_video", "workshop.webm", "video/webm", webm, MapOwner)),
+            // A renamed program, an image of the same family as MP4, another Matroska file: no videos.
+            Insert("files", ids[2], FileRow(map, "map_video", "setup.mp4", "video/mp4", exe, MapOwner)),
+            Insert("files", ids[3], FileRow(map, "map_video", "photo.mp4", "video/mp4", heic, MapOwner)),
+            Insert("files", ids[4], FileRow(map, "map_video", "film.webm", "video/webm", mkv, MapOwner)),
+            // Over the limit; not a video type; a map video of an item (no such map).
+            Insert("files", Ids.New(), FileRow(map, "map_video", "long.mp4", "video/mp4", Mp4(filler: 1100), MapOwner)),
+            Insert("files", Ids.New(), FileRow(map, "map_video", "slides.pdf", "application/pdf", mp4, MapOwner)),
+            Insert("files", Ids.New(), FileRow(map, "map_video", "item.mp4", "video/mp4", mp4)),
+        ]);
+        CollectionAssert.AreEqual(new[] { "accepted", "accepted", "accepted", "accepted", "accepted", "validation_failed", "validation_failed", "parent_missing" },
+            Codes(answer), answer["results"]!.ToJsonString());
+        Assert.IsNotNull(answer.Arr("results")[5]!["errors"]?["sizeBytes"], "over Files:MaxVideoBytes");
+        for (var i = 0; i < 5; i++)
+        {
+            var bytes = new[] { mp4, webm, exe, heic, mkv }[i];
+            (await ChunkAsync(client.Http, ids[i], 0, bytes)).Dispose();
+            using var commit = await CommitAsync(client.Http, ids[i], Sha(bytes), bytes.Length);
+            if (i < 2)
+            {
+                var committed = await commit.JsonAsync();
+                Assert.AreEqual((i == 0 ? "video/mp4" : "video/webm", i == 0 ? "Customer pitch.mp4" : "workshop.webm"),
+                    (committed.Str("contentType"), committed.Str("fileName")), "the type of the bytes, its extension");
+            }
+            else
+            {
+                Assert.AreEqual((HttpStatusCode.UnsupportedMediaType, "not_a_video"), (commit.StatusCode, await commit.CodeAsync()));
+            }
+        }
+        // Streamed: inline as its type, with ranges.
+        using var range = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/files/{ids[0]}/pitch.mp4") { Headers = { Range = new RangeHeaderValue(4, 11) } };
+        using var partial = await client.Http.SendAsync(range);
+        Assert.AreEqual(HttpStatusCode.PartialContent, partial.StatusCode);
+        Assert.AreEqual(("video/mp4", "inline"), (partial.Content.Headers.ContentType?.MediaType, partial.Content.Headers.ContentDisposition?.DispositionType));
+        CollectionAssert.AreEqual("ftypisom"u8.ToArray(), await partial.Content.ReadAsByteArrayAsync());
+        Assert.AreEqual(mp4.Length, partial.Content.Headers.ContentRange?.Length);
+        // A copy of the checked video needs no upload.
+        var copy = Ids.New();
+        await client.SyncAllAsync([Insert("files", copy, FileRow(map, "map_video", "copy.mp4", "video/mp4", mp4, MapOwner))]);
+        Assert.AreEqual("available", client.Row("files", copy).Str("status"));
+        // An attachment that says video/mp4 is downloaded, never played inline, and never lends its bytes to a map video.
+        var owner = new SyncClient(small.ClientFor(await UserAsync(small, "videoattach"), "Notes:Create,Maps:Create"));
+        var (note, attachment, ownMap, borrowed) = (Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        await owner.SyncAllAsync([Insert("items", note, Note("With a clip")), Insert("files", attachment, FileRow(note, "attachment", "clip.mp4", "video/mp4", mp4))]);
+        (await ChunkAsync(owner.Http, attachment, 0, mp4)).Dispose();
+        (await CommitAsync(owner.Http, attachment, Sha(mp4), mp4.Length)).Dispose();
+        using var download = await owner.Http.GetAsync($"/api/v1/files/{attachment}/clip.mp4");
+        Assert.AreEqual(("application/octet-stream", "attachment"),
+            (download.Content.Headers.ContentType?.MediaType, download.Content.Headers.ContentDisposition?.DispositionType));
+        await owner.SyncAllAsync([Insert("maps", ownMap, new JsonObject { ["kind"] = "canvas", ["name"] = "Own", ["settings"] = new JsonObject(), ["isTemplate"] = false }),
+            Insert("files", borrowed, FileRow(ownMap, "map_video", "clip.mp4", "video/mp4", mp4, MapOwner))]);
+        Assert.AreEqual("pending", owner.Row("files", borrowed).Str("status"));
     }
 }

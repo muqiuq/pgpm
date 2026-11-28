@@ -15,7 +15,8 @@ namespace PGPM.Tests.Mcp;
 
 /// <summary>
 /// The map tools (docs/03 §7.3): maps as their sharing shows them, capped at the token's kind; cards added to a canvas as
-/// <i>Add to map…</i> does; matrix maps computed as the devices compute them – from the values and scores the user sees.
+/// <i>Add to map…</i> does, person cards (docs/13 §4) on any map; matrix maps computed as the devices compute them – from the
+/// values and scores the user sees.
 /// </summary>
 [TestClass]
 public sealed class McpMapToolTests
@@ -130,6 +131,68 @@ public sealed class McpMapToolTests
         Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "add_item_to_map", new { map = matrix.ToString(), item = item.ToString() })).Code());
         await using var reader = await ClientAsync(app, read);
         Assert.AreEqual("not_available", (await ErrorAsync(reader, "add_item_to_map", new { map = map.ToString(), item = item.ToString() })).Code());
+    }
+
+    [TestMethod]
+    public async Task AddPersonToMapPlacesAPersonCardAndGetMapListsPersonsAndVideos()
+    {
+        var group = await SyncKit.GroupAsync(app, "mcp-persons");
+        var (user, read, write) = await WriterAsync(app, "person-writer", group);
+        var (map, layer) = await MapAsync(app, user, "Stakeholders");
+        var (matrix, _) = await MapAsync(app, user, "Matrix", new JsonObject
+        {
+            ["x"] = new JsonObject { ["field"] = "x", ["min"] = 0, ["max"] = 1 }, ["y"] = new JsonObject { ["field"] = "y", ["min"] = 0, ["max"] = 1 },
+        });
+        var anna = Ids.New();
+        await AdminSyncAsync(app, SyncKit.Insert("persons", anna, new JsonObject
+        {
+            ["displayName"] = "Anna Muster", ["email"] = $"anna-{ContentKit.Tag()}@contoso.example", ["jobTitle"] = "Head of Finance Ops", ["department"] = "Finance",
+        }));
+        var (file, linked, uploaded) = (Ids.New(), Ids.New(), Ids.New());
+        await SyncAsync(app, user,
+            SyncKit.Insert("files", file, new JsonObject
+            {
+                ["mapId"] = map.ToString(), ["purpose"] = "map_video", ["fileName"] = "pitch.mp4", ["contentType"] = "video/mp4", ["sizeBytes"] = 10,
+                ["sha256"] = new string('f', 64),
+            }),
+            SyncKit.Insert("map_elements", uploaded, Element(map, layer, "video", 0, 300, new JsonObject
+            {
+                ["fileId"] = file.ToString(), ["config"] = new JsonObject { ["source"] = "file", ["title"] = "Customer pitch", ["durationS"] = 222 },
+            })),
+            SyncKit.Insert("map_elements", linked, Element(map, layer, "video", 300, 300, new JsonObject
+            {
+                ["config"] = new JsonObject { ["source"] = "link", ["url"] = "https://youtu.be/dQw4w9WgXcQ", ["title"] = "Keynote" },
+            })));
+        await using var client = await ClientAsync(app, write);
+
+        var me = await OkAsync(client, "add_person_to_map", new { map = map.ToString(), person = "me", x = 10, y = 20 });
+        Assert.AreEqual((10d, 20d, 240d, layer.ToString()), (me.GetProperty("x").GetDouble(), me.GetProperty("y").GetDouble(), me.GetProperty("width").GetDouble(),
+            me.S("layerId")));
+        var near = await OkAsync(client, "add_person_to_map", new { map = map.ToString(), person = anna.ToString(), near = me.S("elementId") });
+        Assert.AreEqual((290d, "Anna Muster"), (near.GetProperty("x").GetDouble(), near.GetProperty("person").S("name")));
+        var onMatrix = await OkAsync(client, "add_person_to_map", new { map = matrix.ToString(), person = anna.ToString() });
+        Assert.AreEqual(matrix.ToString(), onMatrix.S("mapId"), "a free element on a matrix map");
+        Assert.AreEqual("not_found", (await ErrorAsync(client, "add_person_to_map", new { map = map.ToString(), person = "nobody@nowhere.example" })).Code());
+
+        var detail = await OkAsync(client, "get_map", new { id = map.ToString() });
+        Assert.AreEqual(2, detail.GetProperty("elementCounts").GetProperty("person").GetInt32());
+        var person = detail.Each("elements").Single(e => e.S("id") == near.S("elementId")).GetProperty("person");
+        Assert.AreEqual(("Anna Muster", "Head of Finance Ops", "Finance"), (person.S("name"), person.S("jobTitle"), person.S("department")));
+        var videos = detail.Each("elements").Where(e => e.S("kind") == "video").ToDictionary(e => e.S("id")!, e => e.GetProperty("video"));
+        var link = videos[linked.ToString()];
+        Assert.AreEqual(("Keynote", "link", "https://youtu.be/dQw4w9WgXcQ"), (link.S("title"), link.S("source"), link.S("link")));
+        var upload = videos[uploaded.ToString()];
+        Assert.AreEqual(("Customer pitch", "file", 222d, false), (upload.S("title"), upload.S("source"), upload.GetProperty("durationS").GetDouble(),
+            upload.GetProperty("uploaded").GetBoolean()));
+        StringAssert.EndsWith(upload.S("link"), $"/api/v1/files/{file}/pitch.mp4");
+
+        await using (var db = app.NewDb())
+        {
+            var details = await db.AuditLog.Where(l => l.Event == AuditEvents.McpMapChanged && l.SubjectId == map).Select(l => l.Detail).ToListAsync();
+            Assert.IsTrue(details.Any(d => d.Contains("Anna Muster", StringComparison.Ordinal)), string.Join("\n", details));
+        }
+        await using var reader = await ClientAsync(app, read);
+        Assert.AreEqual("not_available", (await ErrorAsync(reader, "add_person_to_map", new { map = map.ToString(), person = "me" })).Code());
     }
 
     [TestMethod]

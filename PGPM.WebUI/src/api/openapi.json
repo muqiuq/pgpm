@@ -3753,7 +3753,8 @@
       "AppInfo": {
         "required": [
           "name",
-          "version"
+          "version",
+          "maps"
         ],
         "type": "object",
         "properties": {
@@ -3762,6 +3763,9 @@
           },
           "version": {
             "type": "string"
+          },
+          "maps": {
+            "$ref": "#/components/schemas/MapMediaInfo"
           }
         }
       },
@@ -5348,6 +5352,25 @@
                 "$ref": "#/components/schemas/MeResponse"
               }
             ]
+          }
+        }
+      },
+      "MapMediaInfo": {
+        "required": [
+          "videoSites",
+          "maxVideoBytes"
+        ],
+        "type": "object",
+        "properties": {
+          "videoSites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxVideoBytes": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

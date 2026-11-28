@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeConditions, elementShown, visibleIds, type FilterContext } from './filter'
+import { activeConditions, elementShown, highlightedIds, visibleIds, type FilterContext } from './filter'
 import { ASSESSED, C1, C2, E1, IDEA, ITEMS, L1, NOTE, P1, PROJECT, R1, element, elements, uid } from './testFixtures'
 import type { ElementRow } from './types'
 
@@ -65,5 +65,27 @@ describe('visibility filter', () => {
     expect(elementShown(note, { statusIds: [ASSESSED] }, ctx)).toBe(false)
     expect(elementShown(note, { types: ['note'] }, ctx)).toBe(true)
     expect(ctx.itemsById.get(PROJECT)?.type).toBe('project')
+  })
+})
+
+describe('persons and videos in the filter (doc 13 §2.1)', () => {
+  const anna = uid('p1')
+  const person = element(uid('pc1'), { kind: 'person', person_id: anna })
+  const other = element(uid('pc2'), { kind: 'person', person_id: uid('p2') })
+  const video = element(uid('v1'), { kind: 'video', file_id: uid('f1') })
+  const rows = [...all, person, other, video]
+
+  it('has *Persons* as an element type; a video is a drawing', () => {
+    expect(shown({ types: ['person'] }, rows).sort()).toEqual([person.id, other.id].sort())
+    expect(shown({ types: ['drawing'] }, rows)).toContain(video.id)
+    expect(shown({ types: ['idea'] }, rows)).not.toContain(person.id)
+  })
+
+  it('keeps person cards under item conditions, and highlights the chosen persons’ cards', () => {
+    expect(shown({ personIds: ['anna'] }, rows)).toEqual(expect.arrayContaining([C1, C2, person.id, other.id]))
+    expect(elementShown(person, { statusIds: [ASSESSED] }, ctx)).toBe(true)
+    expect([...highlightedIds(rows, { personIds: [anna] })]).toEqual([person.id])
+    expect(highlightedIds(rows, { personIds: null }).size).toBe(0)
+    expect(highlightedIds(rows, null).size).toBe(0)
   })
 })

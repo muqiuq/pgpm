@@ -46,6 +46,15 @@ describe('instantiateTemplate', () => {
     expect(line.points).toEqual(rows.find((e) => e.id === L1)!.points)
   })
 
+  it('passes on videos as drawings, not person cards (doc 13 §2)', () => {
+    const rows = [
+      element(uid('v1'), { kind: 'video', file_id: uid('f1'), config: { source: 'file', title: 'Pitch' } }),
+      element(uid('pc'), { kind: 'person', person_id: uid('p1') }),
+    ]
+    const out = instantiateTemplate(template, rows, [layer(BASE, 'Base', 'a0')], { mapId: 'm', newId })
+    expect(out.elements.map((e) => [e.kind, e.file_id, e.config?.title])).toEqual([['video', uid('f1'), 'Pitch']])
+  })
+
   it('gives a template without layers a Base layer', () => {
     const out = instantiateTemplate(template, [], [], { mapId: 'm', newId })
     expect(out.layers).toHaveLength(1)
@@ -95,5 +104,22 @@ describe('clipboard data', () => {
     expect(rows.every((r) => r.z > 'a5' && r.layer_id === 'l2' && r.map_id === 'm2')).toBe(true)
     expect(rows[0]!.z < rows[1]!.z && rows[1]!.z < rows[2]!.z).toBe(true)
     expect(rows[1]!.x).toBe(410)
+  })
+})
+
+describe('copy and paste of persons and videos (doc 13 §5)', () => {
+  it('pastes a person card as one of the same person, a video with its file and settings', () => {
+    const rows = [
+      element(uid('pc'), { kind: 'person', person_id: uid('p1'), config: { size: 'compact' } }),
+      element(uid('v1'), { kind: 'video', config: { source: 'link', url: 'https://youtu.be/x', title: 'Keynote' } }),
+    ]
+    const data = parseClipboard(serializeElements(MAP_ID, rows))!
+    expect(data.elements.map((e) => e.kind)).toEqual(['person', 'video'])
+    let n = 0
+    const pasted = pasteElements(data.elements, { mapId: 'other', layerId: TOP, topZ: null, newId: () => `n${++n}` })
+    expect(pasted.map((e) => [e.id, e.kind, e.person_id ?? null, e.config])).toEqual([
+      ['n1', 'person', uid('p1'), { size: 'compact' }],
+      ['n2', 'video', null, { source: 'link', url: 'https://youtu.be/x', title: 'Keynote' }],
+    ])
   })
 })

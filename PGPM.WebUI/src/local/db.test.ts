@@ -2,7 +2,16 @@ import Dexie from 'dexie'
 import { afterEach, describe, expect, it } from 'vitest'
 import { memoryDb } from '@/test/memoryDb'
 import { withoutLocal } from './db'
-import { childrenOf, dbVersion, localStores, rootTable, schemaVersions, tableDef, tables } from './tables'
+import {
+  childrenOf,
+  dbVersion,
+  localStoreRevisions,
+  localStores,
+  rootTable,
+  schemaVersions,
+  tableDef,
+  tables,
+} from './tables'
 import { isUuidV7, uuidv7 } from './uuid'
 
 describe('the table registry (data model §14)', () => {
@@ -72,6 +81,12 @@ describe('the table registry (data model §14)', () => {
     expect(versions[0]!.stores.items).toBe('id, type, statusId, ownerUserId')
     expect(versions[1]!.stores.items).toBe('id, type, statusId, ownerUserId, originItemId')
     expect(versions[1]!.stores.files).toBe('id, itemId, mapId')
+    expect(versions[1]!.stores.map_elements).toBe('id, mapId, layerId, itemId')
+    // 3 (doc 13 §3): a person's cards, and the video uploads' bookkeeping beside their bytes.
+    expect(versions[2]!.stores).toEqual({
+      ...localStoreRevisions[3],
+      map_elements: 'id, mapId, layerId, itemId, personId',
+    })
     const declared = new Set(versions.flatMap((v) => Object.keys(v.stores)))
     for (const table of tables) expect(declared).toContain(table.name)
   })
@@ -92,7 +107,9 @@ describe('the local database', () => {
     const db = open()
     await db.open()
     const names = db.tables.map((t) => t.name).sort()
-    expect(names).toEqual([...tables.map((t) => t.name), 'outbox', 'conflicts', 'blobs', 'drafts', 'meta'].sort())
+    expect(names).toEqual(
+      [...tables.map((t) => t.name), 'outbox', 'conflicts', 'blobs', 'uploads', 'drafts', 'meta'].sort(),
+    )
     expect(await db.getMeta('cursor', 0)).toBe(0)
     await db.setMeta('cursor', 42)
     expect(await db.getMeta('cursor', 0)).toBe(42)
@@ -121,6 +138,22 @@ describe('the local database', () => {
     dbs.push(db)
     expect(await db.synced('items').where('originItemId').equals('i1').primaryKeys()).toEqual(['p1'])
     expect(await db.synced('files').count()).toBe(0)
+  })
+
+  it('upgrades a version 2 database: the elements stay and are found by person, the uploads store is there', async () => {
+    const name = `upgrade-${uuidv7()}`
+    const { indexedDB, IDBKeyRange } = await import('fake-indexeddb')
+    const old = new Dexie(name, { indexedDB, IDBKeyRange })
+    for (const v of schemaVersions().slice(0, 2)) old.version(v.version).stores(v.stores)
+    await old.table('map_elements').put({ id: 'e1', mapId: 'm1', layerId: 'l1', kind: 'person', personId: 'p1' })
+    await old.table('blobs').put({ id: 'f1', bytes: new ArrayBuffer(1), cachedAt: '2026-11-28T00:00:00Z' })
+    old.close()
+    const db = memoryDb(name)
+    dbs.push(db)
+    expect(await db.synced('map_elements').where('personId').equals('p1').primaryKeys()).toEqual(['e1'])
+    expect(await db.blobs.count()).toBe(1)
+    await db.uploads.put({ id: 'f1', nextChunk: 3, error: 'Refused' })
+    expect(await db.uploads.where('error').above('').primaryKeys()).toEqual(['f1'])
   })
 
   it('strips the bookkeeping from a row', () => {

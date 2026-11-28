@@ -1,5 +1,6 @@
 import { watch } from 'vue'
 import { liveUrl, postSync, trashApi } from '@/api/sync'
+import { mapMedia } from '@/maps/media'
 import { requestBackgroundSync } from '@/pwa/register'
 import { useSession } from '@/stores/session'
 import { claimLocalData, localDb, onWipe } from './db'
@@ -60,6 +61,7 @@ export const engine: SyncEngine = new SyncEngine({
  */
 export const appFiles: FilePipeline = new FilePipeline({
   repo,
+  videoLimit: () => mapMedia(useSession().info).maxVideoBytes,
   online: (): boolean =>
     (typeof navigator === 'undefined' || navigator.onLine !== false) &&
     engine.status.connection !== 'offline' &&

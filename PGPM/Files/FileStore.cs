@@ -15,6 +15,9 @@ public sealed class FilesOptions
 
     public long MaxImageBytes { get; set; } = 2L * 1024 * 1024;
 
+    /// <summary>A map's videos (docs/13 §3): streamed, never prepared in the browser.</summary>
+    public long MaxVideoBytes { get; set; } = 500L * 1024 * 1024;
+
     /// <summary>Space separated; double extensions count (<c>report.pdf.exe</c>, <c>setup.exe.pdf</c>).</summary>
     public string BlockedExtensions { get; set; } = "exe msi dll scr com bat cmd ps1 vbs js jar hta lnk";
 
@@ -27,10 +30,13 @@ public sealed class FilesOptions
         BlockedExtensions.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries).Select(e => e.Trim('.').ToLowerInvariant()).ToHashSet();
 
     /// <summary>The limit of a purpose: images (covers, map images, embedded images) are prepared in the browser (docs/03 §18.4).</summary>
-    public long LimitFor(FilePurpose purpose) => IsImage(purpose) ? MaxImageBytes : MaxAttachmentBytes;
+    public long LimitFor(FilePurpose purpose) => IsImage(purpose) ? MaxImageBytes : IsVideo(purpose) ? MaxVideoBytes : MaxAttachmentBytes;
 
     /// <summary>The purposes whose files are images, checked by <see cref="ImageCheck"/> and served inline.</summary>
     public static bool IsImage(FilePurpose purpose) => purpose is FilePurpose.Cover or FilePurpose.MapImage or FilePurpose.Embedded;
+
+    /// <summary>The purposes whose files are videos, checked by <see cref="VideoCheck"/> and served inline (ranges: streamed).</summary>
+    public static bool IsVideo(FilePurpose purpose) => purpose is FilePurpose.MapVideo;
 }
 
 /// <summary>The codes of the files' ProblemDetails (PNMTD's, docs/03 §10).</summary>
@@ -41,6 +47,9 @@ public static class FileErrors
 
     /// <summary>415: not a PNG, JPEG, GIF or WebP by its bytes, or markup in it.</summary>
     public const string NotAnImage = "not_an_image";
+
+    /// <summary>415: a map video that isn't an MP4 or WebM by its first bytes.</summary>
+    public const string NotAVideo = "not_a_video";
 
     /// <summary>422: a blocked extension, double ones included.</summary>
     public const string BlockedType = "blocked_type";

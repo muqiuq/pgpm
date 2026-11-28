@@ -11,8 +11,8 @@ import { FILTER_TYPES, type FilterType, type MapFilter } from '../types'
 
 /**
  * The visibility filter above the map (doc 01 §12.7), a personal view setting: types, statuses, persons, colours,
- * project templates, quadrants (matrix maps), a score range; *Show links*. Managers can save it as the map's default
- * view.
+ * project templates, quadrants (matrix maps), a score range; *Show links* and *Show assignments* (doc 13 §2.1). Managers
+ * can save it as the map's default view.
  */
 const props = defineProps<{
   filter: MapFilter
@@ -23,11 +23,13 @@ const props = defineProps<{
   scoreFields: Option[]
   quadrants: Option[] | null
   showLinks: boolean
+  showAssignments?: boolean
   canSaveDefault: boolean
 }>()
 const emit = defineEmits<{
   update: [filter: MapFilter]
   showLinks: [on: boolean]
+  showAssignments: [on: boolean]
   saveDefault: []
 }>()
 
@@ -37,6 +39,7 @@ const TYPE_LABELS: Record<FilterType, string> = {
   lead: 'Leads',
   project: 'Projects',
   milestone: 'Milestones',
+  person: 'Persons',
   drawing: 'Drawings',
 }
 const typeOptions = FILTER_TYPES.map((t) => ({ value: t, label: TYPE_LABELS[t] }))
@@ -185,6 +188,15 @@ const active = computed(() => activeConditions(props.filter))
         @update:model-value="(v: boolean) => emit('showLinks', v)"
       />
       <span>Show links</span>
+    </label>
+    <label class="check">
+      <Checkbox
+        :model-value="showAssignments ?? false"
+        binary
+        input-id="map-show-assignments"
+        @update:model-value="(v: boolean) => emit('showAssignments', v)"
+      />
+      <span>Show assignments</span>
     </label>
     <Button
       v-if="active"

@@ -22,6 +22,7 @@ export const DEFAULT_STYLES: Readonly<Partial<Record<ElementKind, ElementStyle>>
   },
   text: { fontSize: 16, opacity: 1, align: 'left', bold: false, italic: false },
   image: { strokeWidth: 0, opacity: 1, radius: 0 },
+  video: { strokeWidth: 0, opacity: 1, radius: 6 },
 }
 
 const DEFAULT_PAINT: Readonly<Partial<Record<ElementKind, { fill: string; stroke: string; text: string }>>> = {
@@ -30,6 +31,7 @@ const DEFAULT_PAINT: Readonly<Partial<Record<ElementKind, { fill: string; stroke
   line: { fill: 'transparent', stroke: 'var(--pgpm-text)', text: 'var(--pgpm-text)' },
   text: { fill: 'transparent', stroke: 'transparent', text: 'var(--pgpm-text)' },
   image: { fill: 'transparent', stroke: 'var(--pgpm-border)', text: 'var(--pgpm-text)' },
+  video: { fill: 'transparent', stroke: 'var(--pgpm-border)', text: 'var(--pgpm-text)' },
 }
 
 /** A stored paint as CSS: `none`/`transparent` → transparent, a colour → itself, else the fallback. */
@@ -109,6 +111,7 @@ export const STYLE_KEYS: Readonly<Partial<Record<ElementKind, readonly (keyof El
   ],
   text: ['fill', 'fontSize', 'bold', 'italic', 'textColor', 'align', 'opacity'],
   image: ['stroke', 'strokeWidth', 'radius', 'opacity'],
+  video: ['stroke', 'strokeWidth', 'radius', 'opacity'],
 }
 
 /** The keys all of the kinds offer (a multi-selection's common style). */

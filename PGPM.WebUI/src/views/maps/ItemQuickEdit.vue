@@ -34,9 +34,14 @@ import { keyFields, type FieldDefinitionRecord } from './mapList'
  * device (a matrix card moves as its values change), with its comment underneath where the field takes one (docs/08
  * §2.4). The item's own access decides, not the map's; a section that is
  * read-only for the user keeps its fields read-only. The item's sections (phase 4's `ItemSections`) go into the
- * `#sections` slot.
+ * `#sections` slot. With `placePerson` (a map the user may edit) every assigned person has *Place on map* (doc 13
+ * §2.1).
  */
-const props = defineProps<{ itemId: string; fieldKeys: readonly string[] }>()
+const props = defineProps<{
+  itemId: string
+  fieldKeys: readonly string[]
+  placePerson?: ((personId: string) => void) | null
+}>()
 const notify = useNotify()
 const statuses = useStatuses()
 provideCommentPresence(() => props.itemId)
@@ -308,7 +313,12 @@ const optionsOf = (def: FieldDefinition) =>
       <CoverImage :item-id="itemId" :image-file-id="current.imageFileId ?? null" :can-edit="canEdit" />
     </section>
     <section class="form">
-      <AssignmentsPanel :item-id="itemId" :can-edit="canEdit" />
+      <AssignmentsPanel
+        :item-id="itemId"
+        :can-edit="canEdit"
+        :placeable="!!placePerson"
+        @place="(personId: string) => placePerson?.(personId)"
+      />
     </section>
     <p v-if="!canEdit" class="muted small">
       <i class="pi pi-lock" aria-hidden="true" /> You can read this {{ info.label }}, not change it.

@@ -319,7 +319,10 @@ public partial class PgpmDbContext
                     "x BETWEEN -1000000 AND 1000000 AND y BETWEEN -1000000 AND 1000000 AND width > 0 AND height > 0");
                 t.HasCheckConstraint("ck_map_elements_refs",
                     "(kind = 'item') = (item_id IS NOT NULL) AND (kind = 'milestone') = (milestone_id IS NOT NULL) "
-                    + "AND (kind = 'timeline') = (project_id IS NOT NULL) AND (kind = 'image') = (file_id IS NOT NULL)");
+                    + "AND (kind = 'timeline') = (project_id IS NOT NULL) AND (kind = 'person') = (person_id IS NOT NULL) "
+                    + "AND (kind <> 'image' OR file_id IS NOT NULL) AND (kind IN ('image', 'video') OR file_id IS NULL)");
+                // A video is an upload (its file) or a link (config.url), never both (docs/13 §3).
+                t.HasCheckConstraint("ck_map_elements_video", "kind <> 'video' OR num_nonnulls(file_id, config ->> 'url') = 1");
             });
             e.Property(m => m.Z).UseCollation(Fractional);
             e.Property(m => m.Points).HasColumnType("jsonb");
@@ -331,12 +334,14 @@ public partial class PgpmDbContext
             e.HasOne<MilestoneEntity>().WithMany().HasForeignKey(m => m.MilestoneId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ItemEntity>().WithMany().HasForeignKey(m => m.ProjectId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<FileEntity>().WithMany().HasForeignKey(m => m.FileId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Persons.PersonEntity>().WithMany().HasForeignKey(m => m.PersonId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(m => m.MapId);
             e.HasIndex(m => m.LayerId);
             e.HasIndex(m => m.ItemId);
             e.HasIndex(m => m.MilestoneId);
             e.HasIndex(m => m.ProjectId);
             e.HasIndex(m => m.FileId);
+            e.HasIndex(m => m.PersonId);
             Synced(e);
         });
     }

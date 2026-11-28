@@ -17,29 +17,35 @@ import type { ItemShareRow, ProjectTemplateRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { createLocalSource, type LocalMapSource } from '@/maps/localSource'
 import MapCanvas from '@/maps/MapCanvas.vue'
+import { mapMedia } from '@/maps/media'
 import MatrixMap from '@/maps/MatrixMap.vue'
 import { userNameKey } from '@/maps/names'
 import { previewScene, renderPreview } from '@/maps/preview'
 import type { MatrixSettings } from '@/maps/types'
+import { isVideoFile } from '@/maps/videos'
 import { usePreferences } from '@/stores/preferences'
+import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 import ItemQuickEdit from './ItemQuickEdit.vue'
 import LibraryPanel from './LibraryPanel.vue'
 import MapItemSections from './MapItemSections.vue'
 import MapMilestonePanel from './MapMilestonePanel.vue'
-import { ITEM_DRAG_TYPE, KIND_ICONS } from './mapList'
+import MapPersonPanel from './MapPersonPanel.vue'
+import { ITEM_DRAG_TYPE, KIND_ICONS, PERSON_DRAG_TYPE } from './mapList'
 import { useMapRequests } from './mapRequests'
 import MatrixConfigDialog from './MatrixConfigDialog.vue'
 import PlaceDialog from './PlaceDialog.vue'
+import PlaceMediaDialog from './PlaceMediaDialog.vue'
 
 /**
  * A map's page (doc 01 §12, docs/03 §13): the host of the canvas or the matrix map over the local database
  * (localSource.ts), keyed by the map's id, with the drawer folded to the rail. It answers the placing tools (create or
- * add an item, a milestone or gate, a project's timeline, an image through the file pipeline), fills the side panel's
- * quick edit (`#item-panel`, with the item's sections), the milestone's slot (its DoD and gate decision) and the sharing
- * (`#map-sharing`), offers the library panel (drag an
- * item onto the canvas), the matrix settings for managers, and `?focus=item:<id>`. With read access everything is
- * read-only. Leaving a map one changed draws its preview for the map list.
+ * add an item, a milestone or gate, a project's timeline, an image through the file pipeline, a person, a video –
+ * uploaded or linked, doc 13), fills the side panel's quick edit (`#item-panel`, with the item's sections and *Place on
+ * map* for its persons), the milestone's slot (its DoD and gate decision), a person's (`#person-panel`, all their
+ * assignments) and the sharing (`#map-sharing`), offers the library panel (drag an item or a person onto the canvas; a
+ * dropped video file is uploaded), the matrix settings for managers, and `?focus=item:<id>`. With read access everything
+ * is read-only. Leaving a map one changed draws its preview for the map list.
  */
 const props = defineProps<{ id: string }>()
 const route = useRoute()
@@ -49,14 +55,18 @@ const notify = useNotify()
 const files = useFilePipeline()
 const online = useOnline()
 const sync = useSyncStore()
+const session = useSession()
 const groups = useGroups()
 const people = useUserPersons()
 // The cards name who wrote a project's status line.
 provide(userNameKey, (userId) => people.byUser.value.get(userId)?.displayName)
+/** What map videos may be here (Maps:VideoSites, Files:MaxVideoBytes). */
+const media = computed(() => mapMedia(session.info))
+const videoSites = computed(() => media.value.videoSites)
 // Below 600 px the header's buttons are icons and the library is a sheet over the bottom of the map.
 const phone = useMedia('(max-width: 599px)')
 
-const make = (id: string) => createLocalSource(id, { files })
+const make = (id: string) => createLocalSource(id, { files, online, videoSites })
 const source = shallowRef<LocalMapSource>(make(props.id))
 const canvas = ref<InstanceType<typeof MapCanvas> | null>(null)
 const matrix = ref<InstanceType<typeof MatrixMap> | null>(null)
@@ -111,6 +121,14 @@ const counts = computed(() => {
   }
   return out
 })
+/** How often each person has a card on this map (the library's *Persons*). */
+const personCounts = computed(() => {
+  const out = new Map<string, number>()
+  for (const e of source.value.elements.value) {
+    if (e.kind === 'person' && e.person_id) out.set(e.person_id, (out.get(e.person_id) ?? 0) + 1)
+  }
+  return out
+})
 /** The quick edit's key fields: the card badges, the matrix' axes and size. */
 const fieldKeys = computed(() => {
   const m = map.value
@@ -143,6 +161,7 @@ function imageChosen(done: boolean) {
 const requests = useMapRequests({
   mapId: () => props.id,
   files,
+  videoSites: () => videoSites.value,
   pickImage,
   onError: (e, summary) => notify.error(e, summary),
 })
@@ -151,8 +170,15 @@ function openItem(itemId: string) {
   const item = source.value.items.value.find((i) => i.id === itemId)
   if (item) void router.push(itemRoute({ type: item.type, id: item.id }))
 }
+function openPerson(personId: string) {
+  void router.push({ name: 'person', params: { id: personId } })
+}
 function onError(error: unknown) {
   notify.error(error, 'Not saved')
+}
+/** *Place on map* of an item's person (the quick edit), the library's *+*: a card in the middle of the view. */
+function placePerson(personId: string) {
+  if (!shownCanvas.value?.addPersonCard(personId)) notify.info('Not added', 'Every layer is hidden or locked.')
 }
 
 // --- the library: drag an item onto the canvas ----------------------------------------------------------------------
@@ -162,18 +188,31 @@ function addFromLibrary(itemId: string) {
   if (!shownCanvas.value?.addItemCard(itemId)) notify.info('Not added', 'Every layer is hidden or locked.')
 }
 function onDragOver(event: DragEvent) {
-  if (canEdit.value && event.dataTransfer?.types.includes(ITEM_DRAG_TYPE)) {
+  const types = event.dataTransfer?.types ?? []
+  if (
+    canEdit.value &&
+    (types.includes(ITEM_DRAG_TYPE) || types.includes(PERSON_DRAG_TYPE) || types.includes('Files'))
+  ) {
     event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
+    event.dataTransfer!.dropEffect = 'copy'
   }
 }
 function onDrop(event: DragEvent) {
-  const id = event.dataTransfer?.getData(ITEM_DRAG_TYPE)
   const c = shownCanvas.value
-  if (!id || !c || !canEdit.value) return
+  if (!c || !canEdit.value || !event.dataTransfer) return
+  const at = c.toWorld(event.clientX, event.clientY)
+  const item = event.dataTransfer.getData(ITEM_DRAG_TYPE)
+  const person = event.dataTransfer.getData(PERSON_DRAG_TYPE)
+  // A video file dropped on the map is uploaded there (doc 13 §2.2).
+  const video = Array.from(event.dataTransfer.files ?? []).find((f) => isVideoFile(f))
+  if (!item && !person && !video) return
   event.preventDefault()
-  if (!c.addItemCard(id, c.toWorld(event.clientX, event.clientY)))
-    notify.info('Not added', 'Every layer is hidden or locked.')
+  if (video) {
+    c.requestVideoAt({ file: video, url: null }, at)
+    return
+  }
+  const added = item ? c.addItemCard(item, at) : c.addPersonCard(person, at)
+  if (!added) notify.info('Not added', 'Every layer is hidden or locked.')
 }
 
 // --- sharing, matrix settings -------------------------------------------------------------------------------------
@@ -302,8 +341,10 @@ onBeforeUnmount(() => {
         <LibraryPanel
           v-if="libraryOpen && map.kind === 'canvas'"
           :counts="counts"
+          :person-counts="personCounts"
           :can-add="canEdit"
           @add="addFromLibrary"
+          @add-person="placePerson"
           @close="libraryOpen = false"
         />
         <div class="stage" data-testid="map-stage" @dragover="onDragOver" @drop="onDrop">
@@ -315,15 +356,21 @@ onBeforeUnmount(() => {
             :focus="focus"
             :template-names="templateNames.value.value"
             @open-item="openItem"
+            @open-person="openPerson"
             @request-image="requests.onRequestImage"
+            @request-person="requests.onRequestPerson"
+            @request-video="requests.onRequestVideo"
             @error="onError"
           >
             <template #item-panel="{ item }">
-              <ItemQuickEdit :item-id="item.id" :field-keys="fieldKeys">
+              <ItemQuickEdit :item-id="item.id" :field-keys="fieldKeys" :place-person="canEdit ? placePerson : null">
                 <template #sections="sections">
                   <MapItemSections :item-id="sections.itemId" :can-edit="sections.canEdit" />
                 </template>
               </ItemQuickEdit>
+            </template>
+            <template #person-panel="{ person, cardCount, selectAll }">
+              <MapPersonPanel :person="person" :card-count="cardCount" @open-item="openItem" @select-all="selectAll" />
             </template>
             <template #map-sharing>
               <section class="sharing">
@@ -347,11 +394,14 @@ onBeforeUnmount(() => {
             @request-milestone="requests.onRequestMilestone"
             @request-project="requests.onRequestProject"
             @request-image="requests.onRequestImage"
+            @request-person="requests.onRequestPerson"
+            @request-video="requests.onRequestVideo"
             @open-item="openItem"
+            @open-person="openPerson"
             @error="onError"
           >
             <template #item-panel="{ item }">
-              <ItemQuickEdit :item-id="item.id" :field-keys="fieldKeys">
+              <ItemQuickEdit :item-id="item.id" :field-keys="fieldKeys" :place-person="canEdit ? placePerson : null">
                 <template #sections="sections">
                   <MapItemSections :item-id="sections.itemId" :can-edit="sections.canEdit" />
                 </template>
@@ -359,6 +409,9 @@ onBeforeUnmount(() => {
             </template>
             <template #milestone-panel="{ milestone }">
               <MapMilestonePanel :milestone-id="milestone.id" />
+            </template>
+            <template #person-panel="{ person, cardCount, selectAll }">
+              <MapPersonPanel :person="person" :card-count="cardCount" @open-item="openItem" @select-all="selectAll" />
             </template>
             <template #map-sharing>
               <section class="sharing">
@@ -374,6 +427,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <PlaceDialog :requests="requests" :counts="counts" />
+      <PlaceMediaDialog :requests="requests" :video-sites="videoSites" :max-video-bytes="media.maxVideoBytes" />
       <ShareDialog
         v-model:visible="sharing"
         :map-id="map.id"

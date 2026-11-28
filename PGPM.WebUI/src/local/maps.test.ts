@@ -167,6 +167,73 @@ describe('maps on the device (doc 01 §12.1, §12.9)', () => {
     expect(order.indexOf(rect.id)).toBeLessThan(order.indexOf(line.id))
   })
 
+  it('copies videos with their files and posters with a template, person cards only with a duplicate (doc 13 §2)', async () => {
+    const file = (id: string, purpose: string, contentType: string) => ({
+      ...synced,
+      id,
+      mapId: 'tpl',
+      itemId: null,
+      purpose,
+      fileName: `${id}.bin`,
+      contentType,
+      sizeBytes: 3,
+      sha256: `sha-${id}`,
+      width: null,
+      height: null,
+      thumbnail: null,
+      status: 'available',
+    })
+    await db.synced('files').bulkPut([file('vid', 'map_video', 'video/mp4'), file('poster', 'map_image', 'image/webp')])
+    await db.synced('persons').put({ ...synced, id: 'anna', displayName: 'Anna Muster' })
+    const el = (id: string, extra: Record<string, unknown>) => ({
+      ...synced,
+      id,
+      mapId: 'tpl',
+      layerId: 'L2',
+      z: 'b0',
+      x: 0,
+      y: 0,
+      width: 320,
+      height: 180,
+      style: {},
+      ...extra,
+    })
+    await db.synced('map_elements').bulkPut([
+      el('upload', {
+        kind: 'video',
+        fileId: 'vid',
+        config: { source: 'file', posterFileId: 'poster', title: 'Pitch' },
+      }),
+      el('link', { kind: 'video', config: { source: 'link', url: 'https://youtu.be/x', posterFileId: 'poster' } }),
+      el('anna', { kind: 'person', personId: 'anna', config: { size: 'expanded' } }),
+      el('nobody', { kind: 'person', personId: 'not-here' }),
+    ])
+    const template = (await mapContent(db, 'tpl'))!
+    const fromTemplate = await repo.transaction((tx) =>
+      createMap(tx, { kind: 'canvas', name: 'New', shares: [], template }),
+    )
+    const copied = await rowsOf('map_elements', fromTemplate.id)
+    expect(copied.filter((e) => e.kind === 'person')).toEqual([])
+    const upload = copied.find((e) => e.kind === 'video' && e.fileId)!
+    const link = copied.find((e) => e.kind === 'video' && !e.fileId)!
+    expect(upload.fileId).not.toBe('vid')
+    const poster = (upload.config as { posterFileId: string }).posterFileId
+    expect(poster).not.toBe('poster')
+    // One copy of the poster for both videos, the same bytes (shared by the server, no upload).
+    expect((link.config as { posterFileId: string }).posterFileId).toBe(poster)
+    expect(await db.synced('files').get(upload.fileId as string)).toMatchObject({
+      mapId: fromTemplate.id,
+      purpose: 'map_video',
+      sha256: 'sha-vid',
+    })
+    expect(await db.synced('files').get(poster)).toMatchObject({ mapId: fromTemplate.id, purpose: 'map_image' })
+
+    const content = (await mapContent(db, 'tpl'))!
+    const duplicate = await repo.transaction((tx) => duplicateMap(tx, content, { name: 'Copy', shares: [] }))
+    const persons = (await rowsOf('map_elements', duplicate.id)).filter((e) => e.kind === 'person')
+    expect(persons.map((p) => p.personId)).toEqual(['anna'])
+  })
+
   it('takes a matrix preset’s axes and layer', async () => {
     await db.synced('maps').put({
       ...synced,

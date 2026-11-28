@@ -67,8 +67,8 @@ function select(value: unknown) {
     <template #option="{ option }">
       <div class="person-option">
         <span>{{ option.displayName }}</span>
-        <small v-if="option.email || option.jobTitle" class="muted">
-          {{ [option.email, option.jobTitle].filter(Boolean).join(' · ') }}
+        <small v-if="option.email || option.department || option.jobTitle" class="muted">
+          {{ [option.email, option.department, option.jobTitle].filter(Boolean).join(' · ') }}
         </small>
       </div>
     </template>

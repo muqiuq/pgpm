@@ -1443,7 +1443,7 @@ namespace PGPM.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_files_owner", "num_nonnulls(item_id, map_id) = 1");
 
-                            t.HasCheckConstraint("ck_files_purpose", "purpose IN ('attachment', 'cover', 'map_image', 'embedded')");
+                            t.HasCheckConstraint("ck_files_purpose", "purpose IN ('attachment', 'cover', 'map_image', 'embedded', 'map_video')");
 
                             t.HasCheckConstraint("ck_files_size", "size_bytes > 0");
 
@@ -2381,6 +2381,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("milestone_id");
 
+                    b.Property<Guid?>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
                     b.Property<string>("Points")
                         .HasColumnType("jsonb")
                         .HasColumnName("points");
@@ -2458,6 +2462,9 @@ namespace PGPM.Data.Migrations
                     b.HasIndex("MilestoneId")
                         .HasDatabaseName("ix_map_elements_milestone_id");
 
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_map_elements_person_id");
+
                     b.HasIndex("ProjectId")
                         .HasDatabaseName("ix_map_elements_project_id");
 
@@ -2467,11 +2474,13 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("map_elements", null, t =>
                         {
-                            t.HasCheckConstraint("ck_map_elements_kind", "kind IN ('item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image')");
+                            t.HasCheckConstraint("ck_map_elements_kind", "kind IN ('item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image', 'person', 'video')");
 
                             t.HasCheckConstraint("ck_map_elements_position", "x BETWEEN -1000000 AND 1000000 AND y BETWEEN -1000000 AND 1000000 AND width > 0 AND height > 0");
 
-                            t.HasCheckConstraint("ck_map_elements_refs", "(kind = 'item') = (item_id IS NOT NULL) AND (kind = 'milestone') = (milestone_id IS NOT NULL) AND (kind = 'timeline') = (project_id IS NOT NULL) AND (kind = 'image') = (file_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_map_elements_refs", "(kind = 'item') = (item_id IS NOT NULL) AND (kind = 'milestone') = (milestone_id IS NOT NULL) AND (kind = 'timeline') = (project_id IS NOT NULL) AND (kind = 'person') = (person_id IS NOT NULL) AND (kind <> 'image' OR file_id IS NOT NULL) AND (kind IN ('image', 'video') OR file_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_map_elements_video", "kind <> 'video' OR num_nonnulls(file_id, config ->> 'url') = 1");
                         });
                 });
 
@@ -3873,6 +3882,12 @@ namespace PGPM.Data.Migrations
                         .HasForeignKey("MilestoneId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_map_elements_milestones_milestone_id");
+
+                    b.HasOne("PGPM.Persons.PersonEntity", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_map_elements_persons_person_id");
 
                     b.HasOne("PGPM.Items.ItemEntity", null)
                         .WithMany()

@@ -36,12 +36,14 @@ public static partial class HostingSetup
     /// <c>manifest-src 'self'</c>, <c>img-src blob:</c> (images and thumbnails shown from IndexedDB via
     /// <c>URL.createObjectURL</c>), and the live channel's <c>ws(s)://</c> origin in <c>connect-src</c>: older Safari
     /// versions don't match a WebSocket against <c>'self'</c>. <c>style-src 'unsafe-inline'</c> is PrimeVue's styled
-    /// mode, which writes its theme into &lt;style&gt; elements. No <c>data:</c> anywhere (assetsInlineLimit: 0).
+    /// mode, which writes its theme into &lt;style&gt; elements. No <c>data:</c> anywhere (assetsInlineLimit: 0). Map
+    /// videos (docs/13 §4): <c>media-src 'self' blob:</c> (streamed uploads, and a file's local preview before its upload),
+    /// <c>frame-src</c> the players of <c>Maps:VideoSites</c>.
     /// </summary>
     private const string UiCsp =
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; " +
-        "connect-src 'self'{0}; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; " +
-        "form-action 'self'; frame-ancestors 'none'";
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; " +
+        "frame-src 'self'{1}; font-src 'self'; connect-src 'self'{0}; worker-src 'self'; manifest-src 'self'; object-src 'none'; " +
+        "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     private const string ApiCsp = "default-src 'none'; frame-ancestors 'none'";
 
@@ -50,6 +52,7 @@ public static partial class HostingSetup
     {
         var publicUrl = app.ApplicationServices.GetRequiredService<IConfiguration>()["PublicUrl"];
         var publicWebSocketOrigin = WebSocketOrigin(publicUrl);
+        var videoSites = string.Concat(app.ApplicationServices.GetRequiredService<Maps.VideoSiteList>().Origins.Select(o => " " + o));
         var httpsPublicUrl = Uri.TryCreate(publicUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps;
         return app.Use((context, next) =>
         {
@@ -82,7 +85,7 @@ public static partial class HostingSetup
                 {
                     var ws = publicWebSocketOrigin ?? WebSocketOrigin(context.Request);
                     headers.ContentSecurityPolicy = string.Format(System.Globalization.CultureInfo.InvariantCulture, UiCsp,
-                        ws is null ? "" : " " + ws);
+                        ws is null ? "" : " " + ws, videoSites);
                 }
                 return Task.CompletedTask;
             });

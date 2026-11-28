@@ -5,14 +5,16 @@ import { extensionOf, fileSize } from '@/components/markdown/files'
 import type { FileSink, FileUrlResolver, StoredFile } from '@/components/markdown/services'
 import type { MarkdownFile } from '@/components/markdown/types'
 import { imageTypes, limits, prepareFile, UploadError } from '@/components/markdown/useUpload'
+import { fileTitle, sniffVideo } from '@/maps/videos'
 import { applyServerRow, syncScope } from './apply'
-import { localDb, withoutLocal, type BlobRow, type PgpmDb } from './db'
+import { localDb, withoutLocal, type BlobRow, type PgpmDb, type UploadRow } from './db'
 import { canvasImages, fromBase64, type ImageInfo, type ImageTools } from './images'
 import type { Row } from './outbox'
 import { metaOf, type Repo, type RepoTransaction } from './repo'
 import type { FilePurpose, FileRow, ItemRow, Stored } from './rows'
 import { defaultTiming } from './sync'
 import { useLive } from './useLive'
+import { browserVideos, type VideoTools } from './videos'
 
 /**
  * The file pipeline (docs/03 §10.2, §18.4; PLM `files.js`): files work offline like any other data.
@@ -30,6 +32,10 @@ import { useLive } from './useLive'
  *   texts are **prefetched** (`prefetch`), so cards, maps and texts look complete offline.
  * - **Cache budget** (`enforceCacheBudget`, 200 MB): the oldest downloads go first – attachments before prefetched
  *   images – never bytes the server doesn't have yet.
+ * - **Map videos** (`attachVideo`, doc 13 §2.2–§2.3): checked by their first bytes (MP4, WebM), within
+ *   `Files:MaxVideoBytes` and the room the browser gives the app; the browser makes the poster (a map image) and reads
+ *   the duration first. The bytes wait for the upload outside the cache budget, their bookkeeping beside them
+ *   (`uploads`), and go once uploaded: videos aren't kept for offline use, they stream from the server.
  * - URLs for the UI (`fileUrl`, `resolveFileUrl`): blob: URLs of the local bytes (or the row's thumbnail).
  *
  * Sizes and order for the budget come from the `files` rows and the `cachedAt` index, so that no scan reads the bytes.
@@ -106,6 +112,52 @@ export interface FilePipelineOptions {
   notify?: (notice: { severity: 'error' | 'warn' | 'info'; summary: string; detail?: string }) => void
   /** How long a file the server's full storage refused waits before it is tried again (the sync's longest backoff). */
   storageFullRetry?: number
+  videos?: VideoTools
+  /** `Files:MaxVideoBytes` (the server's info; none: its default, 500 MB). */
+  videoLimit?: () => number
+  /** The room the browser gives this origin (`navigator.storage.estimate()`); null: unknown. */
+  storage?: () => Promise<{ quota?: number; usage?: number } | null>
+}
+
+/** The server's default `Files:MaxVideoBytes`. */
+export const defaultVideoLimit = 500 * 1024 * 1024
+
+/** A map video ready to be stored (doc 13 §2.2): the video, its poster (a map image), duration, size and title. */
+export interface PreparedVideo {
+  video: PreparedAttachment
+  poster: PreparedAttachment | null
+  durationS: number | null
+  width: number | null
+  height: number | null
+  title: string
+}
+
+/** A map video stored on the device and queued for its upload. */
+export interface AttachedVideo {
+  video: Stored<FileRow>
+  poster: Stored<FileRow> | null
+  durationS: number | null
+  width: number | null
+  height: number | null
+  title: string
+}
+
+const videoExtensions: Record<string, string> = { 'video/mp4': 'mp4', 'video/webm': 'webm' }
+
+/** A video's name with its type's extension (`pitch.mov` of an MP4 → `pitch.mp4`), as the server stores it. */
+export function videoName(name: string, type: string): string {
+  const extension = videoExtensions[type] ?? 'mp4'
+  const stem = fileTitle(name)
+  return /\.(mp4|m4v|webm)$/i.test(name) && extensionOf(name) === extension ? name : `${stem}.${extension}`
+}
+
+async function browserStorage(): Promise<{ quota?: number; usage?: number } | null> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return null
+  try {
+    return await navigator.storage.estimate()
+  } catch {
+    return null
+  }
 }
 
 /** What a file the server's full storage refused (507 `file_storage_full`) says, in its state and the toast. */
@@ -235,6 +287,7 @@ export class FilePipeline {
   private readonly options: FilePipelineOptions
   private readonly transport: FileTransport
   private readonly images: ImageTools
+  private readonly videos: VideoTools
   private readonly urls: ObjectUrls
   private readonly budget: number
   private readonly chunkSize: number
@@ -252,6 +305,7 @@ export class FilePipeline {
     this.options = options
     this.transport = options.transport ?? filesApi
     this.images = options.images ?? canvasImages
+    this.videos = options.videos ?? browserVideos
     this.urls = options.objectUrls ?? browserUrls
     this.budget = options.budget ?? 200 * 1024 * 1024
     this.chunkSize = options.chunkSize ?? 4 * 1024 * 1024
@@ -351,6 +405,85 @@ export class FilePipeline {
     return row as Stored<FileRow>
   }
 
+  /**
+   * Checks and describes a map video (doc 13 §2.2–§2.3): not a blocked name, MP4 or WebM by its first bytes, within
+   * `Files:MaxVideoBytes` and – since it waits on this device until uploaded – within the room the browser gives the
+   * app (refused at once otherwise); then the poster (a map image, at most 640 px wide) and the duration from the
+   * browser's `<video>`, and the hash. Throws an UploadError for the person.
+   */
+  async prepareVideo(file: File): Promise<PreparedVideo> {
+    const name = (file.name || 'video.mp4').trim()
+    if (isBlocked(name)) throw new UploadError('blocked_type', `${name}: files of this type can't be stored.`)
+    const limit = this.options.videoLimit?.() ?? defaultVideoLimit
+    if (file.size > limit) {
+      throw new UploadError('too_large', `${name} is ${fileSize(file.size)}: videos are at most ${fileSize(limit)}.`)
+    }
+    const type = sniffVideo(new Uint8Array(await bytesOf(file.slice(0, 256))))
+    if (!type) throw new UploadError('not_a_video', `${name} isn’t a video PGPM plays (MP4 or WebM).`)
+    const estimate = await (this.options.storage ?? browserStorage)()
+    if (estimate?.quota !== undefined) {
+      const free = Math.max(0, estimate.quota - (estimate.usage ?? 0))
+      if (file.size > free) {
+        throw new UploadError(
+          'no_storage',
+          `${name} is ${fileSize(file.size)}: more than this browser lets PGPM keep until it is uploaded (${fileSize(free)} free).`,
+        )
+      }
+    }
+    const info = await this.videos.describe(file).catch(() => null)
+    const bytes = await bytesOf(file)
+    const sha256 = await sha256Hex(bytes)
+    const title = fileTitle(name)
+    let poster: PreparedAttachment | null = null
+    if (info?.poster) {
+      const extension = info.poster.type === 'image/webp' ? 'webp' : 'png'
+      try {
+        poster = await this.prepare(
+          new File([info.poster], `${title}.${extension}`, { type: info.poster.type }),
+          'map_image',
+        )
+      } catch {
+        // No poster: the neutral tile.
+      }
+    }
+    return {
+      video: {
+        name: videoName(name, type),
+        contentType: type,
+        purpose: 'map_video',
+        bytes,
+        sha256,
+        info: { width: info?.width ?? null, height: info?.height ?? null, thumbnail: null },
+        notice: null,
+      },
+      poster,
+      durationS: info?.durationS ?? null,
+      width: info?.width ?? null,
+      height: info?.height ?? null,
+      title,
+    }
+  }
+
+  /**
+   * A video of a map (doc 13 §2.2), stored locally and queued for upload, offline too: in one transaction its poster
+   * and the video, each with its bytes (the poster goes up first: videos wait for every other file).
+   */
+  async attachVideo(mapId: string, file: File): Promise<AttachedVideo> {
+    const prepared = await this.prepareVideo(file)
+    return this.options.repo.transaction(async (tx) => {
+      const poster = prepared.poster ? await this.storeIn(tx, { mapId }, prepared.poster) : null
+      const video = await this.storeIn(tx, { mapId }, prepared.video)
+      return {
+        video,
+        poster,
+        durationS: prepared.durationS,
+        width: prepared.width,
+        height: prepared.height,
+        title: prepared.title,
+      }
+    })
+  }
+
   /** A file for an item or map, stored locally and queued for upload; works offline. */
   async attachFile(
     owner: FileOwner,
@@ -446,8 +579,21 @@ export class FilePipeline {
 
   /** *Retry* of a failed (or waiting) upload: the error goes, the upload starts over. */
   async retry(id: string): Promise<UploadSummary> {
-    await patchBlob(this.db(), id, { error: null, nextChunk: 0, waiting: null })
+    const row = (await this.db().synced('files').get(id)) as Stored<FileRow> | undefined
+    await this.bookkeep(row ?? { id }, { error: null, nextChunk: 0, waiting: null })
     return this.flushPendingUploads()
+  }
+
+  /**
+   * Changes a file's upload bookkeeping: a map video's in `uploads` (never a rewrite of its bytes), any other file's on
+   * its blob row.
+   */
+  private async bookkeep(row: Pick<FileRow, 'id'> & { purpose?: FilePurpose }, changes: Omit<UploadRow, 'id'>) {
+    const db = this.db()
+    if (row.purpose !== 'map_video') return patchBlob(db, row.id, changes)
+    await db.transaction('rw', db.uploads, async () => {
+      await db.uploads.put({ ...(await db.uploads.get(row.id)), ...changes, id: row.id })
+    })
   }
 
   /** The uploads run again at `at` (ms since the epoch): when the first waiting file may go. An earlier time wins. */
@@ -502,7 +648,12 @@ export class FilePipeline {
       )
         // The insert reached the server: it knows the row the bytes are for.
         .filter((r) => metaOf(r).serverRev !== null)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        // Oldest first – map videos last: a long upload holds up no poster, image or attachment (doc 13 §2.3).
+        .sort(
+          (a, b) =>
+            Number(a.purpose === 'map_video') - Number(b.purpose === 'map_video') ||
+            a.createdAt.localeCompare(b.createdAt),
+        )
       for (const row of rows) {
         if (!this.online()) {
           summary.stopped = 'offline'
@@ -536,29 +687,39 @@ export class FilePipeline {
     })
     if (orphans.length) await db.blobs.bulkDelete(orphans)
     for (const id of orphans) this.forgetUrl(id)
+    // A video's bookkeeping goes with its bytes.
+    const here = new Set(ids.filter((id) => !orphans.includes(id)))
+    const books = (await db.uploads.toCollection().primaryKeys()) as string[]
+    const stale = books.filter((id) => !here.has(id))
+    if (stale.length) await db.uploads.bulkDelete(stale)
     return orphans.length
   }
 
   private async upload(row: Stored<FileRow>): Promise<UploadOutcome> {
     const db = this.db()
+    const video = row.purpose === 'map_video'
+    // A video's bookkeeping first: its bytes are read only when they go up.
+    const book: UploadRow | undefined = video ? ((await db.uploads.get(row.id)) ?? { id: row.id }) : undefined
+    if (book?.error) return 'skipped'
     const blob = await db.blobs.get(row.id)
     if (!blob || blob.uploaded || blob.error) return 'skipped'
+    const state = book ?? blob
     // The server's storage was full: not before its time (no request on every sync run).
-    const retryAt = blob.waiting ? Date.parse(blob.waiting.retryAt) : NaN
+    const retryAt = state.waiting ? Date.parse(state.waiting.retryAt) : NaN
     if (retryAt > Date.now()) {
       this.scheduleRetry(retryAt)
       return 'waiting'
     }
-    let waiting = !!blob.waiting
+    let waiting = !!state.waiting
     const size = blob.bytes.byteLength
     const chunks = Math.max(1, Math.ceil(size / this.chunkSize))
-    let next = Math.min(blob.nextChunk ?? 0, chunks)
+    let next = Math.min(state.nextChunk ?? 0, chunks)
     let restarted = false
     const progress = () => (this.transfers[row.id] = { phase: 'uploading', progress: Math.min(1, next / chunks) })
     const restart = async () => {
       restarted = true
       next = 0
-      await patchBlob(db, row.id, { nextChunk: 0 })
+      await this.bookkeep(row, { nextChunk: 0 })
     }
     progress()
     try {
@@ -588,7 +749,7 @@ export class FilePipeline {
           }
           next++
           // The server took a chunk: there is space again.
-          await patchBlob(db, row.id, { nextChunk: next, ...(waiting ? { waiting: null } : {}) })
+          await this.bookkeep(row, { nextChunk: next, ...(waiting ? { waiting: null } : {}) })
           waiting = false
           progress()
         }
@@ -608,9 +769,22 @@ export class FilePipeline {
           if (committed && typeof committed === 'object' && committed.id === row.id) {
             await applyCommitted(db, committed)
           }
-          await patchBlob(db, row.id, { uploaded: true, nextChunk: 0, error: null, waiting: null, cachedAt: nowIso() })
+          if (video) {
+            // Videos aren't kept for offline use (doc 13 decision #4): they stream from the server from now on.
+            await db.blobs.delete(row.id)
+            await db.uploads.delete(row.id)
+          } else {
+            await patchBlob(db, row.id, {
+              uploaded: true,
+              nextChunk: 0,
+              error: null,
+              waiting: null,
+              cachedAt: nowIso(),
+            })
+          }
         })
-        if (typeof committed?.sha256 === 'string' && committed.sha256 !== row.sha256) {
+        if (video) this.forgetUrl(row.id)
+        else if (typeof committed?.sha256 === 'string' && committed.sha256 !== row.sha256) {
           await this.replaceStripped(row, committed)
         }
         return 'uploaded'
@@ -654,7 +828,13 @@ export class FilePipeline {
     if (error.status === 401) return 'signed-out'
     // A commit whose answer was lost (or bytes the server shares already): it has them; `available` comes with the pull.
     if (error.status === 409 && error.code === 'file_available') {
-      await patchBlob(this.db(), row.id, { uploaded: true, nextChunk: 0, error: null, waiting: null })
+      if (row.purpose === 'map_video') {
+        await this.db().blobs.delete(row.id)
+        await this.db().uploads.delete(row.id)
+        this.forgetUrl(row.id)
+      } else {
+        await patchBlob(this.db(), row.id, { uploaded: true, nextChunk: 0, error: null, waiting: null })
+      }
       return 'uploaded'
     }
     // The row isn't on the server (yet, or any more): the next run sees.
@@ -663,7 +843,7 @@ export class FilePipeline {
     // be freed – the file stays queued and is tried again after the longest backoff; told once, not on every try.
     if (error.status === 507 || error.code === 'file_storage_full') {
       const retryAt = Date.now() + this.storageFullRetry
-      await patchBlob(this.db(), row.id, {
+      await this.bookkeep(row, {
         nextChunk: 0,
         waiting: { reason: storageFullMessage, retryAt: new Date(retryAt).toISOString() },
       })
@@ -679,7 +859,7 @@ export class FilePipeline {
     }
     if (error.status >= 500 || error.status === 429 || error.status === 408) return 'server'
     const message = error.detail ?? error.message
-    await patchBlob(this.db(), row.id, { error: message })
+    await this.bookkeep(row, { error: message })
     this.options.notify?.({ severity: 'error', summary: 'Upload failed', detail: `${row.fileName}: ${message}` })
     return 'failed'
   }
@@ -742,12 +922,15 @@ export class FilePipeline {
     }
   }
 
-  /** Bytes on this device and their rows, oldest first (the `cachedAt` index; the sizes from the rows). */
+  /**
+   * Bytes on this device and their rows, oldest first (the `cachedAt` index; the sizes from the rows). A map video's
+   * bytes are no cache: they wait for their upload and go then (doc 13 §2.3), never pushing posters out.
+   */
   private async cached(): Promise<{ id: string; row: Stored<FileRow> | undefined }[]> {
     const db = this.db()
     const ids = (await db.blobs.orderBy('cachedAt').primaryKeys()) as string[]
     const rows = (await db.synced('files').bulkGet(ids)) as (Stored<FileRow> | undefined)[]
-    return ids.map((id, i) => ({ id, row: rows[i] }))
+    return ids.map((id, i) => ({ id, row: rows[i] })).filter((c) => c.row?.purpose !== 'map_video')
   }
 
   /** Bytes the cache holds now (unuploaded ones included). */

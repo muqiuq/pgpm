@@ -16,6 +16,7 @@ import type {
   PersonRow,
   StatusRow,
 } from './types'
+import type { VideoUpload } from './sceneTypes'
 
 /**
  * Everything a map's UI reads and writes (docs/03 §13), so that the canvas and the matrix map know nothing of the local
@@ -52,7 +53,7 @@ export interface MapDataSource {
   readonly links: Readonly<Ref<readonly LinkRow[]>>
   /** Person assignments of `items` (and their milestones). */
   readonly assignments: Readonly<Ref<readonly AssignmentRow[]>>
-  /** The persons those assignments name (for the filter's labels). */
+  /** The persons those assignments name (for the filter's labels) and those placed on the map (person cards). */
   readonly persons: Readonly<Ref<readonly PersonRow[]>>
   /** All field definitions the user may see (scores need their inputs'). */
   readonly fieldDefinitions: Readonly<Ref<readonly FieldDefinitionRow[]>>
@@ -65,6 +66,19 @@ export interface MapDataSource {
   setViewSettings(settings: MapViewSettings): Promise<void>
   /** A file's URL for `<image>` (a `blob:` URL from the local store), the thumbnail when asked; null: not on the device. */
   fileUrl(fileId: string, options?: { thumbnail?: boolean }): Promise<string | null>
+  /**
+   * Videos (doc 13 §2.3) – none of it requests anything: whether the server can be reached (none: yes), and how the
+   * uploaded videos' files stand on this device (by file id; none: ready).
+   */
+  readonly online?: Readonly<Ref<boolean>>
+  readonly videoStates?: Readonly<Ref<ReadonlyMap<string, VideoUpload>>>
+  /** The players' origins of `Maps:VideoSites` (videos.ts; none: the server's default). */
+  readonly videoSites?: Readonly<Ref<readonly string[]>>
+  /**
+   * What the side panel's player plays, asked only when the user starts it: the bytes on this device (a `blob:` URL – an
+   * upload before it went up), else the server's stream (online); null: it can't play here now.
+   */
+  videoUrl?(fileId: string): Promise<string | null>
   /** A new row id (UUID v7). */
   newId(): string
   create(table: MapTable, row: Row): Promise<void>

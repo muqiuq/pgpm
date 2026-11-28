@@ -36,9 +36,10 @@ public sealed class FilesController(FileService files) : V1ControllerBase
         await files.CommitAsync(await Viewer.OfAsync(HttpContext, ct), id, request, ct);
 
     /// <summary>
-    /// The bytes (read access to the file's item or map): images (covers, map and embedded images) inline as their type,
-    /// everything else <c>application/octet-stream</c> as an attachment; ranges, ETag = the SHA-256, cached for a year (files
-    /// never change). The name is only there to be read. 404 <c>file_pending</c> before the upload.
+    /// The bytes (read access to the file's item or map): images (covers, map and embedded images) and map videos inline as
+    /// their type, everything else <c>application/octet-stream</c> as an attachment; ranges (a video streams), ETag = the
+    /// SHA-256, cached for a year (files never change). The name is only there to be read. 404 <c>file_pending</c> before the
+    /// upload.
     /// </summary>
     [HttpGet("{id:guid}/{name}")]
     [BinaryResponse]
@@ -49,7 +50,8 @@ public sealed class FilesController(FileService files) : V1ControllerBase
         Response.Headers.CacheControl = "private, max-age=31536000, immutable";
         var etag = new EntityTagHeaderValue($"\"{file.Sha256}\"");
         var modified = new DateTimeOffset(DateTime.SpecifyKind(file.CreatedAt, DateTimeKind.Utc));
-        if (FilesOptions.IsImage(file.Purpose) && ImageCheck.ExtensionOf(file.ContentType) is not null)
+        if ((FilesOptions.IsImage(file.Purpose) && ImageCheck.ExtensionOf(file.ContentType) is not null)
+            || (FilesOptions.IsVideo(file.Purpose) && VideoCheck.ExtensionOf(file.ContentType) is not null))
         {
             var inline = new ContentDispositionHeaderValue("inline");
             inline.SetHttpFileName(FileNames.NameOf(file));

@@ -23,6 +23,8 @@ public enum ElementKind
     [JsonStringEnumMemberName("line")] Line,
     [JsonStringEnumMemberName("text")] Text,
     [JsonStringEnumMemberName("image")] Image,
+    [JsonStringEnumMemberName("person")] Person,
+    [JsonStringEnumMemberName("video")] Video,
 }
 
 /// <summary>
@@ -84,7 +86,10 @@ public sealed class MapLayerEntity : SyncedEntity
     public bool IsLocked { get; set; }
 }
 
-/// <summary>An element on a map (docs/02 §9 <c>map_elements</c>): an item card (any number per item), a milestone, a timeline, a drawing.</summary>
+/// <summary>
+/// An element on a map (docs/02 §9 <c>map_elements</c>): an item card (any number per item), a milestone, a timeline, a person
+/// card (any number per person), a drawing, a video (an upload or a link).
+/// </summary>
 public sealed class MapElementEntity : SyncedEntity
 {
     public Guid MapId { get; set; }
@@ -113,7 +118,10 @@ public sealed class MapElementEntity : SyncedEntity
     /// <summary><c>kind = timeline</c>: the project.</summary>
     public Guid? ProjectId { get; set; }
 
-    /// <summary><c>kind = image</c>: a file of the map.</summary>
+    /// <summary><c>kind = person</c>.</summary>
+    public Guid? PersonId { get; set; }
+
+    /// <summary><c>kind = image</c>: a file of the map; <c>kind = video</c> with an upload: the video file of the map.</summary>
     public Guid? FileId { get; set; }
 
     public string? Text { get; set; }

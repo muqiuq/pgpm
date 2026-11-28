@@ -14,6 +14,7 @@ import type { EditingMessage, SocketLike } from '@/local/live'
 import { applyPatch, getPath, jsonEqual, type Row } from '@/local/outbox'
 import { accessRank, type Access } from '@/local/rows'
 import { uuidv7 } from '@/local/uuid'
+import { sniffVideo } from '@/maps/videos'
 
 /**
  * An in-memory server for the sync tests: the contract of docs/03 §11.4–§11.6 as PGPM's server (`PGPM/Sync`) answers
@@ -334,6 +335,8 @@ export class FakeSyncServer {
   readonly fileBytes = new Map<string, { bytes: Uint8Array; type: string }>()
   /** Bytes the disk has above `Files:MinFreeMb` (null: plenty): a larger upload's chunk 0 is 507 `file_storage_full`. */
   freeFileBytes: number | null = null
+  /** Files:MaxVideoBytes (doc 13 §3): small in the tests. */
+  maxVideoBytes = 500 * 1024 * 1024
   /** Every REST call of {@link fetch}: method and path. */
   readonly calls: string[] = []
 
@@ -1081,17 +1084,21 @@ export class FakeSyncServer {
    */
   private insertFile(user: User, m: WireMutation, row: Row & { id: string }): Stored {
     const image = imagePurposes.includes(row.purpose as string)
+    const video = row.purpose === 'map_video'
     const errors: Record<string, string[]> = {}
-    if (row.purpose === 'map_image' ? !row.mapId : !row.itemId)
-      errors.purpose = ['Map images belong to maps; covers, attachments and embedded images to items.']
+    if (row.purpose === 'map_image' || video ? !row.mapId : !row.itemId)
+      errors.purpose = ['Map images and videos belong to maps; covers, attachments and embedded images to items.']
     const name = String(row.fileName ?? '')
     if (!name.trim() || name.length > 255 || /[/\\]/.test(name)) errors.fileName = ['1 to 255 characters, no path.']
     else if (blockedIn(name)) errors.fileName = [`Files ending in .${blockedIn(name)} can't be stored.`]
     if (image && !imageExtensions[String(row.contentType)]) errors.contentType = ['Images are PNG, JPEG, GIF or WebP.']
+    if (video && !['video/mp4', 'video/webm'].includes(String(row.contentType)))
+      errors.contentType = ['Videos are MP4 or WebM.']
     if (!/^[0-9a-f]{64}$/i.test(String(row.sha256 ?? ''))) errors.sha256 = ['The SHA-256 of the bytes, hex.']
     const size = Number(row.sizeBytes)
     if (!(size > 0)) errors.sizeBytes = ['More than 0 bytes.']
-    else if (size > (image ? maxImage : maxAttachment)) errors.sizeBytes = ['Too large for this purpose.']
+    else if (size > (image ? maxImage : video ? this.maxVideoBytes : maxAttachment))
+      errors.sizeBytes = ['Too large for this purpose.']
     if (typeof row.thumbnail === 'string' && row.thumbnail.length > 32 * 1024) errors.thumbnail = ['At most 32 KB.']
     if (Object.keys(errors).length) return this.rejected(m, 'validation_failed', null, errors)
     const sha256 = String(row.sha256).toLowerCase()
@@ -1105,7 +1112,8 @@ export class FakeSyncServer {
           !f.deleted &&
           this.fileBytes.has(f.id) &&
           this.visible(user, 'files', f) &&
-          (!image || String(f.contentType).startsWith('image/')),
+          (!image || String(f.contentType).startsWith('image/')) &&
+          (!video || f.purpose === 'map_video'),
       )
     if (shared) this.fileBytes.set(row.id, this.fileBytes.get(shared.id)!)
     const values: Row = shared
@@ -1204,6 +1212,11 @@ export class FakeSyncServer {
       if (check.height) values.height = check.height
       values.fileName = imageName(String(row.fileName), imageExtensions[check.contentType]!)
     }
+    if (row.purpose === 'map_video') {
+      const type = sniffVideo(bytes.slice(0, 256))
+      if (!type) throw new ApiError(415, { code: 'not_a_video', detail: 'Not an MP4 or WebM video.' })
+      values.contentType = type
+    }
     this.uploads.delete(id)
     this.fileBytes.set(id, { bytes: stored, type: String(values.contentType ?? row.contentType) })
     const written = this.write(
@@ -1225,7 +1238,8 @@ export class FakeSyncServer {
     if (!stored) throw new ApiError(404, { code: 'not_found', detail: 'File not found.' })
     // Images inline as their type, everything else as bytes to save.
     const image = imagePurposes.includes(row.purpose as string) && !!imageExtensions[String(row.contentType)]
-    return { bytes: stored.bytes, type: image ? String(row.contentType) : 'application/octet-stream' }
+    const inline = image || row.purpose === 'map_video'
+    return { bytes: stored.bytes, type: inline ? String(row.contentType) : 'application/octet-stream' }
   }
 
   // --- statuses (Configuration: Manage; PGPM/Config/ConfigService.cs) ----------------------------------------------

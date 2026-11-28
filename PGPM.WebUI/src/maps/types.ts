@@ -10,7 +10,8 @@ import type { MatrixConfig, Quadrant } from './matrixLayout'
 
 export type ItemType = 'note' | 'idea' | 'lead' | 'project'
 export type Access = 'read' | 'edit' | 'manage'
-export type ElementKind = 'item' | 'milestone' | 'timeline' | 'rect' | 'ellipse' | 'line' | 'text' | 'image'
+export type ElementKind =
+  'item' | 'milestone' | 'timeline' | 'rect' | 'ellipse' | 'line' | 'text' | 'image' | 'person' | 'video'
 
 export const ITEM_TYPES: readonly ItemType[] = ['note', 'idea', 'lead', 'project']
 
@@ -88,7 +89,7 @@ export interface ElementStyle {
 
 /** `map_elements.config` by kind. */
 export interface ElementConfig {
-  /** item */
+  /** item, person */
   size?: 'compact' | 'expanded'
   /** timeline */
   orientation?: 'horizontal' | 'vertical'
@@ -96,6 +97,13 @@ export interface ElementConfig {
   milestoneIds?: string[] | null
   showDates?: boolean
   showLabels?: boolean
+  /** video (doc 13 §3): an upload (`file_id`) or a link (`url`) */
+  source?: 'file' | 'link'
+  url?: string | null
+  /** A map image: made by the browser from an upload, or pasted on a link's tile. */
+  posterFileId?: string | null
+  durationS?: number | null
+  title?: string | null
   [member: string]: unknown
 }
 
@@ -115,6 +123,7 @@ export interface ElementRow {
   item_id?: string | null
   milestone_id?: string | null
   project_id?: string | null
+  person_id?: string | null
   file_id?: string | null
   text?: string | null
   /** line: `[[x1,y1],[x2,y2]]` relative to x, y (the fallback for connected ends). */
@@ -209,6 +218,16 @@ export interface AssignmentRow {
 export interface PersonRow {
   id: string
   display_name: string
+  email?: string | null
+  job_title?: string | null
+  department?: string | null
+  company_name?: string | null
+  phone?: string | null
+  mobile_phone?: string | null
+  /** `Member` or `Guest` (Entra). */
+  user_type?: string | null
+  is_active?: boolean
+  notes?: string | null
   [column: string]: unknown
 }
 
@@ -230,9 +249,12 @@ export interface FieldValueRow {
   [column: string]: unknown
 }
 
-/** What the visibility filter can hide by type (doc 01 §12.7): the item types, milestones (and timelines), drawings. */
-export type FilterType = ItemType | 'milestone' | 'drawing'
-export const FILTER_TYPES: readonly FilterType[] = ['note', 'idea', 'lead', 'project', 'milestone', 'drawing']
+/**
+ * What the visibility filter can hide by type (doc 01 §12.7): the item types, milestones (and timelines), person cards,
+ * drawings (videos too).
+ */
+export type FilterType = ItemType | 'milestone' | 'person' | 'drawing'
+export const FILTER_TYPES: readonly FilterType[] = ['note', 'idea', 'lead', 'project', 'milestone', 'person', 'drawing']
 
 /** A score (or number, rating) range: items without a value in it are hidden. */
 export interface ScoreRange {
@@ -256,6 +278,8 @@ export interface MapFilter {
 export interface MapViewSettings extends MapFilter {
   hiddenLayerIds?: string[]
   showLinks?: boolean
+  /** Dashed connectors from person cards to the cards of the items they are assigned to (doc 13 §2.1). */
+  showAssignments?: boolean
   showMinimap?: boolean
   viewport?: View | null
 }

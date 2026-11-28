@@ -27,6 +27,9 @@ export interface FieldDefinitionRecord {
 /** What the library panel's rows carry when dragged onto the map: the item's id. */
 export const ITEM_DRAG_TYPE = 'application/x-pgpm-item'
 
+/** The data type a person dragged from the library's *Persons* tab carries: the person's id (doc 13 §2.1). */
+export const PERSON_DRAG_TYPE = 'application/x-pgpm-person'
+
 /** What *New map* makes (NewMapDialog.vue). */
 export type NewMapMode = 'canvas' | 'matrix' | 'template' | 'duplicate'
 

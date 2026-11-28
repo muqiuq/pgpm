@@ -2,21 +2,26 @@
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Drawer from 'primevue/drawer'
+import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Textarea from 'primevue/textarea'
 import { computed, nextTick, ref, watch } from 'vue'
-import { milestoneTone, TONE_COLORS, TYPE_LABELS } from '../cards'
+import { itemKey, milestoneTone, TONE_COLORS, TYPE_ICONS, TYPE_LABELS } from '../cards'
+import type { MapDataSource } from '../dataSource'
 import type { MapEditor, ZOrder } from '../editor'
 import { isTyping } from '../keyboard'
 import { isMatrixCard } from '../matrixItems'
 import type { MapModel } from '../model'
-import type { PanelContent } from '../sceneTypes'
+import type { PanelContent, PersonAssignment } from '../sceneTypes'
 import type { ElementKind, ElementRow } from '../types'
+import { linkSiteName } from '../videos'
 import ItemSummary from './ItemSummary.vue'
 import MapProperties from './MapProperties.vue'
 import MilestoneSummary from './MilestoneSummary.vue'
+import PersonSummary from './PersonSummary.vue'
 import StyleEditor from './StyleEditor.vue'
+import VideoPlayer from './VideoPlayer.vue'
 
 /**
  * The side panel (doc 01 §12.5, docs/03 §13.3): PrimeVue's Drawer from the right, non-modal and not dismissed by a
@@ -24,7 +29,9 @@ import StyleEditor from './StyleEditor.vue'
  * coloured avatar, title and status, a row of actions, then stacked sections. `content` is the canvas' `shown`, the
  * last selection, kept while the drawer slides out. Focus: opening it leaves the focus on the map (its shortcuts keep
  * working); F6 (or Enter) on the map comes here (`focusPanel`, the title), and closing it with the focus inside –
- * Escape, the close button – hands it back to the map (`leave`).
+ * Escape, the close button – hands it back to the map (`leave`). A person card shows the directory's details and where
+ * the person is assigned (the host's `#person-panel`, else this map's items); a video its player, made only on *Play*
+ * (`playFullscreen` for the map's double-click).
  */
 const props = defineProps<{
   open: boolean
@@ -35,8 +42,21 @@ const props = defineProps<{
   now: number
   /** The host's `#milestone-panel` edits the Definition of Done: the summary leaves it out. */
   milestoneEditor?: boolean
+  /** The host's `#person-panel` shows a person (all their assignments): the map's own summary stays out. */
+  personEditor?: boolean
+  /** The player's source (videos) and the posters already shown on the map. */
+  source?: Pick<MapDataSource, 'videoUrl' | 'videoSites' | 'videoStates'> | null
+  images?: ReadonlyMap<string, string | null>
+  online?: boolean
 }>()
-const emit = defineEmits<{ close: []; leave: []; select: [ids: string[]]; openItem: [itemId: string] }>()
+const emit = defineEmits<{
+  close: []
+  leave: []
+  select: [ids: string[]]
+  openItem: [itemId: string]
+  openPerson: [personId: string]
+  choosePoster: [elementId: string]
+}>()
 
 const panel = ref<HTMLElement | null>(null)
 const heading = ref<HTMLElement | null>(null)
@@ -58,7 +78,13 @@ function onEscape(e: KeyboardEvent) {
   e.stopPropagation()
   emit('close')
 }
-defineExpose({ focusPanel })
+const player = ref<InstanceType<typeof VideoPlayer> | null>(null)
+/** The map's double-click on a video: its player, full screen (once the panel shows it). */
+async function playFullscreen() {
+  await nextTick()
+  await player.value?.fullscreen()
+}
+defineExpose({ focusPanel, playFullscreen })
 
 const KIND_LABELS: Record<ElementKind, string> = {
   item: 'Card',
@@ -69,6 +95,8 @@ const KIND_LABELS: Record<ElementKind, string> = {
   line: 'Line',
   text: 'Text',
   image: 'Image',
+  person: 'Person',
+  video: 'Video',
 }
 const KIND_ICONS: Record<ElementKind, string> = {
   item: 'pi pi-id-card',
@@ -79,8 +107,10 @@ const KIND_ICONS: Record<ElementKind, string> = {
   line: 'pi pi-arrow-up-right',
   text: 'pi pi-align-left',
   image: 'pi pi-image',
+  person: 'pi pi-user',
+  video: 'pi pi-video',
 }
-const DRAWINGS: readonly ElementKind[] = ['rect', 'ellipse', 'line', 'text', 'image']
+const DRAWINGS: readonly ElementKind[] = ['rect', 'ellipse', 'line', 'text', 'image', 'video']
 
 const elements = computed<ElementRow[]>(() =>
   props.content?.kind === 'elements'
@@ -102,6 +132,35 @@ const timelineProject = computed(() =>
   single.value?.kind === 'timeline' && single.value.project_id
     ? props.model.itemsById.value.get(single.value.project_id)
     : undefined,
+)
+const personId = computed(() => (single.value?.kind === 'person' ? (single.value.person_id ?? null) : null))
+const person = computed(() => (personId.value ? props.model.personsById.value.get(personId.value) : undefined))
+const personCard = computed(() => (personId.value ? props.model.personCards.value.get(personId.value) : undefined))
+/** Without the host's panel: where the person is assigned among this map's items. */
+const mapAssignments = computed<PersonAssignment[]>(() => {
+  const id = personId.value
+  if (!id) return []
+  const out: PersonAssignment[] = []
+  for (const a of props.model.assignments.value) {
+    const item = a.person_id === id && a.item_id ? props.model.itemsById.value.get(a.item_id) : undefined
+    if (item)
+      out.push({
+        id: a.id,
+        itemId: item.id,
+        label: `${itemKey(item)} ${item.title}`,
+        icon: TYPE_ICONS[item.type],
+        role: a.role ?? null,
+      })
+  }
+  return out
+})
+const video = computed(() => (single.value?.kind === 'video' ? single.value : null))
+const videoPoster = computed(() => {
+  const poster = video.value?.config?.posterFileId
+  return poster ? (props.images?.get(poster) ?? null) : null
+})
+const videoUpload = computed(() =>
+  video.value?.file_id ? (props.source?.videoStates?.value.get(video.value.file_id) ?? null) : null,
 )
 const stored = computed(() => elements.value.filter((e) => !isMatrixCard(e.id)))
 const drawings = computed(() => stored.value.filter((e) => DRAWINGS.includes(e.kind)))
@@ -130,6 +189,25 @@ const header = computed(() => {
       color: card.value.color,
       title: `${card.value.key} ${card.value.title}`,
       sub: TYPE_LABELS[item.value.type],
+    }
+  }
+  if (single.value?.kind === 'person') {
+    const p = personCard.value
+    return {
+      icon: 'pi pi-user',
+      initials: p?.initials,
+      color: p?.color ?? 'var(--pgpm-none)',
+      title: p?.name ?? 'Unknown person',
+      sub: p ? [p.jobTitle, p.organisation].filter(Boolean).join(' · ') || 'Person' : 'Not on this device',
+    }
+  }
+  if (video.value) {
+    const c = video.value.config ?? {}
+    return {
+      icon: 'pi pi-video',
+      color: 'var(--pgpm-none)',
+      title: c.title?.trim() || (video.value.file_id ? 'Video' : linkSiteName(c.url)),
+      sub: video.value.file_id ? 'Video' : `Video · ${linkSiteName(c.url)}`,
     }
   }
   if (milestone.value) {
@@ -198,10 +276,32 @@ function commitText() {
   if (el && (text.value || null) !== (el.text ?? null)) props.editor.setText(el.id, text.value)
 }
 
-const cardSize = computed(() => (single.value?.config?.size === 'expanded' ? 'expanded' : 'compact'))
+const cardSize = computed(() => {
+  const size = single.value?.config?.size
+  // A person card is expanded unless it says compact (doc 13 §2.1); an item card the other way round.
+  if (single.value?.kind === 'person') return size === 'compact' ? 'compact' : 'expanded'
+  return size === 'expanded' ? 'expanded' : 'compact'
+})
 function toggleCardSize() {
   const el = single.value
-  if (el) props.editor.setConfig([el.id], { size: cardSize.value === 'expanded' ? 'compact' : 'expanded' })
+  if (!el) return
+  const next = cardSize.value === 'expanded' ? 'compact' : 'expanded'
+  props.editor.setConfig([el.id], { size: next })
+}
+
+// A video's title, saved when the field is left.
+const videoTitle = ref('')
+watch(
+  video,
+  (el) => {
+    videoTitle.value = el?.config?.title ?? ''
+  },
+  { immediate: true },
+)
+function commitVideoTitle() {
+  const el = video.value
+  const next = videoTitle.value.trim()
+  if (el && next && next !== (el.config?.title ?? '')) props.editor.setConfig([el.id], { title: next.slice(0, 300) })
 }
 
 const projectMilestones = computed(() =>
@@ -238,7 +338,8 @@ const spacings = [
       <div ref="panel" class="map-panel" @keydown.esc="onEscape">
         <header class="head">
           <span class="avatar" :style="{ '--avatar': header.color }" aria-hidden="true"
-            ><i :class="header.icon"
+            ><span v-if="'initials' in header && header.initials" class="initials">{{ header.initials }}</span
+            ><i v-else :class="header.icon"
           /></span>
           <div class="title">
             <h2 ref="heading" tabindex="-1">{{ header.title }}</h2>
@@ -252,7 +353,7 @@ const spacings = [
           </div>
           <Button icon="pi pi-times" text rounded severity="secondary" aria-label="Close" @click="closeCallback" />
         </header>
-        <div v-if="itemId || canChange" class="actions">
+        <div v-if="itemId || person || canChange" class="actions">
           <Button
             v-if="item"
             label="Open details"
@@ -262,7 +363,15 @@ const spacings = [
             @click="emit('openItem', item.id)"
           />
           <Button
-            v-if="canChange && single?.kind === 'item'"
+            v-if="person"
+            label="Open in directory"
+            icon="pi pi-external-link"
+            size="small"
+            severity="secondary"
+            @click="emit('openPerson', person.id)"
+          />
+          <Button
+            v-if="canChange && (single?.kind === 'item' || single?.kind === 'person')"
             :label="cardSize === 'expanded' ? 'Compact card' : 'Expand card'"
             size="small"
             severity="secondary"
@@ -344,6 +453,63 @@ const spacings = [
               @select-all="emit('select', model.cardsOfItem.value.get(item.id) ?? [])"
             />
             <p v-else class="muted">This item isn’t shared with you. The card shows where it is.</p>
+          </template>
+          <template v-else-if="single?.kind === 'person'">
+            <template v-if="person">
+              <slot
+                v-if="personEditor"
+                name="person-panel"
+                :person="person"
+                :element="single"
+                :can-edit="canEdit"
+                :card-count="model.cardsOfPerson.value.get(person.id)?.length ?? 0"
+                :select-all="() => emit('select', model.cardsOfPerson.value.get(person!.id) ?? [])"
+              />
+              <PersonSummary
+                v-else
+                :person="person"
+                :assigned="mapAssignments"
+                :card-count="model.cardsOfPerson.value.get(person.id)?.length ?? 0"
+                @open-item="(id) => emit('openItem', id)"
+                @select-all="emit('select', model.cardsOfPerson.value.get(person!.id) ?? [])"
+              />
+            </template>
+            <p v-else class="muted">This person isn’t on this device.</p>
+          </template>
+          <template v-else-if="video">
+            <section>
+              <VideoPlayer
+                v-if="source"
+                ref="player"
+                :element="video"
+                :source="source"
+                :online="online ?? true"
+                :poster-url="videoPoster"
+                :upload="videoUpload"
+              />
+            </section>
+            <section class="form">
+              <h3>Title</h3>
+              <InputText
+                v-model="videoTitle"
+                size="small"
+                maxlength="300"
+                :disabled="!canChange"
+                aria-label="Video title"
+                @blur="commitVideoTitle"
+                @keydown.enter="commitVideoTitle"
+              />
+              <Button
+                v-if="canChange && !video.file_id"
+                :label="video.config?.posterFileId ? 'Another poster image…' : 'Poster image…'"
+                icon="pi pi-image"
+                size="small"
+                severity="secondary"
+                text
+                class="poster-button"
+                @click="emit('choosePoster', video.id)"
+              />
+            </section>
           </template>
           <template v-else-if="milestone">
             <slot name="milestone-panel" :milestone="milestone" :can-edit="canEdit" />
@@ -497,6 +663,15 @@ h2 {
   flex-wrap: wrap;
   gap: var(--pgpm-space-2);
   font-size: 0.929rem;
+}
+
+.initials {
+  font-size: 0.929rem;
+  font-weight: 700;
+}
+
+.poster-button {
+  align-self: flex-start;
 }
 
 .avatar {

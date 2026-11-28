@@ -7,7 +7,8 @@ import { schemaVersions, tables } from './tables'
 
 /**
  * The local database `pgpm` (data model §14, docs/03 §11.3, PLM `db.js`): one store per synced table (tables.ts) plus
- * `outbox`, `conflicts`, `blobs`, `drafts` and `meta`. Additive versioned migrations only, from the registry.
+ * `outbox`, `conflicts`, `blobs` (with the video uploads' `uploads`), `drafts` and `meta`. Additive versioned migrations
+ * only, from the registry.
  */
 
 /** A stored synced row: the row with the outbox applied, and its bookkeeping in `_local`. */
@@ -56,6 +57,17 @@ export interface BlobRow {
   waiting?: { reason: string; retryAt: string } | null
 }
 
+/**
+ * A map video's upload bookkeeping (doc 13 §2.3), by the file's id: what {@link BlobRow} keeps for other files, apart
+ * from the bytes, so that a chunk's progress writes a few bytes, not the video again. Removed with the bytes.
+ */
+export interface UploadRow {
+  id: string
+  nextChunk?: number
+  error?: string | null
+  waiting?: { reason: string; retryAt: string } | null
+}
+
 /** The keys of `meta`. */
 export type MetaKey = 'cursor' | 'accessEpoch' | 'clientId' | 'lastSyncAt' | 'appVersion' | 'userId' | 'resolved'
 
@@ -63,6 +75,7 @@ export class PgpmDb extends Dexie {
   declare outbox: Table<OutboxEntry, number>
   declare conflicts: Table<ConflictEntry, string>
   declare blobs: Table<BlobRow, string>
+  declare uploads: Table<UploadRow, string>
   declare drafts: Table<DraftRow, string>
   declare meta: Table<MetaRow, string>
 

@@ -3800,6 +3800,7 @@ export interface components {
         AppInfo: {
             name: string;
             version: string;
+            maps: components["schemas"]["MapMediaInfo"];
         };
         /** @enum {unknown} */
         Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Maps" | "History" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System";
@@ -4190,6 +4191,11 @@ export interface components {
         LoginResponse: {
             next: string;
             me: null | components["schemas"]["MeResponse"];
+        };
+        MapMediaInfo: {
+            videoSites: string[];
+            /** Format: int64 */
+            maxVideoBytes: number;
         };
         McpAccountItem: {
             enabled: boolean;

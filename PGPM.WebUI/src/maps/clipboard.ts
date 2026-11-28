@@ -7,9 +7,9 @@ import type { ElementRow } from './types'
 /**
  * Copy, paste and duplicate (doc 01 §12.2, docs/03 §13.4): elements travel as JSON (`{"pgpm":"elements", …}`) through
  * the system clipboard, within a map and across maps. Pasting creates new element ids; an item card stays a card of the
- * same item (another card), milestones and timelines keep their references. A line keeps its connections to elements
- * pasted with it; one to an element left behind becomes a free end where it was (the copy stores lines with their
- * drawn ends).
+ * same item (another card), a person card one of the same person; milestones, timelines and videos keep their
+ * references. A line keeps its connections to elements pasted with it; one to an element left behind becomes a free end
+ * where it was (the copy stores lines with their drawn ends).
  */
 
 export interface ClipboardData {
@@ -44,7 +44,7 @@ export function serializeElements(mapId: string, elements: readonly ElementRow[]
   return JSON.stringify(data)
 }
 
-const KINDS = new Set(['item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image'])
+const KINDS = new Set(['item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image', 'person', 'video'])
 
 function isElement(value: unknown): value is ElementRow {
   if (typeof value !== 'object' || value === null) return false

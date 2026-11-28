@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { cssColor, dodProgress, itemColor, itemKey, milestoneOverdue, milestoneTone } from './cards'
+import {
+  avatarColor,
+  cssColor,
+  dodProgress,
+  initials,
+  itemColor,
+  itemKey,
+  milestoneOverdue,
+  milestoneTone,
+  personCardModel,
+} from './cards'
 import { commandFor, isControl, isControlKey } from './keyboard'
 import { C1, IDEA, PROJECT, setup, uid } from './testFixtures'
 
@@ -113,5 +123,55 @@ describe('keyboard', () => {
     expect(isControl(button) && isControlKey({ key: 'ArrowDown' })).toBe(true)
     // The map's own shortcuts still work from a toolbar button.
     expect(commandFor({ key: 'z', ctrlKey: true, target: button })).toBe('undo')
+  })
+})
+
+describe('person cards (doc 13 §2.1)', () => {
+  it('shows initials and a colour from the name, the job title, department and company, guests and inactive ones', () => {
+    expect(initials('Anna Muster')).toBe('AM')
+    expect(initials('anna maria von muster')).toBe('AM')
+    expect(initials('Cher')).toBe('C')
+    expect(initials('Müller, Jörg (extern)')).toBe('MJ')
+    expect(initials('  ')).toBe('?')
+    expect(avatarColor('Anna Muster')).toBe(avatarColor(' anna muster '))
+    expect(avatarColor('Anna Muster')).toMatch(/^var\(--pgpm-note-(yellow|green|blue|pink|purple)\)$/)
+    expect(
+      personCardModel({
+        id: 'p1',
+        display_name: 'Anna Muster',
+        job_title: 'Head of Finance Ops',
+        department: 'Finance',
+        company_name: 'Contoso AG',
+        user_type: 'Member',
+        is_active: true,
+      }),
+    ).toMatchObject({
+      initials: 'AM',
+      jobTitle: 'Head of Finance Ops',
+      organisation: 'Finance · Contoso AG',
+      guest: false,
+      inactive: false,
+    })
+    expect(
+      personCardModel({ id: 'p2', display_name: 'Gast', user_type: 'Guest', is_active: false, department: ' ' }),
+    ).toMatchObject({ guest: true, inactive: true, organisation: null, jobTitle: null })
+  })
+
+  it('keeps a person’s model while it shows the same, and lists each person’s cards', () => {
+    const anna = { id: uid('p1'), display_name: 'Anna Muster', job_title: 'CFO' }
+    const s = setup({
+      persons: [anna],
+      elements: [
+        { ...setup().row(C1)!, id: uid('pc1'), kind: 'person', item_id: null, person_id: anna.id },
+        { ...setup().row(C1)!, id: uid('pc2'), kind: 'person', item_id: null, person_id: anna.id, z: 'b0' },
+      ],
+    })
+    const before = s.model.personCards.value.get(anna.id)
+    expect(before?.name).toBe('Anna Muster')
+    expect(s.model.cardsOfPerson.value.get(anna.id)).toEqual([uid('pc1'), uid('pc2')])
+    s.source.put('persons', { ...anna })
+    expect(s.model.personCards.value.get(anna.id)).toBe(before)
+    s.source.put('persons', { ...anna, job_title: 'CEO' })
+    expect(s.model.personCards.value.get(anna.id)?.jobTitle).toBe('CEO')
   })
 })

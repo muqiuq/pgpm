@@ -15,9 +15,13 @@ import RoleInput from './RoleInput.vue'
 /**
  * The persons assigned to an item (docs/01 §4.6): each once, with an optional role (free text, suggestions from
  * `assignment_roles`). Added from the directory by type-ahead (inactive persons aren't offered, but stay shown where
- * assigned). Written to the local data at once – offline too – and synced.
+ * assigned). Written to the local data at once – offline too – and synced. On a map's side panel each person can be
+ * placed on the map (`placeable`, doc 13 §2.1: *Place on map*; the map's access decides, not the item's).
  */
-const props = defineProps<{ itemId: string; canEdit: boolean }>()
+const props = withDefaults(defineProps<{ itemId: string; canEdit: boolean; placeable?: boolean }>(), {
+  placeable: false,
+})
+const emit = defineEmits<{ place: [personId: string] }>()
 const notify = useNotify()
 const persons = usePersons()
 
@@ -132,8 +136,19 @@ async function unassign(a: Stored<AssignmentRow>) {
           </form>
           <template v-else>
             <span class="role muted ellipsis">{{ a.role ?? '' }}</span>
-            <span v-if="canEdit" class="row-actions">
+            <span v-if="canEdit || placeable" class="row-actions">
               <Button
+                v-if="placeable && a.person"
+                v-tooltip.top="'Place on map'"
+                icon="pi pi-map-marker"
+                size="small"
+                text
+                severity="secondary"
+                :aria-label="`Place ${a.person.displayName} on the map`"
+                @click="emit('place', a.personId)"
+              />
+              <Button
+                v-if="canEdit"
                 icon="pi pi-pencil"
                 size="small"
                 text
@@ -142,6 +157,7 @@ async function unassign(a: Stored<AssignmentRow>) {
                 @click="editRole(a)"
               />
               <Button
+                v-if="canEdit"
                 icon="pi pi-times"
                 size="small"
                 text

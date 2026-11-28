@@ -17,6 +17,8 @@ export type Tool =
   | 'line'
   | 'text'
   | 'image'
+  | 'person'
+  | 'video'
 
 export interface ToolInfo {
   tool: Tool
@@ -38,11 +40,23 @@ export const TOOL_INFO: readonly ToolInfo[] = [
   { tool: 'line', label: 'Line / arrow', icon: 'pi pi-arrow-up-right' },
   { tool: 'text', label: 'Text', icon: 'pi pi-align-left' },
   { tool: 'image', label: 'Image', icon: 'pi pi-image' },
+  { tool: 'person', label: 'Person', icon: 'pi pi-user' },
+  { tool: 'video', label: 'Video', icon: 'pi pi-video' },
 ]
 
 export const CANVAS_TOOLS: readonly Tool[] = TOOL_INFO.map((t) => t.tool)
-/** On a matrix map the items place themselves: free elements only (doc 01 §12.8). */
-export const MATRIX_TOOLS: readonly Tool[] = ['select', 'hand', 'rect', 'ellipse', 'line', 'text', 'image']
+/** On a matrix map the items place themselves: free elements only (doc 01 §12.8), person cards among them. */
+export const MATRIX_TOOLS: readonly Tool[] = [
+  'select',
+  'hand',
+  'rect',
+  'ellipse',
+  'line',
+  'text',
+  'image',
+  'person',
+  'video',
+]
 
 export function isItemTool(tool: Tool): tool is ItemType {
   return tool === 'note' || tool === 'idea' || tool === 'lead' || tool === 'project'
@@ -54,9 +68,9 @@ export function isPlacingTool(tool: Tool): boolean {
 }
 
 /**
- * What a placing tool asks the host for (`requestItem`, `requestMilestone`, `requestProject`, `requestImage`): the
- * host offers *Create new* / *Add existing* (or a picker, an upload) and calls `place` with the chosen id – the canvas
- * then adds the element where the user clicked – or `cancel`.
+ * What a placing tool asks the host for (`requestItem`, `requestMilestone`, `requestProject`, `requestImage`,
+ * `requestPerson`, `requestVideo`): the host offers *Create new* / *Add existing* (or a picker, an upload) and calls
+ * `place` with the chosen id – the canvas then adds the element where the user clicked – or `cancel`.
  */
 export interface PlaceRequest<Extra = object> {
   at: Point
@@ -70,6 +84,25 @@ export interface PlaceRequest<Extra = object> {
 export type ItemRequest = PlaceRequest<{ type: ItemType }>
 /** An image to store: picked by the host, or pasted (`file`). */
 export type ImageRequest = PlaceRequest<{ file: File | null }>
+/** A person of the directory (`place` with the person's id). */
+export type PersonRequest = PlaceRequest
+
+/** What a video element is (doc 13 §3): its upload or its link, the poster, the duration, the title. */
+export interface VideoChoice {
+  fileId: string | null
+  url: string | null
+  posterFileId: string | null
+  durationS: number | null
+  title: string
+  /** The video's size in pixels (the element keeps its aspect). */
+  width?: number | null
+  height?: number | null
+}
+
+/** A video to place: picked or linked in the host's dialog, or dropped or pasted (`file`, `url`). */
+export interface VideoRequest extends Omit<PlaceRequest<{ file: File | null; url: string | null }>, 'place'> {
+  place: (video: VideoChoice) => void
+}
 
 /** Default sizes of new elements. */
 export const SIZES = {
@@ -82,4 +115,8 @@ export const SIZES = {
   text: { width: 200, height: 40 },
   image: { width: 240, height: 160 },
   line: { width: 160, height: 0 },
+  /** An expanded person card (the MCP's add_person_to_map uses the same); compact: the name only. */
+  person: { width: 240, height: 76 },
+  personCompact: { width: 200, height: 44 },
+  video: { width: 320, height: 180 },
 } as const

@@ -1,5 +1,6 @@
 import Dexie, { liveQuery, type Subscription } from 'dexie'
 import { computed, effectScope, getCurrentScope, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import { fileUrl as serverFileUrl } from '@/api/files'
 import { localDb, type PgpmDb, type StoredRow } from '@/local/db'
 import type { ObjectUrls } from '@/local/files'
 import { fromBase64 } from '@/local/images'
@@ -8,6 +9,7 @@ import { LocalWriteError, repo as appRepo, type Repo, type RepoTransaction } fro
 import { uuidv7 } from '@/local/uuid'
 import type { MapDataSource, MapTable } from './dataSource'
 import { fromMapRow, Reconciler, repoPatch, sameStored, toMapRow } from './mapRows'
+import type { VideoUpload } from './sceneTypes'
 import type {
   Access,
   AssignmentRow,
@@ -35,8 +37,10 @@ import type {
  * - **Reads**: the map row, its layers and elements; the items its elements refer to (cards, timelines, a placed
  *   milestone's project) and, on a matrix map, the candidates of `maps.matrix.filter` (types, statuses, templates, and
  *   the shares for `groupIds`); the milestones of the projects among them and the placed ones, their DoD items; links
- *   with both ends among the items; the assignments of the items and milestones and the persons they name; the items'
- *   field values; all statuses and field definitions; the map's computed `access`; `user_settings` `map:<id>`.
+ *   with both ends among the items; the assignments of the items and milestones, the persons they name and those of the
+ *   person cards; the items' field values; all statuses and field definitions; the map's computed `access`;
+ *   `user_settings` `map:<id>`; how the map's uploaded videos stand on this device (`videoStates`: their rows, their
+ *   bytes, the pipeline's transfers – nothing from the network).
  * - **Writes**: `create`/`patch`/`remove` on the map's layers and elements (and `patch` on the map), refused with read
  *   access. A patch's `{old, new}` go to the repository as they are: `old` is what the user saw, which decides a
  *   conflict on the server. `batch(fn)` calls `fn` at once; every write made until it ends (its promise settles) waits
@@ -44,7 +48,8 @@ import type {
  *   refer to them, as the editor orders them). A batch's writes settle when it is stored: `fn` mustn't await them.
  * - **Files**: `fileUrl` answers `blob:` URLs of the bytes on this device (the row's thumbnail when asked), downloads
  *   through the file pipeline when they aren't (online), and else waits until they arrive; the source revokes its URLs
- *   on `dispose()`.
+ *   on `dispose()`. A video's `videoUrl` (asked when the player starts) is never downloaded: the bytes on this device
+ *   (an upload not gone up yet), else the server's stream (online), else none.
  * - **View settings**: published at once, written (one row per user and map) in order.
  */
 
@@ -52,8 +57,16 @@ export interface LocalSourceOptions {
   db?: () => PgpmDb
   repo?: Repo
   /** Downloads a file's bytes that aren't on the device (the app's file pipeline); none: local bytes only. */
-  files?: { fileBlob(id: string): Promise<Blob> } | null
+  files?: {
+    fileBlob(id: string): Promise<Blob>
+    /** Uploads and downloads running now, by file id (the pipeline's, reactive). */
+    readonly transfers?: Readonly<Record<string, { phase: 'uploading' | 'downloading'; progress: number }>>
+  } | null
   objectUrls?: ObjectUrls
+  /** Whether the server can be reached (the page's; none: yes). */
+  online?: Readonly<Ref<boolean>>
+  /** `Maps:VideoSites` (the server's info; none: its default). */
+  videoSites?: Readonly<Ref<readonly string[]>>
 }
 
 export interface LocalMapSource extends MapDataSource {
@@ -64,6 +77,9 @@ export interface LocalMapSource extends MapDataSource {
   readonly error: Readonly<Ref<unknown>>
   /** How many write operations (a batch counts once) this source made: the host renders a preview only after some. */
   readonly writes: Readonly<Ref<number>>
+  readonly online: Readonly<Ref<boolean>>
+  readonly videoStates: Readonly<Ref<ReadonlyMap<string, VideoUpload>>>
+  videoUrl(fileId: string): Promise<string | null>
   /** Ends the live queries and revokes the source's file URLs (also when the creating scope ends). */
   dispose(): void
 }
@@ -88,6 +104,7 @@ const liveRows = <T extends StoredRow>(rows: readonly (T | undefined)[]): T[] =>
 interface References {
   items: string[]
   milestones: string[]
+  persons: string[]
   filter: MatrixSettings['filter'] | null
 }
 
@@ -151,7 +168,7 @@ async function readRelated(db: PgpmDb, refs: References): Promise<Related> {
     for (const a of liveRows(await db.synced('assignments').where('milestoneId').anyOf(milestoneIds).toArray()))
       assignments.set(a.id, a)
   }
-  const personIds = [...new Set([...assignments.values()].map((a) => a.personId as string))]
+  const personIds = [...new Set([...assignments.values()].map((a) => a.personId as string).concat(refs.persons))]
   const persons = personIds.length ? liveRows(await db.synced('persons').bulkGet(personIds)) : []
   const fieldValues = itemIds.length
     ? liveRows(await db.synced('field_values').where('itemId').anyOf(itemIds).toArray())
@@ -277,15 +294,18 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
     const references = computed(() => {
       const itemIds = new Set<string>()
       const milestoneIds = new Set<string>()
+      const personIds = new Set<string>()
       for (const e of elements.value) {
         if (e.item_id) itemIds.add(e.item_id)
         if (e.project_id) itemIds.add(e.project_id)
         if (e.milestone_id) milestoneIds.add(e.milestone_id)
+        if (e.person_id) personIds.add(e.person_id)
       }
       const m = map.value
       const refs: References = {
         items: [...itemIds].sort(),
         milestones: [...milestoneIds].sort(),
+        persons: [...personIds].sort(),
         filter: m?.kind === 'matrix' ? (m.matrix?.filter ?? {}) : null,
       }
       return JSON.stringify(refs)
@@ -317,6 +337,50 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
   })
 
   const access = computed<Access>(() => (map.value ? (map.value.access ?? 'manage') : 'read'))
+
+  // --- videos (doc 13 §2.3): their files' state from the rows, the bytes' bookkeeping and the transfers ---------------
+
+  /** The map's uploaded videos as stored here: the row's status, and whether (and how) the bytes wait on this device. */
+  const storedVideos = shallowRef<ReadonlyMap<string, { available: boolean; local: boolean; failed: boolean }>>(
+    new Map(),
+  )
+  scope.run(() =>
+    follow(
+      async () => {
+        const rows = liveRows(await db().synced('files').where('mapId').equals(mapId).toArray()).filter(
+          (f) => f.purpose === 'map_video',
+        )
+        // Keys only, never the bytes' records: a video may be hundreds of megabytes (`uploads`: its bookkeeping).
+        const ids = rows.map((r) => r.id)
+        const here = new Set(ids.length ? ((await db().blobs.where('id').anyOf(ids).primaryKeys()) as string[]) : [])
+        const failed = new Set(
+          ids.length ? ((await db().uploads.where('error').above('').primaryKeys()) as string[]) : [],
+        )
+        return new Map(
+          rows.map((r) => [
+            r.id,
+            { available: r.status === 'available', local: here.has(r.id), failed: failed.has(r.id) },
+          ]),
+        )
+      },
+      (next) => {
+        if (!jsonEqual([...next], [...storedVideos.value])) storedVideos.value = next
+      },
+    ),
+  )
+  const videoStates = computed<ReadonlyMap<string, VideoUpload>>(() => {
+    const transfers = options.files?.transfers ?? {}
+    const out = new Map<string, VideoUpload>()
+    for (const [id, v] of storedVideos.value) {
+      const transfer = transfers[id]
+      if (v.available) out.set(id, { kind: 'ready' })
+      else if (transfer?.phase === 'uploading') out.set(id, { kind: 'uploading', progress: transfer.progress })
+      else if (v.failed && v.local) out.set(id, { kind: 'failed', error: 'The server refused the upload.' })
+      else out.set(id, { kind: v.local ? 'queued' : 'elsewhere' })
+    }
+    return out
+  })
+  const online = computed(() => options.online?.value ?? true)
 
   // --- writes -------------------------------------------------------------------------------------------------------
 
@@ -510,6 +574,18 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
     })
   }
 
+  /** The player's source: the bytes here (a `blob:` URL), else the server's stream while online; never downloaded. */
+  async function videoUrl(fileId: string): Promise<string | null> {
+    if (disposed) return null
+    const known = urls.get(fileId)
+    if (known) return known
+    const row = await db().synced('files').get(fileId)
+    if (!row || row.deleted === true) return null
+    const bytes = await db().blobs.get(fileId)
+    if (bytes) return remember(fileId, new Blob([bytes.bytes], { type: bytes.type }))
+    return row.status === 'available' && online.value ? serverFileUrl(fileId, String(row.fileName ?? 'video')) : null
+  }
+
   async function fileUrl(fileId: string, opts: { thumbnail?: boolean } = {}): Promise<string | null> {
     if (disposed) return null
     const url = await urlNow(fileId, !!opts.thumbnail, true)
@@ -548,8 +624,12 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
     loaded,
     error,
     writes,
+    online,
+    videoStates,
+    videoSites: options.videoSites,
     setViewSettings,
     fileUrl,
+    videoUrl,
     newId: () => uuidv7(),
     create,
     patch,

@@ -50,7 +50,7 @@ public sealed class McpServerTests
         {
             "search_items", "get_item", "create_note", "create_idea", "create_lead", "create_project", "update_item", "get_history", "assign_person",
             "unassign_person", "link_items", "unlink_items", "add_milestone", "update_milestone", "set_dod_item", "record_gate_decision", "list_maps",
-            "get_map", "add_item_to_map", "convert_to_project", "search_persons", "list_config",
+            "get_map", "add_item_to_map", "add_person_to_map", "convert_to_project", "search_persons", "list_config",
         }, all.Select(t => t.Name).ToList());
         Assert.AreEqual(Area.Notes, ToolCatalog.Find("create_note")!.Area, "creating needs the type's right");
         Assert.AreEqual(Area.Projects, ToolCatalog.Find("create_project")!.Area);

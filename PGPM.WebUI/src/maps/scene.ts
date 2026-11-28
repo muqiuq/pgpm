@@ -8,7 +8,7 @@ import {
   type Rect,
   type Shape,
 } from './geometry'
-import type { ElementRow, ElementStyle, MilestoneRow } from './types'
+import type { AssignmentRow, ElementRow, ElementStyle, MilestoneRow } from './types'
 
 /**
  * The drawing's geometry (docs/03 §13.1, §13.4) on top of geometry.ts: an element's frame and shape, a line's path with
@@ -32,6 +32,7 @@ export const CARD_RADIUS = 8
 export function shapeOf(el: Pick<ElementRow, 'kind' | 'style'>, frame: Rect, milestone?: MilestoneRow): Shape {
   switch (el.kind) {
     case 'item':
+    case 'person':
       return { ...frame, kind: 'roundedRect', radius: CARD_RADIUS }
     case 'ellipse':
       return { ...frame, kind: 'ellipse' }
@@ -44,6 +45,55 @@ export function shapeOf(el: Pick<ElementRow, 'kind' | 'style'>, frame: Rect, mil
     default:
       return { ...frame, kind: 'rect' }
   }
+}
+
+/** One of *Show assignments*' connectors (doc 13 §2.1): a person card, an item card, the assignment's role. */
+export interface AssignmentLink {
+  /** The assignment's id. */
+  id: string
+  personElementId: string
+  itemElementId: string
+  role: string | null
+}
+
+/**
+ * *Show assignments* (doc 13 §2.1): for every assignment of a person to an item, a connector from one of the person's
+ * shown cards to one of the item's shown cards – the nearest pair, as *Show links* does. Derived, never stored; an
+ * assignment to a milestone has none.
+ */
+export function assignmentLinks(
+  elements: readonly ElementRow[],
+  assignments: readonly AssignmentRow[],
+  shown: ReadonlySet<string>,
+  centre: (id: string) => Point | null,
+): AssignmentLink[] {
+  const persons = new Map<string, string[]>()
+  const items = new Map<string, string[]>()
+  for (const el of elements) {
+    if (!shown.has(el.id)) continue
+    if (el.kind === 'person' && el.person_id) persons.set(el.person_id, [...(persons.get(el.person_id) ?? []), el.id])
+    else if (el.kind === 'item' && el.item_id) items.set(el.item_id, [...(items.get(el.item_id) ?? []), el.id])
+  }
+  const out: AssignmentLink[] = []
+  for (const a of assignments) {
+    const from = persons.get(a.person_id)
+    const to = a.item_id ? items.get(a.item_id) : undefined
+    if (!from || !to) continue
+    let best: [string, string] | null = null
+    let distance = Infinity
+    for (const p of from) {
+      const cp = centre(p)
+      if (!cp) continue
+      for (const i of to) {
+        const ci = centre(i)
+        if (!ci) continue
+        const d = Math.hypot(cp.x - ci.x, cp.y - ci.y)
+        if (d < distance) [best, distance] = [[p, i], d]
+      }
+    }
+    if (best) out.push({ id: a.id, personElementId: best[0], itemElementId: best[1], role: a.role?.trim() || null })
+  }
+  return out
 }
 
 /** A line's two stored ends, absolute: `points` relative to x, y (a missing one: the frame's corners). */

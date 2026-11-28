@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { reactive, ref } from 'vue'
 import type { PgpmDb } from '@/local/db'
 import { toBase64 } from '@/local/images'
 import { Repo } from '@/local/repo'
@@ -301,5 +302,84 @@ describe('the local database’s data source', () => {
     await db.synced('files').put({ id: 'f9', mapId: MAP_ID, purpose: 'map_image', thumbnail: null, seq: 9, rev: 1 })
     expect(await source.fileUrl('f9')).toMatch(/^blob:/)
     expect(asked).toEqual(['f9'])
+  })
+
+  it('brings the persons of person cards, and tells the videos’ uploads from their rows and keys – never their bytes', async () => {
+    const ANNA = uid('p1')
+    const transfers = reactive<Record<string, { phase: 'uploading' | 'downloading'; progress: number }>>({})
+    const online = ref(true)
+    const asked: string[] = []
+    const { db, source } = await open(
+      seed({
+        elements: [
+          ...seed().elements!,
+          { ...seed().elements![0]!, id: uid('pc'), kind: 'person', item_id: null, person_id: ANNA },
+        ],
+        persons: [{ id: ANNA, display_name: 'Anna Muster' }],
+      }),
+      {
+        online,
+        objectUrls: fakeUrls(),
+        files: { transfers, fileBlob: async (id) => (asked.push(id), new Blob()) },
+      },
+    )
+    await until(() => source.persons.value.some((p) => p.id === ANNA), 'the placed person')
+    const video = (id: string, status: string) => ({
+      id,
+      mapId: MAP_ID,
+      itemId: null,
+      purpose: 'map_video',
+      fileName: `${id}.mp4`,
+      contentType: 'video/mp4',
+      sizeBytes: 3,
+      sha256: 'x',
+      status,
+      seq: 800,
+      rev: 1,
+      deleted: false,
+    })
+    await db
+      .synced('files')
+      .bulkPut([
+        video('ready', 'available'),
+        video('queued', 'pending'),
+        video('away', 'pending'),
+        video('bad', 'pending'),
+      ])
+    const bytes = {
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      type: 'video/mp4',
+      size: 3,
+      cachedAt: '',
+      origin: 'local',
+      uploaded: false,
+    }
+    await db.blobs.bulkPut([
+      { id: 'queued', ...bytes },
+      { id: 'bad', ...bytes },
+    ] as never)
+    await db.uploads.put({ id: 'bad', error: 'Not an MP4 or WebM video.' })
+    await until(
+      () =>
+        source.videoStates.value.get('bad')?.kind === 'failed' &&
+        source.videoStates.value.get('queued')?.kind === 'queued',
+      'the videos',
+    )
+    expect(Object.fromEntries(source.videoStates.value)).toEqual({
+      ready: { kind: 'ready' },
+      queued: { kind: 'queued' },
+      away: { kind: 'elsewhere' },
+      bad: { kind: 'failed', error: 'The server refused the upload.' },
+    })
+    transfers.queued = { phase: 'uploading', progress: 0.5 }
+    expect(source.videoStates.value.get('queued')).toEqual({ kind: 'uploading', progress: 0.5 })
+    // The player's source: the bytes here, else the server's stream online – nothing downloaded.
+    expect(await source.videoUrl('queued')).toMatch(/^blob:/)
+    expect(await source.videoUrl('ready')).toBe('/api/v1/files/ready/ready.mp4')
+    expect(await source.videoUrl('away')).toBeNull()
+    online.value = false
+    expect(source.online.value).toBe(false)
+    expect(await source.videoUrl('ready')).toBeNull()
+    expect(asked).toEqual([])
   })
 })

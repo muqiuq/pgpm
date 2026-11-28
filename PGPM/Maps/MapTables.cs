@@ -208,8 +208,10 @@ public sealed class MapLayersTable() : SyncTable<MapLayerEntity>("map_layers")
 /// <summary>
 /// <c>map_elements</c> (docs/02 §9): changed with edit on the map. Coordinates finite within ±1,000,000 (x, y rounded to two
 /// decimals), sizes above 0; the references fit the kind – an item card names an item the user can read (not on matrix
-/// maps, whose cards are computed), a milestone or timeline one of a readable project, an image a file of this map,
-/// connector ends elements of this map.
+/// maps, whose cards are computed), a milestone or timeline one of a readable project, a person card a live person (any
+/// number of cards; deleting a manual person removes them), an image a file of this map, a video either its upload (a
+/// <c>map_video</c> of this map) or a link from a site of <c>Maps:VideoSites</c> (docs/13 §3), its poster a map image of
+/// this map; connector ends elements of this map.
 /// </summary>
 public sealed class MapElementsTable() : SyncTable<MapElementEntity>("map_elements")
 {
@@ -218,6 +220,7 @@ public sealed class MapElementsTable() : SyncTable<MapElementEntity>("map_elemen
         new("maps", "mapId", DeletedWithParent: true), new("map_layers", "layerId", DeletedWithParent: true),
         new("items", "itemId", DeletedWithParent: true), new("milestones", "milestoneId", DeletedWithParent: true),
         new("items", "projectId", DeletedWithParent: true), new("files", "fileId", DeletedWithParent: true),
+        new("persons", "personId", DeletedWithParent: true),
     ];
 
     /// <summary>docs/03 §11.5: not the map, the kind or what a card shows.</summary>
@@ -298,13 +301,64 @@ public sealed class MapElementsTable() : SyncTable<MapElementEntity>("map_elemen
             .Check((row.Kind == ElementKind.Item) == (row.ItemId is not null), "itemId", "Item cards (only) name an item.")
             .Check((row.Kind == ElementKind.Milestone) == (row.MilestoneId is not null), "milestoneId", "Milestone elements (only) name a milestone.")
             .Check((row.Kind == ElementKind.Timeline) == (row.ProjectId is not null), "projectId", "Timelines (only) name a project.")
-            .Check((row.Kind == ElementKind.Image) == (row.FileId is not null), "fileId", "Images (only) name a file.")
+            .Check((row.Kind == ElementKind.Person) == (row.PersonId is not null), "personId", "Person cards (only) name a person.")
+            .Check(row.Kind == ElementKind.Image ? row.FileId is not null : row.Kind == ElementKind.Video || row.FileId is null, "fileId",
+                "Images name a file, videos an upload or a link, other elements no file.")
             .Check(row.Text is null || row.Text.Length <= 10_000, "text", "At most 10,000 characters.")
             .Check(row.Kind == ElementKind.Line ? Points(row.Points) : row.Points is null, "points", "Lines (only): [[x, y], [x, y], …], at least two, finite.")
             .Check(SavedViewsTable.IsObject(row.Style, 10_000), "style", "A JSON object.")
             .Check(row.Config is null || SavedViewsTable.IsObject(row.Config, 10_000), "config", "A JSON object, or none.")
             .Check((row.StartElementId is null && row.EndElementId is null) || row.Kind == ElementKind.Line, "startElementId", "Only lines connect.")
             .Check(row.StartElementId != row.Id && row.EndElementId != row.Id, "startElementId", "Not to itself.");
+        if (row.Kind == ElementKind.Video)
+        {
+            ValidateVideo(row, v);
+        }
+    }
+
+    /// <summary>
+    /// A video's <c>config</c> (docs/13 §3): <c>source</c> <c>file</c> (with the element's file) or <c>link</c> (with a
+    /// <c>url</c>, never both), <c>posterFileId</c> (a map image, or none), <c>durationS</c>, <c>title</c>.
+    /// </summary>
+    private static void ValidateVideo(MapElementEntity row, ApiValidator v)
+    {
+        var config = VideoConfig.Of(row.Config);
+        if (config is null)
+        {
+            v.Add("config", "A video's settings: {source, url, posterFileId, durationS, title}.");
+            return;
+        }
+        v.Check(config.Source == (row.FileId is null ? "link" : "file"), "config.source", "file (an upload) or link (a url), as the element is.")
+            .Check((row.FileId is null) == (config.Url is not null), "config.url", "An upload or a link, not both.")
+            .Check(config.Valid, "config", "posterFileId an id or null, durationS a number of seconds, title at most 300 characters.");
+    }
+
+    /// <summary>The members of a video's <c>config</c> the server checks.</summary>
+    private sealed record VideoConfig(string? Source, string? Url, Guid? PosterFileId, bool Valid)
+    {
+        public static VideoConfig? Of(string? json)
+        {
+            try
+            {
+                if (json is null || JsonNode.Parse(json) is not JsonObject config)
+                {
+                    return null;
+                }
+                static string? Text(JsonNode? node) => node is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
+                var poster = config["posterFileId"];
+                var posterId = Guid.TryParse(Text(poster), out var id) ? id : (Guid?)null;
+                var duration = config["durationS"];
+                var title = config["title"];
+                var valid = (poster is null || posterId is not null)
+                    && (duration is null || (duration.GetValueKind() == JsonValueKind.Number && duration.GetValue<double>() is >= 0 and <= 1_000_000))
+                    && (title is null || Text(title) is { Length: <= 300 });
+                return new VideoConfig(Text(config["source"]), Text(config["url"]), posterId, valid);
+            }
+            catch (Exception e) when (e is JsonException or FormatException or InvalidOperationException)
+            {
+                return null;
+            }
+        }
     }
 
     private static bool Points(string? json)
@@ -340,10 +394,28 @@ public sealed class MapElementsTable() : SyncTable<MapElementEntity>("map_elemen
         {
             await RequireReadableItemAsync(w, projectId, "projectId", ItemType.Project, ct);
         }
-        if (changed is null && row.FileId is { } fileId
-            && !await w.Db.Files.AnyAsync(f => f.Id == fileId && f.MapId == row.MapId && !f.Deleted && f.Purpose == FilePurpose.MapImage, ct))
+        if (changed is null && row.PersonId is { } personId && !await w.Db.Persons.AnyAsync(p => p.Id == personId && !p.Deleted, ct))
         {
-            v.Add("fileId", "A map image of this map.");
+            v.Add("personId", "A person of the directory.");
+        }
+        var purpose = row.Kind == ElementKind.Video ? FilePurpose.MapVideo : FilePurpose.MapImage;
+        if (changed is null && row.FileId is { } fileId
+            && !await w.Db.Files.AnyAsync(f => f.Id == fileId && f.MapId == row.MapId && !f.Deleted && f.Purpose == purpose, ct))
+        {
+            v.Add("fileId", purpose == FilePurpose.MapVideo ? "A map video of this map." : "A map image of this map.");
+        }
+        if (row.Kind == ElementKind.Video && (changed is null || changed.Any(k => k == "config" || k.StartsWith("config.", StringComparison.Ordinal)))
+            && VideoConfig.Of(row.Config) is { } video)
+        {
+            if (video.Url is { } url && !w.Services.GetRequiredService<VideoSiteList>().Allows(url))
+            {
+                v.Add("config.url", "An https link of a video site PGPM plays (Maps:VideoSites), at most 2,000 characters.");
+            }
+            if (video.PosterFileId is { } poster
+                && !await w.Db.Files.AnyAsync(f => f.Id == poster && f.MapId == row.MapId && !f.Deleted && f.Purpose == FilePurpose.MapImage, ct))
+            {
+                v.Add("config.posterFileId", "A map image of this map.");
+            }
         }
         foreach (var (key, end) in new[] { ("startElementId", row.StartElementId), ("endElementId", row.EndElementId) })
         {

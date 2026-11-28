@@ -7,6 +7,7 @@ import type {
   ItemType,
   MilestoneRow,
   MilestoneStatus,
+  PersonRow,
   StatusRow,
 } from './types'
 
@@ -321,4 +322,56 @@ export function formatDay(value: string | null | undefined): string {
   const match = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null
   if (!match) return '–'
   return dayFormat.format(new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+}
+
+// --- person cards (doc 13 §2.1) -----------------------------------------------------------------------------------------
+
+/** What a person card shows: initials and a colour from the name, the name, job title, department and company, tags. */
+export interface PersonCardModel {
+  personId: string
+  name: string
+  initials: string
+  /** CSS colour of the avatar. */
+  color: string
+  jobTitle: string | null
+  /** `Finance · Contoso AG`. */
+  organisation: string | null
+  /** An Entra guest. */
+  guest: boolean
+  /** Inactive in the directory: the card is faded. */
+  inactive: boolean
+}
+
+/** Up to two initials: the first letters of the first and the last word (`Anna Muster` → `AM`, `Cher` → `C`). */
+export function initials(name: string): string {
+  const words = name
+    .replace(/\(.*?\)/g, ' ')
+    .split(/[\s,]+/)
+    .filter((w) => /\p{L}|\p{N}/u.test(w))
+  if (!words.length) return '?'
+  const first = [...words[0]!].find((c) => /\p{L}|\p{N}/u.test(c)) ?? '?'
+  const last = words.length > 1 ? ([...words[words.length - 1]!].find((c) => /\p{L}|\p{N}/u.test(c)) ?? '') : ''
+  return (first + last).toLocaleUpperCase()
+}
+
+/** The avatar's colour: one of the palette's, the same for the same name on every device. */
+export function avatarColor(name: string): string {
+  let hash = 0
+  for (const c of name.trim().toLowerCase()) hash = (hash * 31 + c.codePointAt(0)!) >>> 0
+  return `var(--pgpm-note-${NOTE_COLORS[hash % (NOTE_COLORS.length - 1)]})`
+}
+
+export function personCardModel(person: PersonRow): PersonCardModel {
+  const name = person.display_name || 'Unnamed person'
+  const organisation = [person.department, person.company_name].filter((p): p is string => !!p?.trim()).join(' · ')
+  return {
+    personId: person.id,
+    name,
+    initials: initials(name),
+    color: avatarColor(name),
+    jobTitle: person.job_title?.trim() || null,
+    organisation: organisation || null,
+    guest: person.user_type === 'Guest',
+    inactive: person.is_active === false,
+  }
 }

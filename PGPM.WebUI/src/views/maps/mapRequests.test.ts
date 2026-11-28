@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { PgpmDb } from '@/local/db'
+import type { FilePipeline } from '@/local/files'
 import { Repo } from '@/local/repo'
 import type { FileRow, Stored } from '@/local/rows'
-import type { ImageRequest, ItemRequest, PlaceRequest } from '@/maps/tools'
+import type { ImageRequest, ItemRequest, PersonRequest, PlaceRequest, VideoRequest } from '@/maps/tools'
 import { memoryDb } from '@/test/memoryDb'
 import { imageSize, useMapRequests } from './mapRequests'
 
@@ -28,12 +29,14 @@ describe('the map page’s answers to the placing tools (doc 01 §12.4)', () => 
     await db.delete()
   })
 
-  function setup(files = { attachFile: vi.fn() }, picked: File | null = null) {
+  function setup(given: Record<string, Mock> = {}, picked: File | null = null, videoSites?: string[]) {
     const errors: string[] = []
+    const files = { attachFile: vi.fn(), attachVideo: vi.fn(), ...given }
     const requests = useMapRequests({
       mapId: () => 'map-1',
-      files,
+      files: files as unknown as Pick<FilePipeline, 'attachFile' | 'attachVideo'>,
       repo,
+      videoSites: videoSites ? () => videoSites : undefined,
       pickImage: async () => picked,
       onError: (_e, summary) => errors.push(summary),
     })
@@ -112,5 +115,85 @@ describe('the map page’s answers to the placing tools (doc 01 §12.4)', () => 
     expect(imageSize(4000, 3000)).toEqual({ width: 480, height: 360 })
     expect(imageSize(300, 3000)).toEqual({ width: 36, height: 360 })
     expect(imageSize(null, null)).toEqual({ width: 240, height: 160 })
+  })
+
+  it('places a person picked in the dialog; closing it cancels', () => {
+    const { requests } = setup()
+    const r = request({}) as unknown as PersonRequest
+    requests.onRequestPerson(r)
+    expect(requests.person.value).toBe(r)
+    expect(requests.pending.value).toBeNull()
+    requests.placePerson('p-anna')
+    expect(r.place).toHaveBeenCalledWith('p-anna')
+    expect(requests.person.value).toBeNull()
+    const other = request({}) as unknown as PersonRequest
+    requests.onRequestPerson(other)
+    requests.cancelPerson()
+    expect(other.cancel).toHaveBeenCalled()
+  })
+
+  it('uploads a dropped video with its poster, and places it with its duration and size', async () => {
+    const attached = {
+      video: { id: 'v1' },
+      poster: { id: 'p1' },
+      durationS: 222,
+      width: 1280,
+      height: 720,
+      title: 'Customer pitch',
+    }
+    const { requests, files } = setup({ attachVideo: vi.fn(async () => attached) })
+    const file = new File([new Uint8Array([1])], 'Customer pitch.mp4', { type: 'video/mp4' })
+    const r = request({ file, url: null }) as unknown as VideoRequest
+    await requests.onRequestVideo(r)
+    expect(files.attachVideo).toHaveBeenCalledWith('map-1', file)
+    expect(r.place).toHaveBeenCalledWith({
+      fileId: 'v1',
+      url: null,
+      posterFileId: 'p1',
+      durationS: 222,
+      title: 'Customer pitch',
+      width: 1280,
+      height: 720,
+    })
+  })
+
+  it('places a link of an allowed site with its host as the title, refuses others; a refused upload cancels', async () => {
+    const { requests, errors } = setup({ attachVideo: vi.fn(async () => Promise.reject(new Error('too large'))) })
+    const youtube = request({
+      file: null,
+      url: ' https://www.youtube.com/watch?v=dQw4w9WgXcQ ',
+    }) as unknown as VideoRequest
+    await requests.onRequestVideo(youtube)
+    expect(youtube.place).toHaveBeenCalledWith({
+      fileId: null,
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      posterFileId: null,
+      durationS: null,
+      title: 'youtube.com',
+    })
+    const elsewhere = request({ file: null, url: 'https://videos.example.com/x' }) as unknown as VideoRequest
+    await requests.onRequestVideo(elsewhere)
+    expect(elsewhere.cancel).toHaveBeenCalled()
+    const big = request({ file: new File([new Uint8Array([1])], 'big.mp4'), url: null }) as unknown as VideoRequest
+    await requests.onRequestVideo(big)
+    expect(big.cancel).toHaveBeenCalled()
+    expect(errors).toEqual(['Video not added', 'Video not added'])
+  })
+
+  it('asks for a file or a link in the dialog; the link is checked there; no sites: no links', async () => {
+    const { requests } = setup({}, null, ['https://contoso.sharepoint.com'])
+    const r = request({ file: null, url: null }) as unknown as VideoRequest
+    await requests.onRequestVideo(r)
+    expect(requests.video.value).toBe(r)
+    expect(requests.linkVideo('http://contoso.sharepoint.com/x')).toBe('An https link, at most 2,000 characters.')
+    expect(requests.linkVideo('https://youtu.be/dQw4w9WgXcQ')).toBe('Not a video of a site PGPM plays.')
+    expect(requests.video.value).toBe(r)
+    expect(requests.linkVideo('https://contoso.sharepoint.com/:v:/s/team/Eabc')).toBeNull()
+    expect(r.place).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://contoso.sharepoint.com/:v:/s/team/Eabc' }),
+    )
+    expect(requests.video.value).toBeNull()
+    const off = setup({}, null, [])
+    expect(off.requests.linkProblem('https://youtu.be/dQw4w9WgXcQ')).toBe('Video links are turned off on this server.')
   })
 })

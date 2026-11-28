@@ -15,7 +15,7 @@ import { uuidv7 } from './uuid'
 
 /** The stores a sync step writes. */
 export function syncScope(db: PgpmDb) {
-  return [...db.syncedTables(), db.outbox, db.conflicts, db.drafts, db.blobs, db.meta]
+  return [...db.syncedTables(), db.outbox, db.conflicts, db.drafts, db.blobs, db.uploads, db.meta]
 }
 
 /** What a row is called in a toast or the conflict dialog. */

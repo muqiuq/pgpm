@@ -25,7 +25,7 @@ import {
 } from './culling'
 import type { MapDataSource } from './dataSource'
 import { createMapEditor } from './editor'
-import { activeConditions, colorKey, visibleIds, type FilterContext } from './filter'
+import { activeConditions, colorKey, highlightedIds, visibleIds, type FilterContext } from './filter'
 import { parseFocus } from './focus'
 import { useFileUrls } from './fileUrls'
 import {
@@ -51,10 +51,11 @@ import { DEFAULT_QUADRANT_LABELS, type Quadrant } from './matrixLayout'
 import { isMatrixCard } from './matrixItems'
 import { createMapModel, type VirtualLayer } from './model'
 import { useMoving } from './moving'
-import type { Option, PanelContent, SceneLookups } from './sceneTypes'
+import type { Option, PanelContent, SceneLookups, VideoUpload } from './sceneTypes'
 import { fitTo, MAX_ZOOM, MIN_ZOOM, usePanZoom, visibleBox, zoomAround, type View } from './panZoom'
 import { HANDLE_CURSORS, HANDLES, handlePoint, resizeFrame, type Handle } from './resize'
 import {
+  assignmentLinks,
   frameOf,
   lineGeometry,
   lineRow,
@@ -72,10 +73,14 @@ import {
   SIZES,
   type ImageRequest,
   type ItemRequest,
+  type PersonRequest,
   type PlaceRequest,
   type Tool,
+  type VideoChoice,
+  type VideoRequest,
 } from './tools'
 import type { ElementRow, LayerRow, MapFilter, MapViewSettings } from './types'
+import { DEFAULT_VIDEO_SITES, isVideoFile, videoSiteOf } from './videos'
 
 /**
  * A canvas map (doc 01 §12.2–§12.7, docs/03 §13): the SVG world group from panZoom with the visible layers and their
@@ -83,8 +88,10 @@ import type { ElementRow, LayerRow, MapFilter, MapViewSettings } from './types'
  * and the side panel – everything over a MapDataSource. Every completed operation writes at once (the editor); during
  * a drag only Vue state changes. Matrix maps use it with their cards as a virtual layer (MatrixMap.vue).
  *
- * The host answers the placing tools' requests (`requestItem` → *Create new* / *Add existing*, …), fills the side
- * panel's quick edit (`#item-panel`) and opens an item's page (`openItem`).
+ * The host answers the placing tools' requests (`requestItem` → *Create new* / *Add existing*, …, `requestPerson`, a
+ * video's `requestVideo`), fills the side panel's quick edit (`#item-panel`, `#person-panel`) and opens an item's page
+ * (`openItem`) or a person's (`openPerson`). Videos (doc 13 §2.3) are drawn like images – their posters are the only files
+ * a map asks for; the side panel's player is made when the user starts it.
  */
 const props = withDefaults(
   defineProps<{
@@ -124,7 +131,10 @@ const emit = defineEmits<{
   requestMilestone: [request: PlaceRequest]
   requestProject: [request: PlaceRequest]
   requestImage: [request: ImageRequest]
+  requestPerson: [request: PersonRequest]
+  requestVideo: [request: VideoRequest]
   openItem: [itemId: string]
+  openPerson: [personId: string]
   error: [error: unknown]
 }>()
 const slots = useSlots()
@@ -188,6 +198,7 @@ const filter = computed<MapFilter>(() => {
   }
 })
 const showLinks = computed(() => settings.value.showLinks ?? false)
+const showAssignments = computed(() => settings.value.showAssignments ?? false)
 const showMinimap = computed(() => settings.value.showMinimap ?? true)
 const layersOpen = ref(false)
 
@@ -362,10 +373,12 @@ const layerLists = computed<LayerList[]>(() => {
 })
 const drawnCount = computed(() => layerLists.value.reduce((n, l) => n + l.elements.length, 0))
 
+// The files the map shows: images, covers and video posters – never a video's own file (doc 13 §2.3).
 const fileIds = computed(() => {
   const ids = new Set<string>()
   for (const el of candidates.value) {
     if (el.kind === 'image' && el.file_id) ids.add(el.file_id)
+    if (el.kind === 'video' && el.config?.posterFileId) ids.add(el.config.posterFileId)
     if (el.kind === 'item' && el.item_id && el.config?.size === 'expanded') {
       const cover = model.cards.value.get(el.item_id)?.coverFileId
       if (cover) ids.add(cover)
@@ -377,12 +390,19 @@ const images = useFileUrls(props.source, fileIds)
 const quadrantLabels = computed(() =>
   props.quadrants ? new Map([...props.quadrants].map(([id, q]) => [id, q.label])) : null,
 )
+const highlighted = computed(() => highlightedIds(candidates.value, filter.value))
+const online = computed(() => props.source.online?.value ?? true)
+const NO_VIDEOS: ReadonlyMap<string, VideoUpload> = new Map()
 const lookups = computed<SceneLookups>(() => ({
   cards: model.cards.value,
   items: model.itemsById.value,
   milestones: model.milestonesById.value,
   milestonesByProject: model.milestonesByProject.value,
   images: images.value,
+  persons: model.personCards.value,
+  highlighted: highlighted.value,
+  videos: props.source.videoStates?.value ?? NO_VIDEOS,
+  online: online.value,
   quadrants: quadrantLabels.value,
   now: now.value,
 }))
@@ -417,6 +437,29 @@ const linkPaths = computed(() => {
       const ends = connectorEnds(best[0], best[1])
       out.push({ id: link.id, d: edgePath(ends.start, ends.end) })
     }
+  }
+  return out
+})
+
+/** *Show assignments* (doc 13 §2.1): a dashed connector per assignment from a person card to the item's card, with the role. */
+const assignmentPaths = computed(() => {
+  if (!showAssignments.value) return []
+  const centre = (id: string) => {
+    const shape = shapeAt(id)
+    return shape ? centreOf(shape) : null
+  }
+  const out: { id: string; d: string; role: string | null; at: Point }[] = []
+  for (const link of assignmentLinks(candidates.value, model.assignments.value, visible.value, centre)) {
+    const a = shapeAt(link.personElementId)
+    const b = shapeAt(link.itemElementId)
+    if (!a || !b) continue
+    const ends = connectorEnds(a, b)
+    out.push({
+      id: link.id,
+      d: edgePath(ends.start, ends.end),
+      role: link.role,
+      at: { x: (ends.start.x + ends.end.x) / 2, y: (ends.start.y + ends.end.y) / 2 },
+    })
   }
   return out
 })
@@ -835,6 +878,13 @@ function finishDraw() {
       'requestImage',
       request(at, { file: null }, (fileId, o) => addImage(fileId, at, o)),
     )
+  } else if (t === 'person') {
+    emit(
+      'requestPerson',
+      request(at, {}, (personId) => addPersonCard(personId, at)),
+    )
+  } else if (t === 'video') {
+    emit('requestVideo', videoRequest(at, { file: null, url: null }))
   } else if (t === 'text') {
     const id = editor.add({ kind: 'text', text: null, ...centred(SIZES.text) })
     placed(id)
@@ -857,6 +907,41 @@ function finishDraw() {
       }),
     )
   }
+}
+
+/** A video request: the host's choice becomes a video element where the user clicked (or dropped, pasted). */
+function videoRequest(at: Point, extra: VideoRequest['extra']): VideoRequest {
+  return {
+    at,
+    extra,
+    onMap: itemsOnMap(),
+    place: (video) => placed(addVideo(video, at)),
+    cancel: () => (tool.value = 'select'),
+  }
+}
+
+/** A video element of the choice: the video's aspect (16:9 without one), at most 480 wide. */
+function addVideo(video: VideoChoice, at: Point) {
+  const width: number = SIZES.video.width
+  let height: number = SIZES.video.height
+  if (video.width && video.height && video.width > 0 && video.height > 0)
+    height = Math.round((width * video.height) / video.width)
+  height = Math.max(90, Math.min(480, height))
+  return editor.add({
+    kind: 'video',
+    file_id: video.fileId,
+    config: {
+      source: video.fileId ? 'file' : 'link',
+      ...(video.fileId ? {} : { url: video.url }),
+      posterFileId: video.posterFileId,
+      durationS: video.durationS,
+      title: video.title,
+    },
+    x: at.x - width / 2,
+    y: at.y - height / 2,
+    width,
+    height,
+  })
 }
 
 function addImage(fileId: string, at: Point, o?: { width?: number; height?: number }) {
@@ -954,7 +1039,14 @@ function onEditKey(e: KeyboardEvent) {
 }
 function onDoubleClick(e: MouseEvent) {
   const id = elementIdOf(e.target)
-  if (id && tool.value === 'select') startEdit(id)
+  if (!id || tool.value !== 'select') return
+  // A video starts full screen (in the side panel's player: the canvas never plays one).
+  if (model.elementsById.value.get(id)?.kind === 'video') {
+    select([id])
+    void nextTick(() => sidePanel.value?.playFullscreen())
+    return
+  }
+  startEdit(id)
 }
 
 // --- keyboard and clipboard -----------------------------------------------------------------------------------------
@@ -1006,8 +1098,20 @@ function onCut(e: ClipboardEvent) {
 }
 function onPaste(e: ClipboardEvent) {
   if (!mapIsActive() || !canEdit.value) return
-  const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'))
+  const files = [...(e.clipboardData?.files ?? [])]
+  const file = files.find((f) => f.type.startsWith('image/'))
+  const video = files.find((f) => isVideoFile(f))
   e.preventDefault()
+  if (video) {
+    emit('requestVideo', videoRequest(centreOfView(), { file: video, url: null }))
+    return
+  }
+  const only = selection.value.length === 1 ? model.elementsById.value.get(selection.value[0]!) : undefined
+  if (file && only?.kind === 'video' && !only.file_id) {
+    // An image pasted on a selected link is its poster.
+    choosePoster(only.id, file)
+    return
+  }
   if (file) {
     const at = centreOfView()
     emit(
@@ -1016,7 +1120,13 @@ function onPaste(e: ClipboardEvent) {
     )
     return
   }
-  pasteText(e.clipboardData?.getData('text/plain') || clipboard)
+  const text = e.clipboardData?.getData('text/plain') || clipboard
+  // A link of a video site becomes a video (doc 13 §2.2).
+  if (text && videoSiteOf(text, props.source.videoSites?.value ?? DEFAULT_VIDEO_SITES)) {
+    emit('requestVideo', videoRequest(centreOfView(), { file: null, url: text.trim() }))
+    return
+  }
+  pasteText(text)
 }
 
 function nudge(e: KeyboardEvent) {
@@ -1274,6 +1384,8 @@ const statusOptions = computed<Option[]>(() => {
 const personOptions = computed<Option[]>(() => {
   const ids = new Set<string>()
   for (const item of itemsShown.value) for (const p of model.personsByItem.value.get(item.id) ?? []) ids.add(p)
+  // Persons placed on the map: choosing one highlights the cards.
+  for (const el of candidates.value) if (el.kind === 'person' && el.person_id) ids.add(el.person_id)
   return [...ids]
     .map((id) => ({ value: id, label: model.personsById.value.get(id)?.display_name ?? 'Unknown person' }))
     .sort((a, b) => a.label.localeCompare(b.label))
@@ -1335,6 +1447,40 @@ function addItemCard(itemId: string, at?: Point | null): string | null {
   return id
 }
 
+/** A card of the person at a map point (default: the middle of the view) – the library panel, *Place on map*. */
+function addPersonCard(personId: string, at?: Point | null): string | null {
+  const p = at ?? centreOfView()
+  const s = SIZES.person
+  const id = editor.add({
+    kind: 'person',
+    person_id: personId,
+    config: { size: 'expanded' },
+    x: p.x - s.width / 2,
+    y: p.y - s.height / 2,
+    ...s,
+  })
+  if (id) select([id])
+  return id
+}
+
+/** A link's poster (doc 13 §2.2, decision #3): an image the host stores as a map image, set on the video. */
+function choosePoster(videoId: string, file: File | null) {
+  const el = model.elementsById.value.get(videoId)
+  if (!el || el.kind !== 'video' || !canEdit.value) return
+  emit('requestImage', {
+    at: { x: el.x + el.width / 2, y: el.y + el.height / 2 },
+    extra: { file },
+    onMap: itemsOnMap(),
+    place: (fileId) => editor.setConfig([videoId], { posterFileId: fileId }),
+    cancel: () => undefined,
+  })
+}
+
+/** A video at a map point (a file dropped on the map). */
+function requestVideoAt(extra: VideoRequest['extra'], at?: Point | null) {
+  if (canEdit.value) emit('requestVideo', videoRequest(at ?? centreOfView(), extra))
+}
+
 function openTrayItem(itemId: string) {
   selection.value = []
   panelMap.value = false
@@ -1353,6 +1499,8 @@ defineExpose({
   drawnCount,
   openItemPanel: openTrayItem,
   addItemCard,
+  addPersonCard,
+  requestVideoAt,
   /** A screen point (e.g. a drop) on the map. */
   toWorld: (clientX: number, clientY: number) => pan.toWorld({ clientX, clientY }),
   copy: copySelection,
@@ -1422,6 +1570,21 @@ defineExpose({
           />
           <g v-if="linkPaths.length" class="links" aria-hidden="true">
             <path v-for="l in linkPaths" :key="l.id" :d="l.d" :stroke-width="1.5 / Math.max(0.5, k)" />
+          </g>
+          <g v-if="assignmentPaths.length" class="assignments" aria-hidden="true" data-testid="assignment-links">
+            <template v-for="a in assignmentPaths" :key="a.id">
+              <path :d="a.d" :stroke-width="1.5 / Math.max(0.5, k)" :data-assignment-id="a.id" />
+              <text
+                v-if="a.role && detail !== 'far'"
+                :x="a.at.x"
+                :y="a.at.y"
+                text-anchor="middle"
+                dominant-baseline="central"
+                :font-size="12 / Math.max(0.5, k)"
+              >
+                {{ a.role }}
+              </text>
+            </template>
           </g>
           <!-- the selection: outlines, resize handles, line ends -->
           <g class="selection" aria-hidden="true">
@@ -1548,9 +1711,11 @@ defineExpose({
           :score-fields="scoreOptions"
           :quadrants="quadrantOptions"
           :show-links="showLinks"
+          :show-assignments="showAssignments"
           :can-save-default="canManage"
           @update="(f) => updateSettings(f)"
           @show-links="(on) => updateSettings({ showLinks: on })"
+          @show-assignments="(on) => updateSettings({ showAssignments: on })"
           @save-default="editor.patchMap({ default_view: filter }, 'Save default view')"
         />
       </div>
@@ -1626,12 +1791,19 @@ defineExpose({
       :quadrants="quadrantLabels"
       :now="now"
       :milestone-editor="!!slots['milestone-panel']"
+      :person-editor="!!slots['person-panel']"
+      :source="source"
+      :online="online"
+      :images="images"
       @close="closePanel"
       @leave="focusMap"
       @select="select"
       @open-item="(id) => emit('openItem', id)"
+      @open-person="(id) => emit('openPerson', id)"
+      @choose-poster="(id) => choosePoster(id, null)"
     >
       <template #item-panel="slot"><slot name="item-panel" v-bind="slot" /></template>
+      <template #person-panel="slot"><slot name="person-panel" v-bind="slot" /></template>
       <template #milestone-panel="slot"><slot name="milestone-panel" v-bind="slot" /></template>
       <template #map-sharing="slot"><slot name="map-sharing" v-bind="slot" /></template>
     </MapSidePanel>
@@ -1678,7 +1850,9 @@ defineExpose({
 .tool-project .surface,
 .tool-milestone .surface,
 .tool-timeline .surface,
-.tool-image .surface {
+.tool-image .surface,
+.tool-person .surface,
+.tool-video .surface {
   cursor: crosshair;
 }
 
@@ -1695,6 +1869,22 @@ defineExpose({
   stroke: var(--p-primary-color);
   stroke-dasharray: 6 5;
   opacity: 0.7;
+  pointer-events: none;
+}
+
+.assignments path {
+  fill: none;
+  stroke: var(--p-purple-500);
+  stroke-dasharray: 3 4;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.assignments text {
+  fill: var(--pgpm-text);
+  paint-order: stroke;
+  stroke: var(--pgpm-panel);
+  stroke-width: 3px;
   pointer-events: none;
 }
 

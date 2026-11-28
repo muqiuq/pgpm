@@ -8,7 +8,7 @@ import MatrixBackground from './MatrixBackground.vue'
 import { DEFAULT_QUADRANT_LABELS, type Quadrant } from './matrixLayout'
 import { MATRIX_LAYER_ID, matrixElements, matrixScene } from './matrixItems'
 import { createFieldLookups, type VirtualLayer } from './model'
-import { MATRIX_TOOLS, type ImageRequest } from './tools'
+import { MATRIX_TOOLS, type ImageRequest, type PersonRequest, type VideoRequest } from './tools'
 import type { LayerRow } from './types'
 
 /**
@@ -29,7 +29,10 @@ const props = withDefaults(
 )
 const emit = defineEmits<{
   openItem: [itemId: string]
+  openPerson: [personId: string]
   requestImage: [request: ImageRequest]
+  requestPerson: [request: PersonRequest]
+  requestVideo: [request: VideoRequest]
   error: [error: unknown]
 }>()
 
@@ -78,6 +81,9 @@ defineExpose({ canvas, scene })
     animated
     @open-item="(id) => emit('openItem', id)"
     @request-image="(r) => emit('requestImage', r)"
+    @request-person="(r) => emit('requestPerson', r)"
+    @request-video="(r) => emit('requestVideo', r)"
+    @open-person="(id) => emit('openPerson', id)"
     @error="(e) => emit('error', e)"
   >
     <template #background>
@@ -115,6 +121,7 @@ defineExpose({ canvas, scene })
       <p v-if="!config" class="unconfigured panel">This matrix map has no axes configured yet.</p>
     </template>
     <template #item-panel="slot"><slot name="item-panel" v-bind="slot" /></template>
+    <template v-if="$slots['person-panel']" #person-panel="slot"><slot name="person-panel" v-bind="slot" /></template>
     <template #map-sharing="slot"><slot name="map-sharing" v-bind="slot" /></template>
     <template #overlay="slot"><slot name="overlay" v-bind="slot" /></template>
   </MapCanvas>

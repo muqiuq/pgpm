@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Options;
 using PGPM.Files;
+using PGPM.Maps;
 using PGPM.Packages;
 using PGPM.Sharing;
 
@@ -6,7 +8,7 @@ namespace PGPM.Config;
 
 /// <summary>
 /// Phases 3–5's services (docs/03 §3.1): the configuration's admin endpoints and packages, map sharing, the file pipeline
-/// (Files:*) and its background tasks.
+/// (Files:*) and its background tasks, the video sites of maps (Maps:VideoSites).
 /// </summary>
 public static class ContentSetup
 {
@@ -14,6 +16,8 @@ public static class ContentSetup
     {
         services.Configure<FilesOptions>(configuration.GetSection("Files"));
         services.Configure<PackageOptions>(configuration.GetSection("Packages"));
+        services.Configure<MapsOptions>(configuration.GetSection(MapsOptions.Section));
+        services.AddSingleton(sp => VideoSiteList.Parse(sp.GetRequiredService<IOptions<MapsOptions>>().Value.VideoSites));
         services.AddSingleton<FileStore>();
         services.AddSingleton<UploadGuard>();
         services.AddScoped<FileService>();

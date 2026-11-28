@@ -14,9 +14,10 @@ using static PGPM.Mcp.Tools.ToolArgs;
 namespace PGPM.Mcp.Tools;
 
 /// <summary>
-/// The map tools (docs/03 §7.3): <c>list_maps</c>, <c>get_map</c> (layers, the elements in short; a matrix map's cards
-/// computed as the devices compute them – values and scores of the fields the user sees, the quadrants, the tray of items
-/// not yet assessed) and <c>add_item_to_map</c> (a card on a canvas, as <i>Add to map…</i> places it). Map access is the
+/// The map tools (docs/03 §7.3): <c>list_maps</c>, <c>get_map</c> (layers, the elements in short – person cards with their
+/// person, videos with their title, source and link; a matrix map's cards computed as the devices compute them – values and
+/// scores of the fields the user sees, the quadrants, the tray of items not yet assessed), <c>add_item_to_map</c> (a card on
+/// a canvas, as <i>Add to map…</i> places it) and <c>add_person_to_map</c> (a person card, docs/13 §4). Map access is the
 /// token's, capped at read or edit.
 /// </summary>
 public static class MapTools
@@ -33,7 +34,8 @@ public static class MapTools
                 .. PageArgs]),
             null, Level.None, ToolKind.Read, ListAsync),
         new("get_map", "Get a map",
-            "One map: its layers and its elements in short (counts by kind, the item cards with their items, texts). A matrix map also has its " +
+            "One map: its layers and its elements in short (counts by kind, the item cards with their items, person cards with their persons, " +
+            "videos with their title, source and link, texts). A matrix map also has its " +
             "axes and quadrants and its cards computed: each item's values, position (0–1 on each axis), quadrant; items without both values " +
             "are in the tray (not yet assessed).",
             Schema(Id("id", "The map's id (list_maps)"), Int("limit", "At most this many elements listed, 1 to 500; 200 when left out")),
@@ -53,6 +55,21 @@ public static class MapTools
         {
             AuditEvents = [AuditEvents.McpMapChanged],
         },
+        new("add_person_to_map", "Add a person to a map",
+            "Puts a card of a person of the directory on a map you may edit (a stakeholder map, a team set-up; a person may be on a map any " +
+            "number of times, on a matrix map too): at x/y, to the right of an element (near), or in the middle of the map; on the given " +
+            "layer or the top visible, unlocked one.",
+            Schema(
+                Id("map", "The map's id (list_maps)"),
+                Text("person", "The person: an id (search_persons), an e-mail, or \"me\"", required: true),
+                Number("x", "The card's left edge (with y)"),
+                Number("y", "The card's top edge (with x)"),
+                Id("near", "An element of the map (get_map): the card goes to its right", required: false),
+                Text("layer", "A layer's id or name (get_map)")),
+            null, Level.None, ToolKind.Write, AddPersonAsync)
+        {
+            AuditEvents = [AuditEvents.McpMapChanged],
+        },
     ];
 
     private static JsonObject Schema(params Field[] fields) => ToolArgs.Schema(fields);
@@ -60,6 +77,10 @@ public static class MapTools
     /// <summary>A card's size on a canvas (PGPM.WebUI/src/local/maps.ts <c>CARD_SIZE</c>).</summary>
     public const double CardWidth = 220;
     public const double CardHeight = 92;
+
+    /// <summary>A person card's size, expanded (PGPM.WebUI/src/maps/tools.ts <c>SIZES.person</c>).</summary>
+    public const double PersonWidth = 240;
+    public const double PersonHeight = 76;
 
     private static async Task<object> ListAsync(JsonElement args, ToolContext ctx, PgpmDbContext db, CancellationToken ct)
     {
@@ -115,6 +136,10 @@ public static class MapTools
         var readable = ctx.Access(db).Readable(db.Items.AsNoTracking(), ctx.Viewer);
         var milestones = await db.Milestones.AsNoTracking().Where(m => milestoneIds.Contains(m.Id) && !m.Deleted && readable.Any(i => i.Id == m.ItemId))
             .ToDictionaryAsync(m => m.Id, ct);
+        var personIds = elements.Select(e => e.PersonId).OfType<Guid>().Distinct().ToList();
+        var persons = await db.Persons.AsNoTracking().Where(p => personIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        var videoFileIds = elements.Where(e => e.Kind == ElementKind.Video).Select(e => e.FileId).OfType<Guid>().ToList();
+        var videoFiles = await db.Files.AsNoTracking().Where(f => videoFileIds.Contains(f.Id) && !f.Deleted).ToDictionaryAsync(f => f.Id, ct);
         var json = new JsonObject
         {
             ["id"] = map.Id.ToString(),
@@ -149,6 +174,18 @@ public static class MapTools
                         ? new JsonObject { ["id"] = m.ToString(), ["title"] = milestone.Title, ["kind"] = ToolConfig.EnumText(milestone.Kind) }
                         : new JsonObject { ["id"] = m.ToString(), ["access"] = "none" };
                 }
+                if (e.PersonId is { } p && persons.TryGetValue(p, out var person))
+                {
+                    element["person"] = new JsonObject
+                    {
+                        ["id"] = p.ToString(), ["name"] = person.DisplayName, ["jobTitle"] = person.JobTitle, ["department"] = person.Department,
+                        ["active"] = person.IsActive,
+                    };
+                }
+                if (e.Kind == ElementKind.Video)
+                {
+                    element["video"] = VideoJson(ctx, e, e.FileId is { } f ? videoFiles.GetValueOrDefault(f) : null);
+                }
                 if (e.Text is { Length: > 0 } text)
                 {
                     element["text"] = text.Length > 500 ? text[..500] + "…" : text;
@@ -166,6 +203,28 @@ public static class MapTools
         ctx.Summary = $"{map.Name}: {elements.Count} elements";
         ctx.Target("map", map.Id, map.Name);
         return json;
+    }
+
+    /// <summary>A video for <c>get_map</c>: its title, its source and its link (the site's, or the upload's in PGPM).</summary>
+    private static JsonObject VideoJson(ToolContext ctx, MapElementEntity e, Files.FileEntity? file)
+    {
+        var config = e.Config is null ? null : JsonNode.Parse(e.Config) as JsonObject;
+        string? Text(string key) => config?[key] is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
+        var video = new JsonObject
+        {
+            ["title"] = Text("title") ?? file?.FileName,
+            ["source"] = e.FileId is null ? "link" : "file",
+            ["link"] = e.FileId is null ? Text("url") : file is null ? null : ctx.Link(Files.FileNames.Url(file.Id, Files.FileNames.NameOf(file)).TrimStart('/')),
+        };
+        if (config?["durationS"] is JsonValue d && d.GetValueKind() == JsonValueKind.Number)
+        {
+            video["durationS"] = d.GetValue<double>();
+        }
+        if (file is not null)
+        {
+            video["uploaded"] = file.Status == Files.FileStatus.Available;
+        }
+        return video;
     }
 
     /// <summary>A matrix map the token reads, with its computed placement.</summary>
@@ -189,55 +248,12 @@ public static class MapTools
             throw ToolException.Invalid("A matrix map places its items itself (by their values): set the values with update_item.");
         }
         var item = await ItemViews.FindAsync(TextOf(args, "item", 1, 64), ctx, db, ct);
-        var x = OptionalNumber(args, "x");
-        var y = OptionalNumber(args, "y");
-        if ((x is null) != (y is null))
+        var elementId = await ctx.WriteAsync(db, write => PlaceAsync(write, map, args, CardWidth, CardHeight, new JsonObject
         {
-            throw ToolException.Invalid("x and y go together.");
-        }
-        var near = OptionalId(args, "near");
-        var layerArg = OptionalText(args, "layer", 200);
-        var elementId = await ctx.WriteAsync(db, async write =>
-        {
-            var layers = (await write.Db.MapLayers.AsNoTracking().Where(l => l.MapId == map.Id && !l.Deleted).ToListAsync(ct))
-                .OrderBy(l => l.SortOrder, StringComparer.Ordinal).ThenBy(l => l.Id).ToList();
-            var layer = layerArg is { Length: > 0 }
-                ? layers.FirstOrDefault(l => Guid.TryParse(layerArg, out var lid) && l.Id == lid)
-                  ?? layers.FirstOrDefault(l => string.Equals(l.Name.Trim(), layerArg.Trim(), StringComparison.OrdinalIgnoreCase))
-                  ?? throw ToolException.NotFound($"layer {layerArg} of {map.Name}")
-                : layers.LastOrDefault(l => l.IsVisible && !l.IsLocked) ?? throw ToolException.Invalid("Every layer of the map is hidden or locked: name one.");
-            var elements = await write.Db.MapElements.AsNoTracking().Where(e => e.MapId == map.Id && !e.Deleted).ToListAsync(ct);
-            double left, top;
-            if (near is { } anchorId)
-            {
-                var anchor = elements.FirstOrDefault(e => e.Id == anchorId) ?? throw ToolException.NotFound($"element {anchorId} of {map.Name}");
-                (left, top) = (anchor.X + anchor.Width + 40, anchor.Y);
-            }
-            else if (x is { } gx && y is { } gy)
-            {
-                (left, top) = ((double)gx, (double)gy);
-            }
-            else
-            {
-                var (cx, cy) = elements.Count == 0 ? (0d, 0d)
-                    : ((elements.Min(e => e.X) + elements.Max(e => e.X + e.Width)) / 2, (elements.Min(e => e.Y) + elements.Max(e => e.Y + e.Height)) / 2);
-                (left, top) = (cx - CardWidth / 2, cy - CardHeight / 2);
-            }
-            return await ToolWrites.InsertAsync(write, "map_elements", new JsonObject
-            {
-                ["mapId"] = map.Id.ToString(),
-                ["layerId"] = layer.Id.ToString(),
-                ["kind"] = "item",
-                ["itemId"] = item.Id.ToString(),
-                ["z"] = ItemDetails.NextKey(elements.Where(e => e.LayerId == layer.Id).Select(e => e.Z)),
-                ["x"] = Math.Round(left, 2, MidpointRounding.AwayFromZero),
-                ["y"] = Math.Round(top, 2, MidpointRounding.AwayFromZero),
-                ["width"] = CardWidth,
-                ["height"] = CardHeight,
-                ["style"] = new JsonObject(),
-                ["config"] = new JsonObject { ["size"] = "compact" },
-            }, Ids.New(), ct);
-        }, ct);
+            ["kind"] = "item",
+            ["itemId"] = item.Id.ToString(),
+            ["config"] = new JsonObject { ["size"] = "compact" },
+        }, ct), ct);
         var element = await db.MapElements.AsNoTracking().SingleAsync(e => e.Id == elementId, ct);
         var key = ItemViews.KeyOf(item);
         ctx.Summary = $"{key} {item.Title} on {map.Name}";
@@ -249,6 +265,82 @@ public static class MapTools
         {
             elementId = element.Id, mapId = map.Id, layerId = element.LayerId, x = element.X, y = element.Y, width = element.Width, height = element.Height,
             item = await ItemDetails.RefAsync(item.Id, ctx, db, ct), url = ctx.Link($"maps/{map.Id}"),
+        };
+    }
+
+    /// <summary>
+    /// A new element of the given kind on a map (inside the token's write): on the named layer or the top visible, unlocked
+    /// one, on top of it; at x/y, to the right of an element (<c>near</c>), or in the middle of the map's elements.
+    /// </summary>
+    private static async Task<Guid> PlaceAsync(Sync.SyncWrite write, MapEntity map, JsonElement args, double width, double height, JsonObject row,
+        CancellationToken ct)
+    {
+        var x = OptionalNumber(args, "x");
+        var y = OptionalNumber(args, "y");
+        if ((x is null) != (y is null))
+        {
+            throw ToolException.Invalid("x and y go together.");
+        }
+        var near = OptionalId(args, "near");
+        var layerArg = OptionalText(args, "layer", 200);
+        var layers = (await write.Db.MapLayers.AsNoTracking().Where(l => l.MapId == map.Id && !l.Deleted).ToListAsync(ct))
+            .OrderBy(l => l.SortOrder, StringComparer.Ordinal).ThenBy(l => l.Id).ToList();
+        var layer = layerArg is { Length: > 0 }
+            ? layers.FirstOrDefault(l => Guid.TryParse(layerArg, out var lid) && l.Id == lid)
+              ?? layers.FirstOrDefault(l => string.Equals(l.Name.Trim(), layerArg.Trim(), StringComparison.OrdinalIgnoreCase))
+              ?? throw ToolException.NotFound($"layer {layerArg} of {map.Name}")
+            : layers.LastOrDefault(l => l.IsVisible && !l.IsLocked) ?? throw ToolException.Invalid("Every layer of the map is hidden or locked: name one.");
+        var elements = await write.Db.MapElements.AsNoTracking().Where(e => e.MapId == map.Id && !e.Deleted).ToListAsync(ct);
+        double left, top;
+        if (near is { } anchorId)
+        {
+            var anchor = elements.FirstOrDefault(e => e.Id == anchorId) ?? throw ToolException.NotFound($"element {anchorId} of {map.Name}");
+            (left, top) = (anchor.X + anchor.Width + 40, anchor.Y);
+        }
+        else if (x is { } gx && y is { } gy)
+        {
+            (left, top) = ((double)gx, (double)gy);
+        }
+        else
+        {
+            var (cx, cy) = elements.Count == 0 ? (0d, 0d)
+                : ((elements.Min(e => e.X) + elements.Max(e => e.X + e.Width)) / 2, (elements.Min(e => e.Y) + elements.Max(e => e.Y + e.Height)) / 2);
+            (left, top) = (cx - width / 2, cy - height / 2);
+        }
+        row["mapId"] = map.Id.ToString();
+        row["layerId"] = layer.Id.ToString();
+        row["z"] = ItemDetails.NextKey(elements.Where(e => e.LayerId == layer.Id).Select(e => e.Z));
+        row["x"] = Math.Round(left, 2, MidpointRounding.AwayFromZero);
+        row["y"] = Math.Round(top, 2, MidpointRounding.AwayFromZero);
+        row["width"] = width;
+        row["height"] = height;
+        row["style"] = new JsonObject();
+        return await ToolWrites.InsertAsync(write, "map_elements", row, Ids.New(), ct);
+    }
+
+    // --- add_person_to_map --------------------------------------------------------------------------------------------
+
+    private static async Task<object> AddPersonAsync(JsonElement args, ToolContext ctx, PgpmDbContext db, CancellationToken ct)
+    {
+        var map = await FindAsync(ctx, db, IdOf(args, "map"), ct);
+        var personId = await ToolConfig.PersonIdAsync(db, ctx, TextOf(args, "person", 1, 200), ct);
+        var elementId = await ctx.WriteAsync(db, write => PlaceAsync(write, map, args, PersonWidth, PersonHeight, new JsonObject
+        {
+            ["kind"] = "person",
+            ["personId"] = personId.ToString(),
+            ["config"] = new JsonObject { ["size"] = "expanded" },
+        }, ct), ct);
+        var element = await db.MapElements.AsNoTracking().SingleAsync(e => e.Id == elementId, ct);
+        var person = await db.Persons.AsNoTracking().SingleAsync(p => p.Id == personId, ct);
+        ctx.Summary = $"{person.DisplayName} on {map.Name}";
+        ctx.Target("map", map.Id, map.Name);
+        AuditLog.Target(AuditTarget.Map(map.Id, map.Name));
+        AuditLog.Summary($"{person.DisplayName} added to {map.Name}");
+        return new
+        {
+            elementId = element.Id, mapId = map.Id, layerId = element.LayerId, x = element.X, y = element.Y, width = element.Width, height = element.Height,
+            person = new { id = person.Id, name = person.DisplayName, jobTitle = person.JobTitle, department = person.Department },
+            url = ctx.Link($"maps/{map.Id}"),
         };
     }
 }

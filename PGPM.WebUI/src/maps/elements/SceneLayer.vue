@@ -8,9 +8,11 @@ import ImageElement from './ImageElement.vue'
 import ItemCard from './ItemCard.vue'
 import LineElement from './LineElement.vue'
 import MilestoneMarker from './MilestoneMarker.vue'
+import PersonCard from './PersonCard.vue'
 import ShapeElement from './ShapeElement.vue'
 import TextElement from './TextElement.vue'
 import TimelineElement from './TimelineElement.vue'
+import VideoElement from './VideoElement.vue'
 
 /**
  * One layer's `<g>` with its elements in drawing order (docs/03 §13.1). Every element gets its own frame object, which
@@ -87,6 +89,24 @@ const NO_MILESTONES: readonly MilestoneRow[] = []
         :element="el"
         :frame="frames.get(el.id)!"
         :url="el.file_id ? (scene.images.get(el.file_id) ?? null) : null"
+      />
+      <PersonCard
+        v-else-if="el.kind === 'person'"
+        :element="el"
+        :frame="frames.get(el.id)!"
+        :person="(el.person_id && scene.persons.get(el.person_id)) || null"
+        :detail="detail"
+        :selected="selected.has(el.id)"
+        :highlighted="scene.highlighted.has(el.id)"
+      />
+      <VideoElement
+        v-else-if="el.kind === 'video'"
+        :element="el"
+        :frame="frames.get(el.id)!"
+        :detail="detail"
+        :poster-url="el.config?.posterFileId ? (scene.images.get(el.config.posterFileId) ?? null) : null"
+        :upload="el.file_id ? (scene.videos.get(el.file_id) ?? null) : null"
+        :online="scene.online"
       />
     </template>
   </g>

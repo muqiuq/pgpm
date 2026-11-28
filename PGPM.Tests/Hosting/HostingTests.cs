@@ -57,6 +57,9 @@ public sealed class HostingTests
         // The live channel's origin, explicitly (older Safari doesn't match ws: against 'self').
         StringAssert.Contains(csp, "connect-src 'self' ws://localhost;");
         StringAssert.Contains(csp, "frame-ancestors 'none'");
+        // Map videos (docs/13 §4): streamed and previewed from the device; the default sites' players in frames.
+        StringAssert.Contains(csp, "media-src 'self' blob:;");
+        StringAssert.Contains(csp, "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com;");
         Assert.AreEqual("DENY", Header(response, "X-Frame-Options"));
         Assert.AreEqual("nosniff", Header(response, "X-Content-Type-Options"));
     }
@@ -105,6 +108,36 @@ public sealed class HostingTests
         using var configured = new TestApp(new Dictionary<string, string?> { ["PublicUrl"] = "https://pgpm.example.com" });
         using var response = await configured.Client().GetAsync("/");
         StringAssert.Contains(Header(response, "Content-Security-Policy"), "connect-src 'self' wss://pgpm.example.com;");
+    }
+
+    [TestMethod]
+    public async Task TheVideoSitesAreThePlayersThePolicyFramesAndWhatTheInfoSays()
+    {
+        using var configured = new TestApp(new Dictionary<string, string?>
+        {
+            ["Maps:VideoSites"] = "https://www.youtube-nocookie.com, https://Contoso.SharePoint.com/", ["Files:MaxVideoBytes"] = "1048576",
+        });
+        using (var response = await configured.Client().GetAsync("/"))
+        {
+            StringAssert.Contains(Header(response, "Content-Security-Policy"), "frame-src 'self' https://www.youtube-nocookie.com https://contoso.sharepoint.com;");
+        }
+        using (var info = await configured.Client().GetAsync("/api/v1/info"))
+        {
+            var maps = (await info.ReadAsync<AppInfo>()).Maps;
+            CollectionAssert.AreEqual(new[] { "https://www.youtube-nocookie.com", "https://contoso.sharepoint.com" }, maps.VideoSites.ToArray());
+            Assert.AreEqual(1048576, maps.MaxVideoBytes);
+        }
+        // None: no links, and no other site's frames.
+        using var none = new TestApp(new Dictionary<string, string?> { ["Maps:VideoSites"] = "" });
+        using (var response = await none.Client().GetAsync("/"))
+        {
+            StringAssert.Contains(Header(response, "Content-Security-Policy"), "frame-src 'self';");
+        }
+        Assert.ThrowsExactly<InvalidOperationException>(() => PGPM.Maps.VideoSiteList.Parse("http://www.youtube-nocookie.com"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => PGPM.Maps.VideoSiteList.Parse("https://contoso.sharepoint.com/sites/team"));
+        var sites = PGPM.Maps.VideoSiteList.Parse(PGPM.Maps.VideoSiteList.Default);
+        Assert.IsTrue(sites.Allows("https://www.youtube.com/watch?v=dQw4w9WgXcQ") && sites.Allows("https://youtu.be/dQw4w9WgXcQ") && sites.Allows("https://vimeo.com/1"));
+        Assert.IsFalse(sites.Allows("https://user@youtu.be/dQw4w9WgXcQ") || sites.Allows("https://youtu.be.example.com/x") || sites.Allows("javascript:alert(1)"));
     }
 
     private static string Header(HttpResponseMessage response, string name) =>

@@ -11,7 +11,7 @@ namespace PGPM.Tests.Content;
 
 /// <summary>
 /// Maps (docs/02 §9): created with Maps: Create, shared like items (re-stamp, evictions), layers and elements with their
-/// rules, templates for everybody, the Trash.
+/// rules, person cards and videos (docs/13 §3), templates for everybody, the Trash.
 /// </summary>
 [TestClass]
 public sealed class MapTests
@@ -234,5 +234,138 @@ public sealed class MapTests
         Assert.AreEqual(2, (await restored.JsonAsync()).Int("restored"));
         await client.SyncAllAsync();
         Assert.IsNotNull(client.Row("map_elements", card));
+    }
+
+    private static JsonObject MapFile(Guid map, string purpose, string name, string type) => new()
+    {
+        ["mapId"] = map.ToString(), ["purpose"] = purpose, ["fileName"] = name, ["contentType"] = type, ["sizeBytes"] = 10, ["sha256"] = new string('e', 64),
+    };
+
+    private static JsonObject Video(JsonObject config) => new() { ["config"] = config };
+
+    [TestMethod]
+    public async Task PersonCardsNameALivePersonAndGoWithAManualOne()
+    {
+        var owner = await UserAsync(app, "personcards");
+        var client = new SyncClient(app.ClientFor(owner, Rights + ",Persons:Edit"));
+        var (map, layer, matrix, matrixLayer, person, card, again, onMatrix) = (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        var answer = await client.SyncAllAsync(
+        [
+            Insert("maps", map, Map("Stakeholders")),
+            Insert("map_layers", layer, Layer(map, "Base")),
+            Insert("maps", matrix, Map("Matrix", "matrix", new JsonObject { ["x"] = new JsonObject { ["field"] = "f", ["min"] = 0, ["max"] = 5 } })),
+            Insert("map_layers", matrixLayer, Layer(matrix, "Base")),
+            Insert("persons", person, new JsonObject { ["displayName"] = "Anna Muster", ["jobTitle"] = "Head of Finance Ops" }),
+            Insert("map_elements", card, Element(map, layer, "person", more: new JsonObject
+            {
+                ["personId"] = person.ToString(), ["config"] = new JsonObject { ["size"] = "expanded" },
+            })),
+            // Any number of cards per person, on a matrix map too (a free element on top).
+            Insert("map_elements", again, Element(map, layer, "person", 300, more: new JsonObject { ["personId"] = person.ToString() })),
+            Insert("map_elements", onMatrix, Element(matrix, matrixLayer, "person", more: new JsonObject { ["personId"] = person.ToString() })),
+            Insert("map_elements", Ids.New(), Element(map, layer, "person")),
+            Insert("map_elements", Ids.New(), Element(map, layer, "person", more: new JsonObject { ["personId"] = Ids.New().ToString() })),
+            Insert("map_elements", Ids.New(), Element(map, layer, "rect", more: new JsonObject { ["personId"] = person.ToString() })),
+        ]);
+        CollectionAssert.AreEqual(new[]
+        {
+            "accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "validation_failed", "validation_failed",
+            "validation_failed",
+        }, Codes(answer), answer["results"]!.ToJsonString());
+        Assert.AreEqual(person.ToString(), client.Row("map_elements", card).Str("personId"));
+        // The database says the same: a person card names a person, nothing else does.
+        await using (var db = app.NewDb())
+        {
+            var refused = await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlRawAsync(
+                "UPDATE map_elements SET person_id = NULL WHERE id = {0}", card));
+            Assert.AreEqual("ck_map_elements_refs", refused.ConstraintName);
+        }
+        // Deleting the (manual) person takes the cards along.
+        Assert.AreEqual("accepted", Codes(await client.SyncAllAsync([Delete("persons", person, client.Row("persons", person).Int("rev"))]))[0]);
+        Assert.IsNull(client.Row("map_elements", card));
+        Assert.IsNull(client.Row("map_elements", onMatrix));
+    }
+
+    [TestMethod]
+    public async Task AVideoIsAnUploadOfTheMapOrALinkFromAnAllowedSite()
+    {
+        var owner = await UserAsync(app, "videos");
+        var client = new SyncClient(app.ClientFor(owner, Rights));
+        var (map, layer, other, otherLayer) = (Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        var (video, poster, foreignPoster, uploaded, linked) = (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        JsonObject FileVideo(Guid file, Guid? posterId = null) => Element(map, layer, "video", more: new JsonObject
+        {
+            ["fileId"] = file.ToString(),
+            ["config"] = new JsonObject
+            {
+                ["source"] = "file", ["posterFileId"] = posterId?.ToString(), ["durationS"] = 222, ["title"] = "Customer pitch – v2",
+            },
+        });
+        JsonObject Link(string url, string source = "link") => Element(map, layer, "video", more: Video(new JsonObject
+        {
+            ["source"] = source, ["url"] = url, ["posterFileId"] = null, ["title"] = "Demo",
+        }));
+        var answer = await client.SyncAllAsync(
+        [
+            Insert("maps", map, Map("Demos")),
+            Insert("map_layers", layer, Layer(map, "Base")),
+            Insert("maps", other, Map("Other")),
+            Insert("map_layers", otherLayer, Layer(other, "Base")),
+            Insert("files", video, MapFile(map, "map_video", "pitch.mp4", "video/mp4")),
+            Insert("files", poster, MapFile(map, "map_image", "pitch.webp", "image/webp")),
+            Insert("files", foreignPoster, MapFile(other, "map_image", "elsewhere.webp", "image/webp")),
+            Insert("map_elements", uploaded, FileVideo(video, poster)),
+            Insert("map_elements", linked, Link("https://www.youtube.com/watch?v=dQw4w9WgXcQ")),
+            Insert("map_elements", Ids.New(), Link("https://youtu.be/dQw4w9WgXcQ")),
+            Insert("map_elements", Ids.New(), Link("https://vimeo.com/76979871")),
+            // Not https, not an allowed site, too long, both an upload and a link, neither, a wrong source.
+            Insert("map_elements", Ids.New(), Link("http://www.youtube.com/watch?v=dQw4w9WgXcQ")),
+            Insert("map_elements", Ids.New(), Link("https://videos.example.com/pitch")),
+            Insert("map_elements", Ids.New(), Link("https://www.youtube.com/watch?v=" + new string('x', 2000))),
+            Insert("map_elements", Ids.New(), Element(map, layer, "video", more: new JsonObject
+            {
+                ["fileId"] = video.ToString(), ["config"] = new JsonObject { ["source"] = "file", ["url"] = "https://youtu.be/dQw4w9WgXcQ" },
+            })),
+            Insert("map_elements", Ids.New(), Element(map, layer, "video", more: Video(new JsonObject { ["source"] = "link" }))),
+            Insert("map_elements", Ids.New(), Link("https://youtu.be/dQw4w9WgXcQ", "file")),
+            // The poster is a map image of this map; a video's file a map video, an image's a map image.
+            Insert("map_elements", Ids.New(), FileVideo(video, foreignPoster)),
+            Insert("map_elements", Ids.New(), FileVideo(poster)),
+            Insert("map_elements", Ids.New(), Element(map, layer, "image", more: new JsonObject { ["fileId"] = video.ToString() })),
+            Insert("map_elements", Ids.New(), Element(map, layer, "rect", more: new JsonObject { ["fileId"] = poster.ToString() })),
+        ]);
+        CollectionAssert.AreEqual(new[]
+        {
+            "accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "accepted",
+            "validation_failed", "validation_failed", "validation_failed", "validation_failed", "validation_failed", "validation_failed",
+            "validation_failed", "validation_failed", "validation_failed", "validation_failed",
+        }, Codes(answer), answer["results"]!.ToJsonString());
+        // A pasted poster on a link; a link changed to another site is checked again.
+        var row = client.Row("map_elements", linked)!;
+        Assert.AreEqual("accepted", Codes(await client.SyncAllAsync([Patch("map_elements", linked, row.Int("rev"), ("config.posterFileId", null, poster.ToString()))]))[0]);
+        row = client.Row("map_elements", linked)!;
+        Assert.AreEqual("validation_failed", Codes(await client.SyncAllAsync(
+            [Patch("map_elements", linked, row.Int("rev"), ("config.url", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://evil.example.com/x"))]))[0]);
+        await using var db = app.NewDb();
+        var refused = await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlRawAsync(
+            "UPDATE map_elements SET config = config || jsonb_build_object('url', 'https://youtu.be/x') WHERE id = {0}", uploaded));
+        Assert.AreEqual("ck_map_elements_video", refused.ConstraintName);
+    }
+
+    [TestMethod]
+    public async Task AnEmptyListOfVideoSitesTurnsLinksOffAndAnInstallationAddsItsOwn()
+    {
+        using var configured = new TestApp(new Dictionary<string, string?> { ["Maps:VideoSites"] = "https://contoso.sharepoint.com" });
+        using var none = new TestApp(new Dictionary<string, string?> { ["Maps:VideoSites"] = "" });
+        foreach (var (instance, sharePoint, youTube) in new[] { (configured, "accepted", "validation_failed"), (none, "validation_failed", "validation_failed") })
+        {
+            var client = new SyncClient(instance.ClientFor(await UserAsync(instance, "sites"), Rights));
+            var (map, layer) = (Ids.New(), Ids.New());
+            JsonObject Link(string url) => Element(map, layer, "video", more: Video(new JsonObject { ["source"] = "link", ["url"] = url }));
+            var answer = await client.SyncAllAsync([Insert("maps", map, Map("Sites")), Insert("map_layers", layer, Layer(map, "Base")),
+                Insert("map_elements", Ids.New(), Link("https://contoso.sharepoint.com/:v:/s/team/EabcDEF")),
+                Insert("map_elements", Ids.New(), Link("https://youtu.be/dQw4w9WgXcQ"))]);
+            CollectionAssert.AreEqual(new[] { "accepted", "accepted", sharePoint, youTube }, Codes(answer), answer["results"]!.ToJsonString());
+        }
     }
 }

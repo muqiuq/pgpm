@@ -20,9 +20,11 @@ public static class FileNames
 
     public static string Url(Guid id, string name) => $"{UrlPrefix}{id}/{Slug(name)}";
 
-    /// <summary>The name a file is served under: an image's with the extension of its type.</summary>
+    /// <summary>The name a file is served under: an image's (a map video's) with the extension of its type.</summary>
     public static string NameOf(FileEntity file) =>
-        ImageCheck.ExtensionOf(file.ContentType) is { } extension ? ImageName(file.FileName, extension) : file.FileName;
+        ImageCheck.ExtensionOf(file.ContentType) is { } extension ? ImageName(file.FileName, extension)
+        : FilesOptions.IsVideo(file.Purpose) && VideoCheck.ExtensionOf(file.ContentType) is { } video ? ImageName(file.FileName, video)
+        : file.FileName;
 
     private static readonly Dictionary<string, string[]> ImageExtensions = new(StringComparer.Ordinal)
     {
@@ -30,6 +32,8 @@ public static class FileNames
         ["jpg"] = ["jpg", "jpeg", "jpe", "jfif"],
         ["gif"] = ["gif"],
         ["webp"] = ["webp"],
+        ["mp4"] = ["mp4", "m4v"],
+        ["webm"] = ["webm"],
     };
 
     /// <summary>

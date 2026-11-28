@@ -2,9 +2,10 @@ import type { Quadrant } from './matrixLayout'
 import type { ElementRow, FilterType, ItemRow, MapFilter } from './types'
 
 /**
- * The visibility filter (doc 01 §12.7), a per-user view setting: by element type (the item types, milestones,
- * drawings), and for item cards by status, assigned person, colour, project template, matrix quadrant and a score
- * range. Hidden elements are not deleted; a line connected to a hidden element is hidden too. Pure functions.
+ * The visibility filter (doc 01 §12.7), a per-user view setting: by element type (the item types, milestones, person
+ * cards, drawings – videos among them), and for item cards by status, assigned person, colour, project template, matrix
+ * quadrant and a score range; the assigned-person choice highlights those persons' cards (doc 13 §2.1). Hidden elements
+ * are not deleted; a line connected to a hidden element is hidden too. Pure functions.
  */
 
 export interface FilterContext {
@@ -17,11 +18,21 @@ export interface FilterContext {
   valueOf: (itemId: string, fieldKey: string) => number | null
 }
 
-/** What the filter calls an element: its item's type, a milestone (also a timeline), or a drawing. */
+/** What the filter calls an element: its item's type, a milestone (also a timeline), a person, or a drawing. */
 export function filterTypeOf(el: Pick<ElementRow, 'kind' | 'item_id'>, item?: ItemRow): FilterType | null {
   if (el.kind === 'item') return item?.type ?? null
   if (el.kind === 'milestone' || el.kind === 'timeline') return 'milestone'
+  if (el.kind === 'person') return 'person'
   return 'drawing'
+}
+
+/** The person cards the assigned-person choice highlights: element ids of the chosen persons' cards. */
+export function highlightedIds(elements: readonly ElementRow[], filter: MapFilter | null | undefined): Set<string> {
+  const ids = new Set<string>()
+  const chosen = filter?.personIds
+  if (!restricts(chosen) || !chosen.length) return ids
+  for (const el of elements) if (el.kind === 'person' && el.person_id && chosen.includes(el.person_id)) ids.add(el.id)
+  return ids
 }
 
 /** The colour the filter knows an item by: its stored colour, `default` without one. */

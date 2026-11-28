@@ -10,12 +10,23 @@ import { FilePipeline, NotDownloaded, isBlocked, sha256Hex, storageFullMessage, 
 import type { ImageTools } from './images'
 import { Repo } from './repo'
 import type { FileRow, ItemRow } from './rows'
+import type { VideoTools } from './videos'
 
 const ANA = '01970000-0000-7000-8000-00000000a001'
 const BEN = '01970000-0000-7000-8000-00000000b001'
 const G1 = '01970000-0000-7000-8000-000000000001'
 
 const images: ImageTools = { describe: async () => ({ width: 4, height: 3, thumbnail: 'AAAA' }) }
+
+/** An MP4 as the server checks it by its first bytes (an `ftyp` box of a video brand), then filler. */
+const mp4 = (filler = 10) =>
+  Uint8Array.from([
+    ...[0, 0, 0, 24],
+    ...[...'ftypisom'].map((c) => c.charCodeAt(0)),
+    ...[0, 0, 2, 0],
+    ...[...'isomavc1'].map((c) => c.charCodeAt(0)),
+    ...Array.from({ length: filler }, (_, i) => i % 251),
+  ])
 
 function fakeUrls(): ObjectUrls & { revoked: string[] } {
   let n = 0
@@ -71,6 +82,16 @@ describe('the file pipeline (docs/03 §10.2) against the server’s contract', (
   let anaFiles: FilePipeline
   let benFiles: FilePipeline
   let notices: string[]
+  /** What the browser says it lets the app store (the video uploads' check). */
+  let storage: { quota?: number; usage?: number } | null
+  const videos: VideoTools = {
+    describe: async () => ({
+      durationS: 222,
+      width: 1280,
+      height: 720,
+      poster: new Blob([png(9)], { type: 'image/png' }),
+    }),
+  }
   /** Ana's network drops after this many chunk uploads (null: never), counted in `chunks`. */
   let dropAfterChunks: number | null
   let chunks: number
@@ -87,6 +108,7 @@ describe('the file pipeline (docs/03 §10.2) against the server’s contract', (
     ana = testClient(server, ANA, { live: false })
     ben = testClient(server, BEN, { live: false })
     notices = []
+    storage = null
     dropAfterChunks = null
     const anaFetch = server.fetchFor(ANA)
     chunks = 0
@@ -103,6 +125,9 @@ describe('the file pipeline (docs/03 §10.2) against the server’s contract', (
       repo: ana.repo,
       online: () => ana.network,
       images,
+      videos,
+      storage: async () => storage,
+      videoLimit: () => 100,
       objectUrls: fakeUrls(),
       chunkSize: 4,
       notify: (n) => notices.push(`${n.summary}: ${n.detail}`),
@@ -466,6 +491,96 @@ describe('the file pipeline (docs/03 §10.2) against the server’s contract', (
       await device.engine.stop()
       await device.db.delete()
     }
+  })
+
+  /** A canvas map of Ana's with its layer, on the server. */
+  async function map() {
+    const created = await ana.repo.transaction(async (tx) => {
+      const m = await tx.create('maps', { kind: 'canvas', name: 'Demos', settings: {}, isTemplate: false })
+      await tx.create('map_layers', { mapId: m.id, name: 'Base', sortOrder: 'a0', isVisible: true, isLocked: false })
+      return m
+    })
+    expect(await ana.engine.sync({ pull: true })).toMatchObject({ ok: true })
+    return created.id
+  }
+
+  it('stores a map video with its poster first, uploads it with its bookkeeping beside the bytes, and keeps no copy', async () => {
+    const mapId = await map()
+    const attached = await anaFiles.attachVideo(mapId, new File([mp4()], 'Customer pitch.mov', { type: 'video/mp4' }))
+    expect(attached).toMatchObject({ durationS: 222, width: 1280, height: 720, title: 'Customer pitch' })
+    expect(attached.video).toMatchObject({
+      mapId,
+      purpose: 'map_video',
+      fileName: 'Customer pitch.mp4',
+      contentType: 'video/mp4',
+      sizeBytes: 34,
+      width: 1280,
+      height: 720,
+      status: 'pending',
+    })
+    expect(attached.poster).toMatchObject({ mapId, purpose: 'map_image', fileName: 'Customer pitch.png', width: 4 })
+    const outbox = await ana.db.outbox.orderBy('seq').toArray()
+    expect(outbox.map((e) => e.id)).toEqual([attached.poster!.id, attached.video.id])
+    // Queued bytes are no cache: they never push a poster out.
+    expect(await anaFiles.usage()).toBe(attached.poster!.sizeBytes)
+
+    await ana.engine.sync({ pull: true })
+    // The poster goes first; the network drops after the video's second chunk.
+    dropAfter(Math.ceil(attached.poster!.sizeBytes / 4) + 2)
+    expect((await anaFiles.flushPendingUploads()).stopped).toBe('offline')
+    expect(await ana.db.synced('files').get(attached.poster!.id)).toMatchObject({ status: 'available' })
+    // The progress is in `uploads`, the bytes' record untouched.
+    expect(await ana.db.uploads.get(attached.video.id)).toMatchObject({ nextChunk: 2 })
+    expect(await ana.db.blobs.get(attached.video.id)).toMatchObject({ uploaded: false, size: 34 })
+    expect((await ana.db.blobs.get(attached.video.id))!.nextChunk).toBeUndefined()
+    dropAfter(null)
+    ana.network = true
+    expect(await anaFiles.flushPendingUploads()).toMatchObject({ uploaded: 1, stopped: null })
+    expect(chunkCalls(attached.video.id)).toEqual([...Array.from({ length: 9 }, (_, i) => `chunks/${i}`), 'commit'])
+    expect(await ana.db.synced('files').get(attached.video.id)).toMatchObject({
+      status: 'available',
+      contentType: 'video/mp4',
+    })
+    // Streamed from now on: no copy on the device, no bookkeeping left.
+    expect(await ana.db.blobs.get(attached.video.id)).toBeUndefined()
+    expect(await ana.db.uploads.get(attached.video.id)).toBeUndefined()
+    expect(await ana.db.blobs.get(attached.poster!.id)).toMatchObject({ uploaded: true })
+  })
+
+  it('refuses a video over the limit, larger than the browser lets the app keep, or not an MP4 or WebM, at once', async () => {
+    const mapId = await map()
+    const refusal = (file: File) =>
+      anaFiles.attachVideo(mapId, file).then(
+        () => null,
+        (e: unknown) => e,
+      )
+    const big = (await refusal(new File([mp4(90)], 'long.mp4', { type: 'video/mp4' }))) as UploadError
+    expect([big.reason, big.message]).toEqual(['too_large', 'long.mp4 is 114 B: videos are at most 100 B.'])
+    storage = { quota: 1000, usage: 980 }
+    const full = (await refusal(new File([mp4()], 'pitch.mp4', { type: 'video/mp4' }))) as UploadError
+    expect(full.reason).toBe('no_storage')
+    expect(full.message).toContain('20 B free')
+    storage = null
+    const exe = new File([Uint8Array.from([0x4d, 0x5a, 0x90, 0, ...bytes(40)])], 'setup.mp4', { type: 'video/mp4' })
+    expect(((await refusal(exe)) as UploadError).reason).toBe('not_a_video')
+    expect(((await refusal(new File([mp4()], 'run.exe.mp4'))) as UploadError).reason).toBe('blocked_type')
+    expect(await ana.db.outbox.count()).toBe(0)
+    expect(await ana.db.blobs.count()).toBe(0)
+  })
+
+  it('keeps a video the server refuses as failed in its bookkeeping, until Retry', async () => {
+    const mapId = await map()
+    const attached = await anaFiles.attachVideo(mapId, new File([mp4()], 'pitch.mp4', { type: 'video/mp4' }))
+    await ana.engine.sync({ pull: true })
+    const serverRow = server.table('files').get(attached.video.id)!
+    const sha = serverRow.sha256
+    serverRow.sha256 = 'damaged'
+    expect(await anaFiles.flushPendingUploads()).toMatchObject({ uploaded: 1, failed: 1 })
+    expect((await ana.db.uploads.get(attached.video.id))?.error).toContain('another SHA-256')
+    expect(await ana.db.uploads.where('error').above('').primaryKeys()).toEqual([attached.video.id])
+    serverRow.sha256 = sha
+    expect((await anaFiles.retry(attached.video.id)).uploaded).toBe(1)
+    expect(await ana.db.uploads.count()).toBe(0)
   })
 
   it('gives the editor a sink: images become embedded files, the URL of the file store', async () => {

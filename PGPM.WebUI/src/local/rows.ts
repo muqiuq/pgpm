@@ -164,7 +164,7 @@ export type ItemLinkRow = SyncedColumns & {
   relation: LinkRelation
 }
 
-export type FilePurpose = 'attachment' | 'cover' | 'map_image' | 'embedded'
+export type FilePurpose = 'attachment' | 'cover' | 'map_image' | 'embedded' | 'map_video'
 
 /** `files` (data model §6): metadata; the bytes live on the server and, cached, in IndexedDB `blobs`. */
 export type FileRow = SyncedColumns & {

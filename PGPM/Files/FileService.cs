@@ -13,7 +13,8 @@ namespace PGPM.Files;
 
 /// <summary>
 /// The bytes of <c>files</c> (docs/03 §10.2, PLM's chunked transfer): chunks into <c>.tmp/</c> (<c>file_uploads</c>), the commit
-/// that checks size and SHA-256, strips an image's metadata (<see cref="ImageCheck"/>), moves the file into place and makes
+/// that checks size and SHA-256, strips an image's metadata (<see cref="ImageCheck"/>), checks a video's first bytes
+/// (<see cref="VideoCheck"/>), moves the file into place and makes
 /// the row <c>available</c> through a <see cref="SyncWrite"/> (every device sees it), and the download. Only for a row that
 /// exists and whose item or map the user may edit (read, to download).
 /// </summary>
@@ -139,6 +140,14 @@ public sealed partial class FileService(PgpmDbContext db, FileStore store, SyncW
             }
             stored = upload.TempPath;
             var size = upload.ReceivedBytes;
+            string? video = null;
+            if (FilesOptions.IsVideo(file.Purpose))
+            {
+                // By the first bytes only (docs/13 §3): the type browsers play, whatever the name says.
+                video = await VideoCheck.ContentTypeOfAsync(upload.TempPath, ct)
+                    ?? throw new ApiException(StatusCodes.Status415UnsupportedMediaType, FileErrors.NotAVideo,
+                        "Not an MP4 or WebM video. Other files can be attached to items.");
+            }
             ImageInfo? image = null;
             if (FilesOptions.IsImage(file.Purpose))
             {
@@ -158,7 +167,9 @@ public sealed partial class FileService(PgpmDbContext db, FileStore store, SyncW
                 }
             }
             var now = Clock.UtcNow;
-            var name = image is null ? file.FileName : FileNames.ImageName(file.FileName, image.Extension);
+            var name = image is not null ? FileNames.ImageName(file.FileName, image.Extension)
+                : video is not null ? FileNames.ImageName(file.FileName, VideoCheck.ExtensionOf(video)!)
+                : file.FileName;
             var relative = $"{now:yyyy}/{now:MM}/{id}-{FileNames.Slug(name)}";
             store.Place(stored, relative);
             var placed = relative;
@@ -176,6 +187,11 @@ public sealed partial class FileService(PgpmDbContext db, FileStore store, SyncW
                     row.ContentType = image.ContentType;
                     row.Width = image.Width;
                     row.Height = image.Height;
+                    row.FileName = name.Length <= FileNames.MaxName ? name : row.FileName;
+                }
+                else if (video is not null)
+                {
+                    row.ContentType = video;
                     row.FileName = name.Length <= FileNames.MaxName ? name : row.FileName;
                 }
                 db.FileUploads.Remove(await db.FileUploads.FirstAsync(u => u.FileId == id, ct));

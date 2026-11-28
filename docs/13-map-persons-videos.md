@@ -1,6 +1,6 @@
 # PGPM – Persons and videos on maps (plan)
 
-> Status: proposed (2026-11-28) · package **P4** of [09](09-roadmap-1.x.md) · wish W10 · not built yet
+> Status: built (2026-11-28) · package **P4** of [09](09-roadmap-1.x.md) · wish W10
 > Changes: [01](01-functional-overview.md) §12.3–§12.7 · [02](02-data-model.md) §6 `files`, §9 `map_elements` ·
 > [03](03-implementation-reference.md) (maps, files, CSP, MCP) · decisions to confirm: §9
 
@@ -212,3 +212,33 @@ Steps 1 and 2–3 are independent; persons can ship first.
 | 4 | Videos available offline? | No. 500 MB files don't fit the 200 MB file cache. The poster is offline, and the map opens without delay (§2.3). |
 | 5 | Upload limit | 500 MB, configurable. |
 | 6 | *Show assignments* connectors | Yes. They are cheap, since *Show links* already draws derived connectors. |
+
+## Deviations
+
+As built, steps 1–3 and the tests of §6; the documentation of step 4 (01 §12, 02, 03, admin guide, release notes) is
+left to the final documentation pass. Where it differs from the plan:
+
+- **`Maps:VideoSites` lists the players' origins** (`https://www.youtube-nocookie.com https://player.vimeo.com`, an
+  installation adds `https://contoso.sharepoint.com`): they are the policy's `frame-src`. The two known players take the
+  links people paste (youtube.com, youtu.be → youtube-nocookie.com; vimeo.com → player.vimeo.com); any other origin takes
+  links of its own host, framed as they are. A bad entry stops the start. `frame-src` keeps `'self'` (before, `default-src
+  'self'` allowed same-origin frames); an empty list leaves `frame-src 'self'` only.
+- **`/api/v1/info` says what videos may be** (`maps: {videoSites, maxVideoBytes}`), so that the client checks links and
+  sizes before storing anything; the last answer is kept for an offline start (`maps/media.ts`). It is anonymous, as the
+  content security policy of every page is.
+- **IndexedDB version 3 has a second change**: besides the index on `map_elements.personId`, a store `uploads` keeps a map
+  video's upload bookkeeping (next chunk, refusal, waiting) beside its bytes, so that a chunk's progress or the element's
+  state never reads or rewrites hundreds of megabytes.
+- **A video's bytes leave the device once uploaded** (decision #4: not kept for offline use); until then they don't count
+  against the 200 MB cache (they would push posters out), and map videos upload after every other file, so that a long
+  upload holds up no poster. Before its upload the uploader plays the local bytes (`media-src blob:`).
+- **The site's frame sends the origin as referrer** (`referrerpolicy="strict-origin-when-cross-origin"` on the iframe):
+  with the app's `Referrer-Policy: no-referrer` YouTube's embedded player refuses to play.
+- **New person cards are expanded** (240 × 76, as the sketch of §2.1; MCP's `add_person_to_map` too); compact is the name
+  only. The assigned-person filter highlights the chosen persons' cards (a ring) and hides no person card.
+- ***Assigned on*** lists a milestone's or gate's assignment too, under its project.
+- **A link's poster** is chosen in the side panel (*Poster image…*) or pasted while the link is selected.
+- **The person picker** shows the department beside the e-mail and job title (§2.1: name, e-mail, department).
+- **The no-delay check** compares the medians of four offline opens each and allows one frame (17 ms) above the 10 %,
+  the timer's grain on a fast machine.
+

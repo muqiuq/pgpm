@@ -2,6 +2,7 @@ import { computed, shallowRef, type ShallowRef } from 'vue'
 import { applyPatch, type Changes, type Row } from '@/local/outbox'
 import type { MapDataSource, MapTable } from './dataSource'
 import { uuidv7 } from './ids'
+import type { VideoUpload } from './sceneTypes'
 import type {
   Access,
   AssignmentRow,
@@ -41,8 +42,12 @@ export interface MemorySeed {
   /** Default: the map row's `access`, else edit. */
   access?: Access
   viewSettings?: MapViewSettings | null
-  /** File id → URL. */
+  /** File id → URL (images, and what a video's player plays). */
   files?: Record<string, string>
+  /** A video's file id → its upload's state (none: ready). */
+  videos?: Record<string, VideoUpload>
+  online?: boolean
+  videoSites?: string[]
 }
 
 /** One write, as the outbox would get it. */
@@ -75,6 +80,10 @@ export interface MemorySource extends MapDataSource {
   put<T extends ReadTable>(table: T, row: ReadTables[T]): void
   drop(table: ReadTable, id: string): void
   setFile(id: string, url: string): void
+  setOnline(online: boolean): void
+  setVideo(fileId: string, state: VideoUpload | null): void
+  /** The files `fileUrl` and `videoUrl` were asked for, in order (`video:<id>` for a player's). */
+  readonly asked: Readonly<ShallowRef<readonly string[]>>
 }
 
 /** A table: rows by id (in insertion order), published as an array when it changed. */
@@ -113,6 +122,9 @@ export function createMemorySource(seed: MemorySeed): MemorySource {
   const viewSettings = shallowRef<MapViewSettings | null>(seed.viewSettings ?? null)
   const files = new Map(Object.entries(seed.files ?? {}))
   const log = shallowRef<readonly Mutation[]>([])
+  const online = shallowRef(seed.online ?? true)
+  const videoStates = shallowRef<ReadonlyMap<string, VideoUpload>>(new Map(Object.entries(seed.videos ?? {})))
+  const asked = shallowRef<readonly string[]>([])
 
   let depth = 0
   let batchId: string | null = null
@@ -225,8 +237,17 @@ export function createMemorySource(seed: MemorySeed): MemorySource {
       viewSettings.value = settings
     },
     async fileUrl(fileId) {
+      asked.value = [...asked.value, fileId]
       return files.get(fileId) ?? null
     },
+    online: computed(() => online.value),
+    videoStates,
+    videoSites: shallowRef(seed.videoSites ?? ['https://www.youtube-nocookie.com', 'https://player.vimeo.com']),
+    async videoUrl(fileId) {
+      asked.value = [...asked.value, `video:${fileId}`]
+      return online.value || videoStates.value.get(fileId)?.kind === 'queued' ? (files.get(fileId) ?? null) : null
+    },
+    asked,
     newId: () => uuidv7(),
     create,
     patch,
@@ -246,6 +267,15 @@ export function createMemorySource(seed: MemorySeed): MemorySource {
     },
     setFile(id, url) {
       files.set(id, url)
+    },
+    setOnline(next) {
+      online.value = next
+    },
+    setVideo(fileId, state) {
+      const next = new Map(videoStates.value)
+      if (state) next.set(fileId, state)
+      else next.delete(fileId)
+      videoStates.value = next
     },
   }
 }

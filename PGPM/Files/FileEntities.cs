@@ -3,13 +3,17 @@ using PGPM.Sync;
 
 namespace PGPM.Files;
 
-/// <summary>What a file is for (docs/02 §6 <c>files</c>): <c>embedded</c> = an image inserted into Markdown text.</summary>
+/// <summary>
+/// What a file is for (docs/02 §6 <c>files</c>): <c>embedded</c> = an image inserted into Markdown text; <c>map_video</c> = a
+/// video element's upload (docs/13 §3), owned by its map like a map image.
+/// </summary>
 public enum FilePurpose
 {
     [JsonStringEnumMemberName("attachment")] Attachment,
     [JsonStringEnumMemberName("cover")] Cover,
     [JsonStringEnumMemberName("map_image")] MapImage,
     [JsonStringEnumMemberName("embedded")] Embedded,
+    [JsonStringEnumMemberName("map_video")] MapVideo,
 }
 
 /// <summary>A file's bytes: still to be uploaded, or stored.</summary>

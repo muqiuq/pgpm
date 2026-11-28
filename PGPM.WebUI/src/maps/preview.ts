@@ -141,6 +141,12 @@ export function previewScene(input: PreviewInput): PreviewScene {
       case 'image':
         shapes.push({ kind: 'rect', ...frame, fill: '#cbd5e1', stroke: null })
         break
+      case 'video':
+        shapes.push({ kind: 'rect', ...frame, fill: '#1e293b', stroke: null })
+        break
+      case 'person':
+        shapes.push({ kind: 'rect', ...frame, fill: '#f1f5f9', stroke: '#a855f7' })
+        break
       case 'milestone':
         shapes.push({ kind: 'ellipse', ...frame, width: frame.height, fill: '#a5b4fc', stroke: '#6366f1' })
         break

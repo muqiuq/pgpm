@@ -48,7 +48,8 @@ export const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const imageExtensions = ['png', 'jpg', 'jpeg', 'gif', 'webp']
 
 /** Why a file wasn't stored. A FileSink may throw an UploadError with its own reason too (`blocked_type`, …). */
-export type UploadFailure = 'too_large' | 'not_an_image' | 'blocked_type' | 'animated_gif' | 'no_storage' | 'failed'
+export type UploadFailure =
+  'too_large' | 'not_an_image' | 'not_a_video' | 'blocked_type' | 'animated_gif' | 'no_storage' | 'failed'
 
 export class UploadError extends Error {
   readonly reason: UploadFailure

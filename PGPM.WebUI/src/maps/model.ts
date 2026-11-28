@@ -1,7 +1,14 @@
 import { computed, type Ref } from 'vue'
 import { compareKeyThenId } from '@/domain/fractional'
 import { jsonEqual, type Row } from '@/local/outbox'
-import { cardModel, numericValue, type CardModel, type FieldDefinition } from './cards'
+import {
+  cardModel,
+  numericValue,
+  personCardModel,
+  type CardModel,
+  type FieldDefinition,
+  type PersonCardModel,
+} from './cards'
 import type { MapDataSource, MapTable } from './dataSource'
 import type { Rect } from './geometry'
 import { frameOf, lineGeometry, shapeOf, storedEnds, type LineEnd, type LineGeometry } from './scene'
@@ -19,8 +26,9 @@ import type {
 /**
  * The map's rows looked up and derived (the canvas', the side panel's and the editor's shared view of a data source):
  * layers in order, elements by layer in z order, items, statuses, milestones, field values by key, persons, and the
- * card models – rebuilt when their rows change, each kept as the same object while it shows the same, so that only the
- * cards that changed re-render. `virtual`: elements without rows (a matrix map's cards) on layers of their own.
+ * card models of items and persons – rebuilt when their rows change, each kept as the same object while it shows the
+ * same, so that only the cards that changed re-render. `virtual`: elements without rows (a matrix map's cards) on
+ * layers of their own.
  */
 
 export interface VirtualLayer {
@@ -173,6 +181,32 @@ export function createMapModel(
     return byItem
   })
 
+  let previousPersons = new Map<string, PersonCardModel>()
+  /** What each person's cards show, the previous object kept while it is the same. */
+  const personCards = computed(() => {
+    const next = new Map<string, PersonCardModel>()
+    for (const person of source.persons.value) {
+      const model = personCardModel(person)
+      const before = previousPersons.get(person.id)
+      next.set(person.id, before && jsonEqual(before, model) ? before : model)
+    }
+    previousPersons = next
+    return next
+  })
+
+  /** The cards of each person on the map: element ids in drawing order. */
+  const cardsOfPerson = computed(() => {
+    const byPerson = new Map<string, string[]>()
+    for (const e of drawingOrder.value) {
+      if (e.kind !== 'person' || !e.person_id) continue
+      const list = byPerson.get(e.person_id)
+      if (list) list.push(e.id)
+      else byPerson.set(e.person_id, [e.id])
+    }
+    return byPerson
+  })
+  const assignments = computed(() => source.assignments.value)
+
   /** The current row of a map table (for the editor and the undo stack). */
   function rowOf(table: MapTable, id: string): Row | undefined {
     if (table === 'maps') return map.value?.id === id ? map.value : undefined
@@ -222,6 +256,9 @@ export function createMapModel(
     links,
     cards,
     cardsOfItem,
+    personCards,
+    cardsOfPerson,
+    assignments,
     valueOf,
     rowOf,
     lineOf,

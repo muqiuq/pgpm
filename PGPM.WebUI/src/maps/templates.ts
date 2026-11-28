@@ -4,13 +4,14 @@ import type { ElementKind, ElementRow, LayerRow, MapRow } from './types'
 
 /**
  * *New map from template* (doc 01 §12.9, docs/03 §13.6): runs on the client, also offline. The template's layers and
- * drawing elements are copied with new ids – their fractional keys kept, so the order stays – and the template's item
- * cards, milestones and timelines are not (they belong to the template's content, not its drawing). Lines keep their
- * connections among the copied elements; a connection to something not copied is dropped (the stored points remain).
+ * drawing elements are copied with new ids – their fractional keys kept, so the order stays, videos among them (doc 13
+ * §2.2) – and the template's item cards, person cards, milestones and timelines are not (they belong to the template's
+ * content, not its drawing; templates are for structure, not people). Lines keep their connections among the copied
+ * elements; a connection to something not copied is dropped (the stored points remain).
  */
 
 /** Element kinds a template doesn't pass on. */
-export const NOT_COPIED: readonly ElementKind[] = ['item', 'milestone', 'timeline']
+export const NOT_COPIED: readonly ElementKind[] = ['item', 'milestone', 'timeline', 'person']
 
 export interface InstantiateOptions {
   /** The new map's id. */

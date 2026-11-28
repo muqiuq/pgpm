@@ -12,7 +12,7 @@ namespace PGPM.Files;
 /// <summary>
 /// <c>files</c> (docs/02 §6, docs/03 §10.2): a file's metadata, created by the client with the item or map it belongs to
 /// (edit access); the bytes follow through the chunk endpoints, which make it <c>available</c>. Covers and attachments
-/// belong to items, map images to maps, embedded images (Markdown) to items. <c>storagePath</c> is never sent. An insert
+/// belong to items, map images and map videos to maps, embedded images (Markdown) to items. <c>storagePath</c> is never sent. An insert
 /// whose bytes the user can read already (same SHA-256 and size, an available file of an item or map they read) is
 /// <c>available</c> at once and shares the stored bytes – no upload needed (conversion, copies).
 /// </summary>
@@ -89,8 +89,9 @@ public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
         {
             if (await OwnerAccessAsync(w.Access, w.Viewer, candidate, ct) >= ItemAccess.Read && store.Locate(candidate.StoragePath) is not null
                 // An image's bytes only from an image (checked and stripped at its commit), never from an attachment that
-                // merely says image/png (docs/06 S-07).
-                && (!FilesOptions.IsImage(row.Purpose) || FilesOptions.IsImage(candidate.Purpose)))
+                // merely says image/png (docs/06 S-07); a video's only from a video (checked by its first bytes).
+                && (!FilesOptions.IsImage(row.Purpose) || FilesOptions.IsImage(candidate.Purpose))
+                && (!FilesOptions.IsVideo(row.Purpose) || FilesOptions.IsVideo(candidate.Purpose)))
             {
                 row.Status = FileStatus.Available;
                 row.StoragePath = candidate.StoragePath;
@@ -121,11 +122,13 @@ public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
     protected override void Validate(FileEntity row, ApiValidator v)
     {
         var image = FilesOptions.IsImage(row.Purpose);
-        v.Check(row.Purpose == FilePurpose.MapImage ? row.MapId is not null : row.ItemId is not null, "purpose",
-                "Map images belong to maps; covers, attachments and embedded images to items.")
+        var video = FilesOptions.IsVideo(row.Purpose);
+        v.Check(row.Purpose is FilePurpose.MapImage or FilePurpose.MapVideo ? row.MapId is not null : row.ItemId is not null, "purpose",
+                "Map images and videos belong to maps; covers, attachments and embedded images to items.")
             .Check(FileStore.CleanName(row.FileName) == row.FileName, "fileName", "1 to 255 characters, no path.")
             .Check(MediaType().IsMatch(row.ContentType), "contentType", "A media type (image/png).")
             .Check(!image || ImageCheck.ExtensionOf(row.ContentType) is not null, "contentType", "Images are PNG, JPEG, GIF or WebP.")
+            .Check(!video || VideoCheck.ExtensionOf(row.ContentType) is not null, "contentType", "Videos are MP4 or WebM.")
             .Check(Sha256Pattern().IsMatch(row.Sha256), "sha256", "The SHA-256 of the bytes, hex.")
             .Check(row.SizeBytes > 0, "sizeBytes", "More than 0 bytes.")
             .Check(row.Width is null or (> 0 and <= ImageCheck.MaxSide) && row.Height is null or (> 0 and <= ImageCheck.MaxSide), "width",
