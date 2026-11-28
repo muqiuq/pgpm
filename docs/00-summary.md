@@ -1,7 +1,7 @@
 # PGPM – Summary
 
 > Status: v0.2 (2026-11-27) · one-page overview of structure and features.
-> Details: [01 Functional overview](01-functional-overview.md) · [02 Data model](02-data-model.md) · [03 Implementation](03-implementation-reference.md) · [04 Innovation method](04-innovation-methodology.md) · [05 Build plan](05-build-plan.md) · [06 Security review](06-security-review.md) · [07 Performance](07-performance.md) · [08 Field comments (plan)](08-field-comments.md)
+> Details: [01 Functional overview](01-functional-overview.md) · [02 Data model](02-data-model.md) · [03 Implementation](03-implementation-reference.md) · [04 Innovation method](04-innovation-methodology.md) · [05 Build plan](05-build-plan.md) · [06 Security review](06-security-review.md) · [07 Performance](07-performance.md) · [08 Field comments (plan)](08-field-comments.md) · [09 Roadmap 1.x (plans 10–17)](09-roadmap-1.x.md)
 
 ## What it is
 
@@ -112,3 +112,5 @@ configuration package)
 0 Bootstrap → 1 Identity & rights → **2 Sync core** → 3 Items & lists →
 4 Configuration & method → 5 Maps → 6 Directory & MCP → 7 Hardening & release.
 Later: KPI tracking, dashboard, MCP assessment drafts, export, tags, presence.
+Planned for 1.x: status line, readable history, groups at scale, persons and videos on maps,
+confidentiality levels, project owners with status reports and form requests, online-only data ([09](09-roadmap-1.x.md)).

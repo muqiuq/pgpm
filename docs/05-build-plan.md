@@ -247,6 +247,13 @@ tags, export, import, presence on maps, push notifications (doc 01 §17).
 Planned for 1.1: comments on fields, a single line beside a field's value, switched on
 per field ([08 Field comments](08-field-comments.md)).
 
+Proposed for 1.1–1.3 ([09 Roadmap 1.x](09-roadmap-1.x.md), one plan per package):
+- **wave 1:** status line ([10](10-status-line.md)), readable history ([11](11-readable-history.md)), groups at scale
+  ([12](12-groups-at-scale.md)), persons and videos on maps ([13](13-map-persons-videos.md));
+- **wave 2:** confidentiality levels ([14](14-confidentiality.md) part A), project owners with *report* access
+  ([15](15-project-owners.md)), status reports ([16](16-status-reports.md)), form requests ([17](17-form-requests.md));
+- **wave 3:** online-only data ([14](14-confidentiality.md) part B).
+
 ## 4. Definition of done for every feature
 
 - Works **offline and live** (data features) – covered by a Playwright case.

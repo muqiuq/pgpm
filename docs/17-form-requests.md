@@ -1,0 +1,199 @@
+# PGPM – Form requests (plan)
+
+> Status: proposed (2026-11-28) · package **P8** of [09](09-roadmap-1.x.md) · wish W6 · not built yet · needs the
+> *report* level and *My work* of P6 ([15](15-project-owners.md) steps 1 and 4)
+> Changes: [01](01-functional-overview.md) §6 (sections), new § *Form requests* · [02](02-data-model.md) new table,
+> §7.10 · [03](03-implementation-reference.md) (sync tables, field-value rules, MCP, client) · decisions to confirm:
+> §10
+
+## 1. Goal
+
+From a section of a project or idea, ask the project owner (or another person on the item) to **fill the section
+out**. The person sees the request in *My work*. They may edit that section's fields, even with only *report* access,
+until they **submit** it. The requester sees the state and every value in the History.
+
+```
+Value                                     Requested from Clara Roth · due 5 Dec 2026 · open   ⋯
+┌──────────────────────────────────────────────────────────────────────────────────────────────┐
+│ ✉ Anna Muster asked you to fill out this section by 5 Dec 2026:                              │
+│   "Please add the expected savings for 2027 before the review board on 9 Dec."               │
+│   3 of 5 required fields filled                                                  [ Submit ]  │
+└──────────────────────────────────────────────────────────────────────────────────────────────┘
+  Expected annual savings (CHF)    120,000
+  Affected FTE                     [ … ]
+```
+
+## 2. Behaviour
+
+### 2.1 Requesting
+
+- A section's ⋯ menu on an idea or project gets **Request from project owner…** when the item has a person whose role
+  receives requests (§3, seeded: *Project owner*). Otherwise it reads **Request from…**. Leads have no sections, so no
+  requests.
+- Needs *edit* on the item, and the section editable for the requester: one can only delegate what one could do
+  oneself.
+- The dialog:
+  - **From:** the persons on the item whose user has at least *report* access and sees the section (groups and level,
+    P5), with the request role preselected. Persons who don't qualify are listed greyed out with the reason (*no
+    account*, *can't see this section*).
+  - **Message:** optional, plain text, up to 1,000 characters.
+  - **Due on:** optional.
+- One open request per section, item and person. Asking again while one is open edits it.
+- Works offline: queued and checked at push.
+
+### 2.2 For the requested person
+
+- **My work → Requests for me:** item, section, from whom, due date (*overdue* when passed), message. A click opens the
+  item at the section.
+- On the item page (and in the map's side panel), the section shows the **banner** above: message, due date, progress
+  over the required fields, and **Submit**.
+- **While the request is open, the section's fields are editable for them**, saved as they go like any field (offline
+  too), field comments (08) included. Nothing else on the item becomes editable.
+- **Submit** checks that the section's required fields have values; it names any that are missing. After submitting,
+  the section is read-only for them again.
+- Coming back later is fine: values are saved field by field, and *Submit* only marks it done.
+
+### 2.3 For the requester and others
+
+- The section header shows the state to everyone who sees the section:
+  - *Requested from Clara Roth · due 5 Dec · open*;
+  - after submitting, *Submitted by Clara Roth on 2 Dec*, for 14 days.
+- The ⋯ menu: *Edit request…* (message, due date), *Cancel request*, and after submission *Request again…*.
+- **My work → Requests I sent:** open and recently submitted ones.
+- **History** (P2):
+  - *Requested Value from Clara Roth (due 5 Dec)*;
+  - the values she entered, each as usual;
+  - *Clara Roth submitted Value*.
+- What she enters applies **directly** (doc 09 Q6). There is no approval step. The requester reviews in the section and
+  the History, and can request again.
+
+### 2.4 Automatic endings
+
+A request is cancelled by the system, with a History line, when:
+- the person loses *report* access to the item (assignment removed, share removed);
+- the section is removed from the item;
+- the person can no longer see the section (level or group change).
+
+### 2.5 Not part of this change
+
+- Notifications by e-mail (doc 09 Q7) and reminders. Overdue requests are marked in *My work* and on the section.
+- Requests covering several sections at once, and request templates (decision #4).
+- Requests for fixed fields (title, dates) or milestones.
+- Approval of entries (doc 09 Q6).
+
+## 3. Data model
+
+### `form_requests` [S]
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | client-generated |
+| `item_id` | uuid → items | cascade; an idea or project |
+| `section_id` | uuid → sections | restrict |
+| `person_id` | uuid → persons | the requested person |
+| `message` | text null | 1–1,000, plain text |
+| `due_on` | date null | |
+| `state` | text | `open` \| `submitted` \| `cancelled` |
+| `submitted_at` | timestamptz null | set by the server |
+| `submitted_by` | uuid null | the user |
+| `ended_why` | text null | `cancelled` \| `access_lost` \| `section_removed` \| `section_hidden` |
+| + synced-row columns | | `created_by` is the requester |
+
+Unique (`item_id`, `section_id`, `person_id`) where `state = 'open'` and not deleted. Visible like the section's field
+values: item readable and section visible. History on. Belongs to the item's delete batch.
+
+`assignment_roles.receives_requests` bool not null default false; seeded true for *Project owner* (`core`).
+
+IndexedDB: store `form_requests` (indexes `item_id`, `person_id`). This is a Dexie version bump.
+
+## 4. Server
+
+- **`FormRequestsTable`:**
+  - insert: the requester has *edit* and the section is editable for them. The person has a user with at least
+    *report* who sees the section, and the section is on the item.
+  - patch: message and due date by the requester (or *manage*) while open; `state → submitted` by the requested user
+    only, with the required-field check, setting `submitted_at/by`; `state → cancelled` by the requester or *manage*.
+- **Field-value rule:** `FieldValuesTable` (and P9's protected write) accepts a write from a user with *report* access
+  when an open request names their person for that item and section. The section's *editable for groups* restriction
+  doesn't apply to them while it is open (decision #3). Visibility always does. One helper,
+  `AccessService.EditableSectionsAsync(viewer, item, sections)`, now takes the item, so that every writer (sync, MCP)
+  asks the same question.
+- **Automatic endings (§2.4):** in the services that evict, remove item sections and reset for level or group changes.
+- **MCP:** `list_requests { mine?, sent?, state? }`, `create_request { item, section, person, message?, dueOn? }` and
+  `submit_request { id }` (write token). `update_item` with `fields` fills a requested section under the same rule.
+  `get_item` lists open requests per section.
+- OpenAPI regenerated.
+
+## 5. Client
+
+| Where | Change |
+|---|---|
+| `local/rows.ts`, `local/tables.ts`, `local/db.ts` | the row, the table, Dexie version |
+| `local/requests.ts` (new) | create, edit, cancel, submit through the outbox; the required check before submitting |
+| `local/fields.ts` | `fieldReadOnly` and `setFieldValue`: editable with an open request for me |
+| `components/items/SectionPanel.vue` | ⋯ menu entries; the state in the header; the banner for the requested person |
+| `components/requests/RequestDialog.vue` (new) | §2.1, with the eligibility reasons |
+| `components/requests/RequestBanner.vue` (new) | message, due date, progress, *Submit* |
+| `views/maps/MapItemSections.vue` | the banner and the editability in the side panel |
+| `views/home/MyWorkView.vue` (P6) | *Requests for me*, *Requests I sent*; the sidebar badge counts open requests for me |
+| `views/admin/RolesView.vue` | *Receives requests* |
+| `views/items/ItemHistory.vue` (P2's `historyText`) | the request lines |
+
+## 6. Tests
+
+- **Server:**
+  - insert rules (requester edit and section editable; person eligible by account, access, visibility);
+  - one open per section, item and person;
+  - a report-only user's field write accepted with an open request and refused without, refused for another section,
+    refused after submission;
+  - the section's edit groups bypassed but its visibility not;
+  - submit with missing required fields refused;
+  - automatic endings for each case of §2.4;
+  - MCP tools;
+  - `SyncSecurityTests` for the table.
+- **Client:**
+  - the dialog's eligible and greyed persons;
+  - banner progress and submit;
+  - editability with and without a request;
+  - *My work* blocks and badge;
+  - offline fill and submit.
+- **End-to-end:**
+  - Anna requests *Value* from project owner Clara (report access);
+  - Clara sees it in *My work*, fills two fields offline, reconnects and submits;
+  - Anna sees *Submitted*, and the History lists Clara's values;
+  - Clara can no longer edit the section;
+  - axe audit of the banner and dialog.
+
+## 7. Security review
+
+In [06](06-security-review.md):
+- the request as a temporary write path: scoped to one section of one item, for one person;
+- ended by access loss;
+- never a path to visibility.
+
+## 8. Steps
+
+| Step | Content | Size |
+|---|---|---|
+| 1 | Server: table, rules, the request-aware field-value check, automatic endings, MCP; tests | M |
+| 2 | Client: dialog, header state, banner, editability, *My work* blocks, badge, roles flag; tests | M |
+| 3 | End-to-end, security review, docs (01, 02, user guide: answering requests; admin guide: the role flag) | S |
+
+## 9. Documentation
+
+01: a section *Form requests*, and §6 (sections) mentions the ⋯ entry. 02: the table and the role flag. 03: the
+field-value rule. User and admin guides. Release notes.
+
+## 10. Decisions to confirm
+
+| # | Question | Recommendation |
+|---|---|---|
+| 1 | Entries apply directly, or after approval? (doc 09 Q6) | Directly. The History shows everything, and *Request again* reopens. |
+| 2 | May a request make a hidden section visible to the requested person? | No. Only persons who see the section can be asked. |
+| 3 | Does a request override the section's *editable for groups*? | Yes, for the requested person while it is open. The requester could edit it, and delegates. |
+| 4 | Several sections in one request | Later. One request per section keeps state and progress simple. |
+| 5 | Ideas too, or projects only? | Both: both have sections. The menu says *project owner* only where such a role is assigned. |
+| 6 | Who sees requests? | Everyone who sees the section. |
+| 7 | Reminders | In the app only (overdue markers); e-mail with P10. |
+| 8 | Submitting with required fields empty | Refused, naming the fields. |
+| 9 | Requests through MCP | List, create and submit, so an assistant can help a project owner fill out a form. |

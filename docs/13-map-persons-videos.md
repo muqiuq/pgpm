@@ -1,0 +1,190 @@
+# PGPM – Persons and videos on maps (plan)
+
+> Status: proposed (2026-11-28) · package **P4** of [09](09-roadmap-1.x.md) · wish W10 · not built yet
+> Changes: [01](01-functional-overview.md) §12.3–§12.7 · [02](02-data-model.md) §6 `files`, §9 `map_elements` ·
+> [03](03-implementation-reference.md) (maps, files, CSP, MCP) · decisions to confirm: §9
+
+## 1. Goal
+
+Two new element kinds on canvas maps:
+- **Person**: a card for someone from the directory. Use it for stakeholder maps, team set-ups, or who is behind which
+  idea.
+- **Video**: a recorded demo, a pitch, or a workshop recording, uploaded or linked, played from the map.
+
+## 2. Behaviour
+
+### 2.1 Person cards
+
+```
+┌──────────────────────────────┐
+│ (AM)  Anna Muster            │
+│       Head of Finance Ops    │
+│       Finance · Contoso AG   │
+└──────────────────────────────┘
+```
+
+- **Content:** an avatar with initials and a colour from the name, the name, the job title, and the department and
+  company. A *Guest* tag for Entra guests; inactive persons are faded with an *Inactive* tag. Size: compact (name only)
+  or expanded, like item cards.
+- **Adding:**
+  - the toolbar gets a **Person** tool: click on the canvas, then search the directory (name, e-mail, department);
+  - the library panel gets a **Persons** tab;
+  - an item's side panel offers *Place on map* next to each assigned person.
+  
+  A person may appear any number of times, like items.
+- **Side panel:** the directory details (e-mail, phones, department, company, notes), **Assigned on** (the items the
+  viewer can read where this person is assigned, with roles, each opening its item), and *Open in directory*.
+- **Show assignments** (a toggle next to *Show links*): dashed connectors from person cards to the cards of items the
+  person is assigned to, labelled with the role. They are derived, not stored, like *Show links* (docs/01 §12.3).
+- **Lines** can connect to person cards like to any element.
+- **Filter bar:** *Persons* as an element type. The existing filter *assigned person* also highlights that person's
+  cards.
+- **Map templates** don't copy person cards, as with item cards (decision #2).
+- **Matrix maps:** person cards are allowed as free elements on top, like text and shapes.
+- **Not readable** (only if P6 restricts the directory for report-only users, doc 15 §2.6): a grey *Restricted* card,
+  as for items.
+
+### 2.2 Videos
+
+Two sources (decision #1):
+
+| Source | How | Plays |
+|---|---|---|
+| **Upload** | the toolbar's **Video** tool, or drop or paste a video file; MP4 (H.264/AAC) or WebM; up to **500 MB** (configurable) | online, streamed from PGPM with range requests (exists); not stored for offline use (decision #4) |
+| **Link** | paste a link from an allowed site: YouTube (played through `youtube-nocookie.com`), Vimeo, Microsoft Stream / SharePoint; the list is configurable (`Maps:VideoSites`) | online only, in the site's player |
+
+```
+┌────────────────────────────────┐
+│ ▶  Customer pitch – v2   3:42  │
+│ [ poster frame ]               │
+└────────────────────────────────┘
+```
+
+- **On the canvas:** a poster frame with a play button, the title (editable, by default the file name or the link's
+  host) and the duration.
+  - **Uploads:** the browser takes the poster frame and duration from the file before uploading. The poster is stored
+    as an image file of the map, so it shows offline.
+  - **Links:** a neutral tile with the site's name. An image can be pasted on it as the poster (decision #3).
+- **Playing:** a click selects; the side panel then shows the player (native `<video>` controls, or the site's player
+  in a frame), with *Full screen*. A double-click starts full screen. Videos don't play inline on the canvas: zooming
+  and panning a playing video in an SVG `foreignObject` is unreliable (Safari) and slow on large maps (docs/07 §2.2).
+- **Offline:** the poster and title show, with *Plays when online*.
+- **Upload:** chunked, queued while offline, and resumable, as attachments are (docs/01 §4.5). Progress shows on the
+  element.
+- **Map templates** copy video elements like images, since they are drawings.
+
+### 2.3 Not part of this change
+
+- Videos as item attachments with a player (attachments already accept files up to 25 MB, downloaded, not streamed)
+  and videos in Markdown texts.
+- Transcoding or thumbnails on the server: the browser does the poster, and the formats are those browsers play.
+- Photos of persons from Microsoft Graph (doc 09 §7). Initials first.
+- Inline playback on the canvas.
+
+## 3. Data model
+
+`map_elements`:
+
+| Column | Change |
+|---|---|
+| `kind` | gains `person` and `video` (CHECK) |
+| `person_id` | uuid null → persons, for `kind = person` |
+| `file_id` | for `kind = video` with an upload: the video file (as for images) |
+| `config` | `person`: `{ "size": "compact" }`. `video`: `{ "source": "file" \| "link", "url": "https://…" (link), "posterFileId": "…" \| null, "durationS": 222, "title": "…" }` |
+
+`files.purpose` gains `map_video` (map-owned, like `map_image`). The poster is a `map_image`.
+
+- CHECKs: `kind = person` needs `person_id`. `kind = video` needs `file_id` or `config.url`, but not both.
+- Link URLs: `https` only, the host on `Maps:VideoSites`, at most 2,000 characters.
+- `Files:MaxVideoBytes` = 500 MB (new). Content types `video/mp4` and `video/webm`, checked by the first bytes on the
+  server (as `ImageCheck` does for images).
+- IndexedDB: `map_elements` gets an index on `person_id`, for the panel's *Place on map* and the deletion below. This
+  is a Dexie version bump.
+- Deleting a person (manual persons only) removes their cards. Directory persons are never deleted; inactive ones stay
+  on maps, faded.
+
+## 4. Server
+
+- `MapElementsTable`: the new kinds, columns and CHECKs; `person_id` must be a live person. `config.url` is validated
+  against `Maps:VideoSites`.
+- `FileService` / `FileStore`: purpose `map_video`, its size limit, the first-bytes check, streamed with range requests
+  (`enableRangeProcessing` exists). Uploads count against `Files:UploadsPerHour` and the disk reserve (S-06).
+- **Content security policy** (`HostingSetup.UiCsp`):
+  - `media-src 'self' blob:` for uploads and the local preview before upload;
+  - `frame-src` with the hosts of `Maps:VideoSites` (default: `https://www.youtube-nocookie.com
+    https://player.vimeo.com`; Stream and SharePoint added per installation, e.g. `https://contoso.sharepoint.com`).
+  - `frame-ancestors 'none'` stays.
+  
+  An empty `Maps:VideoSites` turns links off.
+- The pull: person cards on readable maps are delivered as other elements. The person row is delivered by its own
+  rule.
+- MCP: `add_item_to_map` stays. A new `add_person_to_map { mapId, person, x?, y? }`; `get_map` lists person and video
+  elements (videos with title, source and link).
+
+## 5. Client
+
+| Where | Change |
+|---|---|
+| `maps/types.ts`, `maps/tools.ts`, `maps/chrome/MapToolbar.vue` | kinds `person` and `video`; tools **Person** and **Video** |
+| `maps/elements/PersonCard.vue` (new) | §2.1, with the level-of-detail rule of item cards |
+| `maps/elements/VideoElement.vue` (new) | poster, play icon, title, duration, upload progress, *Plays when online* |
+| `maps/chrome/PersonSummary.vue`, `VideoPlayer.vue` (new) | the side panel content (§2.1, §2.2) |
+| `views/maps/LibraryPanel.vue` | *Persons* tab |
+| `maps/cards.ts`, `maps/scene.ts` | *Show assignments* connectors, derived from `assignments` |
+| `maps/filter.ts`, `maps/chrome/MapFilterBar.vue` | element type *Persons* |
+| `maps/clipboard.ts`, `maps/templates.ts` | persons copied by clipboard, not by templates; videos by both |
+| `components/files/` upload pipeline | `map_video`: poster frame and duration from a `<video>` element, then the chunked upload |
+| `views/maps/ItemQuickEdit.vue` | *Place on map* per assigned person |
+
+## 6. Tests
+
+- **Server:**
+  - kinds and CHECKs;
+  - person must exist;
+  - link host allow-list and https;
+  - video size limit and the first-bytes check (a renamed `.exe` refused);
+  - range requests;
+  - CSP from the configured sites;
+  - MCP `add_person_to_map`.
+- **Client:**
+  - person card rendering and level of detail;
+  - *Show assignments* derivation;
+  - video element states (uploading, ready, offline, link);
+  - poster extraction (a fixture video);
+  - clipboard and templates.
+- **End-to-end:**
+  - place a person by the toolbar and by the library panel;
+  - *Show assignments* draws a connector to the item the person is assigned to;
+  - upload a small MP4 and play it in the side panel (`currentTime` advances);
+  - a YouTube link shows the tile and embeds `youtube-nocookie.com`;
+  - offline: the poster shows, the player says *Plays when online*;
+  - axe audit of the side panel with a player.
+
+## 7. Steps
+
+| Step | Content | Size |
+|---|---|---|
+| 1 | Persons: kind, column, CHECKs, card, tool, library tab, side panel, *Show assignments*, filter, MCP; tests | M |
+| 2 | Videos, server: purpose, limits, first-bytes check, CSP and sites; tests | S |
+| 3 | Videos, client: element, upload with poster, player in the panel, links; tests | M |
+| 4 | End-to-end, docs (01 §12, admin guide: `Maps:VideoSites`, `Files:MaxVideoBytes`, CSP for Stream), release notes | S |
+
+Steps 1 and 2–3 are independent; persons can ship first.
+
+## 8. Operations
+
+- Storage: videos grow the file volume quickly. The admin guide's backup section gets a note. The *System* page
+  already shows storage.
+- The reverse proxy must allow large request bodies for chunks: chunks are small, so this is unchanged. Long-running
+  range responses need proxy buffering off (`proxy_buffering off` for `/api/v1/files/`).
+
+## 9. Decisions to confirm
+
+| # | Question | Recommendation |
+|---|---|---|
+| 1 | Videos: upload, link, or both? Which sites? | Both. YouTube (privacy-enhanced) and Vimeo by default, Stream / SharePoint per installation. |
+| 2 | Map templates copy person cards? | No, like item cards. Templates are for structure, not people. |
+| 3 | Posters for linked videos | A neutral tile, plus an optional pasted image. No server fetching of thumbnails from other sites (outbound requests, privacy). |
+| 4 | Videos available offline? | No. 500 MB files don't fit the 200 MB file cache. The poster is offline. |
+| 5 | Upload limit | 500 MB, configurable. |
+| 6 | *Show assignments* connectors | Yes. They are cheap, since *Show links* already draws derived connectors. |
