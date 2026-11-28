@@ -832,8 +832,7 @@ public sealed class SyncSecurityTests
         await otherClient.SyncAllAsync();
         async Task<LiveSocket> LiveAsync(SyncClient client, Guid user)
         {
-            var socket = await LiveSocket.ConnectAsync(app, user, Everything);
-            Assert.AreEqual("welcome", (await socket.HelloAsync(client)).Str("type"));
+            var socket = await LiveSocket.WelcomedAsync(app, user, client, Everything);
             return socket;
         }
         await using var theirs = await LiveAsync(l.UnclearedClient, l.Uncleared);

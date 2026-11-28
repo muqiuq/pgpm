@@ -22,6 +22,9 @@ namespace PGPM.Tests.Sync;
 /// matrix maps, the server's completion of new items and conversions with what the creator can't see (gap 1), and the
 /// upgrade's embedded images (gap 2). The channels themselves are <see cref="SyncSecurityTests"/>'.
 /// </summary>
+// It raises section levels and changes clearances, which rightly resets every user whose view changes (docs/02 §11.5, docs/14 §2.5) – users of other
+// classes in the shared database too: run alone, after the parallel classes.
+[DoNotParallelize]
 [TestClass]
 public sealed class ConfidentialityTests
 {

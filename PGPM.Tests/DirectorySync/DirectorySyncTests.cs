@@ -275,8 +275,7 @@ public sealed class DirectorySyncTests
         {
             ["itemId"] = note.ToString(), ["personId"] = persons[anna].Id.ToString(), ["sortOrder"] = "a0",
         })]);
-        await using var live = await LiveSocket.ConnectAsync(app, user);
-        Assert.AreEqual("welcome", (await live.HelloAsync(device)).Str("type"));
+        await using var live = await LiveSocket.WelcomedAsync(app, user, device);
         tenant.Change(ben, u => u["jobTitle"] = "Not yours");
         tenant.Change(anna, u => u["jobTitle"] = "Live title");
         await RunAsync(tenant);

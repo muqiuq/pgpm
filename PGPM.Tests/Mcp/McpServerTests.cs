@@ -226,8 +226,7 @@ public sealed class McpServerTests
         var watcher = await MemberAsync(app, "watcher", group);
         var device = new SyncClient(app.ClientFor(watcher, "Notes:Create"));
         await device.SyncAllAsync();
-        await using var live = await LiveSocket.ConnectAsync(app, watcher, "Notes:Create");
-        Assert.AreEqual("welcome", (await live.HelloAsync(device)).Str("type"));
+        await using var live = await LiveSocket.WelcomedAsync(app, watcher, device, "Notes:Create");
 
         await using var client = await ClientAsync(app, write);
         var note = await OkAsync(client, "create_note", new { title = "Live from MCP", share_with = new[] { new { group = group.ToString() } } });

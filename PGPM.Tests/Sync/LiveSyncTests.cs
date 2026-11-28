@@ -46,10 +46,7 @@ public sealed class LiveSyncTests
 
     private static async Task<LiveSocket> LiveAsync(SyncClient client, Guid user)
     {
-        var socket = await LiveSocket.ConnectAsync(app, user, Notes);
-        var welcome = await socket.HelloAsync(client);
-        Assert.AreEqual("welcome", welcome.Str("type"), welcome.ToJsonString());
-        Assert.IsGreaterThanOrEqualTo(client.Cursor, welcome.Long("head"));
+        var socket = await LiveSocket.WelcomedAsync(app, user, client, Notes);
         return socket;
     }
 

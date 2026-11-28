@@ -18,6 +18,9 @@ namespace PGPM.Tests.Sync;
 /// visibility never), the patch rules, the submission with its required fields, revisions and their snapshot, the revision
 /// endpoint, the automatic endings, the History's request lines and filter. MCP's tools are <c>McpRequestTests</c>'.
 /// </summary>
+// It raises a section's level, which rightly resets every user whose view changes (docs/02 §11.5, docs/14 §2.5) – users of other
+// classes in the shared database too: run alone, after the parallel classes.
+[DoNotParallelize]
 [TestClass]
 public sealed class FormRequestTests
 {

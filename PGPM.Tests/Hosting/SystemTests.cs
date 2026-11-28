@@ -44,8 +44,7 @@ public sealed class SystemTests
         var device = new SyncClient(app.ClientFor(user, Notes));
         await device.SyncAllAsync([Insert("items", Ids.New(), Note("System page"))]);
         await device.SyncAsync(pull: true);
-        await using var socket = await LiveSocket.ConnectAsync(app, user, Notes);
-        Assert.AreEqual("welcome", (await socket.HelloAsync(device)).Str("type"));
+        await using var socket = await LiveSocket.WelcomedAsync(app, user, device, Notes);
         var offline = new SyncClient(app.ClientFor(user, Notes));
         await offline.SyncAllAsync();
         await using (var db = app.NewDb())
@@ -92,8 +91,7 @@ public sealed class SystemTests
         var other = new SyncClient(app.ClientFor(user, Notes));
         await other.SyncAllAsync();
         await other.SyncAsync();
-        await using var socket = await LiveSocket.ConnectAsync(app, user, Notes);
-        Assert.AreEqual("welcome", (await socket.HelloAsync(device)).Str("type"));
+        await using var socket = await LiveSocket.WelcomedAsync(app, user, device, Notes);
 
         using var response = await app.ClientWithRights(SystemView, "sysadmin").DeleteAsync($"/api/v1/system/clients/{device.ClientId}");
         Assert.AreEqual(HttpStatusCode.NoContent, response.StatusCode, await response.Content.ReadAsStringAsync());

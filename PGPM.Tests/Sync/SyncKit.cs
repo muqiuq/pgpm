@@ -249,6 +249,28 @@ internal sealed class LiveSocket : IAsyncDisposable
         return new LiveSocket(await client.ConnectAsync(new Uri("ws://localhost/api/v1/sync/live"), CancellationToken.None));
     }
 
+    /// <summary>
+    /// Connected and welcomed, as a device gets there: a <c>reset</c> answer makes it sync again (from the start, with the new
+    /// epoch) and say hello anew. The test run shares one database, and another class's change – a section's level, a deleted
+    /// group with section access – rightly resets everybody whose view changes (docs/14 §2.5), the user here included.
+    /// </summary>
+    public static async Task<LiveSocket> WelcomedAsync(TestApp app, Guid userId, SyncClient client, string rights = "")
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var socket = await ConnectAsync(app, userId, rights);
+            var answer = await socket.HelloAsync(client);
+            if (answer.Str("type") == "reset" && attempt < 4)
+            {
+                await socket.DisposeAsync();
+                await client.SyncAllAsync();
+                continue;
+            }
+            Assert.AreEqual("welcome", answer.Str("type"), answer.ToJsonString());
+            return socket;
+        }
+    }
+
     /// <summary>A hello with the client's cursor and epoch; the answer is <c>welcome</c> or <c>reset</c>.</summary>
     public async Task<JsonObject> HelloAsync(SyncClient client)
     {

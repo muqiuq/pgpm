@@ -15,6 +15,9 @@ namespace PGPM.Tests.Config;
 /// statuses with one default per type, sections and who may see them, fields with their scores' validation, templates with
 /// everything below them, roles – and every change reaches the devices through the sync.
 /// </summary>
+// It restricts a section to a group, which rightly resets every user whose view changes (docs/02 §11.5, docs/14 §2.5) – users of other
+// classes in the shared database too: run alone, after the parallel classes.
+[DoNotParallelize]
 [TestClass]
 public sealed class ConfigEndpointTests
 {
