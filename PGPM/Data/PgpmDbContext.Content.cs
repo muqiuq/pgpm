@@ -90,7 +90,9 @@ public partial class PgpmDbContext
                 t.HasCheckConstraint("ck_sections_applies_to",
                     "cardinality(applies_to) > 0 AND applies_to <@ ARRAY['idea', 'project']::text[] AND default_for <@ applies_to");
                 t.HasCheckConstraint("ck_sections_name", "char_length(name) BETWEEN 1 AND 100");
+                t.HasCheckConstraint("ck_sections_level", "level BETWEEN 1 AND 3");
             });
+            e.Property(s => s.Level).HasDefaultValue(Sharing.Confidentiality.Normal);
             Synced(e);
         });
         b.Entity<SectionGroupEntity>(e =>
@@ -260,9 +262,13 @@ public partial class PgpmDbContext
                 EnumCheck<FileStatus>(t, "files", "status");
                 t.HasCheckConstraint("ck_files_owner", "num_nonnulls(item_id, map_id) = 1");
                 t.HasCheckConstraint("ck_files_size", "size_bytes > 0");
+                t.HasCheckConstraint("ck_files_section", "section_id IS NULL OR (purpose = 'embedded' AND item_id IS NOT NULL)");
             });
             e.HasOne<ItemEntity>().WithMany().HasForeignKey(f => f.ItemId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<MapEntity>().WithMany().HasForeignKey(f => f.MapId).OnDelete(DeleteBehavior.Cascade);
+            // An embedded image's section (docs/14 §2.6): sections are archived, never deleted while files name them.
+            e.HasOne<SectionEntity>().WithMany().HasForeignKey(f => f.SectionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(f => f.SectionId);
             e.HasIndex(f => f.Sha256);
             e.HasIndex(f => f.ItemId);
             e.HasIndex(f => f.MapId);

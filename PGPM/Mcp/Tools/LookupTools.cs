@@ -160,7 +160,7 @@ public static class ConfigParts
     public static readonly ConfigPart Sections = new("sections", async (ctx, db, ct) =>
     {
         var config = await ctx.ConfigAsync(db, ct);
-        return new JsonArray([.. config.SectionList.Select(s => (JsonNode)new JsonObject
+        var sections = new JsonArray([.. config.SectionList.Select(s => (JsonNode)new JsonObject
         {
             ["id"] = s.Id.ToString(),
             ["name"] = s.Name,
@@ -193,6 +193,15 @@ public static class ConfigParts
                 return (JsonNode)field;
             })]),
         })]);
+        // A section's confidentiality level only to those who configure them (docs/14 §6, decision #7).
+        if (ctx.Rights.Has(Area.Configuration, Level.Manage))
+        {
+            foreach (var (node, section) in sections.Zip(config.SectionList))
+            {
+                node!["level"] = section.Level;
+            }
+        }
+        return sections;
     });
 
     public static readonly ConfigPart Templates = new("templates", async (ctx, db, ct) =>

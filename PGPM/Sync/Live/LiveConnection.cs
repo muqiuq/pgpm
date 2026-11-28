@@ -60,6 +60,9 @@ internal sealed class LiveConnection(LiveSyncHub hub, WebSocket socket, LiveSess
 
     public bool IsAdmin => viewer.IsAdmin;
 
+    /// <summary>Who the connection is now (its groups and rights follow the session): presence goes only where it may be seen.</summary>
+    public Viewer Viewer => viewer;
+
     /// <summary>The device, once its <c>hello</c> named it (read by the hub from other threads).</summary>
     public Guid? ClientId => device?.Id;
 
@@ -272,10 +275,15 @@ internal sealed class LiveConnection(LiveSyncHub hub, WebSocket socket, LiveSess
             return;
         }
         await using var db = await hub.Dbs.CreateDbContextAsync(ct);
-        var access = await new AccessService(db).ItemAccessAsync(viewer, active.Select(e => e.ItemId).ToList(), ct);
+        var service = new AccessService(db);
+        var access = await service.ItemAccessAsync(viewer, active.Select(e => e.ItemId).ToList(), ct);
         foreach (var entry in active.Where(e => access.GetValueOrDefault(e.ItemId) >= ItemAccess.Read))
         {
-            await SendAsync(LiveSyncHub.Message(entry, started: true), ct);
+            // A field's value or comment only when the user sees the field (docs/14 §2.6, gap 3).
+            if ((await LiveSyncHub.SeesTargetAsync(service, entry.Target, ct))(viewer))
+            {
+                await SendAsync(LiveSyncHub.Message(entry, started: true), ct);
+            }
         }
     }
 

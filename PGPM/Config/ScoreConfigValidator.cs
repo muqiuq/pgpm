@@ -20,6 +20,9 @@ public static class ScoreErrorCodes
     public const string Cycle = "cycle";
     public const string MaxRequired = "max_required";
     public const string InputMaxRequired = "input_max_required";
+
+    /// <summary>An input from a section of a higher confidentiality level than the score's own (docs/14 §2.4); the server's rule only.</summary>
+    public const string InputAboveLevel = "input_above_level";
 }
 
 /// <summary>
@@ -126,6 +129,14 @@ public static class ScoreConfigValidator
         }
         return errors;
     }
+
+    /// <summary>
+    /// The level rule (docs/14 §2.4): the inputs of <paramref name="score"/>, in a section of <paramref name="level"/>, that come
+    /// from a section of a higher level (<paramref name="levelOf"/>: the level of each field's section, by key). A score shown
+    /// to users who can't see an input would be empty or different – a trace of what is hidden.
+    /// </summary>
+    public static IReadOnlyList<string> InputsAboveLevel(FieldSpec score, short level, IReadOnlyDictionary<string, short> levelOf) =>
+        [.. (score.Settings.Inputs ?? []).Where(k => k is not null && levelOf.TryGetValue(k, out var l) && l > level).Distinct()];
 
     /// <summary>A select (or a multiselect summing points) whose options in use don't all carry points.</summary>
     private static bool NeedsPoints(FieldSpec field)

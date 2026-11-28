@@ -27,8 +27,9 @@ internal sealed class OperationKey
 /// batch (<c>batch_id</c>), else of one request (<c>correlation_id</c>) –, paged over operations, newest first, with the
 /// filters run by the database. Each row becomes an entry with its subject in words and its changes with labels; ids in
 /// values are named by the operation's <c>refs</c>. Names are read now (renames show the current name, decision #4),
-/// deleted and archived ones marked, and only what the viewer may see: the rows of field values and item sections whose
-/// section they can't view are left out (docs/06 S-01), a link's target they can't read stays <i>a restricted item</i>.
+/// deleted and archived ones marked, and only what the viewer may see: the rows of field values, item sections and a
+/// section's embedded files whose section they can't view – by its groups or its confidentiality level (docs/14) – are left
+/// out (docs/06 S-01), a link's target they can't read stays <i>a restricted item</i>.
 /// The visibility rules of the History live here, for the tab and MCP alike; a new table's rows are filtered here too.
 /// </summary>
 public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
@@ -48,6 +49,8 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         var rows = db.ChangeLog.AsNoTracking().Where(c => c.ItemId == itemId)
             .Where(c => c.Entity != "field_values" || db.FieldValues.Any(v => v.Id == c.EntityId && fields.Any(f => f.Id == v.FieldId)))
             .Where(c => c.Entity != "item_sections" || db.ItemSections.Any(s => s.Id == c.EntityId && sections.Any(x => x.Id == s.SectionId)))
+            // A section's embedded images (docs/14 §2.6, gap 2) with the section.
+            .Where(c => c.Entity != "files" || db.Files.Any(f => f.Id == c.EntityId && (f.SectionId == null || sections.Any(x => x.Id == f.SectionId))))
             .Where(HistoryCatalog.Shown(db));
         if (filter?.What is { } what)
         {
@@ -202,7 +205,11 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
 
     private async Task<List<HistoryOperation>> PresentAsync(Guid itemId, List<ChangeLogEntity> rows, List<string> order, string? what, CancellationToken ct)
     {
-        var item = await db.Items.AsNoTracking().Where(i => i.Id == itemId).Select(i => new { i.Type, i.Number }).FirstAsync(ct);
+        var item = await db.Items.AsNoTracking().Where(i => i.Id == itemId).Select(i => new { i.Type, i.Number, i.ProjectTemplateId, i.OriginItemId })
+            .FirstAsync(ct);
+        // The server's completion of a new item (docs/14 §2.6): what its creator couldn't see, added as the system.
+        var completed = item.ProjectTemplateId is not null ? "Added by the template" : item.OriginItemId is not null ? "Carried over by the conversion"
+            : "Added by default";
         var parsed = rows.Select(r => new Parsed(r, JsonNode.Parse(r.Changes))).ToList();
         var lookups = await LookupsAsync(parsed, ct);
         var durations = await StatusDurationsAsync(itemId, parsed, ct);
@@ -221,7 +228,7 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             var refs = used.Where(lookups.Refs.ContainsKey).ToDictionary(id => id, id => lookups.Refs[id], StringComparer.Ordinal);
             var first = group[0].Row;
             var user = first.UserId is { } u ? new HistoryUser(u, users.GetValueOrDefault(u, FormerUser)) : null;
-            var (kind, headline, summary) = Describe(itemId, item.Type, item.Number, group, entries, refs, lookups);
+            var (kind, headline, summary) = Describe(itemId, item.Type, item.Number, group, entries, refs, lookups, completed);
             result.Add(new HistoryOperation(key, group.Max(p => p.Row.At), group.Select(p => p.Row.ClientChangedAt).Min(), user,
                 first.Source.ToString().ToLowerInvariant(), kind, headline, summary, entries, refs));
         }
@@ -574,7 +581,7 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
 
     /// <summary>The operation's kind, its headline (plain text, MCP's line) and a create's counts.</summary>
     private static (string Kind, string Headline, string? Summary) Describe(Guid itemId, ItemType type, int? number, List<Parsed> rows,
-        List<HistoryEntry> entries, IReadOnlyDictionary<string, HistoryRef> refs, Lookups lookups)
+        List<HistoryEntry> entries, IReadOnlyDictionary<string, HistoryRef> refs, Lookups lookups, string completed)
     {
         var own = rows.Where(p => p.Row.Entity == "items" && p.Row.EntityId == itemId).ToList();
         var label = EnumText.Of(type);
@@ -600,6 +607,10 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         }
         var lines = HistoryText.Lines(entries, refs);
         var text = lines.Count == 0 ? "Changed" : lines.Count <= 3 ? string.Join("; ", lines) : $"{string.Join("; ", lines.Take(3))}; and {lines.Count - 3} more";
+        if (rows.All(p => p.Row.Source == ChangeSource.System && p.Row.Action == ChangeActions.Create && p.Row.Entity is "item_sections" or "field_values" or "files"))
+        {
+            text = $"{completed}: {text}";
+        }
         var kind = rows.All(p => p.Row.Action is ChangeActions.Conflict or ChangeActions.ConflictResolved) ? "conflict"
             : rows.All(p => p.Row.Action == ChangeActions.Share) ? "share" : "change";
         return (kind, text, null);

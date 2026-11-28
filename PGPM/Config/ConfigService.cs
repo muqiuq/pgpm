@@ -195,7 +195,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         var section = new SectionEntity
         {
             Id = Ids.New(), Name = r.Name!.Trim(), Description = Text(r.Description), AppliesTo = appliesTo, DefaultFor = defaultFor,
-            CollapsedByDefault = r.CollapsedByDefault ?? false,
+            CollapsedByDefault = r.CollapsedByDefault ?? false, Level = r.Level ?? Confidentiality.Normal,
             SortOrder = (await db.Sections.Where(s => !s.Deleted).MaxAsync(s => (int?)s.SortOrder, ct) ?? 0) + 10,
         };
         db.Sections.Add(section);
@@ -226,6 +226,10 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         if (access is not null)
         {
             await SetSectionAccessAsync(section, access, ct);
+        }
+        if (r.Level is { } level)
+        {
+            await SetSectionLevelAsync(section, level, ct);
         }
         Audit("Section", section.Id, section.Name, "updated");
         await db.SaveChangesAsync(ct);
@@ -276,6 +280,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
                 "idea and/or project.")
             .Check(defaultFor.All(appliesTo.Contains) && defaultFor.Distinct().Count() == defaultFor.Count, "defaultFor", "⊆ appliesTo.")
             .Check(r.Access is null || r.Access.All(a => a.GroupId is { } g && g != Guid.Empty && a.Level is not null), "access", "A group and view or edit each.")
+            .Check(r.Level is null || Confidentiality.IsLevel(r.Level), "level", "1 (Normal), 2 (Confidential) or 3 (Strictly confidential).")
             .Check(access is null || access.Select(a => a.Item1).Distinct().Count() == access.Count, "access", "Each group once.");
         v.ThrowIfInvalid();
         if (access is { Count: > 0 })
@@ -309,6 +314,93 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         {
             await AccessService.BumpAccessEpochAsync(db, affected, ct);
             Forget.AddRange(affected);
+        }
+    }
+
+    /// <summary>
+    /// The section's confidentiality level (docs/14 §2.5). Raised, no score of a lower section may use its fields and no matrix
+    /// map any (409 <c>score_inputs_above_level</c>, <c>used_by_matrix</c>, listing them); lowered, its own scores may not use
+    /// fields of a higher section. A change resets the devices of the users whose view of it changes: those cleared for one of
+    /// the two levels only (and let in by its groups); the section row is stamped anew. Audited (<c>section.level_changed</c>).
+    /// </summary>
+    internal async Task SetSectionLevelAsync(SectionEntity section, short level, CancellationToken ct)
+    {
+        var before = section.Level;
+        if (before == level)
+        {
+            return;
+        }
+        await RequireLevelRulesAsync(new Dictionary<Guid, short> { [section.Id] = level }, null, ct);
+        section.Level = level;
+        db.Entry(section).Property(s => s.UpdatedAt).IsModified = true;
+        AuditLog.Record(db, AuditEvents.SectionLevelChanged,
+            $"Section {section.Name}: {Confidentiality.Name(before)} → {Confidentiality.Name(level)}", AuditWho.From(accessor),
+            new AuditTarget(AuditSubject, section.Id, $"Section {section.Name}"));
+        await db.SaveChangesAsync(ct);
+        var cleared = Confidentiality.UsersClearedBetween(db, Math.Min(before, level), Math.Max(before, level));
+        var groups = await db.SectionGroups.AsNoTracking().Where(g => g.SectionId == section.Id).Select(g => new { g.GroupId, g.Access }).ToListAsync(ct);
+        var affected = groups.All(g => g.Access != SectionAccess.View)
+            ? await cleared.ToListAsync(ct)
+            : await cleared.Where(u => db.UserGroups.Any(m => m.UserId == u && groups.Select(g => g.GroupId).Contains(m.GroupId))).ToListAsync(ct);
+        if (affected.Count > 0)
+        {
+            await AccessService.BumpAccessEpochAsync(db, affected, ct);
+            Forget.AddRange(affected);
+        }
+    }
+
+    /// <summary>A field's section level as the rules read it: the changed one where given, else as stored.</summary>
+    private sealed record LevelState(Dictionary<Guid, short> Sections, List<FieldDefinitionEntity> Fields)
+    {
+        public short LevelOf(FieldDefinitionEntity f) => Sections.GetValueOrDefault(f.SectionId, Confidentiality.Normal);
+    }
+
+    private async Task<LevelState> LevelStateAsync(IReadOnlyDictionary<Guid, short>? sectionLevels, FieldDefinitionEntity? changed, CancellationToken ct)
+    {
+        var sections = await db.Sections.AsNoTracking().Where(s => !s.Deleted).ToDictionaryAsync(s => s.Id, s => s.Level, ct);
+        foreach (var (id, level) in sectionLevels ?? new Dictionary<Guid, short>())
+        {
+            sections[id] = level;
+        }
+        var fields = await db.FieldDefinitions.AsNoTracking().Where(f => !f.Deleted && !f.IsArchived && (changed == null || f.Id != changed.Id)).ToListAsync(ct);
+        if (changed is { IsArchived: false })
+        {
+            fields.Add(changed);
+        }
+        return new LevelState(sections, fields);
+    }
+
+    /// <summary>
+    /// The level rules (docs/14 §2.4) with these section levels (or this field) instead of the stored ones: a score's inputs
+    /// come from sections of its own level or lower (409 <c>score_inputs_above_level</c>), a matrix map's axes and bubble size
+    /// from Normal sections (409 <c>used_by_matrix</c>). Each answer names what breaks the rule.
+    /// </summary>
+    private async Task RequireLevelRulesAsync(IReadOnlyDictionary<Guid, short>? sectionLevels, FieldDefinitionEntity? changed, CancellationToken ct)
+    {
+        var state = await LevelStateAsync(sectionLevels, changed, ct);
+        var byKey = state.Fields.ToDictionary(f => f.Key, StringComparer.Ordinal);
+        var levelOf = state.Fields.ToDictionary(f => f.Key, state.LevelOf, StringComparer.Ordinal);
+        // Only what this change touches: a rule broken before stays the business of whoever changes its parts.
+        bool Touched(FieldDefinitionEntity f) => f.Id == changed?.Id || sectionLevels?.ContainsKey(f.SectionId) == true;
+        var scores = state.Fields.Where(f => f.Type == FieldType.Score)
+            .Where(f => ScoreConfigValidator.InputsAboveLevel(Spec(f), state.LevelOf(f), levelOf) is { Count: > 0 } above
+                && (Touched(f) || above.Any(k => Touched(byKey[k]))))
+            .Select(f => $"{f.Label} ({f.Key})").Order(StringComparer.CurrentCulture).ToList();
+        if (scores.Count > 0)
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "score_inputs_above_level",
+                $"A score may only use fields of its own level or lower: {string.Join(", ", scores)}.",
+                extensions: new Dictionary<string, object?> { ["scores"] = scores });
+        }
+        var matrices = await db.Maps.AsNoTracking().Where(m => m.Kind == Maps.MapKind.Matrix && !m.Deleted).Select(m => new { m.Id, m.Name, m.Matrix })
+            .ToListAsync(ct);
+        var maps = matrices.Where(m => Maps.MapsTable.MatrixFieldKeys(m.Matrix)
+                .Any(k => byKey.TryGetValue(k, out var f) && Touched(f) && state.LevelOf(f) > Confidentiality.Normal))
+            .Select(m => m.Name).Order(StringComparer.CurrentCulture).ToList();
+        if (maps.Count > 0)
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "used_by_matrix",
+                $"Matrix maps place items by Normal fields only: {string.Join(", ", maps)}.", extensions: new Dictionary<string, object?> { ["maps"] = maps });
         }
     }
 
@@ -353,7 +445,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
                 .Join(db.Groups, g => g.GroupId, x => x.Id, (g, x) => new { g.SectionId, g.GroupId, x.Name, g.Access }).ToListAsync(ct))
             .ToLookup(a => a.SectionId);
         return sections.Select(s => new SectionItem(s.Id, s.Name, s.Description, s.AppliesTo, s.DefaultFor, s.SortOrder, s.CollapsedByDefault,
-            s.IsArchived, access[s.Id].OrderBy(a => a.Name).Select(a => new SectionAccessItem(a.GroupId, a.Name, a.Access)).ToList(), s.Rev)).ToList();
+            s.IsArchived, access[s.Id].OrderBy(a => a.Name).Select(a => new SectionAccessItem(a.GroupId, a.Name, a.Access)).ToList(), s.Rev, s.Level)).ToList();
     }
 
     public async Task<SectionItem> GetSectionAsync(Guid id, CancellationToken ct)
@@ -367,7 +459,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         var access = await db.SectionGroups.AsNoTracking().Where(g => g.SectionId == s.Id)
             .Join(db.Groups, g => g.GroupId, x => x.Id, (g, x) => new { g.GroupId, x.Name, g.Access }).OrderBy(g => g.Name).ToListAsync(ct);
         return new SectionItem(s.Id, s.Name, s.Description, s.AppliesTo, s.DefaultFor, s.SortOrder, s.CollapsedByDefault, s.IsArchived,
-            access.Select(a => new SectionAccessItem(a.GroupId, a.Name, a.Access)).ToList(), s.Rev);
+            access.Select(a => new SectionAccessItem(a.GroupId, a.Name, a.Access)).ToList(), s.Rev, s.Level);
     }
 
     // --- fields (docs/02 §7.4) ----------------------------------------------------------------------------------------
@@ -440,6 +532,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         field.Required = r.Required ?? false;
         field.DefaultValue = defaultValue?.ToJsonString(WireJson.Options);
         await ValidateScoresAsync(field, ct);
+        await RequireLevelRulesAsync(null, field, ct);
     }
 
     /// <summary>
@@ -465,6 +558,16 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
                     : $"the score {field.Key} would become invalid: {error.Code}{(error.Input is null ? "" : $" ({error.Input})")}");
             }
         }
+        if (changed.Type == FieldType.Score && !changed.IsArchived)
+        {
+            // Its inputs of a higher level than its own section (docs/14 §2.4); the rest of the level rules are 409s.
+            var levels = await db.Sections.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Level, ct);
+            var levelOf = all.ToDictionary(f => f.Key, f => levels.GetValueOrDefault(f.SectionId, Confidentiality.Normal), StringComparer.Ordinal);
+            foreach (var input in ScoreConfigValidator.InputsAboveLevel(Spec(changed), levels.GetValueOrDefault(changed.SectionId, Confidentiality.Normal), levelOf))
+            {
+                v.Add("config", $"{ScoreErrorCodes.InputAboveLevel}: {input}");
+            }
+        }
         v.ThrowIfInvalid();
     }
 
@@ -484,6 +587,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         if (!archived)
         {
             await ValidateScoresAsync(field, ct);
+            await RequireLevelRulesAsync(null, field, ct);
         }
         Audit("Field", field.Id, field.Key, archived ? "archived" : "unarchived");
         await db.SaveChangesAsync(ct);
@@ -708,7 +812,9 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         }
 
         var existingDefaults = await db.TemplateFieldDefaults.Where(d => d.TemplateId == template.Id && !d.Deleted).ToListAsync(ct);
-        foreach (var gone in existingDefaults.Where(d => !fieldIds.Contains(d.FieldId)))
+        // The defaults of fields the user can't see (a higher level, other groups) stay: their device never had them (docs/14 §2.2).
+        var seen = (await write.Access.VisibleFields(db.FieldDefinitions.AsNoTracking(), write.Viewer).Select(f => f.Id).ToListAsync(ct)).ToHashSet();
+        foreach (var gone in existingDefaults.Where(d => !fieldIds.Contains(d.FieldId) && seen.Contains(d.FieldId)))
         {
             (gone.Deleted, gone.DeleteBatchId) = (true, Batch());
         }

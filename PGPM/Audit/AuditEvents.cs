@@ -44,6 +44,7 @@ public static class AuditEvents
     public const string GroupRightsChanged = "group.rights_changed";
     public const string GroupMembersChanged = "group.members_changed";
     public const string GroupDeleted = "group.deleted";
+    public const string GroupClearanceChanged = "group.clearance_changed";
 
     /// <summary>A membership set by Entra's app roles, or the default group (actor <c>entra</c>).</summary>
     public const string MembershipAdded = "membership.added";
@@ -73,6 +74,7 @@ public static class AuditEvents
     public const string ConfigUnarchived = "config.unarchived";
     public const string ConfigReordered = "config.reordered";
     public const string ConfigDeleted = "config.deleted";
+    public const string SectionLevelChanged = "section.level_changed";
     public const string PackageImported = "config.package_imported";
     // MCP (docs/03 §7): the tokens, and what a token's tools change (actor mcp, actor_ref token:{id}:rw).
     public const string McpTokenOn = "mcp.token_on";
@@ -145,12 +147,13 @@ public static class AuditCatalog
             AuditEvents.UserGroupsChanged, AuditEvents.UserDeleted, AuditEvents.PasswordReset, AuditEvents.TotpReset, AuditEvents.UserUnlocked,
             AuditEvents.MicrosoftLinked, AuditEvents.MicrosoftUnlinked);
         Add(AuditSubjects.Group, AuditEvents.GroupCreated, AuditEvents.GroupUpdated, AuditEvents.GroupRightsChanged,
-            AuditEvents.GroupMembersChanged, AuditEvents.GroupDeleted, AuditEvents.MembershipAdded, AuditEvents.MembershipRemoved);
+            AuditEvents.GroupMembersChanged, AuditEvents.GroupDeleted, AuditEvents.MembershipAdded, AuditEvents.MembershipRemoved,
+            AuditEvents.GroupClearanceChanged);
         Add(AuditSubjects.Person, AuditEvents.PersonCreated, AuditEvents.PersonLinked);
         Add(AuditSubjects.Item, AuditEvents.ItemSharesChanged, AuditEvents.ItemOwnerChanged, AuditEvents.TrashRestored, AuditEvents.TrashPurged);
         Add(AuditSubjects.Map, AuditEvents.MapSharesChanged, AuditEvents.MapOwnerChanged);
         Add(AuditSubjects.Config, AuditEvents.ConfigCreated, AuditEvents.ConfigUpdated, AuditEvents.ConfigArchived, AuditEvents.ConfigUnarchived,
-            AuditEvents.ConfigReordered, AuditEvents.ConfigDeleted, AuditEvents.PackageImported);
+            AuditEvents.ConfigReordered, AuditEvents.ConfigDeleted, AuditEvents.PackageImported, AuditEvents.SectionLevelChanged);
         Add(AuditSubjects.McpToken, AuditEvents.McpTokenOn, AuditEvents.McpTokenOff, AuditEvents.McpTokenRegenerated, AuditEvents.McpTokenExpired,
             AuditEvents.McpTokenBlocked, AuditEvents.McpTokenOffByAdmin);
         Add(null, AuditEvents.McpTokensRevoked);

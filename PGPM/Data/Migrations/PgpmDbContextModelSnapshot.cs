@@ -102,6 +102,12 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<short>("Clearance")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("clearance");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -178,7 +184,10 @@ namespace PGPM.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_groups_seq");
 
-                    b.ToTable("groups", (string)null);
+                    b.ToTable("groups", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_groups_clearance", "clearance BETWEEN 1 AND 3");
+                        });
                 });
 
             modelBuilder.Entity("PGPM.Auth.GroupRightEntity", b =>
@@ -800,6 +809,12 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_archived");
 
+                    b.Property<short>("Level")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("level");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text")
@@ -839,6 +854,8 @@ namespace PGPM.Data.Migrations
                     b.ToTable("sections", null, t =>
                         {
                             t.HasCheckConstraint("ck_sections_applies_to", "cardinality(applies_to) > 0 AND applies_to <@ ARRAY['idea', 'project']::text[] AND default_for <@ applies_to");
+
+                            t.HasCheckConstraint("ck_sections_level", "level BETWEEN 1 AND 3");
 
                             t.HasCheckConstraint("ck_sections_name", "char_length(name) BETWEEN 1 AND 100");
                         });
@@ -1374,6 +1391,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("rev");
 
+                    b.Property<Guid?>("SectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("section_id");
+
                     b.Property<long>("Seq")
                         .HasColumnType("bigint")
                         .HasColumnName("seq");
@@ -1429,6 +1450,9 @@ namespace PGPM.Data.Migrations
                     b.HasIndex("MapId")
                         .HasDatabaseName("ix_files_map_id");
 
+                    b.HasIndex("SectionId")
+                        .HasDatabaseName("ix_files_section_id");
+
                     b.HasIndex("Seq")
                         .IsUnique()
                         .HasDatabaseName("ix_files_seq");
@@ -1444,6 +1468,8 @@ namespace PGPM.Data.Migrations
                             t.HasCheckConstraint("ck_files_owner", "num_nonnulls(item_id, map_id) = 1");
 
                             t.HasCheckConstraint("ck_files_purpose", "purpose IN ('attachment', 'cover', 'map_image', 'embedded', 'map_video')");
+
+                            t.HasCheckConstraint("ck_files_section", "section_id IS NULL OR (purpose = 'embedded' AND item_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_files_size", "size_bytes > 0");
 
@@ -2764,6 +2790,12 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("at");
 
+                    b.Property<short>("Clearance")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("clearance");
+
                     b.Property<string>("Client")
                         .HasColumnType("text")
                         .HasColumnName("client");
@@ -2863,6 +2895,8 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("mcp_log", null, t =>
                         {
+                            t.HasCheckConstraint("ck_mcp_log_clearance", "clearance BETWEEN 1 AND 3");
+
                             t.HasCheckConstraint("ck_mcp_log_kind", "kind IS NULL OR kind IN ('read', 'write')");
 
                             t.HasCheckConstraint("ck_mcp_log_outcome", "outcome IN ('ok', 'error', 'denied', 'rate_limited', 'unauthenticated')");
@@ -3727,6 +3761,12 @@ namespace PGPM.Data.Migrations
                         .HasForeignKey("MapId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_files_maps_map_id");
+
+                    b.HasOne("PGPM.Config.SectionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_files_sections_section_id");
                 });
 
             modelBuilder.Entity("PGPM.Files.FileUploadEntity", b =>

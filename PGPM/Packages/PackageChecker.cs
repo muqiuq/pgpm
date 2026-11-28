@@ -9,7 +9,8 @@ namespace PGPM.Packages;
 /// <c>Checker</c> (same rules, same wording, so its self-test cases hold here too): keys unique across packages, references
 /// resolvable within a package and what it requires, score inputs numeric and without cycles, derivable rescale/normalise
 /// maxima, default statuses, template statuses, section <c>defaultFor</c> ⊆ <c>appliesTo</c>, gate suggestions, map elements
-/// on existing layers, views, matrix presets and field defaults fitting their fields, icons in PrimeIcons.
+/// on existing layers, views, matrix presets and field defaults fitting their fields, icons in PrimeIcons; score inputs of no
+/// higher confidentiality level than the score, matrix axes of Normal sections (docs/14 §2.4).
 /// </summary>
 public sealed partial class PackageChecker
 {
@@ -117,6 +118,9 @@ public sealed partial class PackageChecker
 
     private HashSet<string> AppliesTo(JsonObject field) =>
         SectionOf(field) is { } section ? Arr(section, "appliesTo").Select(x => x!.GetValue<string>()).ToHashSet() : [];
+
+    /// <summary>The confidentiality level of the field's section (docs/14 §2.1): 1 (Normal) by default.</summary>
+    private decimal LevelOf(JsonObject field) => SectionOf(field) is { } section ? Num(section, "level") ?? 1 : 1;
 
     private IEnumerable<(string Key, JsonObject Entity, string Path)> Each(string collection)
     {
@@ -512,6 +516,10 @@ public sealed partial class PackageChecker
                 {
                     Err(ip, $"'{name}' does not apply to {string.Join(", ", applies.Except(gApplies).Order())}, the score does");
                 }
+                if (LevelOf(g) > LevelOf(f))
+                {
+                    Err(ip, $"'{name}' is in a section of a higher confidentiality level than the score's");
+                }
                 maxima.Add((name, InputMax(g, Num(caps, name))));
             }
             var rescale = Str(c, "na") == "rescale";
@@ -904,6 +912,10 @@ public sealed partial class PackageChecker
                     if (!types.IsSubsetOf(applies))
                     {
                         Err(ap + ".field", $"'{name}' does not apply to {string.Join(", ", types.Except(applies).Order())}");
+                    }
+                    if (LevelOf(f) > 1)
+                    {
+                        Err(ap + ".field", $"'{name}' is not in a Normal section; matrices take Normal fields only");
                     }
                 }
                 if (axis != "size")

@@ -61,6 +61,8 @@ export const useSession = defineStore('session', () => {
   const isAdmin = computed(() => user.value?.isAdmin ?? false)
   const personId = computed(() => user.value?.personId ?? null)
   const groupIds = computed(() => user.value?.groupIds ?? [])
+  /** The confidentiality level the user is cleared for (docs/14 §2.2); Normal from an offline copy of an older server. */
+  const clearance = computed(() => user.value?.clearance ?? 1)
 
   /** This level in this area, or more, from the rights `/auth/me` returned. */
   function can(area: Area, level: Level): boolean {
@@ -178,6 +180,7 @@ export const useSession = defineStore('session', () => {
     isAdmin,
     personId,
     groupIds,
+    clearance,
     can,
     allows,
     set,

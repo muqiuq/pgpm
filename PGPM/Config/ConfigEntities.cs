@@ -86,7 +86,7 @@ public sealed class StatusEntity : SyncedEntity
 
 /// <summary>
 /// A section of the field catalogue (docs/02 §7.2) [S, ro]: delivered only to users who may view it, with the computed
-/// <c>canEdit</c>. Who may view and edit it is <see cref="SectionGroupEntity"/> (server-only).
+/// <c>canEdit</c>. Who may view and edit it is <see cref="SectionGroupEntity"/> (server-only) and its <see cref="Level"/>.
 /// </summary>
 [Audited]
 public sealed class SectionEntity : SyncedEntity
@@ -106,6 +106,12 @@ public sealed class SectionEntity : SyncedEntity
     public bool CollapsedByDefault { get; set; }
 
     public bool IsArchived { get; set; }
+
+    /// <summary>
+    /// The confidentiality level (docs/14 §2.1): 1 Normal, 2 Confidential, 3 Strictly confidential (<see cref="Sharing.Confidentiality"/>);
+    /// only users cleared for it see the section, in addition to its groups.
+    /// </summary>
+    public short Level { get; set; } = Sharing.Confidentiality.Normal;
 }
 
 /// <summary>

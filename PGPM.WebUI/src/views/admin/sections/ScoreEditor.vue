@@ -21,7 +21,8 @@ import {
  * A score's configuration (docs/01 §6.1, data model §7.4, docs/03 §16): the inputs (numeric fields of the catalogue,
  * each with its maximum and an optional cap), the operation, how *n/a* answers count, the maximum, scale, normalisation
  * to 0–100 and decimals – with what it will show ("… / 65") and the validation's messages per input. v-model is the
- * form; the dialog validates with `validateScoreConfig` before saving.
+ * form; the dialog validates with `validateScoreConfig` before saving. Inputs are offered from sections of the score's
+ * own confidentiality level or lower only (docs/14 §2.4): `level` is the score's section's, `levelOf` a section's.
  */
 const props = withDefaults(
   defineProps<{
@@ -29,8 +30,10 @@ const props = withDefaults(
     ownKey: string
     errors?: ScoreConfigError[]
     disabled?: boolean
+    level?: number
+    levelOf?: (sectionId: string) => number
   }>(),
-  { errors: () => [], disabled: false },
+  { errors: () => [], disabled: false, level: 1, levelOf: () => 1 },
 )
 const form = defineModel<ScoreForm>({ required: true })
 
@@ -44,7 +47,9 @@ const label = (key: string) => byKey.value.get(key)?.label ?? key
 
 const candidates = computed(() =>
   scoreInputCandidates(
-    props.fields.map((f) => ({ key: f.key, type: f.type, config: f.config, isArchived: f.isArchived, label: f.label })),
+    props.fields
+      .filter((f) => props.levelOf(f.sectionId) <= props.level)
+      .map((f) => ({ key: f.key, type: f.type, config: f.config, isArchived: f.isArchived, label: f.label })),
     props.ownKey,
   )
     .filter((d) => !form.value.inputs.includes(d.key))

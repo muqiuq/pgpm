@@ -598,6 +598,15 @@ describe('the file pipeline (docs/03 §10.2) against the server’s contract', (
     expect(doc!.url).toBe(`/api/v1/files/${doc!.id}/a%20b.pdf`)
     expect(await ana.db.synced('files').get(doc!.id)).toMatchObject({ purpose: 'attachment' })
 
+    // A Markdown field's sink: its images belong to the field's section too, its attachments don't (docs/14 §2.6).
+    const field = await anaFiles.sink(n.id, 'sec-board').store(fileOf(4, 'chart.png', 'image/png'), 'image')
+    expect(await ana.db.synced('files').get(field!.id)).toMatchObject({ purpose: 'embedded', sectionId: 'sec-board' })
+    const fieldDoc = await anaFiles.sink(n.id, 'sec-board').store(fileOf(4, 'b.pdf'), 'attachment')
+    expect((await ana.db.synced('files').get(fieldDoc!.id))?.sectionId).toBeUndefined()
+    expect((await ana.db.synced('files').get(stored!.id))?.sectionId).toBeUndefined()
+    await anaFiles.remove(field!.id)
+    await anaFiles.remove(fieldDoc!.id)
+
     // Removed before it was ever sent: the row, its outbox entry and its bytes go.
     await anaFiles.remove(doc!.id)
     expect(await ana.db.synced('files').get(doc!.id)).toBeUndefined()

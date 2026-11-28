@@ -355,6 +355,11 @@ class Checker:
         section = self.section_of(field)
         return set(section["appliesTo"]) if section else set()
 
+    def level_of(self, field):
+        """The confidentiality level of the field's section (docs/14 §2.1): 1 (Normal) by default."""
+        section = self.section_of(field)
+        return section.get("level", 1) if section else 1
+
     def each(self, collection):
         for name in sorted(self.packages):
             self.pkg, (self.file, data) = name, self.packages[name]
@@ -574,6 +579,8 @@ class Checker:
                 if not applies <= self.applies_to(g):
                     self.err(ip, "%r does not apply to %s, the score does" % (
                         name, ", ".join(sorted(applies - self.applies_to(g)))))
+                if self.level_of(g) > self.level_of(f):
+                    self.err(ip, "%r is in a section of a higher confidentiality level than the score's" % name)
                 maxima.append((name, self.input_max(g, caps.get(name))))
             needs_max = c.get("na") == "rescale" or c.get("normalize")
             if needs_max:
@@ -801,6 +808,9 @@ class Checker:
                     if not types <= self.applies_to(f):
                         self.err(ap + ".field", "%r does not apply to %s" % (
                             m[axis]["field"], ", ".join(sorted(types - self.applies_to(f)))))
+                    if self.level_of(f) > 1:
+                        self.err(ap + ".field", "%r is not in a Normal section; matrices take Normal fields only" % (
+                            m[axis]["field"]))
                 if axis != "size":
                     a = m[axis]
                     if a["min"] >= a["max"]:
@@ -927,6 +937,15 @@ def self_test(schema, packages):
          .update(commentPlaceholder="Why?"), "needs allowComment: true"),
         ("comment on a score", lambda p: f(p[ai], "field:impact_score")["config"].update(allowComment=True),
          "allowComment: unknown property"),
+        ("score input above the score's level", lambda p: (
+            p[ai]["sections"].update({"section:secret": dict(p[ai]["sections"]["section:feasibility"], level=2)}),
+            f(p[ai], "field:time_to_proof_of_value").update(section="section:secret")),
+         "higher confidentiality level than the score's"),
+        ("matrix axis not Normal", lambda p: p[ai]["sections"][f(p[ai], p[ai]["matrixPresets"]["matrixpreset:prioritization"]
+                                                                ["matrix"]["x"]["field"].join(["field:", ""]))["section"]]
+         .update(level=3), "matrices take Normal fields only"),
+        ("level out of range", lambda p: p[ai]["sections"]["section:charter"].update(level=4), "must be ≤ 3"),
+        ("clearance not a number", lambda p: p[core]["groups"]["group:members"].update(clearance="high"), "integer"),
     ]
     failures = []
     base = check(schema, packages)

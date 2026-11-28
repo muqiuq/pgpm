@@ -4097,7 +4097,8 @@
           "personId",
           "isTotpEnabled",
           "hasPassword",
-          "hasMicrosoftAccount"
+          "hasMicrosoftAccount",
+          "clearance"
         ],
         "type": "object",
         "properties": {
@@ -4148,6 +4149,10 @@
           },
           "hasMicrosoftAccount": {
             "type": "boolean"
+          },
+          "clearance": {
+            "type": "integer",
+            "format": "int16"
           }
         }
       },
@@ -4693,7 +4698,8 @@
           "entraAppRole",
           "preselectForNewItems",
           "rights",
-          "members"
+          "members",
+          "clearance"
         ],
         "type": "object",
         "properties": {
@@ -4728,6 +4734,10 @@
           "members": {
             "type": "integer",
             "format": "int32"
+          },
+          "clearance": {
+            "type": "integer",
+            "format": "int16"
           }
         }
       },
@@ -4740,7 +4750,8 @@
           "preselectForNewItems",
           "rights",
           "members",
-          "createdAt"
+          "createdAt",
+          "clearance"
         ],
         "type": "object",
         "properties": {
@@ -4779,6 +4790,10 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "clearance": {
+            "type": "integer",
+            "format": "int16"
           }
         }
       },
@@ -4855,6 +4870,13 @@
               "null",
               "boolean"
             ]
+          },
+          "clearance": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int16"
           },
           "rights": {
             "type": [
@@ -5660,6 +5682,9 @@
             "items": {
               "$ref": "#/components/schemas/HistoryEntryItem"
             }
+          },
+          "withheld": {
+            "type": "boolean"
           }
         }
       },
@@ -6751,7 +6776,8 @@
           "collapsedByDefault",
           "isArchived",
           "access",
-          "rev"
+          "rev",
+          "level"
         ],
         "type": "object",
         "properties": {
@@ -6799,6 +6825,10 @@
           "rev": {
             "type": "integer",
             "format": "int32"
+          },
+          "level": {
+            "type": "integer",
+            "format": "int16"
           }
         }
       },
@@ -6849,6 +6879,13 @@
             "items": {
               "$ref": "#/components/schemas/SectionAccessRequest"
             }
+          },
+          "level": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int16"
           }
         }
       },

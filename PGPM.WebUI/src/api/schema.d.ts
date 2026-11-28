@@ -3883,6 +3883,8 @@ export interface components {
             isTotpEnabled: boolean;
             hasPassword: boolean;
             hasMicrosoftAccount: boolean;
+            /** Format: int16 */
+            clearance: number;
         };
         DirectoryCountsItem: {
             /** Format: int32 */
@@ -4037,6 +4039,8 @@ export interface components {
             };
             /** Format: int32 */
             members: number;
+            /** Format: int16 */
+            clearance: number;
         };
         GroupItem: {
             /** Format: uuid */
@@ -4052,6 +4056,8 @@ export interface components {
             members: number;
             /** Format: date-time */
             createdAt: string;
+            /** Format: int16 */
+            clearance: number;
         };
         GroupMembersRequest: {
             userIds?: null | string[];
@@ -4068,6 +4074,8 @@ export interface components {
             description?: null | string;
             entraAppRole?: null | string;
             preselectForNewItems?: null | boolean;
+            /** Format: int16 */
+            clearance?: null | number;
             rights?: null | {
                 [key: string]: components["schemas"]["Level"];
             };
@@ -4271,6 +4279,7 @@ export interface components {
             targets: null | string;
             audit: components["schemas"]["AuditEntryItem"][];
             history: components["schemas"]["HistoryEntryItem"][];
+            withheld?: boolean;
         };
         McpLogItem: {
             /** Format: int64 */
@@ -4569,6 +4578,8 @@ export interface components {
             access: components["schemas"]["SectionAccessItem"][];
             /** Format: int32 */
             rev: number;
+            /** Format: int16 */
+            level: number;
         };
         SectionRequest: {
             name?: null | string;
@@ -4577,6 +4588,8 @@ export interface components {
             defaultFor?: null | string[];
             collapsedByDefault?: null | boolean;
             access?: null | components["schemas"]["SectionAccessRequest"][];
+            /** Format: int16 */
+            level?: null | number;
         };
         SessionFlags: {
             mustChangePassword: boolean;

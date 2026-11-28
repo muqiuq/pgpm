@@ -12,14 +12,18 @@ namespace PGPM.Files;
 /// <summary>
 /// <c>files</c> (docs/02 §6, docs/03 §10.2): a file's metadata, created by the client with the item or map it belongs to
 /// (edit access); the bytes follow through the chunk endpoints, which make it <c>available</c>. Covers and attachments
-/// belong to items, map images and map videos to maps, embedded images (Markdown) to items. <c>storagePath</c> is never sent. An insert
+/// belong to items, map images and map videos to maps, embedded images (Markdown) to items – those of a Markdown field also to
+/// its section (<c>sectionId</c>, docs/14 §2.6): seen and downloaded only with it. <c>storagePath</c> is never sent. An insert
 /// whose bytes the user can read already (same SHA-256 and size, an available file of an item or map they read) is
 /// <c>available</c> at once and shares the stored bytes – no upload needed (conversion, copies).
 /// </summary>
 public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
 {
     public override IReadOnlyList<ParentRef> Parents { get; } =
-        [new("items", "itemId", DeletedWithParent: true), new("maps", "mapId", DeletedWithParent: true)];
+    [
+        new("items", "itemId", DeletedWithParent: true), new("maps", "mapId", DeletedWithParent: true),
+        new("sections", "sectionId", DeletedWithParent: false),
+    ];
 
     public override IReadOnlySet<string> Hidden { get; } = new HashSet<string>(StringComparer.Ordinal) { "storagePath", "unreferencedSince" };
 
@@ -31,7 +35,7 @@ public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
     /// <summary>The History names a file and what it is for (docs/11 §2.2): never its bytes' hash, size, thumbnail or upload state.</summary>
     public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "itemId", "mapId", "purpose", "contentType", "sizeBytes", "sha256", "width", "height", "thumbnail", "status",
+        "itemId", "mapId", "sectionId", "purpose", "contentType", "sizeBytes", "sha256", "width", "height", "thumbnail", "status",
     };
 
     public const int MaxThumbnailBytes = 32 * 1024;
@@ -42,18 +46,29 @@ public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
     {
         var items = access.ReadableItems(viewer);
         var maps = access.ReadableMaps(viewer);
-        return rows.Where(f => (f.ItemId != null && items.Any(i => i.Id == f.ItemId)) || (f.MapId != null && maps.Any(m => m.Id == f.MapId)));
+        var sections = access.VisibleSections(access.Db.Sections, viewer);
+        return rows.Where(f => ((f.ItemId != null && items.Any(i => i.Id == f.ItemId)) || (f.MapId != null && maps.Any(m => m.Id == f.MapId)))
+            && (f.SectionId == null || sections.Any(s => s.Id == f.SectionId)));
     }
 
     protected override Guid? ItemOf(FileEntity row) => row.ItemId;
 
     protected override Guid? MapOf(FileEntity row) => row.MapId;
 
-    /// <summary>The owner's access: an item's or a map's.</summary>
-    public static async Task<ItemAccess> OwnerAccessAsync(AccessService access, Viewer viewer, FileEntity row, CancellationToken ct) =>
-        row.ItemId is { } item ? await access.ItemAccessAsync(viewer, item, ct)
-        : row.MapId is { } map ? await access.MapAccessAsync(viewer, map, ct)
-        : ItemAccess.None;
+    /// <summary>
+    /// The owner's access: an item's or a map's; none for a section's file whose section the user can't see (docs/14 §2.6), as
+    /// if it didn't exist.
+    /// </summary>
+    public static async Task<ItemAccess> OwnerAccessAsync(AccessService access, Viewer viewer, FileEntity row, CancellationToken ct)
+    {
+        if (row.SectionId is { } section && !await access.VisibleSections(access.Db.Sections.AsNoTracking(), viewer).AnyAsync(s => s.Id == section, ct))
+        {
+            return ItemAccess.None;
+        }
+        return row.ItemId is { } item ? await access.ItemAccessAsync(viewer, item, ct)
+            : row.MapId is { } map ? await access.MapAccessAsync(viewer, map, ct)
+            : ItemAccess.None;
+    }
 
     protected override async Task AuthorizeInsertAsync(SyncWrite w, FileEntity row, SyncMutationIn m, CancellationToken ct)
     {
@@ -68,6 +83,18 @@ public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
         else
         {
             await RequireParentMapAsync(w, row.MapId!.Value, ItemAccess.Edit, ct);
+        }
+        // A Markdown field's image belongs to its section: one the user may see and edit (docs/14 §2.6).
+        if (row.SectionId is { } section)
+        {
+            if (!await w.Access.VisibleSections(w.Db.Sections.AsNoTracking(), w.Viewer).AnyAsync(s => s.Id == section && !s.Deleted, ct))
+            {
+                throw new SyncRejection(SyncCodes.ParentMissing, "The section doesn't exist (or you may not see it).");
+            }
+            if (!(await w.Access.EditableSectionsAsync(w.Viewer, [section], ct)).Contains(section))
+            {
+                throw new SyncRejection(SyncCodes.MissingAccess, "The section is not editable for you.");
+            }
         }
     }
 
@@ -125,6 +152,8 @@ public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
         var video = FilesOptions.IsVideo(row.Purpose);
         v.Check(row.Purpose is FilePurpose.MapImage or FilePurpose.MapVideo ? row.MapId is not null : row.ItemId is not null, "purpose",
                 "Map images and videos belong to maps; covers, attachments and embedded images to items.")
+            .Check(row.SectionId is null || row.Purpose == FilePurpose.Embedded && row.ItemId is not null, "sectionId",
+                "Only an item's embedded images belong to a section.")
             .Check(FileStore.CleanName(row.FileName) == row.FileName, "fileName", "1 to 255 characters, no path.")
             .Check(MediaType().IsMatch(row.ContentType), "contentType", "A media type (image/png).")
             .Check(!image || ImageCheck.ExtensionOf(row.ContentType) is not null, "contentType", "Images are PNG, JPEG, GIF or WebP.")

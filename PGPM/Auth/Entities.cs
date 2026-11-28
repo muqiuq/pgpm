@@ -126,6 +126,12 @@ public sealed class GroupEntity : Sync.SyncedEntity
     /// </summary>
     public bool PreselectForNewItems { get; set; }
 
+    /// <summary>
+    /// The confidentiality level its members are cleared for (docs/14 §2.2): 1 Normal, 2 Confidential, 3 Strictly confidential.
+    /// Never delivered to clients (a user's own clearance comes with <c>/auth/me</c>).
+    /// </summary>
+    public short Clearance { get; set; } = Sharing.Confidentiality.Normal;
+
     public List<GroupRightEntity> Rights { get; set; } = [];
 
     public List<UserGroupEntity> Members { get; set; } = [];

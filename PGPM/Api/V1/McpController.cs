@@ -147,9 +147,17 @@ public sealed class McpAdminController(PgpmDbContext db, IOptionsMonitor<McpOpti
 
     [HttpGet("log")]
     [RequireRight(Area.Mcp, Level.View)]
-    public async Task<Paged<McpLogItem>> Log([FromQuery] McpLogQuery query, CancellationToken ct) => await PageAsync(db, query, ct);
+    public async Task<Paged<McpLogItem>> Log([FromQuery] McpLogQuery query, CancellationToken ct) =>
+        await PageAsync(db, query, await Sharing.Viewer.OfAsync(HttpContext, ct), ct);
 
-    /// <summary>An entry with its arguments, result and changes: with <i>MCP: View</i>, or one's own.</summary>
+    /// <summary>The summary of an entry above the viewer's clearance.</summary>
+    public const string WithheldSummary = "(withheld: a call with a higher clearance than yours)";
+
+    /// <summary>
+    /// An entry with its arguments, result and changes: with <i>MCP: View</i>, or one's own. Another user's call made with a
+    /// higher clearance than the viewer's keeps them back (<c>withheld</c>, docs/14 §2.4): they may hold values of levels the
+    /// viewer isn't cleared for.
+    /// </summary>
     [HttpGet("log/{id:long}")]
     public async Task<McpLogDetail> Entry(long id, CancellationToken ct)
     {
@@ -157,6 +165,13 @@ public sealed class McpAdminController(PgpmDbContext db, IOptionsMonitor<McpOpti
         if (e is null || (!User.Has(Area.Mcp, Level.View) && e.UserId != User.UserId()))
         {
             throw ApiException.NotFound("MCP log entry");
+        }
+        if (e.UserId != User.UserId() && e.Clearance > (await Sharing.Viewer.OfAsync(HttpContext, ct)).Clearance)
+        {
+            return new McpLogDetail(ItemOf(e) with { Summary = WithheldSummary }, e.CorrelationId, e.UserAgent, null, null, false, null, e.Targets, [], [])
+            {
+                Withheld = true,
+            };
         }
         var audit = e.CorrelationId.Length == 0 ? []
             : await db.AuditLog.AsNoTracking().Where(l => l.CorrelationId == e.CorrelationId).OrderBy(l => l.At).ToListAsync(ct);
@@ -208,9 +223,14 @@ public sealed class McpAdminController(PgpmDbContext db, IOptionsMonitor<McpOpti
     internal static McpLogItem ItemOf(McpLogEntity e) => new(e.Id, e.At, e.TokenId, e.Kind, e.UserId, e.Username, e.Ip, e.Client, e.Method, e.Tool, e.ToolKind,
         e.Outcome, e.ErrorCode, e.Summary, e.Strike, e.DurationMs);
 
-    internal static async Task<Paged<McpLogItem>> PageAsync(PgpmDbContext db, McpLogQuery query, CancellationToken ct)
+    /// <summary>
+    /// A page of the log. A call of another user cleared higher than <paramref name="viewer"/> keeps its summary back, which
+    /// may name what the viewer can't see, and is never found by it (docs/14 §2.4).
+    /// </summary>
+    internal static async Task<Paged<McpLogItem>> PageAsync(PgpmDbContext db, McpLogQuery query, Sharing.Viewer viewer, CancellationToken ct)
     {
         var q = db.McpLog.AsNoTracking();
+        var (me, clearance) = (viewer.UserId, viewer.Clearance);
         if (query.UserId is { } user)
         {
             q = q.Where(l => l.UserId == user);
@@ -243,9 +263,11 @@ public sealed class McpAdminController(PgpmDbContext db, IOptionsMonitor<McpOpti
         }
         if (SearchText.Pattern(query.Search) is { } pattern)
         {
-            q = q.Where(l => EF.Functions.ILike(l.Summary, pattern) || EF.Functions.ILike(l.Username, pattern) || (l.Tool != null && EF.Functions.ILike(l.Tool, pattern)));
+            q = q.Where(l => ((l.Clearance <= clearance || l.UserId == me) && EF.Functions.ILike(l.Summary, pattern)) || EF.Functions.ILike(l.Username, pattern)
+                || (l.Tool != null && EF.Functions.ILike(l.Tool, pattern)));
         }
         var page = await Paging.PageAsync(q.OrderByDescending(l => l.Id), query, ct);
-        return new Paged<McpLogItem>([.. page.Items.Select(ItemOf)], page.Page, page.PageSize, page.TotalCount);
+        return new Paged<McpLogItem>([.. page.Items.Select(e => e.Clearance > clearance && e.UserId != me ? ItemOf(e) with { Summary = WithheldSummary } : ItemOf(e))],
+            page.Page, page.PageSize, page.TotalCount);
     }
 }

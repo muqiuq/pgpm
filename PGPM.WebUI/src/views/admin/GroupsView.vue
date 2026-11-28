@@ -15,14 +15,16 @@ import RelativeTime from '@/components/RelativeTime.vue'
 import GroupPicker from '@/components/share/GroupPicker.vue'
 import { useActions } from '@/composables/useActions'
 import { useServerTable } from '@/composables/useServerTable'
+import { levelTag } from '@/domain/confidentiality'
 import { useGroups } from '@/local/lookups'
 import type { GroupRow } from '@/local/rows'
 import { useSession } from '@/stores/session'
 
 /**
  * *Administration → Groups & Rights* (PNMTD, docs/12 §3.4): the groups, searched, sorted and paged on the server (name,
- * description, Entra app role; by name, members, created), each with its members, a summary of its rights, the Entra
- * app role that manages its members and whether new items of its members are shared with it (*preselect*). A new group
+ * description, Entra app role; by name, members, created, clearance), each with its members, a summary of its rights, the
+ * Entra app role that manages its members, whether new items of its members are shared with it (*preselect*) and its
+ * clearance (docs/14 §2.2). A new group
  * starts empty or with the rights of another, found by search. Admins only; admins have every right, whatever their
  * groups. What a user *sees* is decided by sharing, not here (docs/03 §6.2).
  */
@@ -125,6 +127,17 @@ async function create() {
           <span v-else class="muted">–</span>
         </template>
       </Column>
+      <Column field="clearance" header="Clearance" sortable style="width: 11rem">
+        <template #body="{ data }">
+          <Tag
+            v-if="levelTag(data.clearance)"
+            :value="levelTag(data.clearance)!.label"
+            :severity="levelTag(data.clearance)!.severity"
+            icon="pi pi-shield"
+          />
+          <span v-else class="muted">Normal</span>
+        </template>
+      </Column>
       <Column field="created" header="Created" sortable style="width: 9rem">
         <template #body="{ data }"><RelativeTime :value="data.createdAt" /></template>
       </Column>
@@ -132,6 +145,11 @@ async function create() {
         <div class="mobile-line">
           <span class="strong ellipsis">{{ item.name }}</span>
           <Tag v-if="item.preselectForNewItems" value="New items" severity="info" />
+          <Tag
+            v-if="levelTag(item.clearance)"
+            :value="levelTag(item.clearance)!.label"
+            :severity="levelTag(item.clearance)!.severity"
+          />
           <span class="muted right">{{ item.members }} members</span>
         </div>
       </template>

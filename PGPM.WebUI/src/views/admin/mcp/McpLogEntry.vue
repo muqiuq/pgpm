@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query'
+import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
 import { computed } from 'vue'
 import { mcpApi, mcpKeys } from '@/api/mcp'
@@ -9,7 +10,8 @@ import { pretty } from './mcpFormat'
 
 /**
  * One MCP log entry, loaded when its row opens: the arguments (redacted), the result, the error, and what the call
- * changed – the audit entries and History rows with the same request id.
+ * changed – the audit entries and History rows with the same request id. A call of a user cleared higher than the viewer
+ * comes without them (`withheld`, docs/14 §2.4).
  */
 const props = defineProps<{ id: number }>()
 const entry = useQuery({ queryKey: computed(() => mcpKeys.entry(props.id)), queryFn: () => mcpApi.entry(props.id) })
@@ -33,14 +35,19 @@ const summary = (changes: unknown) => {
       <div class="muted small">Error</div>
       <pre class="code">{{ e.item.errorCode ?? '' }} {{ e.error }}</pre>
     </div>
-    <div class="block">
-      <div class="muted small">Arguments</div>
-      <pre class="code">{{ pretty(e.arguments) }}</pre>
-    </div>
-    <div class="block">
-      <div class="muted small">{{ e.truncated ? 'Result (shortened)' : 'Result' }}</div>
-      <pre class="code">{{ pretty(e.result) }}</pre>
-    </div>
+    <Message v-if="e.withheld" severity="secondary" :closable="false" data-testid="mcp-withheld"
+      >The call was made with a higher clearance than yours: its arguments, result and changes are not shown.</Message
+    >
+    <template v-else>
+      <div class="block">
+        <div class="muted small">Arguments</div>
+        <pre class="code">{{ pretty(e.arguments) }}</pre>
+      </div>
+      <div class="block">
+        <div class="muted small">{{ e.truncated ? 'Result (shortened)' : 'Result' }}</div>
+        <pre class="code">{{ pretty(e.result) }}</pre>
+      </div>
+    </template>
     <div v-if="e.audit.length" class="block">
       <div class="muted small">Audit log</div>
       <ul class="list">

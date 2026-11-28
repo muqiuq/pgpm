@@ -7,6 +7,7 @@ import FieldEditor from '@/components/fields/FieldEditor.vue'
 import ScoreBadge from '@/components/fields/ScoreBadge.vue'
 import type { MarkdownFile } from '@/components/markdown/types'
 import MoreMenu from '@/components/MoreMenu.vue'
+import { levelTag } from '@/domain/confidentiality'
 import { commentPlacement, subheadingOf } from '@/domain/fields/fieldWidget'
 import { formatDate, timeboxPassed, type RenderContext } from '@/domain/fields/renderValue'
 import { scoreMax } from '@/domain/score'
@@ -19,7 +20,8 @@ import type { FieldDefinitionRow, ItemRow, SectionRow } from '@/local/rows'
  * field starts one), each edited where it is shown; its scores also in the header, so a collapsed section still shows
  * them. `section.canEdit = false` (a group restriction) or *read* on the item make it read-only; *Remove section* keeps
  * the values (hidden until the section is back). A field with comments on has its comment beside a compact value and
- * below a wide one (docs/08 §2.2).
+ * below a wide one (docs/08 §2.2). A section above *Normal* says so in its header (docs/14 §2.1): only users cleared for
+ * it have it on their device, so the tag tells them what they see and nobody else anything.
  */
 const props = defineProps<{
   item: ItemRow
@@ -62,6 +64,7 @@ const headings = computed(() => {
 
 const scoreFields = computed(() => fields.value.filter((f) => f.type === 'score'))
 const bodyId = computed(() => `section-${props.item.id}-${props.section.id}`)
+const level = computed(() => levelTag(props.section.level))
 const readOnlySection = computed(() => !props.section.canEdit)
 
 const valueOf = (field: FieldDefinitionRow) =>
@@ -105,6 +108,14 @@ const menu = computed<MenuItem[]>(() =>
         class="pi pi-lock muted lock"
         aria-label="Read-only for you"
         tabindex="0"
+      />
+      <Tag
+        v-if="level"
+        :value="level.label"
+        :severity="level.severity"
+        icon="pi pi-shield"
+        class="level"
+        data-testid="section-level"
       />
       <Tag v-if="section.isArchived" value="Archived" severity="secondary" />
       <span class="scores">

@@ -59,7 +59,7 @@ export const adminApi = {
     unlinkMicrosoft: (userId: string) => call(client.DELETE('/api/v1/users/{id}/microsoft-account', id(userId))),
   },
   groups: {
-    /** A page: search name, description, Entra app role; sort name, members, created (docs/12 §3.4). */
+    /** A page: search name, description, Entra app role; sort name, members, created, clearance (docs/12 §3.4, docs/14). */
     list: (query: ListQuery) => call(client.GET('/api/v1/groups', { params: { query } })),
     get: (groupId: string) => call(client.GET('/api/v1/groups/{id}', id(groupId))),
     create: (body: {
@@ -67,6 +67,8 @@ export const adminApi = {
       description?: string | null
       entraAppRole?: string | null
       preselectForNewItems?: boolean
+      /** The confidentiality level its members are cleared for (docs/14 §2.2), 1–3. */
+      clearance?: number
       rights: Rights
     }) => call(client.POST('/api/v1/groups', { body: body as Schemas['GroupRequest'] })),
     update: (
@@ -76,6 +78,7 @@ export const adminApi = {
         description?: string | null
         entraAppRole?: string | null
         preselectForNewItems?: boolean
+        clearance?: number
         rights?: Rights
       },
     ) => call(client.PUT('/api/v1/groups/{id}', { ...id(groupId), body: body as Schemas['GroupRequest'] })),

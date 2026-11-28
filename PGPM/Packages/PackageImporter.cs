@@ -261,11 +261,11 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
         switch (collection)
         {
             case "groups":
-                return new JsonObject
+                return Leveled(new JsonObject
                 {
                     ["name"] = Opt("name"), ["description"] = Opt("description"), ["preselectForNewItems"] = Bool(e, "preselectForNewItems"),
                     ["rights"] = Sorted(Obj(e, "rights")),
-                };
+                }, "clearance", LevelOf(e, "clearance"));
             case "statuses":
                 return new JsonObject
                 {
@@ -273,13 +273,13 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                     ["sortOrder"] = Opt("sortOrder"), ["isDefault"] = Bool(e, "isDefault"), ["maxDays"] = Opt("maxDays"),
                 };
             case "sections":
-                return new JsonObject
+                return Leveled(new JsonObject
                 {
                     ["name"] = Opt("name"), ["description"] = Opt("description"), ["appliesTo"] = SortedStrings(Arr(e, "appliesTo")),
                     ["defaultFor"] = SortedStrings(Arr(e, "defaultFor")), ["sortOrder"] = Opt("sortOrder"), ["collapsedByDefault"] = Bool(e, "collapsedByDefault"),
                     ["access"] = new JsonArray([.. Arr(e, "access").Select(a => (JsonNode)new JsonObject { ["group"] = Opt2(a, "group"), ["level"] = Opt2(a, "level") })
                         .OrderBy(a => Str(a, "group"), StringComparer.Ordinal)]),
-                };
+                }, "level", LevelOf(e, "level"));
             case "fields":
                 return new JsonObject
                 {
@@ -338,6 +338,22 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
         static JsonNode? Opt2(JsonNode? node, string key) => node?[key]?.DeepClone();
     }
 
+    /// <summary>
+    /// A section's level or a group's clearance (docs/14 §3) in the package form: only when it isn't Normal, so the forms of
+    /// entities imported before levels existed – and their hashes – stay as they were.
+    /// </summary>
+    private static JsonObject Leveled(JsonObject form, string key, short level)
+    {
+        if (level != Confidentiality.Normal)
+        {
+            form[key] = level;
+        }
+        return form;
+    }
+
+    /// <summary>An entry's level or clearance: 1 (Normal) when it has none.</summary>
+    private static short LevelOf(JsonNode? node, string key) => Num(node, key) is { } n ? (short)n : Confidentiality.Normal;
+
     private static JsonObject ElementForm(string key, string kind, string layer, decimal x, decimal y, decimal width, decimal height, string? text,
         JsonNode? points, JsonNode? style, JsonNode? config) => new()
     {
@@ -357,12 +373,12 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
             case "groups":
             {
                 var g = await db.Groups.AsNoTracking().Include(x => x.Rights).FirstOrDefaultAsync(x => x.Id == id, ct);
-                return g is null ? null : new JsonObject
+                return g is null ? null : Leveled(new JsonObject
                 {
                     ["name"] = g.Name, ["description"] = g.Description, ["preselectForNewItems"] = g.PreselectForNewItems,
                     ["rights"] = new JsonObject(g.Rights.OrderBy(r => r.Area.ToString(), StringComparer.Ordinal)
                         .Select(r => KeyValuePair.Create(r.Area.ToString(), (JsonNode?)r.Level.ToString()))),
-                };
+                }, "clearance", g.Clearance);
             }
             case "statuses":
             {
@@ -381,13 +397,13 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                     return null;
                 }
                 var access = await db.SectionGroups.AsNoTracking().Where(g => g.SectionId == id).ToListAsync(ct);
-                return new JsonObject
+                return Leveled(new JsonObject
                 {
                     ["name"] = s.Name, ["description"] = s.Description, ["appliesTo"] = Strings(s.AppliesTo.Order(StringComparer.Ordinal)),
                     ["defaultFor"] = Strings(s.DefaultFor.Order(StringComparer.Ordinal)), ["sortOrder"] = s.SortOrder, ["collapsedByDefault"] = s.CollapsedByDefault,
                     ["access"] = new JsonArray([.. access.Select(a => (JsonNode)new JsonObject { ["group"] = keys.KeyOf("groups", a.GroupId), ["level"] = EnumText.Of(a.Access) })
                         .OrderBy(a => Str(a, "group"), StringComparer.Ordinal)]),
-                };
+                }, "level", s.Level);
             }
             case "fields":
             {
@@ -644,6 +660,18 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 group.NormalizedName = GroupEntity.Normalize(name);
                 group.Description = Str(e, "description");
                 group.PreselectForNewItems = Bool(e, "preselectForNewItems");
+                // A clearance changed: the members whose own clearance changes with it reset (docs/14 §2.5).
+                var clearance = LevelOf(e, "clearance");
+                if (!create && group.Clearance != clearance)
+                {
+                    var affected = await Confidentiality.MembersWhoseClearanceChangesAsync(db, id, group.Clearance, clearance, ct);
+                    await AccessService.BumpAccessEpochAsync(db, affected, ct);
+                    forget.UnionWith(affected);
+                    AuditLog.Record(db, AuditEvents.GroupClearanceChanged,
+                        $"{name}: clearance {Confidentiality.Name(group.Clearance)} → {Confidentiality.Name(clearance)}", AuditWho.From(accessor),
+                        AuditTarget.Group(id, name));
+                }
+                group.Clearance = clearance;
                 var rights = Obj(e, "rights").Select(r => (Area: Enum.Parse<Area>(r.Key), Level: Enum.Parse<Level>(r.Value!.GetValue<string>()))).ToList();
                 if (!rights.ToHashSet().SetEquals(group.Rights.Select(r => (r.Area, r.Level))))
                 {
@@ -691,9 +719,15 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 section.IsArchived = false;
                 if (create)
                 {
+                    // A new section: nobody saw it, nobody resets.
+                    section.Level = LevelOf(e, "level");
                     db.Sections.Add(section);
                 }
                 await db.SaveChangesAsync(ct);
+                if (!create)
+                {
+                    await config.SetSectionLevelAsync(section, LevelOf(e, "level"), ct);
+                }
                 await config.SetSectionAccessAsync(section,
                     [.. Arr(e, "access").Select(a => (Ref("groups", Str(a, "group")!), EnumText.Parse<SectionAccess>(Str(a, "level")!)))], ct);
                 break;

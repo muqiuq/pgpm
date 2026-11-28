@@ -12,8 +12,9 @@ namespace PGPM.Sync;
 
 /// <summary>
 /// <c>groups</c> (docs/02 §3) [S, ro]: names, descriptions and the preselect flag for the share picker, written by the admin
-/// endpoints only; never the normalized name or the Entra app role, only whether one manages the members
-/// (<c>managedByEntra</c>, the picker's <i>Microsoft</i> tag, docs/12 §3.1). Deleted groups stay as tombstones.
+/// endpoints only; never the normalized name, the Entra app role or the clearance (docs/14 §3), only whether an app role
+/// manages the members (<c>managedByEntra</c>, the picker's <i>Microsoft</i> tag, docs/12 §3.1). Deleted groups stay as
+/// tombstones.
 /// </summary>
 public sealed class GroupsTable() : SyncTable<GroupEntity>("groups")
 {
@@ -21,7 +22,7 @@ public sealed class GroupsTable() : SyncTable<GroupEntity>("groups")
 
     public override bool History => false;
 
-    public override IReadOnlySet<string> Hidden { get; } = new HashSet<string>(StringComparer.Ordinal) { "normalizedName", "entraAppRole" };
+    public override IReadOnlySet<string> Hidden { get; } = new HashSet<string>(StringComparer.Ordinal) { "normalizedName", "entraAppRole", "clearance" };
 
     protected override GroupEntity Create() => new() { Name = "", NormalizedName = "" };
 

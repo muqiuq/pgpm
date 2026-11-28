@@ -14,11 +14,11 @@ namespace PGPM.Auth;
 /// </summary>
 public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpContextAccessor accessor)
 {
-    private static readonly string[] SortFields = ["name", "members", "created"];
+    private static readonly string[] SortFields = ["name", "members", "created", "clearance"];
 
     /// <summary>
     /// A page of the groups (docs/12 §3.4): search in the name, description and Entra app role; sort by name (default),
-    /// members or created.
+    /// members, created or clearance (docs/14 §2.2).
     /// </summary>
     public async Task<Paged<GroupItem>> ListAsync(PageQuery query, CancellationToken ct)
     {
@@ -36,6 +36,8 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
             ("members", true) => rows.OrderByDescending(r => r.Members).ThenBy(r => r.Group.NormalizedName),
             ("created", false) => rows.OrderBy(r => r.Group.CreatedAt).ThenBy(r => r.Group.Id),
             ("created", true) => rows.OrderByDescending(r => r.Group.CreatedAt).ThenBy(r => r.Group.Id),
+            ("clearance", false) => rows.OrderBy(r => r.Group.Clearance).ThenBy(r => r.Group.NormalizedName),
+            ("clearance", true) => rows.OrderByDescending(r => r.Group.Clearance).ThenBy(r => r.Group.NormalizedName),
             (_, true) => rows.OrderByDescending(r => r.Group.NormalizedName),
             _ => rows.OrderBy(r => r.Group.NormalizedName),
         };
@@ -43,7 +45,7 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
         var ids = page.Items.Select(r => r.Group.Id).ToList();
         var rights = (await db.GroupRights.AsNoTracking().Where(r => ids.Contains(r.GroupId)).ToListAsync(ct)).ToLookup(r => r.GroupId);
         return new Paged<GroupItem>(page.Items.Select(r => new GroupItem(r.Group.Id, r.Group.Name, r.Group.Description, r.Group.EntraAppRole,
-            r.Group.PreselectForNewItems, rights[r.Group.Id].ToDictionary(x => x.Area, x => x.Level), r.Members, r.Group.CreatedAt)).ToList(),
+            r.Group.PreselectForNewItems, rights[r.Group.Id].ToDictionary(x => x.Area, x => x.Level), r.Members, r.Group.CreatedAt, r.Group.Clearance)).ToList(),
             page.Page, page.PageSize, page.TotalCount);
     }
 
@@ -52,7 +54,8 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
         var group = await db.Groups.AsNoTracking().Include(g => g.Rights).SingleOrDefaultAsync(g => g.Id == id, ct)
             ?? throw ApiException.NotFound("Group");
         var members = await db.UserGroups.CountAsync(m => m.GroupId == id, ct);
-        return new GroupDetail(group.Id, group.Name, group.Description, group.EntraAppRole, group.PreselectForNewItems, Levels(group), members);
+        return new GroupDetail(group.Id, group.Name, group.Description, group.EntraAppRole, group.PreselectForNewItems, Levels(group), members,
+            group.Clearance);
     }
 
     public async Task<GroupDetail> CreateAsync(GroupRequest request, CancellationToken ct)
@@ -67,11 +70,13 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
             Description = description,
             EntraAppRole = role,
             PreselectForNewItems = request.PreselectForNewItems ?? false,
+            Clearance = request.Clearance ?? Sharing.Confidentiality.Normal,
             Rights = rights.Select(kv => new GroupRightEntity { Area = kv.Key, Level = kv.Value }).ToList(),
         };
         db.Groups.Add(group);
         AuditLog.Record(db, AuditEvents.GroupCreated,
-            $"{name}: {Summary(rights)}{(role is null ? "" : $", Entra app role {role}")}{(group.PreselectForNewItems ? ", preselected for new items" : "")}",
+            $"{name}: {Summary(rights)}{(role is null ? "" : $", Entra app role {role}")}{(group.PreselectForNewItems ? ", preselected for new items" : "")}"
+            + (group.Clearance == Sharing.Confidentiality.Normal ? "" : $", cleared for {Sharing.Confidentiality.Name(group.Clearance)}"),
             AuditWho.From(accessor), Target(group));
         await db.SaveChangesAsync(ct);
         return await GetAsync(group.Id, ct);
@@ -100,9 +105,28 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
         {
             await ApplyRightsAsync(group, rights, who, ct);
         }
+        var reset = request.Clearance is { } clearance ? await SetClearanceAsync(group, clearance, who, ct) : [];
         await db.SaveChangesAsync(ct);
+        await Sharing.AccessService.BumpAccessEpochAsync(db, reset, ct);
         await ForgetMembersAsync(id, ct);
         return await GetAsync(id, ct);
+    }
+
+    /// <summary>
+    /// The group's clearance (docs/14 §2.2), audited (<c>group.clearance_changed</c>). Answers the members whose own clearance
+    /// changes with it (their other groups give less): what they may see changed, so their devices reset (docs/14 §2.5).
+    /// </summary>
+    private async Task<List<Guid>> SetClearanceAsync(GroupEntity group, short clearance, AuditWho who, CancellationToken ct)
+    {
+        if (group.Clearance == clearance)
+        {
+            return [];
+        }
+        AuditLog.Record(db, AuditEvents.GroupClearanceChanged,
+            $"{group.Name}: clearance {Sharing.Confidentiality.Name(group.Clearance)} → {Sharing.Confidentiality.Name(clearance)}", who, Target(group));
+        var affected = await Sharing.Confidentiality.MembersWhoseClearanceChangesAsync(db, group.Id, group.Clearance, clearance, ct);
+        group.Clearance = clearance;
+        return affected;
     }
 
     /// <summary><c>PUT /groups/{id}/rights</c>: the group's level per area, all of them.</summary>
@@ -316,7 +340,9 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
             .Check(name.Length is >= 1 and <= 100, "name", "1 to 100 characters.")
             .Check(description is null || description.Length <= 500, "description", "At most 500 characters.")
             .Check(role is null || (role.Length <= 120 && role.All(c => c is > ' ' and < '\u007f')), "entraAppRole",
-                "An app role's value: at most 120 characters, no spaces.");
+                "An app role's value: at most 120 characters, no spaces.")
+            .Check(request.Clearance is null || Sharing.Confidentiality.IsLevel(request.Clearance), "clearance",
+                "1 (Normal), 2 (Confidential) or 3 (Strictly confidential).");
         var rights = request.Rights is null ? null : ValidateRights(request.Rights, v);
         v.ThrowIfInvalid();
         var normalized = GroupEntity.Normalize(name);

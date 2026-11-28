@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 using PGPM.Config;
 using PGPM.Items;
 using PGPM.Lib.Helper;
@@ -33,6 +34,20 @@ internal static class ContentKit
         db.SectionGroups.AddRange(access.Select(a => new SectionGroupEntity { SectionId = section.Id, GroupId = a.Group, Access = a.Level }));
         await db.SaveChangesAsync();
         return section.Id;
+    }
+
+    /// <summary>A section's confidentiality level (docs/14 §2.1), straight into the database.</summary>
+    public static async Task LevelAsync(TestApp app, Guid sectionId, short level)
+    {
+        await using var db = app.NewDb();
+        await db.Sections.Where(s => s.Id == sectionId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Level, level));
+    }
+
+    /// <summary>A group's clearance (docs/14 §2.2), straight into the database: before its members' first request (sessions are cached).</summary>
+    public static async Task ClearanceAsync(TestApp app, Guid groupId, short clearance)
+    {
+        await using var db = app.NewDb();
+        await db.Groups.Where(g => g.Id == groupId).ExecuteUpdateAsync(g => g.SetProperty(x => x.Clearance, clearance));
     }
 
     public static async Task<(Guid Id, string Key)> FieldAsync(TestApp app, Guid sectionId, FieldType type, JsonObject? config = null, bool required = false)

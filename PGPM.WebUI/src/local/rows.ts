@@ -182,6 +182,8 @@ export type FileRow = SyncedColumns & {
   thumbnail: string | null
   /** `pending` until the server has the bytes (the commit). */
   status: 'pending' | 'available'
+  /** An embedded image of a Markdown field: the field's section (docs/14 §2.6); the file is seen only with it. */
+  sectionId?: string | null
 }
 
 /** `saved_views` (data model §7.8): own views and the shared ones. */
@@ -231,6 +233,8 @@ export type SectionRow = SyncedColumns & {
   isArchived: boolean
   /** Computed for the receiving user (data model §1.2): the section's part of field access. */
   canEdit: boolean
+  /** The confidentiality level (docs/14 §2.1): 1 Normal (also when missing), 2 Confidential, 3 Strictly confidential. */
+  level?: number
 }
 
 /** `field_definitions` (data model §7.4): read-only configuration; `config` by type (domain/score.ts `FieldConfig`). */

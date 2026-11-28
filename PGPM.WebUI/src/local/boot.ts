@@ -23,6 +23,19 @@ import { setLivePulling } from './useLive'
 
 const noticeListeners = new Set<(notice: Notice) => void>()
 
+/** A draft's object – and the field it is of – is still on the device (drafts of what is gone are swept). */
+async function draftExists(table: string, id: string, part?: string): Promise<boolean> {
+  if (!tableDef(table) || !(await localDb().synced(table).get(id))) return false
+  const field = part?.startsWith('field.') ? part.slice('field.'.length) : null
+  return (
+    !field ||
+    (await localDb()
+      .synced('field_definitions')
+      .filter((f) => f.key === field && f.deleted !== true)
+      .count()) > 0
+  )
+}
+
 /** The engine's toasts (App.vue shows them). */
 export function onSyncNotice(listener: (notice: Notice) => void): () => void {
   noticeListeners.add(listener)
@@ -44,7 +57,11 @@ export const engine: SyncEngine = new SyncEngine({
   afterRun: (): Promise<number> => appFiles.flushPendingUploads().then(() => appFiles.prefetch()),
   onSignedOut: () => void useSession().refresh(),
   onSession: (state) => void (state === 'rights_changed' ? useSession().load(true) : useSession().refresh()),
-  onReset: () => void useSession().load(true),
+  // After a reset what the user may see changed (docs/02 §11.5, docs/14 §2.5): drafts of what is gone go too.
+  onReset: () => {
+    void useSession().load(true)
+    void appDrafts.sweep(draftExists)
+  },
   onAppVersion: (version) => {
     if (version !== appVersion) {
       void navigator.serviceWorker
@@ -123,7 +140,7 @@ export function installSync() {
       setRepoContext({ userId })
       await claimLocalData(userId)
       engine.start()
-      void appDrafts.sweep(async (table, id) => !!tableDef(table) && !!(await localDb().synced(table).get(id)))
+      void appDrafts.sweep(draftExists)
     },
     { immediate: true },
   )

@@ -34,6 +34,12 @@ public sealed class FileEntity : SyncedEntity
 
     public Guid? MapId { get; set; }
 
+    /// <summary>
+    /// An <c>embedded</c> image of a Markdown field: the field's section (docs/14 §2.6, gap 2). The file is seen and downloaded
+    /// only with the section.
+    /// </summary>
+    public Guid? SectionId { get; set; }
+
     public FilePurpose Purpose { get; set; }
 
     public string FileName { get; set; } = "";

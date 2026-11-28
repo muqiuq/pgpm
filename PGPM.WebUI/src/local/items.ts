@@ -427,6 +427,8 @@ async function copyEach(
       {
         itemId: projectId,
         mapId: null,
+        // A section's image stays the section's (docs/14 §2.6).
+        ...(file.sectionId ? { sectionId: file.sectionId } : {}),
         purpose: file.purpose,
         fileName: file.fileName,
         contentType: file.contentType,

@@ -27,9 +27,12 @@ public sealed class GroupsController(GroupService groups) : V1ControllerBase
         return CreatedAtAction(nameof(Get), new { id = group.Id }, group);
     }
 
-    /// <summary>Name, description, Entra app role, and the rights and the preselect flag when the request has them (else unchanged).</summary>
+    /// <summary>
+    /// Name, description, Entra app role, and the rights, the preselect flag and the clearance when the request has them (else
+    /// unchanged). A clearance change resets the devices of the members whose own clearance changes.
+    /// </summary>
     [HttpPut("{id:guid}")]
-    [Audit(AuditEvents.GroupUpdated, AuditEvents.GroupRightsChanged)]
+    [Audit(AuditEvents.GroupUpdated, AuditEvents.GroupRightsChanged, AuditEvents.GroupClearanceChanged)]
     public async Task<GroupDetail> Update(Guid id, GroupRequest request, CancellationToken ct) => await groups.UpdateAsync(id, request, ct);
 
     [HttpDelete("{id:guid}")]

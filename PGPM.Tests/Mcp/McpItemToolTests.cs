@@ -402,7 +402,8 @@ public sealed class McpItemToolTests
             Assert.AreEqual((new DateOnly(2027, 1, 10), template, user), (item.ProjectStartDate!.Value, item.ProjectTemplateId!.Value, item.OwnerUserId));
             var keys = await db.Milestones.Where(m => m.ItemId == id).OrderBy(m => m.SortOrder).Select(m => m.SortOrder).ToListAsync();
             CollectionAssert.AreEqual(new[] { "a0", "a1" }, keys);
-            Assert.IsFalse(await db.ItemSections.AnyAsync(s => s.ItemId == id && s.SectionId == hidden));
+            // The section the user can't see comes from the server, as the system (docs/14 §2.6, gap 1).
+            Assert.IsTrue(await db.ItemSections.AnyAsync(s => s.ItemId == id && s.SectionId == hidden && s.CreatedBy == null));
             Assert.AreEqual(1, await db.SyncMutations.Where(m => m.RowId == id && m.Op == "insert").Select(m => m.BatchId).Distinct().CountAsync());
         }
 

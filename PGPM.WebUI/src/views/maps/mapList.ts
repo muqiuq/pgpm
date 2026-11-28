@@ -54,6 +54,14 @@ export function canvasTemplates(maps: readonly MapRecord[]): MapRecord[] {
   return mapsOfTab(maps, 'templates').filter((m) => m.kind === 'canvas')
 }
 
+/** The confidentiality level of each section on the device (docs/14 §2.1), by id: Normal where none is given. */
+export function sectionLevels(
+  sections: readonly { id: string; level?: number | null; deleted?: boolean }[],
+): (sectionId: string) => number {
+  const levels = new Map(sections.filter((s) => !s.deleted).map((s) => [s.id, s.level ?? 1]))
+  return (sectionId) => levels.get(sectionId) ?? 1
+}
+
 /** A field as a matrix axis can use it: numbers, ratings and scores, with the range the axis starts with. */
 export interface AxisField {
   key: string
@@ -63,9 +71,18 @@ export interface AxisField {
   max: number
 }
 
-export function axisFields(defs: readonly FieldDefinitionRecord[]): AxisField[] {
+/**
+ * The fields an axis or the bubble size may use: numbers, ratings and scores of Normal sections – a matrix places items
+ * by fields every reader sees, or the items of those who can't would land in *Not yet assessed* (docs/14 §2.4; the server
+ * refuses others). `levelOf` gives a section's confidentiality level (none: every section Normal).
+ */
+export function axisFields(
+  defs: readonly FieldDefinitionRecord[],
+  levelOf: (sectionId: string) => number = () => 1,
+): AxisField[] {
   return defs
     .filter((d) => !d.deleted && !d.isArchived && ['number', 'rating', 'score'].includes(d.type))
+    .filter((d) => !d.sectionId || levelOf(d.sectionId) <= 1)
     .map((d) => {
       const max =
         d.type === 'score' ? (scoreMax(d) ?? 100) : d.type === 'rating' ? (inputMax(d) ?? 5) : (inputMax(d) ?? 100)

@@ -11,6 +11,7 @@ import { computed, ref, watch } from 'vue'
 import { ApiError } from '@/api/client'
 import { fieldsApi, type FieldInput } from '@/api/config'
 import { useNotify } from '@/composables/useNotify'
+import { levelOf } from '@/domain/confidentiality'
 import { valueError } from '@/domain/fields/fieldWidget'
 import { validateScoreConfig, type FieldDef, type FieldType, type ScoreConfigError } from '@/domain/score'
 import type { FieldDefinitionRow, SectionRow } from '@/local/rows'
@@ -96,6 +97,8 @@ const sectionOptions = computed(() =>
   props.sections.filter((s) => !s.isArchived || s.id === section.value).map((s) => ({ value: s.id, label: s.name })),
 )
 const typeOptions = fieldTypes.map((t) => ({ value: t.value, label: t.label }))
+/** A section's confidentiality level (docs/14 §2.1): a score's inputs come from its own level or lower. */
+const levelOfSection = (id: string | null) => levelOf(props.sections.find((s) => s.id === id))
 const title = computed(() => (props.field ? `Edit field ${props.field.label}` : 'New field'))
 const ownKey = computed(() => props.field?.key ?? key.value)
 const labelOf = (k: string) => props.fields.find((f) => f.key === k)?.label ?? k
@@ -392,6 +395,8 @@ function setLabel(n: number, text: string) {
           :fields="fields"
           :own-key="ownKey"
           :errors="scoreErrors"
+          :level="levelOfSection(section)"
+          :level-of="levelOfSection"
         />
         <p v-else class="muted none">No settings.</p>
         <small v-if="errors.config" class="field-error">{{ errors.config }}</small>

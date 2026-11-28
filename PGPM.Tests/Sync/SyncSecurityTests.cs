@@ -1,10 +1,14 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using PGPM.Auth;
 using PGPM.Config;
 using PGPM.Items;
 using PGPM.Lib.Helper;
+using PGPM.Sharing;
 using PGPM.Sync;
+using PGPM.Tests.Mcp;
 using static PGPM.Tests.Content.ContentKit;
 using static PGPM.Tests.Sync.SyncKit;
 
@@ -12,7 +16,8 @@ namespace PGPM.Tests.Sync;
 
 /// <summary>
 /// The security review's negative cases (docs/06): a user with no share pushing to every synced table, hidden sections in the
-/// pull and the History, duplicate pairs of read-only users, the Trash and the files of foreign items.
+/// pull and the History, duplicate pairs of read-only users, the Trash and the files of foreign items; a confidential section
+/// in every channel of docs/14 §2.4 for a user not cleared for it.
 /// </summary>
 [TestClass]
 public sealed class SyncSecurityTests
@@ -522,5 +527,256 @@ public sealed class SyncSecurityTests
         // The owner restores their own setting.
         using var mine = await ownerClient.Http.PostEmptyAsync($"/api/v1/trash/{batches[setting]}/restore");
         Assert.AreEqual(HttpStatusCode.OK, mine.StatusCode);
+    }
+
+    // --- confidentiality levels (docs/14 §2.4, §7): one test per channel -------------------------------------------------
+
+    /// <summary>
+    /// A Confidential section (level 2) on an idea of a team: a value with its comment, a Markdown value showing an embedded
+    /// image of the section (uploaded), and the image's row – each with the marker. In the team: a member cleared for level 2
+    /// (the staff group's clearance) and one who isn't; both in Members (MCP: Use).
+    /// </summary>
+    private sealed record Leveled(Guid Team, Guid Staff, Guid Cleared, Guid Uncleared, Guid Section, string SectionName, (Guid Id, string Key) Secret,
+        Guid Idea, Guid ItemSection, Guid Value, Guid File, string Marker, SyncClient ClearedClient, SyncClient UnclearedClient);
+
+    private static async Task<Leveled> LeveledAsync(string prefix)
+    {
+        var team = await GroupAsync(app, $"{prefix}team");
+        var staff = await GroupAsync(app, $"{prefix}staff");
+        await ClearanceAsync(app, staff, Confidentiality.Confidential);
+        var cleared = await UserAsync(app, $"{prefix}cleared", GroupEntity.MembersId, team, staff);
+        var uncleared = await UserAsync(app, $"{prefix}uncleared", GroupEntity.MembersId, team);
+        var section = await SectionAsync(app, ["idea", "project"]);
+        await LevelAsync(app, section, Confidentiality.Confidential);
+        var marker = $"Marker{Tag()}";
+        var secret = await FieldAsync(app, section, FieldType.Text, new JsonObject { ["allowComment"] = true });
+        var notes = await FieldAsync(app, section, FieldType.Markdown);
+        string sectionName;
+        await using (var db = app.NewDb())
+        {
+            sectionName = (await db.Sections.SingleAsync(s => s.Id == section)).Name;
+            (await db.FieldDefinitions.SingleAsync(f => f.Id == secret.Id)).Label = $"Verdict {marker}";
+            await db.SaveChangesAsync();
+        }
+        var clearedClient = new SyncClient(app.ClientFor(cleared, Everything));
+        var unclearedClient = new SyncClient(app.ClientFor(uncleared, Everything));
+        var (idea, itemSection, value, file) = (Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        var png = Content.FileTests.Png();
+        var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(png));
+        var batch = Ids.New();
+        var answer = await clearedClient.SyncAllAsync(
+        [
+            Insert("items", idea, Item("idea", "Assessed", await StatusAsync(app, ItemType.Idea)), batch),
+            Insert("item_shares", Ids.New(), Share(idea, team, "edit"), batch),
+            Insert("item_sections", itemSection, Row(("itemId", idea.ToString()), ("sectionId", section.ToString()), ("sortOrder", 10))),
+            Insert("field_values", value, Row(("itemId", idea.ToString()), ("fieldId", secret.Id.ToString()), ("value", $"{marker} value"),
+                ("comment", $"{marker} comment"))),
+            Insert("files", file, Row(("itemId", idea.ToString()), ("sectionId", section.ToString()), ("purpose", "embedded"), ("fileName", $"{marker}.png"),
+                ("contentType", "image/png"), ("sizeBytes", png.Length), ("sha256", sha))),
+            Insert("field_values", Ids.New(), Row(("itemId", idea.ToString()), ("fieldId", notes.Id.ToString()),
+                ("value", $"{marker} text ![image](/api/v1/files/{file}/{marker}.png)"))),
+        ]);
+        Assert.IsTrue(answer.Arr("results").All(r => r.Str("status") == "accepted"), answer["results"]!.ToJsonString());
+        using (var chunk = await clearedClient.Http.PutAsync($"/api/v1/files/{file}/chunks/0", new ByteArrayContent(png)))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, chunk.StatusCode, await chunk.Content.ReadAsStringAsync());
+        }
+        using (var commit = await clearedClient.Http.PostJsonNodeAsync($"/api/v1/files/{file}/commit", new JsonObject { ["sha256"] = sha, ["size"] = png.Length }))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, commit.StatusCode, await commit.Content.ReadAsStringAsync());
+        }
+        return new Leveled(team, staff, cleared, uncleared, section, sectionName, secret, idea, itemSection, value, file, marker, clearedClient, unclearedClient);
+    }
+
+    /// <summary>Nothing of a level-2 section in what a clearance-1 user's device pulls, and nothing pushed into it; the cleared one gets it all.</summary>
+    [TestMethod]
+    public async Task ALevelNeverReachesTheUnclearedByPull()
+    {
+        var l = await LeveledAsync("lvpull");
+        await l.UnclearedClient.SyncAllAsync();
+        await l.ClearedClient.SyncAllAsync();
+        Assert.IsNotNull(l.UnclearedClient.Row("items", l.Idea), "the item itself isn't covered by the level");
+        Assert.IsNull(l.UnclearedClient.Row("sections", l.Section));
+        Assert.IsNull(l.UnclearedClient.Row("field_definitions", l.Secret.Id));
+        Assert.IsNull(l.UnclearedClient.Row("item_sections", l.ItemSection));
+        Assert.IsNull(l.UnclearedClient.Row("field_values", l.Value));
+        Assert.IsNull(l.UnclearedClient.Row("files", l.File), "a section's embedded image (gap 2)");
+        var theirs = JsonSerializer.Serialize(l.UnclearedClient.Store);
+        Assert.DoesNotContain(l.Marker, theirs);
+        Assert.DoesNotContain(l.SectionName, theirs);
+        Assert.DoesNotContain(l.Secret.Key, theirs);
+        Assert.IsFalse(l.UnclearedClient.Rows("groups").Any(g => g.ContainsKey("clearance")), "group clearances are never delivered");
+        Assert.AreEqual(Confidentiality.Confidential, (short)l.ClearedClient.Row("sections", l.Section)!.Int("level"));
+        Assert.AreEqual(l.Section.ToString(), l.ClearedClient.Row("files", l.File).Str("sectionId"));
+        Assert.IsNotNull(l.ClearedClient.Row("field_values", l.Value));
+
+        // Pushed into it, as if it didn't exist: a value, an image of the section, the section on another item.
+        var note = Ids.New();
+        var refused = await l.UnclearedClient.SyncAllAsync(
+        [
+            Insert("field_values", Ids.New(), Row(("itemId", l.Idea.ToString()), ("fieldId", l.Secret.Id.ToString()), ("value", "guess"))),
+            Insert("files", Ids.New(), Row(("itemId", l.Idea.ToString()), ("sectionId", l.Section.ToString()), ("purpose", "embedded"), ("fileName", "a.png"),
+                ("contentType", "image/png"), ("sizeBytes", 10), ("sha256", new string('a', 64)))),
+            Insert("item_sections", Ids.New(), Row(("itemId", l.Idea.ToString()), ("sectionId", l.Section.ToString()), ("sortOrder", 20))),
+            Insert("items", note, Note("Mine")),
+            Patch("field_values", l.Value, 1, ("value", $"{l.Marker} value", "changed")),
+        ]);
+        CollectionAssert.AreEqual(new[] { "parent_missing", "parent_missing", "parent_missing", "accepted", "missing_access" }, Codes(refused));
+    }
+
+    private static async Task<string> HistoryTextAsync(SyncClient client, Guid item)
+    {
+        using var response = await client.Http.GetAsync($"/api/v1/history?itemId={item}&pageSize=200");
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadAsStringAsync();
+    }
+
+    /// <summary>The History of the item: no entry of the section, its values, comments or image for the uncleared user.</summary>
+    [TestMethod]
+    public async Task ALevelNeverReachesTheUnclearedByHistory()
+    {
+        var l = await LeveledAsync("lvhist");
+        var theirs = await HistoryTextAsync(l.UnclearedClient, l.Idea);
+        Assert.DoesNotContain(l.Marker, theirs);
+        Assert.DoesNotContain(l.SectionName, theirs);
+        Assert.DoesNotContain(l.File.ToString(), theirs);
+        Assert.DoesNotContain(l.ItemSection.ToString(), theirs);
+        Assert.DoesNotContain(l.Value.ToString(), theirs);
+        Assert.DoesNotContain("section", theirs, "no count of sections either");
+        var mine = await HistoryTextAsync(l.ClearedClient, l.Idea);
+        StringAssert.Contains(mine, $"{l.Marker} value");
+        StringAssert.Contains(mine, $"{l.Marker} comment");
+        StringAssert.Contains(mine, $"{l.Marker}.png");
+        StringAssert.Contains(mine, $"{l.SectionName} › Verdict {l.Marker}");
+        using var overview = await l.UnclearedClient.Http.GetAsync($"/api/v1/history/overview?itemId={l.Idea}");
+        Assert.DoesNotContain(l.Marker, await overview.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>MCP: what the uncleared user's token reads has nothing of the section; the cleared user's token reads it (no cap, decision #8).</summary>
+    [TestMethod]
+    public async Task ALevelNeverReachesTheUnclearedByMcp()
+    {
+        var l = await LeveledAsync("lvmcp");
+        async Task<string> ReadAsync(Guid user)
+        {
+            await McpKit.SecondFactorAsync(app, user);
+            var token = (await McpKit.TurnOnAsync(app, user, "read")).Value!;
+            await using var client = await McpKit.ClientAsync(app, token);
+            var item = await McpKit.OkAsync(client, "get_item", new { id = l.Idea.ToString() });
+            var config = await McpKit.OkAsync(client, "list_config");
+            var history = await McpKit.OkAsync(client, "get_history", new { id = l.Idea.ToString() });
+            var found = await McpKit.OkAsync(client, "search_items", new { text = l.Marker });
+            return string.Join("\n", item.GetRawText(), config.GetRawText(), history.GetRawText(), found.GetRawText());
+        }
+        var theirs = await ReadAsync(l.Uncleared);
+        Assert.DoesNotContain(l.Marker, theirs);
+        Assert.DoesNotContain(l.SectionName, theirs);
+        Assert.DoesNotContain(l.Secret.Key, theirs);
+        Assert.DoesNotContain("\"level\"", theirs, "levels only to configuration managers");
+        var mine = await ReadAsync(l.Cleared);
+        StringAssert.Contains(mine, $"{l.Marker} value");
+        StringAssert.Contains(mine, l.SectionName);
+    }
+
+    /// <summary>The section's image: not downloaded, not renamed, its bytes not lent to a copy – as if it didn't exist.</summary>
+    [TestMethod]
+    public async Task ALevelNeverReachesTheUnclearedByFiles()
+    {
+        var l = await LeveledAsync("lvfile");
+        await l.ClearedClient.SyncAllAsync();
+        var stored = l.ClearedClient.Row("files", l.File)!;
+        using (var download = await l.UnclearedClient.Http.GetAsync($"/api/v1/files/{l.File}/x.png"))
+        {
+            Assert.AreEqual(HttpStatusCode.NotFound, download.StatusCode);
+        }
+        using (var own = await l.ClearedClient.Http.GetAsync($"/api/v1/files/{l.File}/x.png"))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, own.StatusCode);
+        }
+        var (note, copy) = (Ids.New(), Ids.New());
+        var answer = await l.UnclearedClient.SyncAllAsync(
+        [
+            Insert("items", note, Note("Mine")),
+            Insert("files", copy, Row(("itemId", note.ToString()), ("purpose", "embedded"), ("fileName", "copy.png"), ("contentType", "image/png"),
+                ("sizeBytes", stored.Long("sizeBytes")), ("sha256", stored.Str("sha256")))),
+            Patch("files", l.File, stored.Int("rev"), ("fileName", stored.Str("fileName"), "renamed.png")),
+        ]);
+        CollectionAssert.AreEqual(new[] { "accepted", "accepted", "missing_access" }, Codes(answer));
+        Assert.AreEqual("pending", l.UnclearedClient.Row("files", copy).Str("status"), "the hidden image's bytes are not lent");
+    }
+
+    /// <summary>"… is editing" on the section's field (its value or its comment) reaches only who sees the field (gap 3).</summary>
+    [TestMethod]
+    public async Task ALevelNeverReachesTheUnclearedByPresence()
+    {
+        var l = await LeveledAsync("lvlive");
+        await l.UnclearedClient.SyncAllAsync();
+        await l.ClearedClient.SyncAllAsync();
+        var other = await UserAsync(app, "lvlivepeer", l.Team, l.Staff);
+        var otherClient = new SyncClient(app.ClientFor(other, Everything));
+        await otherClient.SyncAllAsync();
+        async Task<LiveSocket> LiveAsync(SyncClient client, Guid user)
+        {
+            var socket = await LiveSocket.ConnectAsync(app, user, Everything);
+            Assert.AreEqual("welcome", (await socket.HelloAsync(client)).Str("type"));
+            return socket;
+        }
+        await using var theirs = await LiveAsync(l.UnclearedClient, l.Uncleared);
+        await using var peers = await LiveAsync(otherClient, other);
+        foreach (var target in new[] { $"field:{l.Secret.Key}", $"comment:{l.Secret.Key}", "description" })
+        {
+            using var started = await l.ClearedClient.Http.PostJsonNodeAsync("/api/v1/editing", new JsonObject { ["itemId"] = l.Idea.ToString(), ["target"] = target });
+            Assert.AreEqual(HttpStatusCode.NoContent, started.StatusCode);
+        }
+        var wait = TimeSpan.FromSeconds(10);
+        Assert.IsNotNull(await theirs.WaitForAsync(m => m.Str("type") == "editing" && m.Str("target") == "description", wait));
+        Assert.IsNull(await theirs.WaitForAsync(m => m.Str("type") == "editing" && m.Str("target") != "description", TimeSpan.FromSeconds(1)));
+        Assert.IsNotNull(await peers.WaitForAsync(m => m.Str("type") == "editing" && m.Str("target") == $"comment:{l.Secret.Key}", wait),
+            "a cleared reader hears of it");
+        // A connection opened afterwards hears of the editors still open: the same rule.
+        await using var later = await LiveAsync(l.UnclearedClient, l.Uncleared);
+        Assert.IsNotNull(await later.WaitForAsync(m => m.Str("type") == "editing" && m.Str("target") == "description", wait));
+        Assert.IsNull(await later.WaitForAsync(m => m.Str("type") == "editing" && m.Str("target") != "description", TimeSpan.FromSeconds(1)));
+    }
+
+    /// <summary>
+    /// The MCP log (S-19): a call of the cleared user keeps its clearance; to a viewer with <i>MCP: View</i> cleared lower its
+    /// arguments, result and changes are withheld and its summary too, and a search never finds it by them.
+    /// </summary>
+    [TestMethod]
+    public async Task ALevelNeverReachesTheUnclearedByTheMcpLog()
+    {
+        var l = await LeveledAsync("lvlog");
+        await McpKit.SecondFactorAsync(app, l.Cleared);
+        var token = (await McpKit.TurnOnAsync(app, l.Cleared, "write")).Value!;
+        await using (var client = await McpKit.ClientAsync(app, token))
+        {
+            await McpKit.OkAsync(client, "get_item", new { id = l.Idea.ToString() });
+            await McpKit.OkAsync(client, "update_item", new { id = l.Idea.ToString(), fields = new Dictionary<string, object> { [l.Secret.Key] = $"{l.Marker} new" } });
+        }
+        await using (var db = app.NewDb())
+        {
+            Assert.IsTrue(await db.McpLog.Where(e => e.UserId == l.Cleared && e.Method == "tools/call").AllAsync(e => e.Clearance == Confidentiality.Confidential));
+        }
+        var auditor = app.ClientFor(await UserAsync(app, "lvlogauditor"), "Mcp:View");
+        var cleared = app.ClientFor(await UserAsync(app, "lvlogcleared", l.Staff), "Mcp:View");
+        var page = await (await auditor.GetAsync($"/api/v1/mcp/log?userId={l.Cleared}")).JsonAsync();
+        var calls = page.Arr("items").Where(i => i.Str("method") == "tools/call").ToList();
+        Assert.HasCount(2, calls);
+        Assert.IsTrue(calls.All(i => i.Str("summary") == Api.V1.McpAdminController.WithheldSummary));
+        var searched = await (await auditor.GetAsync($"/api/v1/mcp/log?userId={l.Cleared}&search={l.Secret.Key[2..]}")).JsonAsync();
+        Assert.IsEmpty(searched.Arr("items"), "never found by what it withholds");
+        foreach (var entry in calls)
+        {
+            var detail = await (await auditor.GetAsync($"/api/v1/mcp/log/{entry.Long("id")}")).JsonAsync();
+            Assert.IsTrue(detail.Bool("withheld"));
+            Assert.DoesNotContain(l.Marker, detail.ToJsonString());
+            Assert.DoesNotContain(l.Secret.Key, detail.ToJsonString());
+            var full = await (await cleared.GetAsync($"/api/v1/mcp/log/{entry.Long("id")}")).JsonAsync();
+            Assert.IsFalse(full.Bool("withheld"));
+            Assert.IsNotNull(full.Str("result"));
+        }
+        var shown = await (await cleared.GetAsync($"/api/v1/mcp/log?userId={l.Cleared}&search={l.Secret.Key[2..]}")).JsonAsync();
+        Assert.HasCount(1, shown.Arr("items"), "the update's summary names the field");
     }
 }

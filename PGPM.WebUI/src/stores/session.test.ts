@@ -17,6 +17,7 @@ const me: MeResponse = {
     isTotpEnabled: false,
     hasPassword: true,
     hasMicrosoftAccount: false,
+    clearance: 1,
   },
   flags: { mustChangePassword: false, totpSetupRequired: false, totpSetupSuggested: false },
   session: { totpDue: false, signedInUntil: null, authMethod: 'Password' },

@@ -120,7 +120,8 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
         });
         modelBuilder.Entity<GroupEntity>(e =>
         {
-            e.ToTable("groups");
+            e.ToTable("groups", t => t.HasCheckConstraint("ck_groups_clearance", "clearance BETWEEN 1 AND 3"));
+            e.Property(g => g.Clearance).HasDefaultValue(Sharing.Confidentiality.Normal);
             e.HasIndex(g => g.NormalizedName).IsUnique().HasFilter("NOT deleted");
             e.HasIndex(g => g.EntraAppRole).IsUnique().HasFilter("entra_app_role IS NOT NULL");
             e.Property(g => g.Description).HasMaxLength(500);
@@ -198,7 +199,9 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
             {
                 t.HasCheckConstraint("ck_mcp_log_outcome", $"outcome IN ({string.Join(", ", McpOutcomes.All.Select(v => $"'{v}'"))})");
                 t.HasCheckConstraint("ck_mcp_log_kind", "kind IS NULL OR kind IN ('read', 'write')");
+                t.HasCheckConstraint("ck_mcp_log_clearance", "clearance BETWEEN 1 AND 3");
             });
+            e.Property(l => l.Clearance).HasDefaultValue(Sharing.Confidentiality.Normal);
             e.Property(l => l.Id).UseIdentityAlwaysColumn();
             e.Property(l => l.Arguments).HasColumnType("jsonb");
             e.Property(l => l.Targets).HasColumnType("jsonb");

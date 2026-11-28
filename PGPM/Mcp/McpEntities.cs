@@ -149,4 +149,10 @@ public sealed class McpLogEntity
     public string CorrelationId { get; set; } = "";
 
     public int DurationMs { get; set; }
+
+    /// <summary>
+    /// The caller's clearance (docs/14 §2.4): the entry's arguments, result and changes are shown only to viewers cleared as
+    /// high.
+    /// </summary>
+    public short Clearance { get; set; } = Sharing.Confidentiality.Normal;
 }

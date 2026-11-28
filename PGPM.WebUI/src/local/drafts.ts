@@ -5,7 +5,7 @@ import { localDb, type PgpmDb } from './db'
  * The editor's drafts in IndexedDB `drafts` (docs/03 §11.11, §18.5; PLM `drafts.js`): written 800 ms after typing (the
  * editor's debounce), and – because nothing can be awaited while a tab is torn down – mirrored synchronously into
  * localStorage on `pagehide`, `visibilitychange → hidden` and `beforeunload` (≤ 512 KB), promoted into IndexedDB on the
- * next start. Drafts older than 30 days, or of an object that is gone, are swept.
+ * next start. Drafts older than 30 days, or of an object (or a field of it) that is gone, are swept.
  */
 
 export const mirrorKey = 'pgpm.draft.mirror'
@@ -22,8 +22,11 @@ export interface AppDraftStore extends DraftStore {
   flush(): void
   /** Moves a mirrored draft into IndexedDB if it is newer; answers its key. */
   promote(): Promise<string | null>
-  /** Removes stale drafts; answers their keys. */
-  sweep(exists: (table: string, id: string) => Promise<boolean>, now?: number): Promise<string[]>
+  /**
+   * Removes stale drafts; answers their keys. `exists` is asked for the draft's object – and for the part of it the draft
+   * is of (`field.<key>`), which may be gone while the object stays (a section no longer seen, docs/14 §2.5).
+   */
+  sweep(exists: (table: string, id: string, part?: string) => Promise<boolean>, now?: number): Promise<string[]>
   /** Listens for the tab going away (once). */
   install(): () => void
 }
@@ -109,8 +112,8 @@ export function createDraftStore(
         for (const row of await db().drafts.toArray()) {
           const saved = Date.parse(row.savedAt)
           const old = Number.isFinite(saved) && now - saved > draftMaxAgeDays * 86_400_000
-          const [table, id] = row.key.split(':')
-          const gone = !row.key.startsWith('new:') && !!table && !!id && !(await exists(table, id))
+          const [table, id, part] = row.key.split(':')
+          const gone = !row.key.startsWith('new:') && !!table && !!id && !(await exists(table, id, part))
           if (old || gone) {
             await db().drafts.delete(row.key)
             swept.push(row.key)

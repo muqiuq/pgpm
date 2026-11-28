@@ -187,6 +187,7 @@ describe('Administration → Sections & Fields (docs/01 §6)', () => {
       defaultFor: [],
       collapsedByDefault: false,
       access: [],
+      level: 1,
     })
     await until(() => syncNow.mock.calls.length > 0, 'the sync')
     wrapper.unmount()
@@ -221,6 +222,42 @@ describe('Administration → Sections & Fields (docs/01 §6)', () => {
     buttonIn(dialog()!, 'Save')!.click()
     await until(() => api.sections.update.mock.calls.length === 1, 'the call')
     expect(api.sections.update.mock.calls[0]![1].access).toEqual([{ groupId: id(900), level: 'edit' }])
+    wrapper.unmount()
+  })
+
+  it('tags a section’s level, changes it and explains the server’s refusal (docs/14 §2.4)', async () => {
+    await db.synced('sections').put({ ...profile, level: 2 })
+    api.sections.get.mockResolvedValue({ ...profile, level: 2, access: [] })
+    const { ApiError } = await import('@/api/client')
+    api.sections.update.mockRejectedValueOnce(
+      new ApiError(409, {
+        code: 'used_by_matrix',
+        title: 'Matrix maps place items by Normal fields only.',
+        maps: ['Prioritization'],
+      }),
+    )
+    api.sections.update.mockResolvedValue({ ...profile, level: 3, access: [] })
+    const wrapper = mount(SectionsView, { attachTo: document.body, global: global() })
+    await until(() => names(wrapper).length === 3, 'the sections')
+    expect(wrapper.get(`[data-testid="section-${profile.id}"]`).text()).toContain('Confidential')
+    expect(wrapper.get(`[data-testid="section-${feasibility.id}"]`).text()).not.toContain('Confidential')
+    await wrapper.get('[aria-label="Edit Use case profile"]').trigger('click')
+    await until(() => !!dialog()?.querySelector('[data-testid="section-level-select"]'), 'the level')
+    expect(dialog()!.querySelector('[data-testid="section-level-select"]')!.textContent).toContain('Confidential')
+    ;(dialog()!.querySelector('[data-testid="section-level-select"]') as HTMLElement).click()
+    const strict = () => document.body.querySelector('[role="option"][aria-label="Strictly confidential"]')
+    await until(() => !!strict(), 'the levels')
+    strict()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await until(
+      () => !!dialog()?.textContent?.includes('Only groups cleared for Strictly confidential see it'),
+      'the hint',
+    )
+    buttonIn(dialog()!, 'Save')!.click()
+    await until(() => !!dialog()?.querySelector('[data-testid="section-level-error"]'), 'the refusal')
+    expect(dialog()!.querySelector('[data-testid="section-level-error"]')!.textContent).toContain('Prioritization')
+    expect(api.sections.update.mock.calls[0]![1].level).toBe(3)
+    buttonIn(dialog()!, 'Save')!.click()
+    await until(() => api.sections.update.mock.calls.length === 2 && !dialog(), 'saved')
     wrapper.unmount()
   })
 
@@ -355,6 +392,33 @@ describe('the score editor in the field dialog (docs/03 §16)', () => {
   afterEach(() => {
     document.body.innerHTML = ''
     vi.unstubAllGlobals()
+  })
+
+  it('offers a score inputs of its own confidentiality level or lower only (docs/14 §2.4)', async () => {
+    const secret = section(4, 'Board only', { level: 2 })
+    const hidden = field(9, secret.id, 'board_risk', { label: 'Board risk' })
+    const impact = field(10, profile.id, 'impact', { label: 'Impact' })
+    const wrapper = mount(FieldDialog, {
+      attachTo: document.body,
+      props: {
+        visible: true,
+        field: fields[2]!,
+        sectionId: feasibility.id,
+        sections: [feasibility, profile, secret],
+        fields: [...fields, hidden, impact],
+      },
+      global: global(),
+    })
+    await until(() => !!dialog()?.querySelector('[aria-label="Add an input"]'), 'the score editor')
+    const select = dialog()!
+      .querySelector('[aria-label="Add an input"]')!
+      .closest('[data-pc-name="select"]') as HTMLElement
+    select.click()
+    await until(() => !!document.body.querySelector('[role="option"]'), 'the inputs offered')
+    const offered = [...document.body.querySelectorAll('[role="option"]')].map((o) => o.textContent ?? '')
+    expect(offered.some((o) => o.includes('(impact)'))).toBe(true)
+    expect(offered.some((o) => o.includes('board_risk'))).toBe(false)
+    wrapper.unmount()
   })
 
   it('refuses an invalid score with the reason per input, and saves it once valid', async () => {

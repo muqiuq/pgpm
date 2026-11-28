@@ -51,7 +51,10 @@ public sealed class SectionAccessRequest
     public SectionAccess? Level { get; set; }
 }
 
-/// <summary><c>POST</c> / <c>PUT /api/v1/config/sections[/{id}]</c>. <see cref="Access"/> replaces the section's groups (null: unchanged).</summary>
+/// <summary>
+/// <c>POST</c> / <c>PUT /api/v1/config/sections[/{id}]</c>. <see cref="Access"/> replaces the section's groups (null: unchanged);
+/// <see cref="Level"/> is its confidentiality level (docs/14 §2.1; null: Normal on create, unchanged on update).
+/// </summary>
 public sealed class SectionRequest
 {
     public string? Name { get; set; }
@@ -67,12 +70,16 @@ public sealed class SectionRequest
     public bool? CollapsedByDefault { get; set; }
 
     public List<SectionAccessRequest>? Access { get; set; }
+
+    /// <summary>1 Normal, 2 Confidential, 3 Strictly confidential.</summary>
+    public short? Level { get; set; }
 }
 
 public sealed record SectionAccessItem(Guid GroupId, string GroupName, SectionAccess Level);
 
+/// <summary>A section with its groups and its confidentiality level (1–3, docs/14 §2.1).</summary>
 public sealed record SectionItem(Guid Id, string Name, string? Description, IReadOnlyList<string> AppliesTo, IReadOnlyList<string> DefaultFor,
-    int SortOrder, bool CollapsedByDefault, bool IsArchived, IReadOnlyList<SectionAccessItem> Access, int Rev);
+    int SortOrder, bool CollapsedByDefault, bool IsArchived, IReadOnlyList<SectionAccessItem> Access, int Rev, short Level);
 
 /// <summary>
 /// <c>POST</c> / <c>PUT /api/v1/config/fields[/{id}]</c>: key and type on create only (immutable; a PUT that names other ones

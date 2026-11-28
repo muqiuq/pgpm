@@ -41,7 +41,13 @@ import { browserVideos, type VideoTools } from './videos'
  * Sizes and order for the budget come from the `files` rows and the `cachedAt` index, so that no scan reads the bytes.
  */
 
-export type FileOwner = { itemId: string; mapId?: undefined } | { mapId: string; itemId?: undefined }
+/**
+ * Whose a file is: an item's or a map's. An embedded image of a Markdown field also names the field's section (docs/14
+ * §2.6): only who sees the section gets the file.
+ */
+export type FileOwner =
+  | { itemId: string; mapId?: undefined; sectionId?: string | null }
+  | { mapId: string; itemId?: undefined; sectionId?: undefined }
 
 /** Offline (or the server never had it) and not on this device: *Not available offline*. */
 export class NotDownloaded extends Error {
@@ -381,6 +387,7 @@ export class FilePipeline {
       ...(prepared.id ? { id: prepared.id } : {}),
       itemId: owner.itemId ?? null,
       mapId: owner.mapId ?? null,
+      ...(owner.sectionId && prepared.purpose === 'embedded' ? { sectionId: owner.sectionId } : {}),
       purpose: prepared.purpose,
       fileName: prepared.name,
       contentType: prepared.contentType,
@@ -555,12 +562,15 @@ export class FilePipeline {
     this.forgetUrl(id)
   }
 
-  /** The editor's FileSink (docs/03 §18.4): images become `embedded` files of the item, other files attachments. */
-  sink(itemId: string): FileSink {
+  /**
+   * The editor's FileSink (docs/03 §18.4): images become `embedded` files of the item – of a Markdown field also of its
+   * section (docs/14 §2.6) –, other files attachments.
+   */
+  sink(itemId: string, sectionId: string | null = null): FileSink {
     return {
       store: async (file, kind, onProgress): Promise<StoredFile> => {
         const purpose: FilePurpose = kind === 'image' ? 'embedded' : 'attachment'
-        const row = await this.attachFile({ itemId }, file, purpose, { prepared: true })
+        const row = await this.attachFile({ itemId, sectionId }, file, purpose, { prepared: true })
         onProgress?.(1)
         return {
           id: row.id,

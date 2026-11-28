@@ -96,7 +96,10 @@ public sealed record McpLogItem(
     bool Strike,
     int DurationMs);
 
-/// <summary>One entry with everything: arguments, result, and what changed – the audit entries and History rows of the same call.</summary>
+/// <summary>
+/// One entry with everything: arguments, result, and what changed – the audit entries and History rows of the same call.
+/// <see cref="Withheld"/>: the call's user was cleared higher than the viewer, so these are left out (docs/14 §2.4).
+/// </summary>
 public sealed record McpLogDetail(
     McpLogItem Item,
     string CorrelationId,
@@ -107,7 +110,10 @@ public sealed record McpLogDetail(
     string? Error,
     string? Targets,
     IReadOnlyList<AuditEntryItem> Audit,
-    IReadOnlyList<HistoryEntryItem> History);
+    IReadOnlyList<HistoryEntryItem> History)
+{
+    public bool Withheld { get; init; }
+}
 
 /// <summary><c>GET /mcp/log</c>: newest first. Filters: a user, a token, the kind, a tool, the outcome, a time range, text in the summary.</summary>
 public sealed class McpLogQuery : PageQuery

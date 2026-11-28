@@ -22,6 +22,12 @@ public sealed record Viewer(Guid UserId, bool IsAdmin, IReadOnlyList<Guid> Group
     public ItemAccess MaxAccess { get; init; } = ItemAccess.Manage;
 
     /// <summary>
+    /// The confidentiality level the user is cleared for (docs/14 §2.2), from <see cref="SessionCache"/>: their groups' highest,
+    /// every level for admins; an MCP token acts with its user's (decision #8, no cap).
+    /// </summary>
+    public short Clearance { get; init; } = Confidentiality.Normal;
+
+    /// <summary>
     /// The request's user; 401 when signed out. An MCP token's principal never carries the admin flag (its rights are
     /// capped), but sees what its user sees – an admin's everything –, capped at its kind's access.
     /// </summary>
@@ -34,9 +40,15 @@ public sealed record Viewer(Guid UserId, bool IsAdmin, IReadOnlyList<Guid> Group
         var rights = http.User.Rights();
         if (Mcp.McpPrincipal.KindOf(http.User) is { } kind)
         {
-            return new Viewer(id, entry?.Rights.IsAdmin == true, entry?.GroupIds ?? [], rights) { MaxAccess = Mcp.McpRights.AccessCap(kind) };
+            return new Viewer(id, entry?.Rights.IsAdmin == true, entry?.GroupIds ?? [], rights)
+            {
+                MaxAccess = Mcp.McpRights.AccessCap(kind), Clearance = entry?.Clearance ?? Confidentiality.Normal,
+            };
         }
-        return new Viewer(id, rights.IsAdmin, entry?.GroupIds ?? [], rights);
+        return new Viewer(id, rights.IsAdmin, entry?.GroupIds ?? [], rights)
+        {
+            Clearance = rights.IsAdmin ? Confidentiality.StrictlyConfidential : entry?.Clearance ?? Confidentiality.Normal,
+        };
     }
 }
 
@@ -263,8 +275,8 @@ public sealed class AccessService(PgpmDbContext db)
     // --- sections (docs/02 §7.3) ---------------------------------------------------------------------------------------
 
     /// <summary>
-    /// The sections the user may view: without <c>view</c> rows everybody, else the groups with a row (an <c>edit</c> row
-    /// implies view); admins all.
+    /// The sections the user may view: those of a level they are cleared for (docs/14 §2.1), and of those, without
+    /// <c>view</c> rows everybody, else the groups with a row (an <c>edit</c> row implies view); admins all.
     /// </summary>
     public IQueryable<SectionEntity> VisibleSections(IQueryable<SectionEntity> sections, Viewer viewer)
     {
@@ -273,8 +285,9 @@ public sealed class AccessService(PgpmDbContext db)
             return sections;
         }
         var groups = viewer.GroupIds.ToList();
-        return sections.Where(s => !db.SectionGroups.Any(g => g.SectionId == s.Id && g.Access == SectionAccess.View)
-            || db.SectionGroups.Any(g => g.SectionId == s.Id && groups.Contains(g.GroupId)));
+        var clearance = viewer.Clearance;
+        return sections.Where(s => s.Level <= clearance && (!db.SectionGroups.Any(g => g.SectionId == s.Id && g.Access == SectionAccess.View)
+            || db.SectionGroups.Any(g => g.SectionId == s.Id && groups.Contains(g.GroupId))));
     }
 
     /// <summary>The field definitions of sections the user may view.</summary>
@@ -288,7 +301,10 @@ public sealed class AccessService(PgpmDbContext db)
         return fields.Where(f => sections.Any(s => s.Id == f.SectionId));
     }
 
-    /// <summary>Of these sections, those the user may edit (given edit on the item): without <c>edit</c> rows all, else the groups with one.</summary>
+    /// <summary>
+    /// Of these sections, those the user may edit (given edit on the item): visible to them (their level and groups), and
+    /// without <c>edit</c> rows all, else the groups with one.
+    /// </summary>
     public async Task<HashSet<Guid>> EditableSectionsAsync(Viewer viewer, IReadOnlyCollection<Guid> sectionIds, CancellationToken ct)
     {
         var ids = sectionIds.Distinct().ToList();
@@ -297,14 +313,36 @@ public sealed class AccessService(PgpmDbContext db)
             return [.. ids];
         }
         var rows = await db.SectionGroups.AsNoTracking().Where(g => ids.Contains(g.SectionId)).ToListAsync(ct);
+        var levels = await db.Sections.IgnoreQueryFilters().AsNoTracking().Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Level, ct);
         var groups = viewer.GroupIds.ToHashSet();
         return [.. ids.Where(id =>
         {
             var mine = rows.Where(r => r.SectionId == id).ToList();
-            var visible = mine.All(r => r.Access != SectionAccess.View) || mine.Any(r => groups.Contains(r.GroupId));
+            var visible = levels.GetValueOrDefault(id, Confidentiality.StrictlyConfidential) <= viewer.Clearance
+                && (mine.All(r => r.Access != SectionAccess.View) || mine.Any(r => groups.Contains(r.GroupId)));
             var editRows = mine.Where(r => r.Access == SectionAccess.Edit).ToList();
             return visible && (editRows.Count == 0 || editRows.Any(r => groups.Contains(r.GroupId)));
         })];
+    }
+
+    /// <summary>
+    /// Which viewers see a field (docs/14 §2.6, gap 3: <i>… is editing</i> only to them), by its key: the rule of
+    /// <see cref="VisibleSections"/> for the field's section, read once (a deleted field's too). A key no field ever had hides
+    /// nothing: everybody.
+    /// </summary>
+    public async Task<Func<Viewer, bool>> FieldSeenByAsync(string fieldKey, CancellationToken ct)
+    {
+        var field = await db.FieldDefinitions.AsNoTracking().Where(f => f.Key == fieldKey)
+            .Join(db.Sections, f => f.SectionId, s => s.Id, (f, s) => new { f.Deleted, f.Seq, s.Id, s.Level })
+            .OrderBy(x => x.Deleted).ThenByDescending(x => x.Seq).FirstOrDefaultAsync(ct);
+        if (field is null)
+        {
+            return _ => true;
+        }
+        var rows = await db.SectionGroups.AsNoTracking().Where(g => g.SectionId == field.Id).Select(g => new { g.GroupId, g.Access }).ToListAsync(ct);
+        var open = rows.All(r => r.Access != SectionAccess.View);
+        return viewer => viewer.IsAdmin
+            || field.Level <= viewer.Clearance && (open || rows.Any(r => viewer.GroupIds.Contains(r.GroupId)));
     }
 
     /// <summary>Evictions (docs/02 §11.4) for users who lost access to a root, each with a seq of its own. Saved by the caller.</summary>

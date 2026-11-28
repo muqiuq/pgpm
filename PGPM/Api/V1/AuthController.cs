@@ -207,7 +207,8 @@ public sealed class AuthController(AuthService auth, UserAccounts accounts, Totp
         var until = SessionRules.Time(session, SessionClaims.SignedIn) is { } signedIn ? SessionRules.LoginEnds(signedIn, authOptions.CurrentValue) : null;
         return new MeResponse(
             new CurrentUser(user.Id, user.Username, user.DisplayName, user.Email, rights.IsAdmin, rights.Levels, groupIds, personId,
-                user.IsTotpEnabled, user.PasswordHash is not null, user.HasMicrosoftAccount),
+                user.IsTotpEnabled, user.PasswordHash is not null, user.HasMicrosoftAccount,
+                await Sharing.Confidentiality.ClearanceAsync(db, groupIds, rights.IsAdmin, ct)),
             new SessionFlags(mustChange, totpRequired, totpSuggested),
             new SessionTimes(session.HasClaim(SessionClaims.TotpDue, "true"), until, method));
     }

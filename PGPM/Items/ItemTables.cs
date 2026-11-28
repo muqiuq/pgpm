@@ -124,7 +124,11 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
             .Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
     }
 
-    /// <summary>A conversion (docs/01 §8): the origin, an idea or a lead the user can edit, is marked as converted to the project.</summary>
+    /// <summary>
+    /// A conversion (docs/01 §8): the origin, an idea or a lead the user can edit, is marked as converted to the project. Then
+    /// what the device couldn't add – sections, defaults and carried values the user can't see – comes from the server
+    /// (<see cref="ItemCompletion"/>, docs/14 §2.6).
+    /// </summary>
     protected override async Task AfterInsertAsync(SyncWrite w, ItemEntity row, CancellationToken ct)
     {
         if (row.OriginItemId is { } originId && await w.Access.ItemAccessAsync(w.Viewer, originId, ct) >= ItemAccess.Edit
@@ -132,6 +136,7 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
         {
             origin.ConvertedToItemId = row.Id;
         }
+        await ItemCompletion.CompleteAsync(w, row, ct);
     }
 
     protected override async Task ValidateAsync(SyncWrite w, ItemEntity row, IReadOnlyCollection<string>? changed, ApiValidator v, CancellationToken ct)

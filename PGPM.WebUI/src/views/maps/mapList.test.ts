@@ -6,6 +6,7 @@ import type { ItemRow as MapItemRow, MatrixSettings } from '@/maps/types'
 import { emptyContext, matchItem, readFilters, sortValue, visibleColumns } from '@/views/items/itemList'
 import {
   axisFields,
+  sectionLevels,
   canvasTemplates,
   copyName,
   customMatrix,
@@ -53,6 +54,17 @@ describe('the map list’s rules (doc 01 §12.1)', () => {
       ['feas', 0, 65],
       ['impact', 0, 100],
     ])
+    // Fields of a section above Normal are no axis (docs/14 §2.4).
+    const levels = sectionLevels([{ id: 's-secret', level: 2 }, { id: 's-open' }])
+    expect(
+      axisFields(
+        [
+          { id: 'f6', key: 'secret', label: 'Secret', type: 'number', sectionId: 's-secret' },
+          { id: 'f7', key: 'open', label: 'Open', type: 'number', sectionId: 's-open' },
+        ],
+        levels,
+      ).map((a) => a.key),
+    ).toEqual(['open'])
     const matrix = customMatrix(axes[1]!, axes[2]!)
     expect(matrix.x).toEqual({ field: 'feas', label: 'Feasibility', min: 0, max: 65, split: 32.5 })
     expect(matrix.y.split).toBe(50)

@@ -15,12 +15,13 @@ import type { ItemType, ProjectTemplateRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { DEFAULT_QUADRANT_LABELS, type Quadrant } from '@/maps/matrixLayout'
 import type { MatrixSettings } from '@/maps/types'
-import { axisFields, type FieldDefinitionRecord } from './mapList'
+import { axisFields, sectionLevels, type FieldDefinitionRecord } from './mapList'
 
 /**
  * A matrix map's configuration (doc 01 §12.8, data model §9 `maps.matrix`), for managers: the two axes (field, label,
  * min, max, split line), the bubble size field, the four quadrants' labels, and which items appear – types, statuses,
- * project templates, shared with groups. Saved as one change of `matrix`; the cards move at once.
+ * project templates, shared with groups. Saved as one change of `matrix`; the cards move at once. Axes and size take fields
+ * of Normal sections only (docs/14 §2.4).
  */
 const props = defineProps<{ matrix: MatrixSettings | null; save: (matrix: MatrixSettings) => Promise<void> }>()
 const visible = defineModel<boolean>('visible', { default: false })
@@ -42,7 +43,12 @@ const templates = useLive(
     ),
   [] as ProjectTemplateRow[],
 )
-const axes = computed(() => axisFields(fields.value.value))
+const sections = useLive(
+  async () =>
+    (await localDb().synced('sections').toArray()) as unknown as { id: string; level?: number; deleted?: boolean }[],
+  [] as { id: string; level?: number; deleted?: boolean }[],
+)
+const axes = computed(() => axisFields(fields.value.value, sectionLevels(sections.value.value)))
 
 interface AxisDraft {
   field: string | null

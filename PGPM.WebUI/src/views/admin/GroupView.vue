@@ -8,6 +8,7 @@ import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
+import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
 import ToggleSwitch from 'primevue/toggleswitch'
 import type { MenuItem } from 'primevue/menuitem'
@@ -21,10 +22,13 @@ import PageHeader from '@/components/PageHeader.vue'
 import RightsTable from '@/components/RightsTable.vue'
 import { useActions } from '@/composables/useActions'
 import { useServerTable, type ListQuery } from '@/composables/useServerTable'
+import { confidentialityLevels, levelOf, type ConfidentialityLevel } from '@/domain/confidentiality'
 import { useSession } from '@/stores/session'
 
 /**
- * A group's page (PNMTD, docs/12 §3.4): its name, description, Entra app role and *Preselect for new items*, its rights
+ * A group's page (PNMTD, docs/12 §3.4): its name, description, Entra app role, *Preselect for new items* and *Clearance* –
+ * the confidentiality level its members are cleared for (docs/14 §2.2; a change resets the devices of the members whose
+ * own clearance changes) –, its rights
  * as one table (a level per area from the server's catalogue), and its members – searched and paged on the server
  * (`GET /users?groupId=`), added several at once by a server search or by pasting usernames or e-mail addresses (those
  * not found are named), removed one by one. Saving applies to the members from their next request; nobody is signed
@@ -49,11 +53,19 @@ const members = useServerTable<UserItem>({
 })
 const pages = computed(() => Math.max(1, Math.ceil(members.total.value / members.pageSize.value)))
 
-const form = ref<{ name: string; description: string; entraAppRole: string; preselect: boolean; rights: Rights }>({
+const form = ref<{
+  name: string
+  description: string
+  entraAppRole: string
+  preselect: boolean
+  clearance: ConfidentialityLevel
+  rights: Rights
+}>({
   name: '',
   description: '',
   entraAppRole: '',
   preselect: false,
+  clearance: 1,
   rights: {},
 })
 const errors = ref<Record<string, string | undefined>>({})
@@ -66,6 +78,7 @@ watch(
         description: g.description ?? '',
         entraAppRole: g.entraAppRole ?? '',
         preselect: g.preselectForNewItems,
+        clearance: levelOf({ level: g.clearance }),
         rights: { ...g.rights },
       }
   },
@@ -80,6 +93,7 @@ const dirty = computed(() => {
       (g.description ?? '') !== form.value.description ||
       (g.entraAppRole ?? '') !== form.value.entraAppRole.trim().toUpperCase() ||
       g.preselectForNewItems !== form.value.preselect ||
+      levelOf({ level: g.clearance }) !== form.value.clearance ||
       sorted(g.rights) !== sorted(form.value.rights))
   )
 })
@@ -93,6 +107,7 @@ async function save() {
       description: form.value.description.trim() || null,
       entraAppRole: form.value.entraAppRole.trim() || null,
       preselectForNewItems: form.value.preselect,
+      clearance: form.value.clearance,
       rights: form.value.rights,
     })
     notify.success(`${form.value.name} saved`, 'Its members have the new rights from their next request.')
@@ -106,6 +121,7 @@ async function save() {
           e.field('entraAppRole') ??
           (e.code === 'duplicate_key' && e.message.includes('app role') ? e.message : undefined),
         rights: e.field('rights'),
+        clearance: e.field('clearance'),
       }
     } else {
       notify.error(e, 'Not saved')
@@ -283,6 +299,23 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
                 <small class="field-hint"
                   >A member's new items are shared with this group at Edit, unless the member set a default sharing of
                   their own (Account) or a template says otherwise.</small
+                >
+              </div>
+              <div class="field">
+                <label for="g-clearance">Clearance</label>
+                <Select
+                  v-model="form.clearance"
+                  input-id="g-clearance"
+                  :options="confidentialityLevels"
+                  option-label="label"
+                  option-value="value"
+                  :invalid="!!errors.clearance"
+                  data-testid="group-clearance"
+                />
+                <small v-if="errors.clearance" class="field-error">{{ errors.clearance }}</small>
+                <small v-else class="field-hint"
+                  >Its members see sections up to this level (a member's highest group counts). Their devices start over
+                  when it changes what they see.</small
                 >
               </div>
             </form>

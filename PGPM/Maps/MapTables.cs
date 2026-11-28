@@ -106,6 +106,45 @@ public sealed class MapsTable() : SyncTable<MapEntity>("maps")
     protected override Task AuthorizeDeleteAsync(SyncWrite w, MapEntity row, CancellationToken ct) =>
         RequireMapAccessAsync(w, row, row.Id, ItemAccess.Manage, ct);
 
+    /// <summary>The field keys a matrix places items by (docs/02 §9 <c>maps.matrix</c>): its axes' and its bubble size's.</summary>
+    public static IEnumerable<string> MatrixFieldKeys(string? matrix)
+    {
+        JsonNode? root;
+        try
+        {
+            root = matrix is null ? null : JsonNode.Parse(matrix);
+        }
+        catch (JsonException)
+        {
+            yield break;
+        }
+        foreach (var axis in new[] { "x", "y", "size" })
+        {
+            if (root is JsonObject o && o[axis] is JsonObject a && a["field"] is JsonValue f && f.GetValueKind() == JsonValueKind.String)
+            {
+                yield return f.GetValue<string>();
+            }
+        }
+    }
+
+    /// <summary>
+    /// A matrix's axes and bubble size are Normal fields (docs/14 §2.4): an item whose value some readers can't see would land
+    /// in their <i>Not yet assessed</i>. A key no field has is accepted (a device that doesn't know it ignores it).
+    /// </summary>
+    protected override async Task ValidateAsync(SyncWrite w, MapEntity row, IReadOnlyCollection<string>? changed, ApiValidator v, CancellationToken ct)
+    {
+        if (row.Kind != MapKind.Matrix || changed is not null && !changed.Any(k => k == "matrix" || k.StartsWith("matrix.", StringComparison.Ordinal)))
+        {
+            return;
+        }
+        var keys = MatrixFieldKeys(row.Matrix).Distinct().ToList();
+        if (keys.Count > 0 && await w.Db.FieldDefinitions.AsNoTracking().Where(f => keys.Contains(f.Key) && !f.Deleted)
+                .Join(w.Db.Sections, f => f.SectionId, s => s.Id, (f, s) => s.Level).AnyAsync(l => l > Confidentiality.Normal, ct))
+        {
+            v.Add("matrix", "Matrix axes and bubble size take fields of Normal sections only.");
+        }
+    }
+
     protected override void Validate(MapEntity row, ApiValidator v) =>
         v.Check(!string.IsNullOrWhiteSpace(row.Name) && row.Name.Length <= 200, "name", "1 to 200 characters.")
             .Check(row.Description is null || row.Description.Length <= 100_000, "description", "At most 100,000 characters.")

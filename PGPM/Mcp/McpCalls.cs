@@ -189,6 +189,8 @@ public static class McpCalls
         entry.Targets = ctx.Targets.Count == 0 ? null
             : JsonSerializer.Serialize(ctx.Targets.Select(t => new { type = t.Type, id = t.Id, name = t.Name }));
         entry.DurationMs = (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        // What the call read may be of every level its user is cleared for (docs/14 §2.4): the entry is shown as high only.
+        entry.Clearance = ctx.Viewer.Clearance;
         await services.GetRequiredService<McpLog>().WriteAsync(entry);
         return answer;
     }

@@ -12,6 +12,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import MoreMenu from '@/components/MoreMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { useNotify } from '@/composables/useNotify'
+import { levelTag } from '@/domain/confidentiality'
 import { engine } from '@/local/boot'
 import { useCatalogue } from '@/local/catalogue'
 import { useGroups, useOnline } from '@/local/lookups'
@@ -22,7 +23,8 @@ import { typeLabel } from './fieldConfig'
 
 /**
  * *Administration → Sections & Fields* (docs/01 §6, *Configuration: Manage*): the catalogue of sections in its order –
- * applies to, default for, collapsed, archived – and the selected section's fields with type and key. New, edit, move
+ * applies to, default for, collapsed, its confidentiality level (docs/14), archived – and the selected section's fields with
+ * type and key. New, edit, move
  * up/down, archive/unarchive and (fields) delete go through the configuration endpoints (online only); the rows come
  * back through the sync, so a *Sync now* follows each change. Deleting a field with values names what goes with it
  * first (`GET …/usage`, then `DELETE …?confirm=<values>`).
@@ -267,6 +269,12 @@ async function confirmDelete() {
               </small>
             </button>
             <i v-if="!s.canEdit" v-tooltip.top="'Edited by some groups only'" class="pi pi-lock muted" />
+            <Tag
+              v-if="levelTag(s.level)"
+              :value="levelTag(s.level)!.label"
+              :severity="levelTag(s.level)!.severity"
+              icon="pi pi-shield"
+            />
             <Tag v-if="s.collapsedByDefault" value="Collapsed" severity="secondary" />
             <Tag v-if="s.isArchived" value="Archived" severity="secondary" />
             <span class="count muted">{{

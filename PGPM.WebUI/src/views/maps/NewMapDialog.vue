@@ -21,6 +21,7 @@ import FirstSyncNotice from '@/components/sync/FirstSyncNotice.vue'
 import { useSyncStore } from '@/stores/sync'
 import {
   axisFields,
+  sectionLevels,
   canvasTemplates,
   copyName,
   customMatrix,
@@ -87,7 +88,12 @@ const yField = ref<string | null>(null)
 
 const presets = computed(() => matrixPresets(props.maps))
 const templates = computed(() => canvasTemplates(props.maps))
-const axes = computed(() => axisFields(fields.value.value))
+const sections = useLive(
+  async () =>
+    (await localDb().synced('sections').toArray()) as unknown as { id: string; level?: number; deleted?: boolean }[],
+  [] as { id: string; level?: number; deleted?: boolean }[],
+)
+const axes = computed(() => axisFields(fields.value.value, sectionLevels(sections.value.value)))
 const preselection = usePreselectedShares()
 const defaultShares = computed(() =>
   props.mode === 'duplicate' ? originalShares.value.value : preselection.value.shares,

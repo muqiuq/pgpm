@@ -109,6 +109,17 @@ public sealed class PackageCheckTests
             ("comment placeholder without comments", p => F(p, "field:problem")["config"] = new JsonObject { ["commentPlaceholder"] = "Why?" },
                 "needs allowComment: true"),
             ("comment on a score", p => F(p, "field:impact_score")["config"]!["allowComment"] = true, "allowComment: unknown property"),
+            ("score input above the score's level", p =>
+            {
+                var secret = Ai(p)["sections"]!["section:feasibility"]!.DeepClone().AsObject();
+                secret["level"] = 2;
+                Ai(p)["sections"]!["section:secret"] = secret;
+                F(p, "field:time_to_proof_of_value")["section"] = "section:secret";
+            }, "higher confidentiality level than the score's"),
+            ("matrix axis not Normal", p => Ai(p)["sections"]![F(p, "field:feasibility_index")["section"]!.GetValue<string>()]!["level"] = 3,
+                "matrices take Normal fields only"),
+            ("level out of range", p => Ai(p)["sections"]!["section:charter"]!["level"] = 4, "must be ≤ 3"),
+            ("clearance not a number", p => Core(p)["groups"]!["group:members"]!["clearance"] = "high", "integer"),
         };
         var failures = new List<string>();
         foreach (var (name, mutate, expected) in cases)
@@ -376,6 +387,59 @@ public sealed class PackageImportTests
         {
             Assert.IsFalse(await db.Groups.Where(g => g.Id == GroupEntity.ViewersId).Select(g => g.PreselectForNewItems).SingleAsync());
         }
+    }
+
+    /// <summary>
+    /// A section's level and a group's clearance (docs/14 §3) travel in packages: in the diff, imported – the users whose view
+    /// changes reset, audited –, exported only where they aren't Normal (forms imported before levels keep their hashes).
+    /// </summary>
+    [TestMethod]
+    public async Task LevelsAndClearancesArePartOfThePackages()
+    {
+        var core = BuiltInPackages.Load("core");
+        core["groups"]!["group:viewers"]!["clearance"] = 2;
+        var ai = BuiltInPackages.Load("innovation-ai");
+        ai["sections"]!["section:charter"]!["level"] = 3;
+        var coreDiff = await PostAsync(Admin(), "/api/v1/config/packages/dry-run", new JsonObject { ["package"] = core.DeepClone() });
+        var group = coreDiff.Arr("entries").Single(e => e.Str("key") == "group:viewers")!;
+        Assert.AreEqual("update", group.Str("action"));
+        CollectionAssert.AreEqual(new[] { "clearance" }, group.Arr("changed").Select(c => c!.GetValue<string>()).ToArray());
+        var aiDiff = await PostAsync(Admin(), "/api/v1/config/packages/dry-run", new JsonObject { ["package"] = ai.DeepClone() });
+        var section = aiDiff.Arr("entries").Single(e => e.Str("key") == "section:charter")!;
+        Assert.AreEqual("update", section.Str("action"));
+        CollectionAssert.AreEqual(new[] { "level" }, section.Arr("changed").Select(c => c!.GetValue<string>()).ToArray());
+
+        var (viewer, member) = (TestUsers.IdOf(TestUsers.Viewer), TestUsers.IdOf(TestUsers.Member));
+        async Task<(int Viewer, int Member)> EpochsAsync()
+        {
+            await using var db = app.NewDb();
+            var epochs = await db.Users.AsNoTracking().Where(u => u.Id == viewer || u.Id == member).ToDictionaryAsync(u => u.Id, u => u.AccessEpoch);
+            return (epochs[viewer], epochs[member]);
+        }
+        var before = await EpochsAsync();
+        await PostAsync(Admin(), "/api/v1/config/packages/apply", new JsonObject { ["package"] = core.DeepClone() });
+        Assert.AreEqual((before.Viewer + 1, before.Member), await EpochsAsync(), "the Viewers' members are cleared higher now");
+        await PostAsync(Admin(), "/api/v1/config/packages/apply", new JsonObject { ["package"] = ai.DeepClone() });
+        Assert.AreEqual((before.Viewer + 2, before.Member + 1), await EpochsAsync(), "Strictly confidential: both lost the section");
+        await using (var db = app.NewDb())
+        {
+            Assert.AreEqual(Sharing.Confidentiality.Confidential, await db.Groups.Where(g => g.Id == GroupEntity.ViewersId).Select(g => g.Clearance).SingleAsync());
+            Assert.IsTrue(await db.AuditLog.AnyAsync(a => a.Event == Audit.AuditEvents.GroupClearanceChanged && a.SubjectId == GroupEntity.ViewersId));
+            Assert.IsTrue(await db.AuditLog.AnyAsync(a => a.Event == Audit.AuditEvents.SectionLevelChanged));
+        }
+        var unchanged = await PostAsync(Admin(), "/api/v1/config/packages/dry-run", new JsonObject { ["package"] = ai.DeepClone() });
+        Assert.AreEqual("unchanged", unchanged.Arr("entries").Single(e => e.Str("key") == "section:charter")!.Str("action"));
+        var coreExport = await (await Admin().GetAsync("/api/v1/config/packages/export?package=core")).JsonAsync();
+        Assert.AreEqual(2, coreExport["groups"]!["group:viewers"].Int("clearance"));
+        Assert.IsFalse(coreExport["groups"]!["group:members"]!.AsObject().ContainsKey("clearance"), "Normal: left out");
+        var aiExport = await (await Admin().GetAsync("/api/v1/config/packages/export?package=innovation-ai")).JsonAsync();
+        Assert.AreEqual(3, aiExport["sections"]!["section:charter"].Int("level"));
+
+        // Back to the built-in versions, for the other tests.
+        await PostAsync(Admin(), "/api/v1/config/packages/apply", new JsonObject { ["builtIn"] = "core", ["overwrite"] = new JsonArray("group:viewers") });
+        await PostAsync(Admin(), "/api/v1/config/packages/apply", new JsonObject { ["builtIn"] = "innovation-ai", ["overwrite"] = new JsonArray("section:charter") });
+        var back = await (await Admin().GetAsync("/api/v1/config/packages/export?package=innovation-ai")).JsonAsync();
+        Assert.IsFalse(back["sections"]!["section:charter"]!.AsObject().ContainsKey("level"));
     }
 
     [TestMethod]

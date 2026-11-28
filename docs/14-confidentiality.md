@@ -1,6 +1,6 @@
 # PGPM – Confidentiality levels (plan)
 
-> Status: proposed (2026-11-28) · package **P5** of [09](09-roadmap-1.x.md) · wishes W7, W8, W9 · not built yet
+> Status: built (2026-11-28) · package **P5** of [09](09-roadmap-1.x.md) · wishes W7, W8, W9
 > Changes: [01](01-functional-overview.md) §4.2, §6.1, §18.1 #9 · [02](02-data-model.md) §3 `groups`, §6 `files`,
 > §7.2–§7.3, §11.5 · [03](03-implementation-reference.md) (`AccessService`, pull, live feed, History, MCP, files) ·
 > [06](06-security-review.md) (new areas) · decisions to confirm: §9
@@ -206,3 +206,23 @@ users with *Configuration: Manage*, and to nobody else (decision #7).
 | 9 | Status reports of level 3 | Allowed, stored like level-3 sections: only on cleared users' devices. |
 | 10 | Are field labels and options of a level's sections themselves secret? | Yes, like the values: they reach only cleared users' devices (and configuration managers, §2.2). |
 | 11 | Users of *Configuration: Manage* without clearance | They see definitions, not values (§2.2). |
+
+## Deviations
+
+Built with the decisions of §9 (#1, #2, #3, #5, #8 as decided; the others as recommended; MCP tokens with their user's full
+clearance). What the build did differently from the plan above, or added to it:
+
+| # | Plan | As built |
+|---|---|---|
+| 1 | §2.2: users with *Configuration: Manage* see every section's definition in the administration. | *Sections & Fields* still reads the synced catalogue, so a configuration manager below a section's level doesn't see it there – as with a section's groups today. Admins are cleared for every level and see all. A template saved by such a manager keeps the defaults of fields they can't see (the server leaves them, they were never on the device). |
+| 2 | §2.4: raising a section's level is refused while lower scores use its fields. | The rule holds both ways and for fields too: lowering a level is refused while the section's own scores use fields of a higher one (409 `score_inputs_above_level`), moving a field into a higher section as well; a score whose own inputs are above it is a 400 (`config: input_above_level: <key>`). Only what a change touches is checked. |
+| 3 | §2.4: matrix axes and size Normal only. | Checked on every insert or change of a map's `matrix` (`validation_failed`), whoever writes it; a key no field has is still accepted. A field moved into a section above Normal while a matrix uses it is refused (409 `used_by_matrix`) like a level change. *New map* and the matrix dialog offer Normal fields only. |
+| 4 | §2.4: the MCP log shows results only to viewers cleared as high. | A call of another user cleared higher than the viewer comes without arguments, result, error message, audit and History rows (`withheld: true`), its summary replaced in the list and the detail, and a search never matches it by its summary. Only `tools/call` entries carry the caller's clearance; the rest (lists, refusals) carry no result and stay Normal. |
+| 5 | §2.6 gap 1: the server adds the sections and defaults the creator couldn't see. | After the item's insert, in its own operation as the system (History headline *Added by the template*, *Carried over by the conversion* or *Added by default*), placed between the sections the device numbered. A conversion's carried Markdown values bring their embedded images along: new files of the project and the section sharing the stored bytes, the text pointed at them. Sections the creator sees but may not edit are left as before (the device leaves their values out). |
+| 6 | §2.6 gap 2: `files.section_id` for embedded files. | Only embedded images (attachments added from a field's editor stay the item's, decision #4). The editor of a Markdown field sends the section; a conversion's copies keep it. The backfill gives an image the section of the Markdown fields that show it when they are of one section and neither the description nor a milestone shows it; those rows get new seqs, and the users who can't see such a section (by its groups – every level is Normal then) reset. |
+| 7 | §2.6 gap 3: presence only to users who see the field. | Also for the editors a new live connection hears of at its `hello`. A key no field ever had hides nothing and is still announced to every reader. |
+| 8 | §2.5: a reset leaves nothing behind. | The reset empties the synced stores as before; the image bytes of rows no longer delivered go with the file pipeline's sweep after the reset's run, and the drafts of fields no longer on the device are swept at once (a draft's key names its field). The browser's own HTTP cache (not Cache Storage) may still hold an image downloaded before a clearance was lowered: no page can read it, and it isn't listed. |
+| 9 | §3: levels and clearances in packages. | The package form carries `level` / `clearance` only when not Normal, so entities imported before levels keep their hashes (no false *local edit*). A re-import that changes them resets whose view changes, audited as from the admin endpoints. |
+| 10 | §4: `GroupsView` column. | The groups list also sorts by clearance (`sort=clearance`). |
+| 11 | §8 step 4: the security review section and docs 01/02/03. | Left to the final documentation pass of the roadmap. No IndexedDB version: `files.sectionId` and `sections.level` are plain members, nothing new is indexed. |
+

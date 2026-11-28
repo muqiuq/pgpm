@@ -95,6 +95,21 @@ describe('the sections of an item (docs/01 §6.2, docs/03 §12.7)', () => {
     expect(headings).toEqual(FEASIBILITY_AREAS)
   })
 
+  it('tags a section above Normal in its header: Confidential, Strictly confidential (docs/14 §2.1)', async () => {
+    const value = await db.synced('sections').get('sec-value')
+    const board = await db.synced('sections').get('sec-rb')
+    await db.synced('sections').bulkPut([
+      { ...value!, level: 2 },
+      { ...board!, level: 3 },
+    ])
+    const w = view(await idea())
+    await until(() => titles(w).length === 3, 'the sections')
+    const tag = (id: string) => w.find(`[data-testid="section-${id}"] [data-testid="section-level"]`)
+    expect(tag('sec-value').text()).toBe('Confidential')
+    expect(tag('sec-rb').text()).toBe('Strictly confidential')
+    expect(tag('sec-feas').exists()).toBe(false)
+  })
+
   it('rates with one click and shows the feasibility index live: 58 / 65 for the playbook example', async () => {
     const item = await idea()
     const catalogue = await loadCatalogue(db)

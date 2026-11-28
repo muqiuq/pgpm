@@ -8,20 +8,21 @@ public sealed record RightsAreaItem(Area Area, string Label, IReadOnlyList<Right
 public sealed record RightsLevelItem(Level Level, string Allows);
 
 /// <summary>
-/// A group: its level per area (an area it gives nothing in is missing), how many members it has, and whether a new item
-/// of a member is shared with it (docs/12 §3.3).
+/// A group: its level per area (an area it gives nothing in is missing), how many members it has, whether a new item of a
+/// member is shared with it (docs/12 §3.3), and the confidentiality level its members are cleared for (1–3, docs/14 §2.2).
 /// </summary>
 public sealed record GroupItem(Guid Id, string Name, string? Description, string? EntraAppRole, bool PreselectForNewItems,
-    IReadOnlyDictionary<Area, Level> Rights, int Members, DateTime CreatedAt);
+    IReadOnlyDictionary<Area, Level> Rights, int Members, DateTime CreatedAt, short Clearance);
 
 /// <summary>A group as its page has it; the members themselves come from <c>GET /users?groupId=</c>, paged (docs/12 §5).</summary>
 public sealed record GroupDetail(Guid Id, string Name, string? Description, string? EntraAppRole, bool PreselectForNewItems,
-    IReadOnlyDictionary<Area, Level> Rights, int Members);
+    IReadOnlyDictionary<Area, Level> Rights, int Members, short Clearance);
 
 /// <summary>
 /// <c>POST /groups</c>, <c>PUT /groups/{id}</c>: a level per area (None or a missing area gives nothing; on PUT, no
 /// rights: unchanged), the Entra app role whose holders are its members (upper-cased; none: members are managed here),
-/// and whether new items of its members are shared with it (on PUT, none: unchanged).
+/// and whether new items of its members are shared with it (on PUT, none: unchanged), and its clearance (1 Normal, 2
+/// Confidential, 3 Strictly confidential; none: Normal on POST, unchanged on PUT).
 /// </summary>
 public sealed class GroupRequest
 {
@@ -32,6 +33,8 @@ public sealed class GroupRequest
     public string? EntraAppRole { get; init; }
 
     public bool? PreselectForNewItems { get; init; }
+
+    public short? Clearance { get; init; }
 
     public Dictionary<Area, Level>? Rights { get; init; }
 }

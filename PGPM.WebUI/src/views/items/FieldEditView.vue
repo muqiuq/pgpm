@@ -26,7 +26,7 @@ import { useItemFields } from './useItemFields'
  * repository (offline too) – a patch `{value: {old: <text when editing began>, new}}` when the item has a value, else
  * an insert – so that someone else's change meanwhile becomes a conflict of this one field. When the synced text
  * changes while the editor is open it shows *Their changes* / *My changes*; from the conflict dialog
- * (`?conflict=<id>`) it opens in that view. Pasted files belong to the item.
+ * (`?conflict=<id>`) it opens in that view. Pasted files belong to the item, images also to the field's section.
  */
 const props = defineProps<{ type: 'idea' | 'project'; id: string; fieldKey: string }>()
 const route = useRoute()
@@ -52,8 +52,11 @@ const readOnly = computed(() =>
   item.value && field.value ? fieldReadOnly(item.value, section.value, field.value) : null,
 )
 
+// A pasted image belongs to the field's section too: it is seen only with it (docs/14 §2.6).
 provideMarkdownServices({
-  fileSink: { store: (file, kind, progress) => appFiles.sink(props.id).store(file, kind, progress) },
+  fileSink: {
+    store: (file, kind, progress) => appFiles.sink(props.id, section.value?.id ?? null).store(file, kind, progress),
+  },
 })
 
 const picking = ref(false)

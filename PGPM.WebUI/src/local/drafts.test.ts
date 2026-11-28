@@ -59,4 +59,12 @@ describe('drafts (docs/03 §11.11): IndexedDB with a synchronous localStorage mi
     expect(swept.sort()).toEqual(['items:gone:description', 'items:old:description'])
     expect((await db.drafts.toArray()).map((d) => d.key).sort()).toEqual(['items:here:description', 'new:note'])
   })
+
+  it('sweeps the draft of a field gone from the device while its item stays (a section no longer seen)', async () => {
+    const store = createDraftStore(() => db)
+    await store.write('items:here:field.board_risk', draft('hidden now'))
+    await store.write('items:here:field.problem', draft('still there'))
+    const swept = await store.sweep(async (_table, _id, part) => part !== 'field.board_risk')
+    expect(swept).toEqual(['items:here:field.board_risk'])
+  })
 })

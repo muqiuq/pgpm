@@ -50,7 +50,10 @@ export type PackageApplyResult = Schemas['PackageApplyResult']
 
 export type SectionLevel = 'view' | 'edit'
 
-/** `POST`/`PUT /api/v1/config/sections`: `access` null on PUT leaves the groups unchanged. */
+/**
+ * `POST`/`PUT /api/v1/config/sections`: `access` null on PUT leaves the groups unchanged; `level` is the confidentiality
+ * level (docs/14 §2.1, 1–3).
+ */
 export interface SectionInput {
   name: string
   description: string | null
@@ -58,6 +61,7 @@ export interface SectionInput {
   defaultFor: ('idea' | 'project')[]
   collapsedByDefault: boolean
   access: { groupId: string; level: SectionLevel }[] | null
+  level?: number
 }
 
 /** `POST`/`PUT /api/v1/config/fields`: `key` and `type` are taken on create only (immutable). */

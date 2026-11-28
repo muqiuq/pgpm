@@ -93,15 +93,23 @@
 
     "group": {
       "type": "object",
-      "description": "groups + group_rights. Matched to an existing group by normalized name when the key is not yet known (seed groups of the migration). Packages cannot make a group admin. preselectForNewItems: a new item of a member without a default sharing of their own is shared with the group at edit (docs/12 §3.3).",
+      "description": "groups + group_rights. Matched to an existing group by normalized name when the key is not yet known (seed groups of the migration). Packages cannot make a group admin. preselectForNewItems: a new item of a member without a default sharing of their own is shared with the group at edit (docs/12 §3.3). clearance: the confidentiality level its members are cleared for (docs/14 §2.2).",
       "required": ["name"],
       "additionalProperties": false,
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "description": { "type": "string", "maxLength": 500 },
         "preselectForNewItems": { "type": "boolean", "default": false },
+        "clearance": { "$ref": "#/$defs/level", "description": "The confidentiality level the group's members are cleared for (docs/14 §2.2)." },
         "rights": { "$ref": "#/$defs/rights" }
       }
+    },
+    "level": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3,
+      "default": 1,
+      "description": "A confidentiality level (docs/14 §2.1): 1 Normal, 2 Confidential, 3 Strictly confidential."
     },
     "rights": {
       "type": "object",
@@ -152,6 +160,7 @@
         "defaultFor": { "type": "array", "items": { "$ref": "#/$defs/sectionItemType" }, "uniqueItems": true, "description": "⊆ appliesTo." },
         "sortOrder": { "$ref": "#/$defs/sortOrder" },
         "collapsedByDefault": { "type": "boolean", "default": false },
+        "level": { "$ref": "#/$defs/level", "description": "The section's confidentiality level (docs/14 §2.1): only users cleared for it see the section." },
         "access": {
           "type": "array",
           "description": "section_groups. No view rows: visible to everyone with access to the item; no edit rows: editable by everyone with edit on the item; edit implies view.",

@@ -152,17 +152,22 @@ public sealed class LiveSyncHub : BackgroundService
         all.ForEach(action);
     }
 
-    /// <summary><c>editing</c> / <c>editing_end</c> to the live connections of the other users who can read the item.</summary>
+    /// <summary>
+    /// <c>editing</c> / <c>editing_end</c> to the live connections of the other users who can read the item – of a field's value
+    /// or comment, only to those who see the field (docs/14 §2.6, gap 3).
+    /// </summary>
     private async Task AnnounceAsync(EditingEntry entry, bool started)
     {
         try
         {
             await using var db = await dbs.CreateDbContextAsync();
-            var readers = await new AccessService(db).UsersWithItemAccessAsync(entry.ItemId, CancellationToken.None);
+            var access = new AccessService(db);
+            var readers = await access.UsersWithItemAccessAsync(entry.ItemId, CancellationToken.None);
+            var sees = await SeesTargetAsync(access, entry.Target, CancellationToken.None);
             var message = Message(entry, started);
             Each(c =>
             {
-                if (c.UserId != entry.UserId && (readers.Contains(c.UserId) || c.IsAdmin))
+                if (c.UserId != entry.UserId && (readers.Contains(c.UserId) || c.IsAdmin) && sees(c.Viewer))
                 {
                     c.Post(new LiveConnection.Send(message));
                 }
@@ -173,6 +178,12 @@ public sealed class LiveSyncHub : BackgroundService
             logger.LogWarning(e, "The editing notice for item {Item} was not sent", entry.ItemId);
         }
     }
+
+    /// <summary>Who may hear of an editor on the target: of <c>field:&lt;key&gt;</c> and <c>comment:&lt;key&gt;</c> those who see the field, else all.</summary>
+    internal static async Task<Func<Viewer, bool>> SeesTargetAsync(AccessService access, string target, CancellationToken ct) =>
+        target.StartsWith("field:", StringComparison.Ordinal) || target.StartsWith("comment:", StringComparison.Ordinal)
+            ? await access.FieldSeenByAsync(target[(target.IndexOf(':') + 1)..], ct)
+            : _ => true;
 
     internal static JsonObject Message(EditingEntry entry, bool started)
     {
