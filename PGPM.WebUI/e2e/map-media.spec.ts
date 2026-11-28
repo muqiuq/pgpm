@@ -214,6 +214,17 @@ test('persons are placed by the toolbar and the library; Show assignments connec
     ),
   ).toEqual(new Set(['accepted']))
   await api.dispose()
+  // Ben shares a note with the team: he is one of the persons Ana works with, on her device (docs/18 §3.1).
+  const benApi = await Api.create(baseURL)
+  await benApi.signIn(ben.username, ben.password)
+  const benNote = uuidv7()
+  expect(
+    await pushInserts(benApi, [
+      { table: 'items', row: { id: benNote, type: 'note', title: 'Ben’s note', tags: [], pinned: false } },
+      { table: 'item_shares', row: { id: uuidv7(), itemId: benNote, groupId: team.group.id, access: 'read' } },
+    ]),
+  ).toEqual(['accepted', 'accepted'])
+  await benApi.dispose()
 
   const page = await device(browser, ana, `/maps/${mapId}`)
   const seen = problems(page)

@@ -146,6 +146,11 @@ public sealed class EndpointAuditTests
         ["GET /api/v1/mcp/tokens"] = "Mcp:View",
         ["POST /api/v1/mcp/tokens/{id:guid}/off"] = "Mcp:Manage",
         ["POST /api/v1/mcp/tokens/revoke-all"] = "Mcp:Manage",
+        // The directory online (docs/18 §3.3): every user searches it; the reconcile answers by what the user may see.
+        ["GET /api/v1/persons"] = "signed-in",
+        ["GET /api/v1/persons/departments"] = "signed-in",
+        ["GET /api/v1/persons/{id:guid}"] = "signed-in",
+        ["POST /api/v1/persons/reconcile"] = "signed-in",
         // The directory sync (docs/03 §8).
         ["GET /api/v1/directory/status"] = "Directory:Manage",
         ["POST /api/v1/directory/sync"] = "Directory:Manage",
@@ -154,8 +159,12 @@ public sealed class EndpointAuditTests
         ["DELETE /api/v1/system/clients/{id:guid}"] = "System:View",
     };
 
-    /// <summary>Writes that need no right because the object's access decides (docs/03 §6.3): manage for sharing, edit for presence.</summary>
-    private static readonly string[] ObjectAccessWrites = ["/api/v1/sync", "/api/v1/items/", "/api/v1/trash/", "/api/v1/editing", "/api/v1/maps/", "/api/v1/files/"];
+    /// <summary>
+    /// Writes that need no right because the object's access decides (docs/03 §6.3): manage for sharing, edit for presence; the
+    /// persons' reconcile is a lookup by what the user may see (docs/18 §5).
+    /// </summary>
+    private static readonly string[] ObjectAccessWrites =
+        ["/api/v1/sync", "/api/v1/items/", "/api/v1/trash/", "/api/v1/editing", "/api/v1/maps/", "/api/v1/files/", "/api/v1/persons/reconcile"];
 
     private sealed record EndpointInfo(string Key, string Method, string Pattern, RouteEndpoint Endpoint);
 

@@ -4,14 +4,19 @@ import Column from 'primevue/column'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import ToggleButton from 'primevue/togglebutton'
-import { computed, ref } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { personKeys, personsApi, type PersonQuery } from '@/api/persons'
 import FilterBar from '@/components/FilterBar.vue'
+import OfflinePersonsNote from '@/components/items/OfflinePersonsNote.vue'
 import ListTable from '@/components/ListTable.vue'
 import FirstSyncNotice from '@/components/sync/FirstSyncNotice.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { useLocalTable } from '@/composables/useLocalTable'
+import { useServerTable, type Paged } from '@/composables/useServerTable'
 import { localDb } from '@/local/db'
+import { useOnline } from '@/local/lookups'
 import type { PersonRow, Stored } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
@@ -19,10 +24,11 @@ import { useSyncStore } from '@/stores/sync'
 import PersonDialog from './PersonDialog.vue'
 
 /**
- * *Directory → Persons* (docs/01 §16): everybody of the directory on this device – Microsoft Entra persons (members and
- * guests) and manual ones – searched by name, e-mail, job title, department and company, filtered by source, member /
- * guest and department, active ones unless asked otherwise. Offline, in memory; the list state is remembered per user
- * (`user_settings` `list:person`). *New person* (Persons: Edit) creates a manual person, offline too.
+ * *Directory → Persons* (docs/01 §16, docs/18 §3.2): Microsoft Entra persons (members and guests) and manual ones,
+ * searched by name, e-mail, job title, department and company, filtered by source, member / guest and department, active
+ * ones unless asked otherwise. Online, the whole directory, searched, sorted and paged on the server; offline, the persons
+ * on this device, in memory – and the page says so. The list state is remembered per user (`user_settings`
+ * `list:person`). *New person* (Persons: Edit) creates a manual person, offline too.
  */
 type Person = Stored<PersonRow>
 type Source = 'microsoft' | 'manual'
@@ -82,12 +88,55 @@ const table = useLocalTable<Person>({
   },
 })
 
-const departments = useLive(
+// Online: the whole directory, the same search and filters (the field above is the local list's).
+const online = useOnline()
+const server = useServerTable<Person>({
+  key: personKeys.directory,
+  fetch: (q) => personsApi.list(q as PersonQuery) as Promise<Paged<Person>>,
+  defaultSort: 'displayName',
+  filters: computed(() => ({
+    source: source.value ?? undefined,
+    userType: kind.value ?? undefined,
+    department: department.value ?? undefined,
+    active: inactive.value ? undefined : true,
+  })),
+  enabled: online,
+  refetchInterval: 60_000,
+})
+watch(
+  () => table.search.value,
+  (value) => (server.search.value = value),
+  { immediate: true },
+)
+// The server's pages hold at most 50 persons.
+const directory = {
+  ...server,
+  tableProps: computed(() => ({ ...server.tableProps.value, rowsPerPageOptions: [25, 50] })),
+}
+const shown = computed(() => (online.value ? directory : table))
+// The global search's *Search the directory for "…"* while the page is open: a search the list didn't write itself.
+watch(
+  () => route.query.q,
+  (q) => {
+    if (typeof q === 'string' && q !== (table.params.value.search ?? '')) table.search.value = q
+  },
+)
+
+const localDepartments = useLive(
   async () =>
     [...new Set((await all()).filter((p) => !p.deleted && p.department).map((p) => p.department!))].sort((a, b) =>
       a.localeCompare(b),
     ),
   [] as string[],
+)
+const serverDepartments = useQuery({
+  queryKey: personKeys.departments,
+  queryFn: () => personsApi.departments(),
+  enabled: online,
+  staleTime: 5 * 60_000,
+})
+const departments = computed(() =>
+  online.value && serverDepartments.data.value ? serverDepartments.data.value : localDepartments.value.value,
 )
 
 const sources = [
@@ -138,7 +187,7 @@ const created = (id: string) => router.push({ name: 'person', params: { id } })
       />
       <Select
         v-model="department"
-        :options="departments.value.value"
+        :options="departments"
         placeholder="Any department"
         show-clear
         filter
@@ -154,8 +203,9 @@ const created = (id: string) => router.push({ name: 'person', params: { id } })
         size="small"
       />
     </FilterBar>
-    <ListTable :table="table" what="persons" selectable fixed row-links @select="open">
-      <template v-if="sync.firstSync" #empty><FirstSyncNotice /></template>
+    <OfflinePersonsNote v-if="!online" class="offline-note" />
+    <ListTable :table="shown" what="persons" selectable fixed row-links @select="open">
+      <template v-if="sync.firstSync && !online" #empty><FirstSyncNotice /></template>
       <Column field="displayName" header="Name" sortable>
         <template #body="{ data }">
           <div class="name-cell">
@@ -216,6 +266,10 @@ const created = (id: string) => router.push({ name: 'person', params: { id } })
 
 .small {
   font-size: 0.857rem;
+}
+
+.offline-note {
+  margin-bottom: var(--pgpm-space-3);
 }
 
 .mobile-row {

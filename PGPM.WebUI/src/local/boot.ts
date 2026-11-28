@@ -1,4 +1,5 @@
 import { watch } from 'vue'
+import { personsApi } from '@/api/persons'
 import { liveUrl, postSync, trashApi } from '@/api/sync'
 import { mapMedia } from '@/maps/media'
 import { requestBackgroundSync } from '@/pwa/register'
@@ -6,6 +7,7 @@ import { useSession } from '@/stores/session'
 import { claimLocalData, localDb, onWipe } from './db'
 import { appDrafts } from './drafts'
 import { FilePipeline } from './files'
+import { PersonsSync } from './persons'
 import { clearEditing, receiveEditing } from './presence'
 import { repo, setRepoContext } from './repo'
 import { conflictActions } from './resolve'
@@ -53,8 +55,12 @@ export const engine: SyncEngine = new SyncEngine({
   notify: (notice) => noticeListeners.forEach((l) => l(notice)),
   onEditing: receiveEditing,
   // The file pipeline after each run that reached the server: the bytes of the rows it has now, then the images
-  // every device keeps (docs/03 §10.2).
-  afterRun: (): Promise<number> => appFiles.flushPendingUploads().then(() => appFiles.prefetch()),
+  // every device keeps (docs/03 §10.2); and the persons' reconcile (docs/18 §6).
+  afterRun: (): Promise<number> => {
+    appPersons.schedule()
+    return appFiles.flushPendingUploads().then(() => appFiles.prefetch())
+  },
+  pulled: (changes, evictions) => appPersons.noted(changes, evictions),
   onSignedOut: () => void useSession().refresh(),
   onSession: (state) => void (state === 'rights_changed' ? useSession().load(true) : useSession().refresh()),
   // After a reset what the user may see changed (docs/02 §11.5, docs/14 §2.5): drafts of what is gone go too.
@@ -86,6 +92,18 @@ export const appFiles: FilePipeline = new FilePipeline({
   notify: (notice) => noticeListeners.forEach((l) => l(notice)),
 })
 
+/**
+ * The persons on this device (docs/18 §6, local/persons.ts): those of the data the user sees, kept so by the server's
+ * reconcile after the pulls, after removals, once a day. Online only.
+ */
+export const appPersons: PersonsSync = new PersonsSync({
+  post: (body) => personsApi.reconcile(body),
+  online: (): boolean =>
+    (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+    engine.status.connection !== 'offline' &&
+    engine.status.connection !== 'signed-out',
+})
+
 setRepoContext({ changed: () => engine.localChange() })
 // While the engine pulls, the live queries (lists above all) re-run at most twice a second instead of after every
 // page, whose writes would wait for their reads (docs/07 §2.3) – in every tab: a follower has the leader's status.
@@ -93,6 +111,7 @@ watch(() => engine.status.syncing, setLivePulling, { flush: 'sync' })
 onWipe('before', () => engine.stop())
 onWipe('after', () => clearEditing())
 onWipe('after', () => appFiles.reset())
+onWipe('before', () => appPersons.stop())
 
 /** The conflict dialog's decisions on the app's data. */
 export const conflicts = conflictActions({

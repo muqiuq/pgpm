@@ -502,6 +502,29 @@ public sealed class McpItemToolTests
         Assert.AreEqual("Their gate", seen.Each("milestones").Single().S("title"));
     }
 
+    /// <summary>
+    /// The person lookups search the whole directory (docs/18 §5), not the persons of the user's data: search_persons finds a
+    /// person the user never worked with, and assign_person takes them by e-mail – then they are the item's readers' too.
+    /// </summary>
+    [TestMethod]
+    public async Task PersonLookupsSearchTheWholeDirectory()
+    {
+        var (user, _, write) = await WriterAsync(app, "directory-lookup");
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var email = $"fiona.{tag}@directory.example";
+        var fiona = await PersonRefsTests.DirectoryPersonAsync(app, $"Fiona Faraway {tag}", "Far department", email);
+        var idea = await ItemAsync(app, user, "idea", "Far idea", await ContentKit.StatusAsync(app, ItemType.Idea));
+        await using var client = await ClientAsync(app, write);
+
+        var found = await OkAsync(client, "search_persons", new { text = tag });
+        Assert.AreEqual(fiona.ToString(), found.GetProperty("items").EnumerateArray().Single().S("id"));
+        var assigned = await OkAsync(client, "assign_person", new { item = idea.ToString(), person = email.ToUpperInvariant() });
+        Assert.AreEqual(("added", fiona.ToString()), (assigned.S("outcome"), assigned.GetProperty("person").S("id")));
+        await using var db = app.NewDb();
+        Assert.IsTrue(await db.PersonRefs.AnyAsync(r => r.PersonId == fiona && r.ItemId == idea && r.Kind == PGPM.Persons.PersonRefKind.Assigned),
+            "an MCP write maintains the refs like any other");
+    }
+
     [TestMethod]
     public async Task PersonsAndLinks()
     {

@@ -1,22 +1,24 @@
 <script setup lang="ts">
+import AutoComplete from 'primevue/autocomplete'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
-import Select from 'primevue/select'
 import { computed, ref, watch } from 'vue'
+import { personsApi } from '@/api/persons'
 import { sharingApi, type ShareSpec } from '@/api/sync'
 import { useActions } from '@/composables/useActions'
 import { engine } from '@/local/boot'
 import { localDb } from '@/local/db'
 import { useGroups, useOnline, useUserPersons } from '@/local/lookups'
-import type { Access, ItemShareRow } from '@/local/rows'
+import type { Access, ItemShareRow, PersonRow } from '@/local/rows'
 import { rememberRecentGroups } from '@/local/sharing'
 import { useLive } from '@/local/useLive'
 import ShareEditor from './ShareEditor.vue'
 
 /**
  * *Share* on an item – or, with `mapId`, a map (docs/01 §4.2, §12.1, docs/03 §6.3, §12.6): the groups with *read* /
- * *edit* / *manage* (only those with access, *Add group…* searches the others: docs/12 §3.2), and the owner.
+ * *edit* / *manage* (only those with access, *Add group…* searches the others: docs/12 §3.2), and the owner – any active
+ * user, found by the server's search (docs/18 §3.2: the device holds only the persons one works with).
  * Changing them needs *manage* and a connection (`PUT …/shares`, `POST …/owner`); the server re-stamps the item, so
  * everyone's devices get the change (and lose the item, where access is gone). With less than *manage*, the sharing is
  * shown read-only. With *manage* and online, it says how many people have access now (a server count, `GET
@@ -58,6 +60,9 @@ const current = useLive(
 const manage = computed(() => props.access === 'manage')
 const draft = ref<ShareSpec[]>([])
 const owner = ref<string | null>(null)
+/** The owner field: the picked user's person, or what is typed. */
+const ownerPick = ref<PersonRow | string | null>(null)
+const ownerSuggestions = ref<PersonRow[]>([])
 const saving = ref(false)
 const reach = ref<number | null>(null)
 
@@ -65,6 +70,7 @@ watch(visible, (open) => {
   if (open) {
     draft.value = current.value.value.map((s) => ({ ...s }))
     owner.value = props.ownerUserId
+    ownerPick.value = null
     void readReach()
   }
 })
@@ -95,12 +101,20 @@ const sorted = (list: ShareSpec[]) =>
   JSON.stringify([...list].sort((a, b) => (a.groupId < b.groupId ? -1 : 1)).map((s) => [s.groupId, s.access]))
 const changed = computed(() => sorted(draft.value) !== sorted(current.value.value))
 const ownerChanged = computed(() => !!owner.value && owner.value !== props.ownerUserId)
-const ownerOptions = computed(() =>
-  users.persons.value
-    .filter((p) => p.isActive !== false)
-    .map((p) => ({ label: p.displayName, value: p.userId! }))
-    .sort((a, b) => a.label.localeCompare(b.label)),
-)
+/** The active users whose name or e-mail has the words: the directory's search, online (the transfer is online only). */
+async function searchOwners(event: { query: string }) {
+  try {
+    const page = await personsApi.list({ search: event.query.trim() || undefined, users: true, pageSize: 20 })
+    ownerSuggestions.value = page.items.filter((p) => !!p.userId)
+  } catch {
+    ownerSuggestions.value = []
+  }
+}
+
+function pickOwner(value: unknown) {
+  ownerPick.value = (value as PersonRow | string | null) ?? null
+  owner.value = value && typeof value === 'object' ? (value as PersonRow).userId : props.ownerUserId
+}
 const summary = computed(() =>
   draft.value.length === 0
     ? 'Private: only the owner and admins see it.'
@@ -127,7 +141,10 @@ async function save() {
       void rememberRecentGroups(added)
     }
     if (ownerChanged.value) {
-      const name = users.nameOf(owner.value, 'the new owner')
+      const name =
+        ownerPick.value && typeof ownerPick.value === 'object'
+          ? ownerPick.value.displayName
+          : users.nameOf(owner.value, 'the new owner')
       const id = target.value.id
       const user = owner.value!
       const ok = await done(
@@ -180,17 +197,29 @@ function close() {
       </div>
       <div class="field">
         <label id="share-owner-label" for="share-owner">Owner</label>
-        <Select
-          v-model="owner"
+        <AutoComplete
+          :model-value="ownerPick"
+          :suggestions="ownerSuggestions"
+          option-label="displayName"
           input-id="share-owner"
           aria-labelledby="share-owner-label"
-          :options="ownerOptions"
-          option-label="label"
-          option-value="value"
-          filter
           :disabled="!manage || !online"
           :placeholder="users.nameOf(ownerUserId, 'Unknown')"
-        />
+          empty-search-message="No active user found."
+          force-selection
+          fluid
+          @complete="searchOwners"
+          @update:model-value="pickOwner"
+        >
+          <template #option="{ option }">
+            <div class="owner-option">
+              <span>{{ option.displayName }}</span>
+              <small v-if="option.email || option.department" class="muted">
+                {{ [option.email, option.department].filter(Boolean).join(' · ') }}
+              </small>
+            </div>
+          </template>
+        </AutoComplete>
         <small class="field-hint">The owner has <em>manage</em> access, whatever the sharing.</small>
       </div>
     </div>
@@ -210,6 +239,12 @@ function close() {
 <style scoped>
 .label {
   font-weight: 600;
+}
+
+.owner-option {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
 }
 
 .reach {

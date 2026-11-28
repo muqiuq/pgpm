@@ -3,8 +3,11 @@ import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import Tag from 'primevue/tag'
 import type { MenuItem } from 'primevue/menuitem'
+import { useQuery } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ApiError } from '@/api/client'
+import { personKeys, personsApi } from '@/api/persons'
 import EmptyState from '@/components/EmptyState.vue'
 import MoreMenu from '@/components/MoreMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -12,6 +15,8 @@ import RelativeTime from '@/components/RelativeTime.vue'
 import { useNotify } from '@/composables/useNotify'
 import { itemRoute, itemTypes } from '@/domain/itemTypes'
 import { localDb } from '@/local/db'
+import { useOnline } from '@/local/lookups'
+import { storeDirectoryPerson } from '@/local/persons'
 import { repo } from '@/local/repo'
 import { itemKey, type AssignmentRow, type ItemRow, type PersonRow, type Stored } from '@/local/rows'
 import { useLive } from '@/local/useLive'
@@ -20,9 +25,10 @@ import PersonDialog from './PersonDialog.vue'
 
 /**
  * A person's page (docs/01 §16): the directory fields, the user account linked to the person, and every assignment of
- * the person – the item (or milestone) and the role; an item not on this device is *restricted*. *Edit* and
- * *Deactivate* with Persons: Edit; a Microsoft person's directory fields are the directory sync's (only the notes are
- * edited here), and the sync deactivates it.
+ * the person – the item (or milestone) and the role; an item not on this device is *restricted*. A person not on this
+ * device comes from the directory online (docs/18 §3.2); offline only the device's persons open. *Edit* and
+ * *Deactivate* with Persons: Edit (a person from the directory is stored on the device first); a Microsoft person's
+ * directory fields are the directory sync's (only the notes are edited here), and the sync deactivates it.
  */
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -71,7 +77,32 @@ const assignments = useLive(
   () => props.id,
 )
 
-const p = computed(() => (person.value.value && !person.value.value.deleted ? person.value.value : undefined))
+const online = useOnline()
+const onDevice = computed(() => (person.value.value && !person.value.value.deleted ? person.value.value : undefined))
+const fromDirectory = useQuery({
+  queryKey: computed(() => personKeys.person(props.id)),
+  queryFn: () => personsApi.get(props.id),
+  enabled: computed(() => online.value && person.loaded.value && !onDevice.value),
+  retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+})
+const p = computed<Stored<PersonRow> | undefined>(
+  () => onDevice.value ?? (online.value ? (fromDirectory.data.value as Stored<PersonRow> | undefined) : undefined),
+)
+const loading = computed(
+  () =>
+    !person.loaded.value ||
+    (!onDevice.value && online.value && fromDirectory.isPending.value && !fromDirectory.isError.value),
+)
+
+/** A change goes through the device's data: a person from the directory is stored first. */
+async function keep() {
+  if (!onDevice.value && p.value) await storeDirectoryPerson(p.value)
+}
+
+async function edit() {
+  await keep()
+  editing.value = true
+}
 const canEdit = computed(() => session.allows(['Persons', 'Edit']))
 const manual = computed(() => p.value?.source === 'manual')
 const editing = ref(false)
@@ -93,6 +124,7 @@ const facts = computed(() => {
 
 async function setActive(isActive: boolean) {
   try {
+    await keep()
     await repo.patch('persons', props.id, { isActive })
     notify.saved(isActive ? 'Person activated' : 'Person deactivated')
   } catch (e) {
@@ -113,10 +145,14 @@ const more = computed<MenuItem[]>(() =>
 
 <template>
   <div class="page">
-    <div v-if="!person.loaded.value" class="center"><ProgressSpinner style="width: 32px; height: 32px" /></div>
+    <div v-if="loading" class="center"><ProgressSpinner style="width: 32px; height: 32px" /></div>
     <template v-else-if="!p">
       <PageHeader title="Person" :crumbs="[{ label: 'Persons', to: { name: 'persons' } }]" />
-      <EmptyState icon="pi pi-eye-slash" title="This person is not on this device." text="It may have been removed.">
+      <EmptyState
+        icon="pi pi-eye-slash"
+        :title="online ? 'This person is not in the directory.' : 'This person is not on this device.'"
+        :text="online ? 'It may have been removed.' : 'Connect to look them up in the whole directory.'"
+      >
         <Button
           label="All persons"
           size="small"
@@ -137,6 +173,7 @@ const more = computed<MenuItem[]>(() =>
           <Tag v-if="p.userType === 'Guest'" value="Guest" severity="secondary" />
           <Tag v-if="p.isActive === false" value="Inactive" severity="warn" />
           <Tag v-if="p._local?.pending" icon="pi pi-cloud-upload" value="Not synced yet" severity="secondary" />
+          <Tag v-if="!onDevice" icon="pi pi-globe" value="From the directory" severity="secondary" />
         </template>
         <template #actions>
           <Button
@@ -146,7 +183,7 @@ const more = computed<MenuItem[]>(() =>
             size="small"
             severity="secondary"
             outlined
-            @click="editing = true"
+            @click="edit"
           />
           <MoreMenu v-if="more.length" :items="more" label="More person actions" />
         </template>

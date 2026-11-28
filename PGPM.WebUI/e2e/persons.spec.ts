@@ -3,8 +3,9 @@ import { createTeam, offlineReady, problems, signInAs, type Team } from './helpe
 
 /**
  * The persons directory (docs/01 §16, docs/05 §3 phase 3): a manual person created offline by someone with Persons:
- * Edit syncs when the connection is back; another device finds it in the list and with the global search (Ctrl K);
- * deactivating it hides it from the default list.
+ * Edit syncs when the connection is back; another device – which doesn't hold the person, sharing nothing with it
+ * (docs/18 §3.1) – finds it in the list (the whole directory, online) and with the global search (Ctrl K, *Search the
+ * directory*); deactivating it hides it from the default list.
  */
 let team: Team
 const contexts: BrowserContext[] = []
@@ -50,11 +51,13 @@ test('a manual person created offline syncs, is found by search and can be deact
   await benPage.getByLabel('Search persons…').fill('partner.example')
   await expect(benPage.getByRole('link', { name, exact: true })).toBeVisible()
 
-  // The global search finds it too (offline-capable, the local data).
+  // Not on Ben's device: the global search offers the directory, whose list opens the person.
   await benPage.keyboard.press('Control+k')
   await benPage.keyboard.type(name)
-  await benPage.getByRole('option', { name: new RegExp(name) }).click()
+  await benPage.getByRole('option', { name: `Search the directory for “${name}”` }).click()
+  await benPage.getByRole('link', { name, exact: true }).click()
   await expect(benPage.getByRole('heading', { level: 1, name })).toBeVisible()
+  await expect(benPage.getByText('From the directory')).toBeVisible()
   await expect(benPage.getByRole('link', { name: 'eva.extern@partner.example' })).toBeVisible()
 
   await benPage.getByRole('button', { name: 'More person actions' }).click()

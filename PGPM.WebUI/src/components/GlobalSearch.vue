@@ -4,16 +4,20 @@ import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import OfflinePersonsNote from '@/components/items/OfflinePersonsNote.vue'
 import { localDb } from '@/local/db'
+import { useOnline } from '@/local/lookups'
 import { searchLocal, type SearchResult } from '@/local/search'
 import { useLive } from '@/local/useLive'
 
 /**
  * The global search in the app bar (docs/01 §3): Ctrl/⌘ K focuses it; it searches every item type and the persons in
  * the local data (local/search.ts) – instant, offline, following changes live – and lists the results grouped *Items* /
- * *Persons* below the field. ↑/↓ move, Enter opens, Esc closes; a click opens too. A combobox with its listbox
- * (`aria-activedescendant`), closed on blur and after a navigation. On a phone the app bar opens it on demand
- * (`autofocus`); `done` tells it to fold again (a result chosen, Esc on the empty field, left empty).
+ * *Persons* below the field; online a last entry, *Search the directory for "…"*, opens the Persons page with the search
+ * (the device holds only the persons one works with, docs/18 §3.2), offline a line says so. ↑/↓ move, Enter opens, Esc
+ * closes; a click opens too. A combobox with its listbox (`aria-activedescendant`), closed on blur and after a navigation.
+ * On a phone the app bar opens it on demand (`autofocus`); `done` tells it to fold again (a result chosen, Esc on the
+ * empty field, left empty).
  */
 const props = defineProps<{ autofocus?: boolean }>()
 const emit = defineEmits<{ done: [] }>()
@@ -41,7 +45,24 @@ const found = useLive(
   [] as SearchResult[],
   () => debounced.value,
 )
-const results = computed(() => (debounced.value.trim() ? found.value.value : []))
+const online = useOnline()
+const local = computed(() => (debounced.value.trim() ? found.value.value : []))
+/** The local results, and online the directory's entry last. */
+const results = computed<SearchResult[]>(() => {
+  const text = debounced.value.trim()
+  if (!text || !online.value) return local.value
+  return [
+    ...local.value,
+    {
+      kind: 'directory',
+      id: 'directory',
+      icon: 'pi pi-search',
+      title: `Search the directory for “${text}”`,
+      subtitle: '',
+      to: { name: 'persons', query: { q: text } },
+    },
+  ]
+})
 const ready = computed(() => found.loaded.value && debounced.value === query.value)
 watch(results, () => (active.value = 0))
 
@@ -49,7 +70,7 @@ const groups = computed(() => {
   const list = results.value.map((result, index) => ({ result, index }))
   return [
     { label: 'Items', entries: list.filter((e) => e.result.kind === 'item') },
-    { label: 'Persons', entries: list.filter((e) => e.result.kind === 'person') },
+    { label: 'Persons', entries: list.filter((e) => e.result.kind === 'person' || e.result.kind === 'directory') },
   ].filter((g) => g.entries.length)
 })
 
@@ -157,6 +178,9 @@ onBeforeUnmount(() => {
       />
     </IconField>
     <div v-show="open" :id="listId" class="results" role="listbox" aria-label="Search results">
+      <div v-if="ready && !local.length" class="empty muted" role="presentation">
+        {{ online ? 'Nothing found on this device' : 'Nothing found' }}
+      </div>
       <div v-for="group in groups" :key="group.label" role="group" :aria-label="group.label">
         <div class="group-label" aria-hidden="true">{{ group.label }}</div>
         <div
@@ -176,7 +200,7 @@ onBeforeUnmount(() => {
           <span v-if="result.subtitle" class="subtitle muted ellipsis">{{ result.subtitle }}</span>
         </div>
       </div>
-      <div v-if="ready && !results.length" class="empty muted" role="presentation">Nothing found</div>
+      <OfflinePersonsNote v-if="!online" class="offline-note" role="presentation" />
     </div>
   </div>
 </template>
@@ -241,5 +265,9 @@ onBeforeUnmount(() => {
 
 .empty {
   padding: var(--pgpm-space-2) var(--pgpm-space-3);
+}
+
+.offline-note {
+  margin: var(--pgpm-space-1) var(--pgpm-space-2);
 }
 </style>

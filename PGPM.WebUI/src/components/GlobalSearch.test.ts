@@ -1,3 +1,5 @@
+import { createPinia } from 'pinia'
+import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { useDatabase } from '@/local/db'
@@ -25,12 +27,22 @@ describe('the global search (docs/01 §3)', () => {
       .put({ id: 'pa', displayName: 'Wendy Webster', email: 'wendy@example.org', isActive: true, deleted: false })
   })
   afterEach(async () => {
+    vi.restoreAllMocks()
     useDatabase(null)
     await db.delete()
   })
 
+  /** The search with the app's stores; offline unless asked (the browser's `onLine`). */
+  function mountSearch(online = false) {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+    return mountWithUi(GlobalSearch, {
+      attachTo: document.body,
+      global: { plugins: [[PrimeVue, { unstyled: true }], createPinia()] },
+    })
+  }
+
   it('lists items and persons as one listbox, moves with the arrows and opens with Enter', async () => {
-    const wrapper = mountWithUi(GlobalSearch, { attachTo: document.body })
+    const wrapper = mountSearch()
     const input = wrapper.get('input')
     expect(input.attributes('role')).toBe('combobox')
     expect(input.attributes('aria-expanded')).toBe('false')
@@ -54,10 +66,12 @@ describe('the global search (docs/01 §3)', () => {
   })
 
   it('opens a result by click, says when nothing is found, closes with Esc, focuses with Ctrl K', async () => {
-    const wrapper = mountWithUi(GlobalSearch, { attachTo: document.body })
+    const wrapper = mountSearch()
     const input = wrapper.get('input')
     await input.setValue('nothing like it')
     await until(() => wrapper.text().includes('Nothing found'), 'the empty state')
+    // Offline: only the device's persons, and the line says so (docs/18 §3.6).
+    expect(wrapper.find('[data-testid="offline-persons"]').text()).toContain('only people already on this device')
     await input.setValue('relaunch')
     await until(() => wrapper.findAll('[role="option"]').length === 1, 'one result')
     await wrapper.get('[role="option"]').trigger('mousedown')
@@ -74,7 +88,7 @@ describe('the global search (docs/01 §3)', () => {
   })
 
   it('stays open while the page writes its query (a list’s search), closes on another page', async () => {
-    const wrapper = mountWithUi(GlobalSearch, { attachTo: document.body })
+    const wrapper = mountSearch()
     const input = wrapper.get('input')
     await input.setValue('web')
     await until(() => wrapper.findAll('[role="option"]').length === 3, 'three results')
@@ -87,6 +101,24 @@ describe('the global search (docs/01 §3)', () => {
     expect(input.attributes('aria-expanded')).toBe('false')
     route.path = '/notes'
     route.fullPath = '/notes'
+    wrapper.unmount()
+  })
+
+  it('online, ends with *Search the directory for “…”*, which opens the Persons page with the search (docs/18 §3.2)', async () => {
+    const wrapper = mountSearch(true)
+    const input = wrapper.get('input')
+    await input.setValue('web')
+    await until(() => wrapper.findAll('[role="option"]').length === 4, 'the results and the directory')
+    const options = wrapper.findAll('[role="option"]')
+    expect(options[3]!.text()).toBe('Search the directory for “web”')
+    expect(wrapper.find('[data-testid="offline-persons"]').exists()).toBe(false)
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(push).toHaveBeenCalledWith({ name: 'persons', query: { q: 'web' } })
+
+    await input.setValue('zebra')
+    await until(() => wrapper.text().includes('Nothing found on this device'), 'nothing on the device')
+    expect(wrapper.findAll('[role="option"]').map((o) => o.text())).toEqual(['Search the directory for “zebra”'])
     wrapper.unmount()
   })
 })

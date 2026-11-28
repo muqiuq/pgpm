@@ -287,7 +287,9 @@ public sealed class SyncPushPullTests
         Assert.AreEqual("Members", group.Str("name"));
         Assert.IsFalse(group.ContainsKey("normalizedName"));
         Assert.IsFalse(group.ContainsKey("entraAppRole"));
-        Assert.IsTrue(fresh.Rows("persons").Any(p => p.Str("userId") == a.ToString()), "every user receives every person");
+        // Persons: one's own, not the directory's others (docs/18 §3.1) – a has nothing of b's.
+        Assert.IsTrue(fresh.Rows("persons").Any(p => p.Str("userId") == b.ToString()), "every user receives their own person");
+        Assert.IsFalse(fresh.Rows("persons").Any(p => p.Str("userId") == a.ToString()), "nor the persons of users they share nothing with");
         Assert.IsTrue(fresh.Rows("persons").All(p => p.ContainsKey("seq") && p.ContainsKey("rev")));
     }
 

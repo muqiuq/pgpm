@@ -1,7 +1,9 @@
+import { getActivePinia } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useSyncStore } from '@/stores/sync'
 import { localDb } from './db'
 import { defaultRoles } from './items'
+import type { UnknownPersons } from './persons'
 import type { AssignmentRoleRow, GroupRow, PersonRow, StatusRow } from './rows'
 import { useLive } from './useLive'
 
@@ -22,20 +24,33 @@ export function useGroups() {
   return live.value
 }
 
-/** The persons that are users (owner transfer, names of users). */
+/** The persons that are users (names of users: owners, who created, changed, decided). */
 export function useUserPersons() {
   const live = useLive(
     async () =>
       ((await localDb().synced('persons').toArray()) as unknown as PersonRow[]).filter((p) => !p.deleted && !!p.userId),
     [] as PersonRow[],
   )
+  // Users the server has no person for on this device (local/persons.ts): their names fall back.
+  const unknown = useLive(
+    async () => new Set((await localDb().getMeta<UnknownPersons>('personsUnknown', { persons: [], users: [] })).users),
+    new Set<string>(),
+  )
+  // Without the app's stores (a component tested alone) as offline: the fallbacks.
+  const online = getActivePinia() ? useOnline() : computed(() => false)
   const byUser = computed(() => new Map(live.value.value.map((p) => [p.userId!, p])))
   return {
     persons: live.value,
     byUser,
-    /** A user's display name, or the fallback. */
-    nameOf: (userId: string | null | undefined, fallback = 'Someone') =>
-      (userId && byUser.value.get(userId)?.displayName) || fallback,
+    /**
+     * A user's display name, or the fallback. Online, a user whose person isn't on the device yet is "…" until the
+     * reconcile brings it (docs/18 §6) – never the fallback (*Someone*), unless the server has none to give.
+     */
+    nameOf: (userId: string | null | undefined, fallback = 'Someone') => {
+      const name = userId ? byUser.value.get(userId)?.displayName : undefined
+      if (name) return name
+      return userId && online.value && !unknown.value.value.has(userId) ? '…' : fallback
+    },
   }
 }
 

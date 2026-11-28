@@ -11,6 +11,11 @@ const { api } = vi.hoisted(() => ({
   api: { setShares: vi.fn(), transferOwner: vi.fn(), reach: vi.fn(), setMapShares: vi.fn(), mapReach: vi.fn() },
 }))
 vi.mock('@/api/sync', () => ({ sharingApi: api }))
+const { directory } = vi.hoisted(() => ({ directory: { list: vi.fn() } }))
+vi.mock('@/api/persons', async (original) => ({
+  ...(await original<typeof import('@/api/persons')>()),
+  personsApi: directory,
+}))
 vi.mock('@/local/boot', async () => {
   const { reactive } = await import('vue')
   return {
@@ -41,6 +46,7 @@ describe('the Share dialog with many groups (docs/12 §3.2)', () => {
     useDatabase(db)
     setRepoContext({ userId: 'u-ana', changed: null })
     for (const fn of Object.values(api)) fn.mockReset()
+    directory.list.mockReset()
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: false,
       media: query,
@@ -127,6 +133,41 @@ describe('the Share dialog with many groups (docs/12 §3.2)', () => {
     expect(dialog()!.querySelector('#share-dialog-add')).toBeNull()
     expect(button('Remove Group 007')).toBeUndefined()
     expect(api.reach).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('transfers the owner to a user found by the server’s search, not on this device (docs/18 §3.2)', async () => {
+    api.reach.mockResolvedValue({ users: 3 })
+    api.transferOwner.mockResolvedValue(undefined)
+    directory.list.mockResolvedValue({
+      items: [
+        {
+          ...synced,
+          id: 'p-zoe',
+          displayName: 'Zoe Faraway',
+          email: 'zoe@example.org',
+          userId: 'u-zoe',
+          isActive: true,
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      totalCount: 1,
+    })
+    const wrapper = await open()
+    await until(() => !!dialog()?.querySelector('#share-owner'), 'the owner field')
+    const owner = dialog()!.querySelector<HTMLInputElement>('#share-owner')!
+    owner.focus()
+    owner.value = 'zoe'
+    owner.dispatchEvent(new Event('input'))
+    const option = () => document.body.querySelector<HTMLElement>('li[role="option"][aria-label="Zoe Faraway"]')
+    await until(() => !!option(), 'the user found', 2000)
+    expect(directory.list).toHaveBeenCalledWith(expect.objectContaining({ search: 'zoe', users: true }))
+    option()!.click()
+    await until(() => !button('Save')!.disabled, 'the change')
+    button('Save')!.click()
+    await until(() => api.transferOwner.mock.calls.length === 1, 'the transfer')
+    expect(api.transferOwner).toHaveBeenCalledWith('i-1', 'u-zoe')
     wrapper.unmount()
   })
 })

@@ -261,22 +261,35 @@ public sealed class DirectorySyncTests
         Assert.AreEqual(1, tenant.TokenRequests);
     }
 
+    /// <summary>A directory change reaches the devices that have the person (docs/18 §3.5), live; the others never see it.</summary>
     [TestMethod]
     public async Task ADirectoryChangeReachesALiveClient()
     {
-        var (tenant, anna, _, _, _, _) = Directory();
+        var (tenant, anna, ben, _, _, _) = Directory();
         await RunAsync(tenant);
+        var persons = await PersonsAsync(tenant);
         var user = await SyncKit.UserAsync(app, "watch-directory");
-        var device = new SyncClient(app.ClientFor(user));
-        await device.SyncAllAsync();
+        var device = new SyncClient(app.ClientFor(user, "Notes:Create"));
+        var note = Ids.New();
+        await device.SyncAllAsync([SyncKit.Insert("items", note, SyncKit.Note("With Anna")), SyncKit.Insert("assignments", Ids.New(), new JsonObject
+        {
+            ["itemId"] = note.ToString(), ["personId"] = persons[anna].Id.ToString(), ["sortOrder"] = "a0",
+        })]);
         await using var live = await LiveSocket.ConnectAsync(app, user);
         Assert.AreEqual("welcome", (await live.HelloAsync(device)).Str("type"));
+        tenant.Change(ben, u => u["jobTitle"] = "Not yours");
         tenant.Change(anna, u => u["jobTitle"] = "Live title");
         await RunAsync(tenant);
-        var personId = (await PersonsAsync(tenant))[anna].Id.ToString();
-        var changes = await live.WaitForAsync(m => m.Str("type") == "changes" && m["changes"]!["persons"] is JsonArray rows
-            && rows.Any(r => r.Str("id") == personId && r.Str("jobTitle") == "Live title"), TimeSpan.FromSeconds(10));
-        Assert.IsNotNull(changes, "everybody's directory follows Graph live");
+        var (annaId, benId) = (persons[anna].Id.ToString(), persons[ben].Id.ToString());
+        var seen = new List<string?>();
+        var changes = await live.WaitForAsync(m =>
+        {
+            var rows = m["changes"]?["persons"] as JsonArray ?? [];
+            seen.AddRange(rows.Select(r => r.Str("id")));
+            return m.Str("type") == "changes" && rows.Any(r => r.Str("id") == annaId && r.Str("jobTitle") == "Live title");
+        }, TimeSpan.FromSeconds(10));
+        Assert.IsNotNull(changes, "the directory of the user's persons follows Graph live");
+        CollectionAssert.DoesNotContain(seen, benId, "a person the user doesn't work with never reaches the device");
     }
 
     [TestMethod]

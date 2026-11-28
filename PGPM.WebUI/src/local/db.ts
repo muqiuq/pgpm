@@ -68,8 +68,17 @@ export interface UploadRow {
   waiting?: { reason: string; retryAt: string } | null
 }
 
-/** The keys of `meta`. */
-export type MetaKey = 'cursor' | 'accessEpoch' | 'clientId' | 'lastSyncAt' | 'appVersion' | 'userId' | 'resolved'
+/** The keys of `meta`; `personsReconciledAt` and `personsUnknown` are the persons' reconcile's (local/persons.ts). */
+export type MetaKey =
+  | 'cursor'
+  | 'accessEpoch'
+  | 'clientId'
+  | 'lastSyncAt'
+  | 'appVersion'
+  | 'userId'
+  | 'resolved'
+  | 'personsReconciledAt'
+  | 'personsUnknown'
 
 export class PgpmDb extends Dexie {
   declare outbox: Table<OutboxEntry, number>

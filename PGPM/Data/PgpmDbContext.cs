@@ -80,13 +80,14 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
     /// <summary>
     /// The one place the provider is chosen, for the app, the CLI, the design-time factory and the tests; with the
     /// interceptors, in this order: the audit's (only inside a write request's audit scope), the History's
-    /// (<c>change_log</c>), the stamp of synced rows (seq, rev, updated_*), and the commit's, which publishes the new head
-    /// to the live connections (<paramref name="feed"/>: none for the CLI, another process).
+    /// (<c>change_log</c>), the persons' refs (<c>person_refs</c>, after the save, before the stamp commits a transaction of
+    /// its own), the stamp of synced rows (seq, rev, updated_*), and the commit's, which publishes the new head to the live
+    /// connections (<paramref name="feed"/>: none for the CLI, another process).
     /// </summary>
     public static DbContextOptionsBuilder Configure(DbContextOptionsBuilder options, string connectionString, ChangeFeed? feed = null) =>
         options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention()
-            .AddInterceptors(AuditChangesInterceptor.Instance, ChangeLogInterceptor.Instance, SyncStampInterceptor.Instance,
-                new SyncCommitInterceptor(feed))
+            .AddInterceptors(AuditChangesInterceptor.Instance, ChangeLogInterceptor.Instance, PersonRefsInterceptor.Instance,
+                SyncStampInterceptor.Instance, new SyncCommitInterceptor(feed))
             // A deleted group is a tombstone its memberships and shares never point at (GroupService removes them).
             .ConfigureWarnings(w => w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
 
@@ -318,6 +319,7 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
         });
 
         ConfigureContent(modelBuilder);
+        ConfigurePersonRefs(modelBuilder);
 
         EnumsAsLowerCaseText(modelBuilder);
         base.OnModelCreating(modelBuilder);

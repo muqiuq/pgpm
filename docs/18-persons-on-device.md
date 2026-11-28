@@ -1,6 +1,6 @@
 # PGPM – Only the persons one works with on the device (plan)
 
-> Status: proposed (2026-11-28) · package **P9** of [09](09-roadmap-1.x.md) · wish W12 · not built yet · independent
+> Status: built (2026-11-28) · package **P9** of [09](09-roadmap-1.x.md) · wish W12 · independent
 > Changes: [01](01-functional-overview.md) §4.6, §16, §14.2 · [02](02-data-model.md) §5 `persons`, new table ·
 > [03](03-implementation-reference.md) (pull, `PersonsTable`, person pickers, MCP) · [06](06-security-review.md) ·
 > decisions to confirm: §10
@@ -220,3 +220,29 @@ device, except the persons of §3.1. There is no device reset and no new first s
 | 4 | Assigning offline | **Confirmed 2026-11-28:** only persons already on the device, with a warning in the picker (§3.6). |
 | 5 | Editors' persons with all details, or name only? | All details. They work on the same items. A name-only class of person would need a second row type. |
 | 6 | Manual persons one created but hasn't assigned yet | Kept on one's own device (`self` ref). |
+
+## Deviations
+
+As built, steps 1–3 and the tests of §8; of step 4 the end-to-end tests and the measurement, the documentation (01, 02,
+03, 06, the user guide) is left to the final documentation pass. Decisions #1–#6 as decided and recommended. Where the
+build differs from the plan, or adds to it:
+
+| # | Plan | As built |
+|---|---|---|
+| 1 | §4: maintained in the push pipeline. | By an EF Core save interceptor (`PersonRefsInterceptor`, between the History's and the stamp's), so every writer of synced rows keeps the refs – the sync push, the sharing and owner endpoints, restore, MCP, the directory job, a Microsoft sign-in, the package import. Before a save it notes the items and maps whose assignments, person fields, person cards and owners changed; after it, in the save's transaction, one batch of statements recomputes those refs from the rows. No table's code changed (`AssignmentsTable` included). |
+| 2 | §4: an `author` ref per accepted change. | The changing user's person, per item or map and per section (a field value's and an item section's rows); the backfill takes `created_by`, `updated_by`, `decided_by`, `state_changed_by` and `status_line_changed_by` of items, maps and every row below them (not the `change_log`: names in the History come from the server). `self` refs: a person that becomes a user's, and a manual person without a user for the user who created it. |
+| 3 | – | A person that becomes a user's (a Microsoft link) takes over the owner refs of the user's items and maps and the author refs of the user's earlier persons (those with a `self` ref for the user), so the names keep showing. The earlier person keeps its refs. |
+| 4 | §5: `r.item_id readable`. | Readable **and live**: an item or map in the Trash is on no device, so its persons don't count; their refs stay, and a restore brings them back. |
+| 5 | §5: one `EXISTS`. | Three, one per reason (own, item, map): OR-ed in one, PostgreSQL hashed every readable item first. The persons' page of the pull and the reconcile run with `SET LOCAL jit = off` (the pull's snapshot transaction keeps it for the tables after `persons`): for a directory of thousands the planner's estimate passed `jit_above_cost`, and compiling took ten times the query. |
+| 6 | §5: the endpoints. | `GET /api/v1/persons` also searches job title and company (every word, any of the five), takes `users=true` (persons of active users: the owner transfer) and `sort=displayName` (the list's column); **`GET /api/v1/persons/departments`** feeds the Persons page's department filter online. The reconcile takes at most 5,000 `have` and 1,000 `need` and `needUsers` per request; the client sends 2,000 and 1,000. |
+| 7 | §5: writes. | Person writes reach the whole directory too: with *Persons: Edit* one patches (or deletes) a person who isn't on one's device (`PersonsTable.FindVisibleAsync` unfiltered), e.g. *Deactivate* on a person opened from the directory, which the device stores first. |
+| 8 | §6: reconcile triggers. | `have` also after a person field's new value (it may have dropped someone). The daily round (and the first one after the upgrade) also asks for the persons and owners the device's assignments, person cards, items and maps name (their indexes). Ids the server didn't give are remembered until the next daily round (meta `personsUnknown`): their names fall back as offline ones do instead of staying *…*. The reconcile runs in the leader tab, after every applied pull or live page (sync.ts `pulled`) and after every run (`afterRun`). |
+| 9 | §6: pickers. | Every `PersonPicker` (assign, milestones, bulk assign, person fields, the map's *Person* tool) has the *From the directory* block. The map library's *Persons* tab still lists the device's persons only. The offline line is one component (`OfflinePersonsNote`): in the picker's dropdown above the results, on the Persons page and in the global search; the picker's field is described by it (`aria-describedby`). |
+| 10 | §8: a seeded tenant of 5,000 persons. | Manual persons made by the admin (the e2e stack has no Microsoft Graph). The fresh device holds its user's own person, the note's owner, the assigned person – and the owners of the seeded map templates, which everybody reads. |
+
+**Measured** (`PersonsPullLoadTests`, `PGPM_LOAD=1`: 5,000 directory persons, 2,000 notes shared with a team, 500 with a
+person assigned; a teammate's first sync, pages of 500): 4.2 MB in 215 ms with 502 persons; the whole directory would
+have added 4,504 persons and 3.1 MB. The persons' part of the pull: 11 ms for its 502 rows (a plain page-through of all
+5,006 rows: 14 ms), about 5 % of the pull; with JIT it took 68 ms. In the browser (`e2e/persons-on-device.spec.ts`, 5,000 persons
+in the tenant), a fresh device was *Live* after 1.7 s and stored 4 persons instead of 5,000.
+

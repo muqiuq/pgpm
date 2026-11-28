@@ -12,7 +12,8 @@ import { itemKey, type ItemRow, type PersonRow } from './rows'
  * are hidden in pickers, docs/01 §16).
  */
 export interface SearchResult {
-  kind: 'item' | 'person'
+  /** `directory`: the global search's *Search the directory for "…"* (online). */
+  kind: 'item' | 'person' | 'directory'
   id: string
   icon: string
   /** The item's key (`I-42`). */

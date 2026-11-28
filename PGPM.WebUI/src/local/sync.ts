@@ -1,12 +1,12 @@
 import { reactive } from 'vue'
 import { ApiError } from '@/api/client'
-import type { SyncRequest, SyncResponse, WireMutation } from '@/api/sync'
+import type { Eviction, SyncRequest, SyncResponse, WireMutation } from '@/api/sync'
 import { applyChanges, applyResults, clearSyncedTables, syncScope, type EvictedRoot, type ResultSummary } from './apply'
 import type { Resolved } from './conflicts'
 import { localDb, type PgpmDb } from './db'
 import { requestLeadership, type Leadership, type LockManagerLike } from './leader'
 import { closeCodes, LiveChannel, type ChangesMessage, type EditingMessage, type SocketFactory } from './live'
-import type { OutboxEntry } from './outbox'
+import type { OutboxEntry, Row } from './outbox'
 import { uuidv7 } from './uuid'
 
 /**
@@ -138,6 +138,11 @@ export interface EngineOptions {
    * the `files` rows the server has now and prefetches images (docs/03 §10.2). Not awaited; must not throw.
    */
   afterRun?: (result: SyncResult) => unknown
+  /**
+   * After a page of the pull or of the live feed was applied: the persons' reconcile notes who its rows name (docs/18 §6,
+   * local/persons.ts). Must not throw.
+   */
+  pulled?: (changes: Record<string, Row[]>, evictions: readonly Eviction[]) => void
   /** Listen to window/document events (online, visibilitychange, the worker's pgpm-sync). Default true. */
   listen?: boolean
   timing?: Partial<Timing>
@@ -545,6 +550,7 @@ export class SyncEngine {
           result.pulled += page.rows
           result.evicted += page.evicted.length
           this.reportEvicted(page.evicted)
+          this.notePulled(response.changes, response.evictions)
           const advanced = (response.cursor ?? cursor) > cursor
           cursor = Math.max(cursor, response.cursor ?? cursor)
           this.status.cursor = cursor
@@ -741,7 +747,19 @@ export class SyncEngine {
     })
     this.status.cursor = Math.max(this.status.cursor, message.cursor)
     this.reportEvicted(applied.evicted)
+    this.notePulled(message.changes, message.evictions)
     return message.cursor
+  }
+
+  private notePulled(
+    changes: Record<string, Row[]> | null | undefined,
+    evictions: readonly Eviction[] | null | undefined,
+  ) {
+    try {
+      this.options.pulled?.(changes ?? {}, evictions ?? [])
+    } catch {
+      // The reconcile asks again with the next page or run.
+    }
   }
 
   private onLiveClosed(code: number, welcomed: boolean) {

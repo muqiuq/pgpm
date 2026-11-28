@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using PGPM.Api;
 using PGPM.Api.V1.Contracts;
 using PGPM.Auth.Rights;
@@ -7,9 +8,12 @@ using PGPM.Sync;
 namespace PGPM.Persons;
 
 /// <summary>
-/// <c>persons</c> (docs/02 §5): every user receives every person. Manual persons are created, patched and deleted with
-/// <i>Persons: Edit</i>; a Microsoft person's directory fields are the directory job's (only <c>notes</c> is patchable), and
-/// the name and e-mail of a user's own manual person follow the user. A user's person is never deleted.
+/// <c>persons</c> (docs/02 §5): a user receives the persons of the data they may see (docs/18 §3.1, <see cref="PersonRefs"/>),
+/// not the whole directory; the rest is searched online (<c>GET /api/v1/persons</c>) and asked for by id
+/// (<c>POST /api/v1/persons/reconcile</c>). Manual persons are created, patched and deleted with <i>Persons: Edit</i> – any
+/// person of the directory, on the device or not –; a Microsoft person's directory fields are the directory job's (only
+/// <c>notes</c> is patchable), and the name and e-mail of a user's own manual person follow the user. A user's person is
+/// never deleted.
 /// </summary>
 public sealed class PersonsTable() : SyncTable<PersonEntity>("persons")
 {
@@ -26,7 +30,21 @@ public sealed class PersonsTable() : SyncTable<PersonEntity>("persons")
 
     protected override PersonEntity Create() => new() { DisplayName = "" };
 
-    public override IQueryable<PersonEntity> Visible(IQueryable<PersonEntity> rows, Viewer viewer, AccessService access) => rows;
+    public override IQueryable<PersonEntity> Visible(IQueryable<PersonEntity> rows, Viewer viewer, AccessService access) =>
+        PersonRefs.Visible(rows, viewer, access);
+
+    /// <summary>The pull's page, without JIT (<see cref="PersonRefs.WithoutJitAsync"/>): the pull's snapshot transaction holds it.</summary>
+    public override async Task<List<(long Seq, JsonObject Row)>> PageAsync(PullScope scope, long since, int limit, CancellationToken ct)
+    {
+        await PersonRefs.WithoutJitAsync(scope.Db, ct);
+        return await base.PageAsync(scope, since, limit, ct);
+    }
+
+    /// <summary>
+    /// Writes reach the whole directory (docs/18 §5): everybody may look a person up online, so a patch or delete names any
+    /// person, not only those on the writer's device; <i>Persons: Edit</i> decides.
+    /// </summary>
+    public override async Task<ISyncedEntity?> FindVisibleAsync(SyncWrite w, Guid id, CancellationToken ct) => await FindAsync(w.Db, id, ct);
 
     private static void RequireRight(SyncWrite w)
     {

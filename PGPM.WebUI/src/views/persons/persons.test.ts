@@ -1,3 +1,4 @@
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
@@ -12,7 +13,14 @@ import PersonDialog from './PersonDialog.vue'
 import PersonsView from './PersonsView.vue'
 import PersonView from './PersonView.vue'
 
-const { push } = vi.hoisted(() => ({ push: vi.fn() }))
+const { push, api } = vi.hoisted(() => ({
+  push: vi.fn(),
+  api: { list: vi.fn(), get: vi.fn(), departments: vi.fn(), reconcile: vi.fn() },
+}))
+vi.mock('@/api/persons', async (original) => ({
+  ...(await original<typeof import('@/api/persons')>()),
+  personsApi: api,
+}))
 vi.mock('vue-router', async () => {
   const { reactive } = await import('vue')
   const route = reactive({ query: {}, fullPath: '/persons' })
@@ -48,6 +56,10 @@ describe('the persons directory (docs/01 §16)', () => {
     db = memoryDb()
     useDatabase(db)
     push.mockReset()
+    for (const fn of Object.values(api)) fn.mockReset()
+    api.departments.mockResolvedValue([])
+    // Offline unless a test goes online: the device's persons.
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: false,
       media: query,
@@ -67,6 +79,7 @@ describe('the persons directory (docs/01 §16)', () => {
   afterEach(async () => {
     for (const w of mounted.splice(0)) w.unmount()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
     useDatabase(null)
     await db.delete()
   })
@@ -77,7 +90,12 @@ describe('the persons directory (docs/01 §16)', () => {
       props,
       attachTo: document.body,
       global: {
-        plugins: [[PrimeVue, { unstyled: true }], ToastService, createPinia()],
+        plugins: [
+          [PrimeVue, { unstyled: true }],
+          ToastService,
+          createPinia(),
+          [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }],
+        ],
         directives: { tooltip: Tooltip },
         stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } },
       },
@@ -158,6 +176,9 @@ describe('the persons directory (docs/01 §16)', () => {
     const wrapper = mountUi(PersonsView)
     const names = () => wrapper.findAll('tbody tr').map((r) => r.text())
     await until(() => names().length === 2, 'the active persons')
+    // Offline: the persons on this device, and the page says so (docs/18 §3.6).
+    expect(wrapper.find('[data-testid="offline-persons"]').exists()).toBe(true)
+    expect(api.list).not.toHaveBeenCalled()
     expect(names().join(' ')).not.toContain('Old Timer')
     expect(names().find((n) => n.includes('Ben Gast'))).toContain('Guest')
 
@@ -197,5 +218,57 @@ describe('the persons directory (docs/01 §16)', () => {
     expect(wrapper.text()).toContain('Linked to a user account')
     expect(wrapper.find('a[href="mailto:ana@example.org"]').exists()).toBe(true)
     await flushPromises()
+  })
+
+  it('online, searches the whole directory on the server: the same search and filters, paged (docs/18 §3.2)', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    await db.synced('persons').put(person('p1', { displayName: 'Ana On The Device' }))
+    api.list.mockImplementation(async (query: Record<string, unknown>) => ({
+      items: [
+        person('d1', {
+          displayName: `Dora ${String(query.search ?? 'all')}`,
+          source: 'microsoft',
+          department: 'Finance',
+        }),
+      ],
+      page: 1,
+      pageSize: 50,
+      totalCount: 1,
+    }))
+    api.departments.mockResolvedValue(['Finance', 'IT'])
+    const wrapper = mountUi(PersonsView)
+    const names = () => wrapper.findAll('tbody tr').map((r) => r.text())
+    await until(() => names().some((n) => n.includes('Dora all')), 'the directory')
+    expect(names().join(' ')).not.toContain('Ana On The Device')
+    expect(wrapper.find('[data-testid="offline-persons"]').exists()).toBe(false)
+    expect(api.list.mock.calls[0]![0]).toMatchObject({ page: 1, pageSize: 50, sort: 'displayName', active: true })
+
+    await wrapper.get('input[aria-label="Search persons…"]').setValue('finance')
+    await until(() => names().some((n) => n.includes('Dora finance')), 'the server search', 2000)
+    const toggle = wrapper.findAll('button').find((b) => b.text().includes('With inactive'))!
+    await toggle.trigger('click')
+    await until(
+      () => api.list.mock.calls.some(([q]) => q.search === 'finance' && q.active === undefined),
+      'with the inactive',
+    )
+  })
+
+  it('opens a person who isn’t on the device from the directory online, and stores them to edit (docs/18 §3.2)', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    api.get.mockResolvedValue(
+      person('d1', { displayName: 'Dora Directory', source: 'microsoft', jobTitle: 'Controller' }),
+    )
+    const wrapper = mountUi(PersonView, { id: 'd1' })
+    await until(() => wrapper.text().includes('Dora Directory'), 'the directory’s person')
+    expect(wrapper.text()).toContain('From the directory')
+    expect(wrapper.text()).toContain('Controller')
+    expect(await db.synced('persons').get('d1')).toBeUndefined()
+    await flushPromises()
+  })
+
+  it('offline, a person not on the device says so', async () => {
+    const wrapper = mountUi(PersonView, { id: 'd1' })
+    await until(() => wrapper.text().includes('This person is not on this device.'), 'the empty state')
+    expect(api.get).not.toHaveBeenCalled()
   })
 })

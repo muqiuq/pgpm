@@ -3222,6 +3222,65 @@ namespace PGPM.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PGPM.Persons.PersonRefEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid?>("MapId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("map_id");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<Guid?>("SectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("section_id");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_person_refs");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_person_refs_item_id");
+
+                    b.HasIndex("MapId")
+                        .HasDatabaseName("ix_person_refs_map_id");
+
+                    b.HasIndex("SectionId")
+                        .HasDatabaseName("ix_person_refs_section_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_person_refs_user_id");
+
+                    b.HasIndex("PersonId", "Kind", "ItemId", "MapId", "SectionId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_person_refs_reason");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("PersonId", "Kind", "ItemId", "MapId", "SectionId", "UserId"), false);
+
+                    b.ToTable("person_refs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_person_refs_kind", "kind IN ('assigned', 'field', 'map', 'owner', 'author', 'self')");
+                        });
+                });
+
             modelBuilder.Entity("PGPM.Settings.UserSettingEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3980,6 +4039,40 @@ namespace PGPM.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_persons_users_user_id");
+                });
+
+            modelBuilder.Entity("PGPM.Persons.PersonRefEntity", b =>
+                {
+                    b.HasOne("PGPM.Items.ItemEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_person_refs_items_item_id");
+
+                    b.HasOne("PGPM.Maps.MapEntity", null)
+                        .WithMany()
+                        .HasForeignKey("MapId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_person_refs_maps_map_id");
+
+                    b.HasOne("PGPM.Persons.PersonEntity", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_person_refs_persons_person_id");
+
+                    b.HasOne("PGPM.Config.SectionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_person_refs_sections_section_id");
+
+                    b.HasOne("PGPM.Auth.UserEntity", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_person_refs_users_user_id");
                 });
 
             modelBuilder.Entity("PGPM.Settings.UserSettingEntity", b =>

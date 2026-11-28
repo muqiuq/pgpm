@@ -223,10 +223,99 @@ public sealed class SyncSecurityTests
 
         CollectionAssert.AreEqual(before, await StateAsync(owned), "nothing of the owner's changed");
         await strangerClient.SyncAllAsync();
-        var seen = owned.Where(o => o.Table != "persons" && strangerClient.Row(o.Table, o.Id) is not null).Select(o => $"{o.Table} {o.Id}").ToList();
-        Assert.AreEqual("", string.Join(", ", seen), "the stranger pulls none of the owner's rows");
+        var seen = owned.Where(o => strangerClient.Row(o.Table, o.Id) is not null).Select(o => $"{o.Table} {o.Id}").ToList();
+        Assert.AreEqual("", string.Join(", ", seen), "the stranger pulls none of the owner's rows, not even the owner's person (docs/18)");
         await using var db = app.NewDb();
         Assert.IsNull(await db.Items.Where(i => i.Id == idea).Select(i => i.ConvertedToItemId).SingleAsync(), "the origin isn't marked converted");
+    }
+
+    /// <summary>
+    /// docs/18 §3.1: a user's pull holds the persons of their data and no other – assigned to a readable item or its milestone, in
+    /// a person field of a visible section, on a readable map, owning or changing a readable item, their own and the manual ones
+    /// they created; not those of an unreadable item or map, of a hidden section's field, of an item in the trash, nor the
+    /// directory's rest. Reconcile answers by the same rule.
+    /// </summary>
+    [TestMethod]
+    public async Task APullHoldsNoPersonOutsideTheUsersData()
+    {
+        var team = await GroupAsync(app, "secpersons");
+        var insiders = await GroupAsync(app, "secpersons-insiders");
+        var owner = await UserAsync(app, "secpersons-owner", team, insiders);
+        var user = await UserAsync(app, "secpersons-user", team);
+        var otherOwner = await UserAsync(app, "secpersons-other");
+        var ownerClient = new SyncClient(app.ClientFor(owner, Everything));
+        var otherClient = new SyncClient(app.ClientFor(otherOwner, Everything));
+        async Task<Guid> PersonAsync(string name) => await PersonRefsTests.DirectoryPersonAsync(app, $"{name} {Guid.NewGuid():N}");
+        var (assigned, onMilestone, inField, onMap, inHiddenField, elsewhere, onForeignMap, inTrash, directory) = (await PersonAsync("Assigned"),
+            await PersonAsync("Milestone"), await PersonAsync("Field"), await PersonAsync("Card"), await PersonAsync("Hidden"), await PersonAsync("Elsewhere"),
+            await PersonAsync("Foreign card"), await PersonAsync("Trash"), await PersonAsync("Directory"));
+        var visibleSection = await SectionAsync(app, ["project"]);
+        var hiddenSection = await SectionAsync(app, ["project"], (insiders, SectionAccess.View));
+        var field = await FieldAsync(app, visibleSection, FieldType.Person);
+        var hiddenField = await FieldAsync(app, hiddenSection, FieldType.Person);
+        var status = await StatusAsync(app, ItemType.Project);
+        var (project, milestone, map, layer, trashed, foreign, foreignMap, foreignLayer) =
+            (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        var (batch, mapBatch, trashBatch) = (Ids.New(), Ids.New(), Ids.New());
+        JsonObject Assign(string key, Guid parent, Guid person) => Row((key, parent.ToString()), ("personId", person.ToString()), ("sortOrder", "a0"));
+        JsonObject Card(Guid m, Guid l, Guid person) => Row(("mapId", m.ToString()), ("layerId", l.ToString()), ("kind", "person"), ("z", "a0"), ("x", 0),
+            ("y", 0), ("width", 100), ("height", 50), ("style", new JsonObject()), ("personId", person.ToString()));
+        JsonObject Layer(Guid m) => Row(("mapId", m.ToString()), ("name", "Base"), ("sortOrder", "a0"), ("isVisible", true), ("isLocked", false));
+        var created = await ownerClient.SyncAllAsync(
+        [
+            Insert("items", project, Item("project", "Shared project", status), batch),
+            Insert("item_shares", Ids.New(), Share(project, team, "read"), batch),
+            Insert("milestones", milestone, Row(("itemId", project.ToString()), ("kind", "gate"), ("title", "G1"), ("sortOrder", "a0"))),
+            Insert("assignments", Ids.New(), Assign("itemId", project, assigned)),
+            Insert("assignments", Ids.New(), Assign("milestoneId", milestone, onMilestone)),
+            Insert("field_values", Ids.New(), Row(("itemId", project.ToString()), ("fieldId", field.Id.ToString()), ("value", new JsonArray(inField.ToString())))),
+            Insert("field_values", Ids.New(), Row(("itemId", project.ToString()), ("fieldId", hiddenField.Id.ToString()),
+                ("value", new JsonArray(inHiddenField.ToString())))),
+            Insert("maps", map, Row(("kind", "canvas"), ("name", "Shared map"), ("settings", new JsonObject()), ("isTemplate", false)), mapBatch),
+            Insert("map_shares", Ids.New(), Row(("mapId", map.ToString()), ("groupId", team.ToString()), ("access", "read")), mapBatch),
+            Insert("map_layers", layer, Layer(map)),
+            Insert("map_elements", Ids.New(), Card(map, layer, onMap)),
+            Insert("items", trashed, Note("Trashed"), trashBatch),
+            Insert("item_shares", Ids.New(), Share(trashed, team, "read"), trashBatch),
+            Insert("assignments", Ids.New(), Assign("itemId", trashed, inTrash)),
+        ]);
+        Assert.IsTrue(created.Arr("results").All(r => r.Str("status") == "accepted"), created["results"]!.ToJsonString());
+        var foreignAnswer = await otherClient.SyncAllAsync(
+        [
+            Insert("items", foreign, Note("Not shared")),
+            Insert("assignments", Ids.New(), Assign("itemId", foreign, elsewhere)),
+            Insert("maps", foreignMap, Row(("kind", "canvas"), ("name", "Not shared"), ("settings", new JsonObject()), ("isTemplate", false))),
+            Insert("map_layers", foreignLayer, Layer(foreignMap)),
+            Insert("map_elements", Ids.New(), Card(foreignMap, foreignLayer, onForeignMap)),
+        ]);
+        Assert.IsTrue(foreignAnswer.Arr("results").All(r => r.Str("status") == "accepted"), foreignAnswer["results"]!.ToJsonString());
+        await ownerClient.SyncAllAsync();
+        await ownerClient.SyncAllAsync([Delete("items", trashed, ownerClient.Row("items", trashed)!.Int("rev"))]);
+
+        var userClient = new SyncClient(app.ClientFor(user, Everything));
+        var mine = Ids.New();
+        Assert.AreEqual("accepted", (await userClient.SyncAllAsync([Insert("persons", mine, Row(("displayName", "My contact")))])).Arr("results")
+            .Single().Str("status"), "a manual person of one's own");
+        await userClient.SyncAllAsync();
+        var fresh = new SyncClient(app.ClientFor(user, Everything));
+        await fresh.SyncAllAsync();
+        var (ownerPerson, userPerson, otherPerson) = (await PersonRefsTests.PersonOfAsync(app, owner), await PersonRefsTests.PersonOfAsync(app, user),
+            await PersonRefsTests.PersonOfAsync(app, otherOwner));
+        var expected = new[] { assigned, onMilestone, inField, onMap, ownerPerson, userPerson, mine }.Select(g => g.ToString()).Order().ToList();
+        var pulled = fresh.Rows("persons").Select(p => p.Str("id")!).Order().ToList();
+        CollectionAssert.AreEqual(expected, pulled, "exactly the persons of the user's data");
+        var all = new[]
+        {
+            assigned, onMilestone, inField, onMap, inHiddenField, elsewhere, onForeignMap, inTrash, directory, ownerPerson, userPerson, otherPerson, mine,
+        };
+        using var reconciled = await fresh.Http.PostJsonNodeAsync("/api/v1/persons/reconcile", new JsonObject
+        {
+            ["have"] = new JsonArray([.. all.Select(g => (JsonNode)g.ToString())]),
+            ["need"] = new JsonArray([.. all.Select(g => (JsonNode)g.ToString())]),
+        });
+        var answer = await reconciled.JsonAsync();
+        CollectionAssert.AreEqual(expected, answer.Arr("rows").Select(r => r.Str("id")!).Order().ToList());
+        CollectionAssert.AreEquivalent(all.Select(g => g.ToString()).Except(expected).ToList(), answer.Arr("gone").Select(g => g!.GetValue<string>()).ToList());
     }
 
     /// <summary>
