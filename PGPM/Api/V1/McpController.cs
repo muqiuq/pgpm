@@ -263,8 +263,8 @@ public sealed class McpAdminController(PgpmDbContext db, IOptionsMonitor<McpOpti
         }
         if (SearchText.Pattern(query.Search) is { } pattern)
         {
-            q = q.Where(l => ((l.Clearance <= clearance || l.UserId == me) && EF.Functions.ILike(l.Summary, pattern)) || EF.Functions.ILike(l.Username, pattern)
-                || (l.Tool != null && EF.Functions.ILike(l.Tool, pattern)));
+            q = q.Where(l => ((l.Clearance <= clearance || l.UserId == me) && EF.Functions.ILike(l.Summary, pattern, @"\")) || EF.Functions.ILike(l.Username, pattern, @"\")
+                || (l.Tool != null && EF.Functions.ILike(l.Tool, pattern, @"\")));
         }
         var page = await Paging.PageAsync(q.OrderByDescending(l => l.Id), query, ct);
         return new Paged<McpLogItem>([.. page.Items.Select(e => e.Clearance > clearance && e.UserId != me ? ItemOf(e) with { Summary = WithheldSummary } : ItemOf(e))],

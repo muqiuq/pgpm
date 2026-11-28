@@ -94,7 +94,7 @@ public static class MapTools
         }
         if (SearchText.Pattern(OptionalText(args, "text", 200)) is { } pattern)
         {
-            maps = maps.Where(m => EF.Functions.ILike(m.Name, pattern) || (m.Description != null && EF.Functions.ILike(m.Description, pattern)));
+            maps = maps.Where(m => EF.Functions.ILike(m.Name, pattern, @"\") || (m.Description != null && EF.Functions.ILike(m.Description, pattern, @"\")));
         }
         var page = await paging.ReadAsync(maps.OrderByDescending(m => m.UpdatedAt).ThenBy(m => m.Id), ct);
         var ids = page.Items.Select(m => m.Id).ToList();

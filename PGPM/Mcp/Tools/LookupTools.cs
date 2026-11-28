@@ -60,10 +60,10 @@ public static class LookupTools
         }
         if (SearchText.Pattern(OptionalText(args, "text", 200)) is { } pattern)
         {
-            persons = persons.Where(p => EF.Functions.ILike(p.DisplayName, pattern) || (p.Email != null && EF.Functions.ILike(p.Email, pattern))
-                || (p.UserPrincipalName != null && EF.Functions.ILike(p.UserPrincipalName, pattern))
-                || (p.JobTitle != null && EF.Functions.ILike(p.JobTitle, pattern)) || (p.Department != null && EF.Functions.ILike(p.Department, pattern))
-                || (p.CompanyName != null && EF.Functions.ILike(p.CompanyName, pattern)));
+            persons = persons.Where(p => EF.Functions.ILike(p.DisplayName, pattern, @"\") || (p.Email != null && EF.Functions.ILike(p.Email, pattern, @"\"))
+                || (p.UserPrincipalName != null && EF.Functions.ILike(p.UserPrincipalName, pattern, @"\"))
+                || (p.JobTitle != null && EF.Functions.ILike(p.JobTitle, pattern, @"\")) || (p.Department != null && EF.Functions.ILike(p.Department, pattern, @"\"))
+                || (p.CompanyName != null && EF.Functions.ILike(p.CompanyName, pattern, @"\")));
         }
         var page = await paging.ReadAsync(persons.OrderBy(p => p.DisplayName).ThenBy(p => p.Id), ct);
         ctx.Summary = $"{page.Total} persons";

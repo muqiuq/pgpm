@@ -26,8 +26,8 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
         var groups = db.Groups.AsNoTracking();
         if (SearchText.Pattern(query.Search) is { } pattern)
         {
-            groups = groups.Where(g => EF.Functions.ILike(g.Name, pattern, @"") || (g.Description != null && EF.Functions.ILike(g.Description, pattern, @""))
-                || (g.EntraAppRole != null && EF.Functions.ILike(g.EntraAppRole, pattern, @"")));
+            groups = groups.Where(g => EF.Functions.ILike(g.Name, pattern, @"\") || (g.Description != null && EF.Functions.ILike(g.Description, pattern, @"\"))
+                || (g.EntraAppRole != null && EF.Functions.ILike(g.EntraAppRole, pattern, @"\")));
         }
         var rows = groups.Select(g => new { Group = g, Members = g.Members.Count });
         rows = (field, descending) switch

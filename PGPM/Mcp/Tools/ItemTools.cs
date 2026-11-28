@@ -121,8 +121,8 @@ public static class ItemTools
         var items = ctx.Access(db).Readable(db.Items.AsNoTracking(), ctx.Viewer).Where(i => !i.Deleted && types.Contains(i.Type));
         if (SearchText.Pattern(OptionalText(args, "text", 200)) is { } pattern)
         {
-            items = items.Where(i => EF.Functions.ILike(i.Title, pattern) || (i.Description != null && EF.Functions.ILike(i.Description, pattern))
-                || (i.StatusLine != null && EF.Functions.ILike(i.StatusLine, pattern)));
+            items = items.Where(i => EF.Functions.ILike(i.Title, pattern, @"\") || (i.Description != null && EF.Functions.ILike(i.Description, pattern, @"\"))
+                || (i.StatusLine != null && EF.Functions.ILike(i.StatusLine, pattern, @"\")));
         }
         if (OptionalText(args, "owner", 64) is { Length: > 0 } owner)
         {

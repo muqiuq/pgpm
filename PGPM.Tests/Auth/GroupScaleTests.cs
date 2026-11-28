@@ -96,6 +96,12 @@ public sealed class GroupScaleTests
         Assert.AreEqual((2, 3, 1), (first.Items.Count, first.TotalCount, second.Items.Count));
         Assert.AreEqual(gamma.Id, second.Items.Single().Id);
         Assert.AreEqual(HttpStatusCode.BadRequest, (await Admin.GetAsync("/api/v1/groups?sort=rights")).StatusCode);
+
+        // _ and % are taken literally (SearchText's escapes need ILIKE's escape character): "a_b" is no wildcard for "axb".
+        var underscore = await GroupAsync($"Lit {stamp} a_b");
+        await GroupAsync($"Lit {stamp} axb");
+        Assert.AreEqual(underscore.Id, (await ListAsync($"search={stamp} a_b")).Items.Single().Id);
+        Assert.AreEqual(0, (await ListAsync($"search={stamp} a%25")).TotalCount);
     }
 
     [TestMethod]
