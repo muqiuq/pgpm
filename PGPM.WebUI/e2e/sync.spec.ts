@@ -566,8 +566,8 @@ test.describe('sync between two browsers', () => {
     await expect(ana.page.getByText(`${anaUser!.name} is editing`)).toHaveCount(0)
     await expect(ben.page.getByText(`${benUser!.name} is editing`)).toHaveCount(0)
 
-    // Ana leaves the editor: the notice goes at Ben.
-    await ana.page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    // Ana leaves the editor (nothing typed: Close): the notice goes at Ben.
+    await ana.page.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(ana.page.getByRole('heading', { level: 1, name: 'Being edited' })).toBeVisible()
     await expect(ben.page.getByText(`${anaUser!.name} is editing this`)).toHaveCount(0)
     await expect(ana.page.getByText(`${benUser!.name} is editing`)).toBeVisible()
