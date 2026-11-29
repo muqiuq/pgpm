@@ -94,8 +94,8 @@ owners filling out milestones, P11 menus by access, P12 initiatives; §5.10–§
 | S-50 | Credits | The drawer and the sign-in page link two other sites (the repository, the author's) | Info | fixed links, `target="_blank" rel="noopener noreferrer"`; `Referrer-Policy: no-referrer` is set everywhere | `e2e/shell.spec.ts`, `e2e/dashboard.spec.ts` |
 
 **Counts (1.1):** Medium 1 (fixed) · Low 5 (S-24, S-25 fixed; S-26, S-27, S-38 accepted) · Info 16 (accepted or by
-design). **Overall:** High 1 · Medium 4 · Low 14 (10 fixed) · Info 25. Nothing Critical, nothing open but the decision
-on S-26.
+design). **Doc 21 (S-45–S-50):** Low 1 (S-48, accepted) · Info 5 (by design). **Overall:** High 1 · Medium 4 · Low 15
+(10 fixed) · Info 30. Nothing Critical, nothing open but the decision on S-26.
 
 ## 3. Areas (release 1.0)
 

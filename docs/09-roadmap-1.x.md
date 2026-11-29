@@ -11,6 +11,8 @@
 > Built with wave 1: [08 Field comments](08-field-comments.md)
 > Second round (2026-11-29): [20 Report on, menus by access, initiatives](20-initiatives-reporting-roles.md) – P10–P12
 > built, P13 not built (§8)
+> Third round (2026-11-29): [21 Dashboard, branding, report reviews, files and icons on maps, saving in place](21-dashboard-reviews-map-files.md)
+> – P14–P19 built
 
 This document analyses the wish list against the code of release 1.0, cuts it into packages, orders them, and collects
 the questions that block the design. Each package has a plan of its own in the style of doc 08: behaviour, data model,

@@ -1,6 +1,7 @@
 # PGPM – Dashboard, branding, report reviews, files and icons on maps, saving in place (plan)
 
-> Status: proposed (2026-11-29) · packages **P14–P19** · wishes W19–W26 (§1) · builds on *My work* (doc 15 §2.4),
+> Status: built (2026-11-29) · packages **P14–P19** built, each with its *Deviations* at the end; decisions all as
+> recommended, the PDF preview by option B (drawn once in the browser, kept as a picture) · wishes W19–W26 (§1) · builds on *My work* (doc 15 §2.4),
 > status reports (doc 16), *Report on* and filling out milestones (doc 20 §4), videos on maps (doc 13), files
 > (docs/03 §10), maps (docs/03 §13) and the Markdown editor (docs/03 §18)
 > Changes: [01](01-functional-overview.md) §3 (navigation), *My work* → *Dashboard*, status reports, maps §12, files
@@ -819,3 +820,64 @@ P16's Dashboard block needs P14 or lands on *My work*.
 | 22 | A shortcut for *Save & close*? | No; Ctrl/⌘ S saves and stays, *Save & close* is the primary button. |
 | 23 | Ctrl/⌘ S on pages that submit | Keeps the draft, never submits. |
 | 24 | Icons: how and which | Own SVG symbols, the eleven of §7.1, fixed in code; an optional caption. |
+
+## Deviations – P18 (saving in place)
+
+- **The header** says *Saved 10:42* (*Saved on this device 10:42* while changes don't get through) as a status beside the
+  buttons; *Cancel* is *Close* once nothing is unsaved, and *Back* is named without *without saving* then.
+- **The editing views** keep the text they started from (`opened`) on a save in place; the revision stays the one the
+  edit started from, since every patch carries its `old` and the server merges by it. The `baseRevision` watcher only
+  drops a restored draft's own revision and base.
+- **Inline editors** (the initiative form's) keep their own Ctrl/⌘ S, but the page's listener comes first: on
+  *Submit an initiative* the draft is written, nothing submitted.
+
+## Deviations – P14 (Dashboard)
+
+- **Administration → Settings** is one page with two panels (*Dashboard*, *Branding*), not tabs, each saved on its own.
+- **No conflict check** on saving the settings: as on the other configuration pages, the last save wins.
+- **The blocks' order**: *Requests for me* (10), *Reports to review* (12, P16), *Due soon* (15), *Recent reports* (20),
+  *My items* (30), *Requests I sent* (40) – halves pair up from 1200 px.
+- **The welcome box's fold** is kept in localStorage (`pgpm.dashboard.welcome-folded`, the content's hash); signing out
+  keeps it, as the other device preferences.
+- **Saving the welcome text** reads the editor's current text (the visual editor's last keystrokes), found by the
+  browser test.
+
+## Deviations – P15 (logo, second line, credits)
+
+- **The settings' preview** shows the drawer, the rail and the sign-in page in the current theme only.
+- **The sign-in page** asks `/api/v1/info` for the branding afresh when it mounts: the session's answer from the page's
+  first load would otherwise undo a newer logo after signing out (found by the browser test).
+- **The brand mark's** own CSS classes are prefixed (`bm-…`): the shell's scoped `.drawer` style reached a child's root.
+- **In the rail** the credits are an ⓘ button with a popover.
+
+## Deviations – P16 (report reviews)
+
+- **No bulk *Mark reviewed*** on *Work → Reports*: the list has no row selection; the review is per report, in its card.
+- **The review panel** reuses the report editor's *Milestones* block (its labels: *completed*, the criteria).
+- **Rows on a device from before the reviews** have no `reviewState` and count as reviewed, with their claims as what
+  was applied; the migration needs no re-pull.
+- **The *edited* mark** doesn't count the review's own patch.
+- **Reopening** doesn't clear what the review accepted; a second review applies its own choice (what is done already
+  is skipped and trimmed).
+
+## Deviations – P19 (icons)
+
+- **The filter bar** counts icons among the drawings; there is no element type *Icons* of their own.
+- **The caption** shows at full detail only.
+
+## Deviations – P17 (files on maps)
+
+- **Deleting a file element keeps its files**, as videos' do: undo brings the element back with them. A replaced page
+  picture stays too, for the undo (§5.2 said it goes).
+- **No *Make preview*** for a PDF that arrived without a picture (MCP, an older client): it shows its tile.
+- **No upload progress** on the file element (videos show theirs); the file uploads with the sync like an attachment.
+- **The map draws the picture's thumbnail first**, as it does for images (`useFileUrls`): sharp enough on a card; the
+  viewer draws the page itself.
+- **pdf.js runs without its standard font data and CMaps**: text in fonts a PDF doesn't embed is drawn with the
+  browser's fonts.
+- **pdf.js 6 has no `isEvalSupported` any more** (no eval path at all); `useWasm: false` is the option set. Its
+  optional Node-only dependency `@napi-rs/canvas` is pinned to 1.1.1 by an npm override (the newer one was younger than
+  the policy's 7 days).
+- **The server serves `.mjs` as `text/javascript`** and the service worker precaches `mjs`: pdf.js' worker, for
+  previews and the viewer offline.
+
