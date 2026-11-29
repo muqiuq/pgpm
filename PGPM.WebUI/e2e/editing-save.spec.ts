@@ -77,7 +77,7 @@ test('Ctrl/⌘ S on Submit an initiative keeps the draft and submits nothing', a
     allowFiles: false,
     defaultStatusId: submitted.id,
     fields: [],
-    goesTo: [{ groupId: team.group.id, access: 'read' }],
+    goesTo: [{ groupId: team.group.id, access: 'edit' }],
     availableTo: [team.group.id],
   })
   const page = await device(browser, ana, `/initiatives/new/${form.id}`)

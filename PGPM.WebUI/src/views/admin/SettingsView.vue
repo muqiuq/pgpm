@@ -32,6 +32,8 @@ const initiativeTitle = ref('')
 const initiativeText = ref('')
 const opened = ref(false)
 const editorKey = ref(0)
+/** The content's editor: what it holds now, the visual editor's last keystrokes too (v-model follows after a pause). */
+const bodyEditor = ref<InstanceType<typeof MarkdownEditor> | null>(null)
 const errors = ref<Record<string, string | undefined>>({})
 const saving = ref(false)
 
@@ -77,6 +79,8 @@ function validate(): boolean {
 }
 
 async function save() {
+  const current = bodyEditor.value?.current()
+  if (typeof current === 'string') welcomeBody.value = current
   if (!online.value || !validate()) return
   saving.value = true
   const body: AppSettingsInput = {
@@ -135,6 +139,7 @@ async function save() {
           <span id="welcome-body-label" class="label">Content</span>
           <MarkdownEditor
             v-if="opened"
+            ref="bodyEditor"
             :key="editorKey"
             v-model="welcomeBody"
             mode="field"
