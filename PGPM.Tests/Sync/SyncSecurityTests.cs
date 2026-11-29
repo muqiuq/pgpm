@@ -332,12 +332,22 @@ public sealed class SyncSecurityTests
         var (ownerPerson, userPerson, otherPerson) = (await PersonRefsTests.PersonOfAsync(app, owner), await PersonRefsTests.PersonOfAsync(app, user),
             await PersonRefsTests.PersonOfAsync(app, otherOwner));
         var expected = new[] { assigned, onMilestone, inField, onMap, ownerPerson, userPerson, mine }.Select(g => g.ToString()).Order().ToList();
-        var pulled = fresh.Rows("persons").Select(p => p.Str("id")!).Order().ToList();
-        CollectionAssert.AreEqual(expected, pulled, "exactly the persons of the user's data");
         var all = new[]
         {
             assigned, onMilestone, inField, onMap, inHiddenField, elsewhere, onForeignMap, inTrash, directory, ownerPerson, userPerson, otherPerson, mine,
         };
+        var pulled = fresh.Rows("persons").Select(p => p.Str("id")!).ToList();
+        var known = all.Select(g => g.ToString()).ToHashSet();
+        CollectionAssert.AreEqual(expected, pulled.Where(known.Contains).Order().ToList(), "exactly the persons of the user's data");
+        // Other classes share the database: a map template one of them made is the user's data too (everybody reads templates),
+        // with its owner's and authors' persons. Nothing else.
+        await using (var refs = app.NewDb())
+        {
+            var onTemplates = (await refs.PersonRefs.Where(r => r.MapId != null && refs.Maps.Any(m => m.Id == r.MapId && m.IsTemplate && !m.Deleted))
+                .Select(r => r.PersonId).Distinct().ToListAsync()).Select(g => g.ToString()).ToHashSet();
+            var unexplained = pulled.Where(p => !known.Contains(p) && !onTemplates.Contains(p)).ToList();
+            Assert.AreEqual("", string.Join(", ", unexplained), "persons outside the user's data");
+        }
         using var reconciled = await fresh.Http.PostJsonNodeAsync("/api/v1/persons/reconcile", new JsonObject
         {
             ["have"] = new JsonArray([.. all.Select(g => (JsonNode)g.ToString())]),

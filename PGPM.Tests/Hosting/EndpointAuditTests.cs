@@ -3,8 +3,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using PGPM.Audit;
 using PGPM.Auth.Rights;
+using PGPM.Data;
 
 namespace PGPM.Tests.Hosting;
 
@@ -18,8 +20,21 @@ public sealed class EndpointAuditTests
 {
     private static TestApp app = null!;
 
+    /// <summary>
+    /// A database of its own: calling every endpoint as the seeded users ends their sessions (*Sign out everywhere* gives them a
+    /// new security stamp), which turned off MCP tokens and sessions other classes held for them in the run's database.
+    /// </summary>
     [ClassInitialize]
-    public static void Start(TestContext _) => app = new TestApp();
+    public static void Start(TestContext _)
+    {
+        var connection = TestDefaults.CreateDatabase("pgpm_test_endpoints");
+        using (var db = PgpmDbContext.Create(connection))
+        {
+            DatabaseMigrator.Migrate(db, NullLogger.Instance);
+            TestUsers.Seed(db);
+        }
+        app = new TestApp(new Dictionary<string, string?> { ["Database:ConnectionString"] = connection });
+    }
 
     [ClassCleanup]
     public static void Stop() => app.Dispose();

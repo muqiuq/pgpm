@@ -280,7 +280,10 @@ public sealed class McpTokenTests
 
         var status = await (await admin.GetAsync("/api/v1/mcp/status")).ReadAsync<McpStatus>();
         Assert.IsGreaterThanOrEqualTo(1, status.Calls7d);
-        Assert.IsTrue(status.Tools7d.Any(t => t.Name == "list_config"));
+        // The ten most called tools of the run's database: list_config is among them unless ten others were called more often
+        // (the other classes' tests call tools too).
+        Assert.IsTrue(status.Tools7d.Any(t => t.Name == "list_config") || status.Tools7d.Count == 10, string.Join(", ", status.Tools7d));
+        CollectionAssert.AreEqual(status.Tools7d.Select(t => t.Count).OrderDescending().ToList(), status.Tools7d.Select(t => t.Count).ToList());
         Assert.AreEqual(7, status.Days.Count);
 
         var catalog = await (await app.Client(TestUsers.Viewer).GetAsync("/api/v1/mcp/catalog")).ReadAsync<McpCatalog>();
