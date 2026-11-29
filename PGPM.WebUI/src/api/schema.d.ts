@@ -4582,6 +4582,7 @@ export interface components {
             /** Format: uuid */
             fieldId?: null | string;
             request?: null | components["schemas"]["HistoryRequest"];
+            byReport?: null | boolean;
         };
         HistoryEntryItem: {
             /** Format: int64 */
@@ -5057,6 +5058,7 @@ export interface components {
             rev: number;
             /** Format: int32 */
             reports: number;
+            forMilestones?: boolean;
         };
         ReportTypeOrderRequest: {
             ids?: null | string[];
@@ -5069,6 +5071,7 @@ export interface components {
             appliesTo?: null | string[];
             needsAttention?: null | boolean;
             bodyTemplate?: null | string;
+            forMilestones?: null | boolean;
         };
         RequestablePerson: {
             /** Format: uuid */

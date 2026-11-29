@@ -21,6 +21,11 @@ public static class ReportRules
 
     public const int MaxSummary = 500;
 
+    /// <summary>The most milestones and criteria one report completes (doc 20 §4.5).</summary>
+    public const int MaxCompletes = 50;
+
+    public const int MaxMeets = 200;
+
     /// <summary>Changes the report: its author while they have <i>report</i> access, or a manager of the item.</summary>
     public static bool MayChange(ItemAccess access, StatusReportEntity report, Guid userId) =>
         access >= ItemAccess.Manage || (access >= ItemAccess.Report && report.CreatedBy == userId);
@@ -36,6 +41,17 @@ public static class ReportRules
     /// <summary>A short description: plain text, not blank, at most 500 characters; line breaks and tabs allowed, no other control characters.</summary>
     public static bool IsSummary(string? text) =>
         !string.IsNullOrWhiteSpace(text) && text.Length <= MaxSummary && !text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'));
+
+    /// <summary>
+    /// When a milestone a report completes counts as completed (doc 20 §4.4, decision #4: on the report's <i>occurred on</i>): noon of
+    /// that day in the configured zone (<c>TZ</c>) – the server's day of it is that date, and so is every zone's within eleven hours
+    /// of it –, never after <paramref name="now"/> (a report dated ahead completes it now).
+    /// </summary>
+    public static DateTime CompletedOn(DateOnly occurredOn, DateTime now)
+    {
+        var noon = Clock.ToUtc(occurredOn.ToDateTime(new TimeOnly(12, 0)));
+        return noon < now ? noon : now;
+    }
 
     /// <summary>The reports the viewer sees: of items they read, at a level they are cleared for (docs/14 §2.1); tombstones included.</summary>
     public static IQueryable<StatusReportEntity> Visible(IQueryable<StatusReportEntity> rows, Viewer viewer, AccessService access)
@@ -57,24 +73,32 @@ public sealed class ReportTypesTable() : ConfigTable<ReportTypeEntity>("report_t
 /// with <i>report</i> access – an insert of a live type that applies to the item's type, at a level up to the author's
 /// clearance; a patch by its author (still with <i>report</i>) or a manager; a delete by its author within 24 hours or a
 /// manager. A project's <c>statusLine</c> is copied to the item when the report is accepted, with the author and now – in the
-/// same transaction, so a report-only user keeps the line current. A level raised above a reader's clearance evicts the report
-/// from their devices.
+/// same transaction, so a report-only user keeps the line current –, and so are the milestones it completes and the criteria it
+/// meets (doc 20 §4.4): the reporter can't patch them, the report does. A level raised above a reader's clearance evicts the
+/// report from their devices.
 /// </summary>
 public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status_reports")
 {
     public override IReadOnlyList<ParentRef> Parents { get; } = [new("items", "itemId", DeletedWithParent: true)];
 
     /// <summary>
-    /// Everything but the item and the status line: the line went to the item when the report was accepted, and the item's
-    /// may have changed since.
+    /// Everything but the item, the status line and the milestones: the line went to the item when the report was accepted, and
+    /// the item's may have changed since; the milestones and criteria were completed then (doc 20 §4.4), and a later edit doesn't
+    /// touch them.
     /// </summary>
     public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         "typeId", "title", "summary", "body", "occurredOn", "level",
     };
 
-    /// <summary>The item is the History's; the type and the title are in the entry's subject (<i>Delay – "…"</i>).</summary>
-    public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal) { "itemId" };
+    /// <summary>
+    /// The item is the History's; the type and the title are in the entry's subject (<i>Delay – "…"</i>); the milestones and
+    /// criteria it completed are entries of their own in the report's operation, marked <i>by report</i> (doc 20 §4.4).
+    /// </summary>
+    public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "itemId", "completesMilestones", "meetsCriteria",
+    };
 
     protected override StatusReportEntity Create() => new();
 
@@ -116,11 +140,15 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
             .Check(ReportRules.IsSummary(row.Summary), "summary", "1 to 500 characters of plain text.")
             .Check(row.Body is null || row.Body.Length <= FieldValueRules.MaxText, "body", "At most 1,000,000 characters.")
             .Check(Confidentiality.IsLevel(row.Level), "level", "1 (Normal), 2 (Confidential) or 3 (Strictly confidential).")
-            .Check(row.StatusLine is null || ItemsTable.IsStatusLine(row.StatusLine), "statusLine", "1 to 200 characters on one line.");
+            .Check(row.StatusLine is null || ItemsTable.IsStatusLine(row.StatusLine), "statusLine", "1 to 200 characters on one line.")
+            .Check(row.CompletesMilestones.Count <= ReportRules.MaxCompletes, "completesMilestones", "At most 50 milestones.")
+            .Check(row.MeetsCriteria.Count <= ReportRules.MaxMeets, "meetsCriteria", "At most 200 criteria.");
 
     /// <summary>
     /// A type that is live, not archived and applies to the item's type (when it changes); a level up to the user's clearance
-    /// (when it changes: a manager may leave a higher one as it is, never set it); a status line only on projects.
+    /// (when it changes: a manager may leave a higher one as it is, never set it); a status line only on projects; milestones and
+    /// criteria only on projects, and only the project's own (doc 20 §4.4) – one of another project is refused, one deleted
+    /// meanwhile isn't (it is skipped).
     /// </summary>
     protected override async Task ValidateAsync(SyncWrite w, StatusReportEntity row, IReadOnlyCollection<string>? changed, ApiValidator v, CancellationToken ct)
     {
@@ -150,19 +178,87 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
         {
             v.Add("statusLine", "Only projects have a status line.");
         }
+        if (changed is null && (row.CompletesMilestones.Count > 0 || row.MeetsCriteria.Count > 0))
+        {
+            await ValidateMilestonesAsync(w, row, itemType, v, ct);
+        }
     }
 
-    /// <summary>The status line set with the report becomes the project's (doc 16 §2.4), by the author, now.</summary>
-    protected override async Task AfterInsertAsync(SyncWrite w, StatusReportEntity row, CancellationToken ct)
+    /// <summary>The milestones and criteria of an insert: of the report's project, deleted ones included (they are stale, not foreign).</summary>
+    private static async Task ValidateMilestonesAsync(SyncWrite w, StatusReportEntity row, ItemType itemType, ApiValidator v, CancellationToken ct)
     {
-        if (row.StatusLine is not { } line)
+        if (itemType != ItemType.Project)
         {
+            v.Add(row.CompletesMilestones.Count > 0 ? "completesMilestones" : "meetsCriteria", "Only projects have milestones.");
             return;
         }
-        var item = await w.Db.Items.FirstAsync(i => i.Id == row.ItemId, ct);
-        item.StatusLine = line;
-        item.StatusLineChangedAt = Clock.UtcNow;
-        item.StatusLineChangedBy = w.Viewer.UserId;
+        var milestones = w.Db.Milestones.IgnoreQueryFilters().AsNoTracking().Where(m => m.ItemId == row.ItemId);
+        var completes = row.CompletesMilestones.Distinct().ToList();
+        if (completes.Count > 0 && await milestones.CountAsync(m => completes.Contains(m.Id), ct) != completes.Count)
+        {
+            v.Add("completesMilestones", "Milestones of this project.");
+        }
+        var meets = row.MeetsCriteria.Distinct().ToList();
+        if (meets.Count > 0 && await w.Db.DodItems.IgnoreQueryFilters().AsNoTracking()
+                .CountAsync(d => meets.Contains(d.Id) && milestones.Any(m => m.Id == d.MilestoneId), ct) != meets.Count)
+        {
+            v.Add("meetsCriteria", "Criteria of this project's milestones.");
+        }
+    }
+
+    /// <summary>
+    /// The status line set with the report becomes the project's (doc 16 §2.4), by the author, now; the milestones it completes and
+    /// the criteria it meets become done (doc 20 §4.4).
+    /// </summary>
+    protected override async Task AfterInsertAsync(SyncWrite w, StatusReportEntity row, CancellationToken ct)
+    {
+        if (row.StatusLine is { } line)
+        {
+            var item = await w.Db.Items.FirstAsync(i => i.Id == row.ItemId, ct);
+            item.StatusLine = line;
+            item.StatusLineChangedAt = Clock.UtcNow;
+            item.StatusLineChangedBy = w.Viewer.UserId;
+        }
+        if (row.CompletesMilestones.Count > 0 || row.MeetsCriteria.Count > 0)
+        {
+            await CompleteMilestonesAsync(w, row, ct);
+        }
+    }
+
+    /// <summary>
+    /// The report's milestones and criteria, in its operation (doc 20 §4.4): each plain milestone still planned or in progress becomes
+    /// done, completed on the report's date (<see cref="ReportRules.CompletedOn"/>) – set here, as <c>MilestonesTable</c> would for a
+    /// client's patch –; each criterion still open, of a milestone still open, becomes done, stamped with the reporter and now. What
+    /// a colleague was faster with is skipped, not refused, so that a report written offline doesn't bounce: a milestone meanwhile
+    /// done, cancelled or deleted, a gate (its decision is its deciders', decision #3), a criterion already done or n/a. The report
+    /// keeps only what was applied.
+    /// </summary>
+    private static async Task CompleteMilestonesAsync(SyncWrite w, StatusReportEntity row, CancellationToken ct)
+    {
+        var now = Clock.UtcNow;
+        var open = w.Db.Milestones.Where(m => m.ItemId == row.ItemId && !m.Deleted
+            && (m.Status == MilestoneStatus.Planned || m.Status == MilestoneStatus.InProgress));
+        var completes = row.CompletesMilestones.Distinct().ToList();
+        var milestones = completes.Count == 0 ? []
+            : await open.Where(m => completes.Contains(m.Id) && m.Kind == MilestoneKind.Milestone).ToListAsync(ct);
+        var meets = row.MeetsCriteria.Distinct().ToList();
+        var criteria = meets.Count == 0 ? []
+            : await w.Db.DodItems.Where(d => meets.Contains(d.Id) && !d.Deleted && d.State == DodState.Open && open.Any(m => m.Id == d.MilestoneId))
+                .ToListAsync(ct);
+        var completedAt = ReportRules.CompletedOn(row.OccurredOn, now);
+        foreach (var milestone in milestones)
+        {
+            milestone.Status = MilestoneStatus.Done;
+            milestone.CompletedAt = completedAt;
+        }
+        foreach (var criterion in criteria)
+        {
+            criterion.State = DodState.Done;
+            criterion.StateChangedAt = now;
+            criterion.StateChangedBy = w.Viewer.UserId;
+        }
+        row.CompletesMilestones = [.. completes.Where(id => milestones.Any(m => m.Id == id))];
+        row.MeetsCriteria = [.. meets.Where(id => criteria.Any(d => d.Id == id))];
     }
 
     /// <summary>

@@ -183,6 +183,8 @@ export interface ReportTypeInput {
   appliesTo: ('idea' | 'lead' | 'project')[]
   needsAttention: boolean
   bodyTemplate: string | null
+  /** *Suggested for milestone reports* (doc 20 §4.3): one type at most – setting it takes it from the other. */
+  forMilestones: boolean
 }
 
 export const reportTypesApi = {

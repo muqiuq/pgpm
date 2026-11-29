@@ -6,26 +6,38 @@ import { FilePipeline } from './files'
 import type { ImageTools } from './images'
 import {
   attentionCounts,
+  backPath,
   fileIdsIn,
   lastReports,
+  liveSelection,
   mayChangeReport,
   mayDeleteReport,
   mayWriteReports,
+  milestoneChoices,
+  milestoneType,
   newDraftKey,
   newDrafts,
+  overrideWarning,
   parseDraft,
   reportChanges,
+  reportedMilestones,
+  reportOnRoute,
+  reportOutcome,
+  reportRow,
   reportsOf,
   saveReport,
   submitReport,
   typesFor,
   validateReport,
+  withCompleted,
+  withMet,
+  withSuggestedType,
   withTemplate,
   type ReportDraft,
   type ReportForm,
 } from './reports'
 import { Repo } from './repo'
-import type { ReportTypeRow, StatusReportRow } from './rows'
+import type { DodItemRow, MilestoneRow, ReportTypeRow, StatusReportRow, Stored } from './rows'
 import { uuidv7 } from './uuid'
 
 const me = '01970000-0000-7000-8000-000000000101'
@@ -74,6 +86,8 @@ const form = (more: Partial<ReportForm> = {}): ReportForm => ({
   level: 1,
   updateStatusLine: false,
   statusLine: '',
+  completes: [],
+  meets: [],
   ...more,
 })
 
@@ -287,9 +301,11 @@ describe('writing a report (doc 16 §2.2)', () => {
   })
 
   it('keeps a report the server refused as a draft, its files held again (doc 16 §2.2)', async () => {
-    const { draft, pdf } = await written('pdf')
+    const { draft: written_, pdf } = await written('pdf')
+    const draft = { ...written_, form: { ...written_.form, completes: ['m1'], meets: ['d1', 'd2'] } }
     await submitReport({ repo, files, drafts }, draft, 'project')
     const sent = await db.outbox.orderBy('seq').toArray()
+    expect(sent[0]!.row).toMatchObject({ completesMilestones: ['m1'], meetsCriteria: ['d1', 'd2'] })
     const summary = await db.transaction(
       'rw',
       [...db.syncedTables(), db.outbox, db.conflicts, db.drafts, db.blobs, db.uploads, db.meta],
@@ -324,6 +340,8 @@ describe('writing a report (doc 16 §2.2)', () => {
       title: draft.form.title,
       updateStatusLine: true,
       statusLine: 'PoC starts on 3 Dec',
+      completes: ['m1'],
+      meets: ['d1', 'd2'],
     })
     expect(kept?.draft.files.map((f) => f.id)).toEqual([pdf.id])
     expect((await db.blobs.get(pdf.id))?.held).toBe(kept?.key)
@@ -361,5 +379,198 @@ describe('writing a report (doc 16 §2.2)', () => {
         base,
       ),
     ).toBe(false)
+  })
+})
+
+describe('report on milestones (doc 20 §4)', () => {
+  const synced = { seq: 1, rev: 1, deleted: false, deleteBatchId: null, _local: { serverRev: 1, pending: false } }
+  const milestone = (id: string, more: Partial<MilestoneRow> = {}): Stored<MilestoneRow> =>
+    ({
+      ...synced,
+      id,
+      itemId: 'p1',
+      kind: 'milestone',
+      title: id,
+      description: null,
+      dueDate: null,
+      status: 'planned',
+      completedAt: null,
+      decision: null,
+      decisionNote: null,
+      decidedAt: null,
+      decidedBy: null,
+      onGoStatusId: null,
+      onNoGoStatusId: null,
+      color: null,
+      sortOrder: 'a0',
+      ...more,
+    }) as Stored<MilestoneRow>
+  const criterion = (id: string, milestoneId: string, more: Partial<DodItemRow> = {}): Stored<DodItemRow> =>
+    ({
+      ...synced,
+      id,
+      milestoneId,
+      text: id,
+      state: 'open',
+      note: null,
+      stateChangedBy: null,
+      stateChangedAt: null,
+      sortOrder: 'a0',
+      ...more,
+    }) as Stored<DodItemRow>
+  const plan = () =>
+    milestoneChoices(
+      [
+        milestone('mvp', { title: 'MVP live', dueDate: '2027-02-01', sortOrder: 'a1' }),
+        milestone('gate', {
+          kind: 'gate',
+          title: 'PoC decision',
+          dueDate: '2026-12-17',
+          decision: 'pending',
+          sortOrder: 'a2',
+        }),
+        milestone('proto', { title: 'Prototype built', dueDate: '2026-12-03', status: 'in_progress', sortOrder: 'a3' }),
+        milestone('later', { title: 'No date', sortOrder: 'a4' }),
+        milestone('done', { status: 'done' }),
+        milestone('cancelled', { status: 'cancelled' }),
+        milestone('gone', { deleted: true }),
+      ],
+      [
+        criterion('concept', 'proto', { sortOrder: 'a0' }),
+        criterion('runs', 'proto', { sortOrder: 'a2' }),
+        criterion('data', 'proto', { sortOrder: 'a1' }),
+        criterion('met', 'proto', { state: 'done', sortOrder: 'a3' }),
+        criterion('goals', 'gate'),
+      ],
+      [
+        { milestoneId: 'proto', personId: 'olga', deleted: false },
+        { milestoneId: 'mvp', personId: 'ana', deleted: false },
+        { milestoneId: 'later', personId: 'olga', deleted: true },
+      ],
+      'olga',
+    )
+
+  it('offers the open milestones and gates, the user’s own first, then by due date', () => {
+    const choices = plan()
+    expect(choices.map((c) => [c.milestone.id, c.yours])).toEqual([
+      ['proto', true],
+      ['gate', false],
+      ['mvp', false],
+      ['later', false],
+    ])
+    expect(choices[0]!.open.map((d) => d.id)).toEqual(['concept', 'data', 'runs'])
+    expect(choices[0]!.total).toBe(4)
+    expect(milestoneChoices([milestone('a')], [], [], null)[0]!.yours).toBe(false)
+  })
+
+  it('picks the type suggested for milestone reports and the title when a milestone is ticked completed', () => {
+    const types = [
+      type('progress'),
+      type('old', { forMilestones: true, isArchived: true }),
+      type('reached', { forMilestones: true, appliesTo: ['project'], bodyTemplate: '## What was reached\n' }),
+    ]
+    expect(milestoneType(types)?.id).toBe('reached')
+    expect(milestoneType([type('ideas', { forMilestones: true, appliesTo: ['idea'] })])).toBeUndefined()
+    const empty = form({ typeId: null, title: '' })
+    const ticked = withCompleted(empty, { id: 'proto', title: 'Prototype built' }, true, types)
+    expect(ticked).toMatchObject({
+      typeId: 'reached',
+      title: 'Prototype built reached',
+      body: '## What was reached\n',
+      completes: ['proto'],
+    })
+    // What was filled in stays; a type chosen, a title written are the user's.
+    expect(withCompleted(ticked, { id: 'proto', title: 'Prototype built' }, false, types)).toMatchObject({
+      typeId: 'reached',
+      title: 'Prototype built reached',
+      completes: [],
+    })
+    expect(
+      withCompleted(
+        form({ typeId: 'progress', title: 'Mine' }),
+        { id: 'proto', title: 'Prototype built' },
+        true,
+        types,
+      ),
+    ).toMatchObject({ typeId: 'progress', title: 'Mine' })
+    expect(withSuggestedType(empty, types).typeId).toBe('reached')
+    expect(withSuggestedType(empty, [type('progress')]).typeId).toBeNull()
+    expect(withMet(withMet(empty, 'data', true), 'runs', true).meets).toEqual(['data', 'runs'])
+    expect(withMet(form({ meets: ['data', 'runs'] }), 'data', false).meets).toEqual(['runs'])
+  })
+
+  it('warns when criteria stay open, drops what was done meanwhile, and sends the selection with a project’s report', () => {
+    const [proto, gate] = plan()
+    expect(overrideWarning(proto!, { completes: [], meets: [] })).toBeNull()
+    expect(overrideWarning(proto!, { completes: ['proto'], meets: ['concept'] })).toBe(
+      '2 criteria still open – the milestone is marked done anyway; this is recorded.',
+    )
+    expect(overrideWarning(proto!, { completes: ['proto'], meets: ['concept', 'data'] })).toContain(
+      '1 criterion still open',
+    )
+    expect(overrideWarning(proto!, { completes: ['proto'], meets: ['concept', 'data', 'runs'] })).toBeNull()
+    expect(overrideWarning(gate!, { completes: ['gate'], meets: [] })).toBeNull()
+    expect(
+      liveSelection({ completes: ['proto', 'gate', 'done', 'unknown'], meets: ['data', 'met', 'goals', 'x'] }, plan()),
+    ).toEqual({ completes: ['proto'], meets: ['data', 'goals'] })
+    const draft = { id: 'r1', itemId: 'p1', form: form({ completes: ['proto', 'proto'], meets: ['data'] }), files: [] }
+    expect(reportRow(draft, 'project')).toMatchObject({ completesMilestones: ['proto'], meetsCriteria: ['data'] })
+    expect(reportRow(draft, 'idea')).toMatchObject({ completesMilestones: [], meetsCriteria: [] })
+    const check = (f: ReportForm, itemType: 'project' | 'idea' = 'project') =>
+      validateReport(f, { itemType, clearance: 1, types: [type('delay')], isNew: true })
+    expect(check(form({ completes: ['proto'] }))).toEqual({})
+    expect(check(form({ completes: ['proto'] }), 'idea').completes).toBe('Only projects have milestones.')
+    expect(check(form({ meets: Array.from({ length: 201 }, (_, i) => `d${i}`) })).completes).toContain('200')
+    // A draft of before keeps working.
+    const old = { id: 'r2', itemId: 'p1', form: { ...form(), completes: undefined, meets: undefined }, files: [] }
+    expect(parseDraft(JSON.stringify(old))?.form).toMatchObject({ completes: [], meets: [] })
+  })
+
+  it('says what a report did, and which reports completed a milestone or wait for the sync', () => {
+    const milestones = new Map([['proto', { id: 'proto', title: 'Prototype built' }]])
+    const dod = new Map([['data', { id: 'data', text: 'Test data', milestoneId: 'proto' }]])
+    expect(reportOutcome({ completesMilestones: ['proto', 'gone'], meetsCriteria: ['data'] }, milestones, dod)).toEqual(
+      {
+        completed: [{ id: 'proto', title: 'Prototype built' }],
+        met: [{ id: 'data', text: 'Test data', milestoneId: 'proto' }],
+      },
+    )
+    expect(reportOutcome({}, milestones, dod)).toEqual({ completed: [], met: [] })
+    const synced_ = report('synced', { completesMilestones: ['proto'] }) as Stored<StatusReportRow>
+    const waiting = {
+      ...report('waiting', { completesMilestones: ['mvp'], occurredOn: '2026-11-25' }),
+      _local: { serverRev: null, pending: true },
+    } as Stored<StatusReportRow>
+    const edited = {
+      ...report('edited', { completesMilestones: ['gate'] }),
+      _local: { serverRev: 1, pending: true },
+    } as Stored<StatusReportRow>
+    const by = reportedMilestones([synced_, waiting, edited, report('none') as Stored<StatusReportRow>])
+    expect([...by.entries()].map(([id, r]) => [id, r.report.id, r.pending]).sort()).toEqual([
+      ['gate', 'edited', false],
+      ['mvp', 'waiting', true],
+      ['proto', 'synced', false],
+    ])
+  })
+
+  it('opens the new report from where it was asked for, and goes back there only within the app', () => {
+    expect(reportOnRoute({ type: 'project', id: 'p1' }, '/projects/p1')).toEqual({
+      name: 'project-report-new',
+      params: { id: 'p1' },
+      query: { back: '/projects/p1' },
+    })
+    expect(reportOnRoute({ type: 'project', id: 'p1' }, '/projects/p1/milestones', true).query).toEqual({
+      back: '/projects/p1/milestones',
+      milestones: '1',
+    })
+    expect(reportOnRoute({ type: 'idea', id: 'i1' }, undefined, 'm1')).toEqual({
+      name: 'idea-report-new',
+      params: { id: 'i1' },
+      query: { milestone: 'm1' },
+    })
+    expect(backPath('/maps/m1?x=1')).toBe('/maps/m1?x=1')
+    expect(backPath('//evil.example.com')).toBeNull()
+    expect(backPath('https://evil.example.com')).toBeNull()
+    expect(backPath(['/a'])).toBeNull()
   })
 })

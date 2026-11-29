@@ -3,6 +3,7 @@ import Button from 'primevue/button'
 import InputNumber from 'primevue/inputnumber'
 import Select from 'primevue/select'
 import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import FieldComment from '@/components/fields/FieldComment.vue'
 import { provideCommentPresence } from '@/components/fields/provideCommentPresence'
 import CoverImage from '@/components/files/CoverImage.vue'
@@ -21,6 +22,7 @@ import { useStatuses } from '@/local/lookups'
 import { repo } from '@/local/repo'
 import { useTemplates } from '@/local/catalogue'
 import { allowsComment, setFieldComment, setFieldValue } from '@/local/fields'
+import { mayWriteReports, reportOnRoute } from '@/local/reports'
 import { allowsAccess, type FieldDefinitionRow, type ItemRow, type SectionRow, type Stored } from '@/local/rows'
 import { allowedStatuses } from '@/local/templates'
 import { useLive } from '@/local/useLive'
@@ -35,7 +37,7 @@ import { keyFields, type FieldDefinitionRecord } from './mapList'
  * §2.4). The item's own access decides, not the map's; a section that is
  * read-only for the user keeps its fields read-only. The item's sections (phase 4's `ItemSections`) go into the
  * `#sections` slot. With `placePerson` (a map the user may edit) every assigned person has *Place on map* (doc 13
- * §2.1).
+ * §2.1). *Report on this …* as on the Overview (doc 20 §4.1), back to the map.
  */
 const props = defineProps<{
   itemId: string
@@ -43,6 +45,8 @@ const props = defineProps<{
   placePerson?: ((personId: string) => void) | null
 }>()
 const notify = useNotify()
+const route = useRoute()
+const router = useRouter()
 const statuses = useStatuses()
 provideCommentPresence(() => props.itemId)
 
@@ -91,6 +95,9 @@ const values = useLive(
 
 const current = computed(() => (item.value.value && !item.value.value.deleted ? item.value.value : undefined))
 const canEdit = computed(() => !!current.value && allowsAccess(current.value.access, 'edit'))
+/** *Report on this …* (doc 20 §4.1): the primary button for those who may only report. */
+const mayReport = computed(() => mayWriteReports(current.value))
+const reportOn = () => current.value && router.push(reportOnRoute(current.value, route.fullPath))
 const info = computed(() => (current.value ? itemTypes[current.value.type] : null))
 const status = computed(() => (current.value?.statusId ? statuses.byId.value.get(current.value.statusId) : undefined))
 const { templates } = useTemplates()
@@ -238,6 +245,17 @@ const optionsOf = (def: FieldDefinition) =>
       </div>
     </section>
     <StatusLineBox v-if="current.type === 'project'" :key="current.id" :item="current" :can-edit="canEdit" />
+    <Button
+      v-if="mayReport"
+      :label="`Report on this ${info.label}`"
+      icon="pi pi-megaphone"
+      size="small"
+      :text="canEdit"
+      :severity="canEdit ? 'secondary' : undefined"
+      class="report-on"
+      data-testid="report-on"
+      @click="reportOn"
+    />
     <section v-if="fields.length" class="form" aria-label="Key fields">
       <h3>Values</h3>
       <div
@@ -333,6 +351,10 @@ const optionsOf = (def: FieldDefinition) =>
   display: flex;
   flex-direction: column;
   gap: var(--pgpm-space-4);
+}
+
+.report-on {
+  align-self: flex-start;
 }
 
 h3 {

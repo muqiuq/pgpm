@@ -739,6 +739,42 @@ All confirmed as recommended on 2026-11-29 (#15 and #16 concern P13, which is no
 | 15 | Free-text roles | Keep them, with the clear *grants no access* text of R3. |
 | 16 | Role slots on templates: may *required* block anything (e.g. a status change)? | No, a marker only. |
 
+## Deviations – P10
+
+Built as planned (§4, steps 2 and 3; decisions #1–#4), with these choices and additions:
+
+- **Completed on (decision #4):** `milestones.completed_at` stays a timestamp (no client shows it yet; MCP gives it in UTC).
+  A report sets it to **noon of its *occurred on* in the configured zone** (`TZ`, `ReportRules.CompletedOn`): the server's
+  day of it is exactly that date (as the History's *days late* reckons), and so is every zone's within eleven hours of
+  it. A single instant can't show one date in all zones (UTC−12 to UTC+14). Never after now: a report dated ahead
+  completes the milestone now.
+- **Stale entries:** besides §4.4's list, a criterion of a milestone no longer open (done, cancelled, deleted) is
+  skipped too; duplicate ids count once. A milestone or criterion **deleted** meanwhile is stale (skipped); an id that is
+  no milestone of the report's project at all (another project's, or none) is refused (`validation_failed` on
+  `completesMilestones` / `meetsCriteria`). The device also drops what it knows was done or deleted meanwhile before the
+  report goes out.
+- **History:** the report's own entry doesn't list the two arrays (`HistoryHidden`); the milestone's and the criteria's
+  entries in its operation carry `byReport`, which adds *(by report)* to today's lines – *Milestone Prototype built
+  status: In progress → Done (by report)*, *Prototype built › Test data: Open → Done (by report)* (the client: the note
+  *by report*) – instead of the plan's exact wording. Only a viewer who sees the report gets the mark.
+- **Report type flag:** only a type for projects may have it (endpoint, admin page, both package checkers); setting it –
+  in the admin or by a package import – takes it from the other type instead of refusing. Packages write `forMilestones`
+  only when set, so the form and hash of every other report type stay as they were (as roles' `grants`).
+- **Overview:** for a report-only user on a project without a status line the box's button is the one shown (not a
+  second one beside the latest report). The map's side panel has the button only; its status line box is unchanged.
+- **Back:** *Report on* passes the page it was opened from (`?back=<path>`, only paths of the app): the Overview, the
+  Milestones tab, the map. After submitting, the report opens in the Reports tab, as before.
+- ***Report on this milestone*:** "selected" is the milestone highlighted with its open criteria shown and the type
+  suggested; *completed* is left for the user to tick. It is offered on gates too (as §4.2's sketch shows). A new-report
+  draft holding only the type suggested on opening isn't kept.
+- **Added:** the reports carry *Completed: … · Criteria met: …* also on the edit page (read-only) and the cards link to
+  the milestone (`…/milestones?milestone=<id>` selects it); the editor warns that milestones are seen by every reader
+  when the report's level is above Normal; MCP `create_report` resolves titles and texts ignoring case, prefers the open
+  one among several of a name, refuses ambiguous ones, and answers what it completed and how many entries were skipped;
+  `list_reports` shows `completed` and `criteriaMet`, `get_item` `completedByReport` per milestone.
+- **Migration** `ReportOnMilestones`: generated only, no hand-written SQL. An existing installation gets the flag on
+  *Milestone reached* by importing `core` 1.4.0.
+
 ## Deviations – P11
 
 As built, step 1 of §10, with decisions #5 and #6 as confirmed. Where it differs from the plan, or adds to it:

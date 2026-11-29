@@ -17,8 +17,9 @@ namespace PGPM.Mcp.Tools;
 /// <summary>
 /// The status report tools (doc 16 §6): <c>list_reports</c> – the reports on the items the token reads, newest first, at the
 /// levels its user is cleared for – and <c>create_report</c>, which needs a write token and <i>report</i> access, at
-/// <i>Normal</i> unless a level up to the user's clearance is given (decision #9). <c>get_item</c>'s last three reports are
-/// <see cref="Recent"/>, the types <c>list_config</c>'s <see cref="Types"/>.
+/// <i>Normal</i> unless a level up to the user's clearance is given (decision #9), and on a project may complete milestones and
+/// meet their criteria (doc 20 §4.6, the table's rules). <c>get_item</c>'s last three reports are <see cref="Recent"/>, the types
+/// <c>list_config</c>'s <see cref="Types"/>.
 /// </summary>
 public static class ReportTools
 {
@@ -48,7 +49,10 @@ public static class ReportTools
             "a type that applies to the item, a title (one line, at most 200 characters), a short description (plain text, at most 500), " +
             "an optional long description (Markdown) and when it happened (default today). statusLine (projects only) also sets the " +
             "project's status line. Confidentiality is Normal unless you give level (2 Confidential, 3 Strictly confidential), at most " +
-            "your clearance. " + SeededTypes,
+            "your clearance. On a project, completes marks plain milestones done (completed on occurredOn) and meets marks " +
+            "Definition-of-Done criteria done – with report access, as the report; a gate's decision stays its deciders' (record_gate_decision). " +
+            "What is done, cancelled or deleted meanwhile is skipped: the answer says what was applied. Milestone reached is the type " +
+            "for it. " + SeededTypes,
             ToolArgs.Schema(
                 Text("item", "The idea, lead or project: id or key (P-3)", required: true),
                 Text("type", "The report type: id or name (list_config include=reportTypes)", required: true),
@@ -57,7 +61,10 @@ public static class ReportTools
                 Text("body", "The long description: Markdown"),
                 Text("occurredOn", "When it happened, yyyy-MM-dd; default today"),
                 Text("statusLine", "Projects: the new status line, one line of at most 200 characters"),
-                Int("level", "Confidentiality: 1 Normal (default), 2 Confidential, 3 Strictly confidential – at most your clearance")),
+                Int("level", "Confidentiality: 1 Normal (default), 2 Confidential, 3 Strictly confidential – at most your clearance"),
+                Texts("completes", "Projects: the plain milestones the report completes – their titles or ids (get_item); at most 50"),
+                Texts("meets", "Projects: the Definition-of-Done criteria it meets – their texts or ids (get_item; a text several milestones " +
+                    "have: the id); at most 200")),
             null, Level.None, ToolKind.Write, CreateAsync)
         {
             AuditEvents = [AuditEvents.McpItemUpdated],
@@ -136,6 +143,8 @@ public static class ReportTools
             throw ToolException.Invalid("level is 1 (Normal), 2 (Confidential) or 3 (Strictly confidential).");
         }
         var title = TextOf(args, "title", 1, ReportRules.MaxTitle);
+        var (completes, meets) = await MilestonesOfAsync(db, item, TextsOf(args, "completes", ReportRules.MaxCompletes, 300),
+            TextsOf(args, "meets", ReportRules.MaxMeets, 500), ct);
         var row = new JsonObject
         {
             ["itemId"] = item.Id.ToString(),
@@ -146,12 +155,61 @@ public static class ReportTools
             ["occurredOn"] = (OptionalDate(args, "occurredOn") ?? ItemTools.Today()).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["level"] = level,
             ["statusLine"] = OptionalText(args, "statusLine", 200) is { Length: > 0 } line ? line : null,
+            ["completesMilestones"] = new JsonArray([.. completes.Select(m => (JsonNode)m.ToString())]),
+            ["meetsCriteria"] = new JsonArray([.. meets.Select(d => (JsonNode)d.ToString())]),
         };
         var id = await ctx.WriteAsync(db, write => ToolWrites.InsertAsync(write, "status_reports", row, Ids.New(), ct), ct);
         ctx.Summary = $"reported on {ItemViews.KeyOf(item)}: {type.Name} – {title}";
         ctx.Target("item", item.Id, item.Title);
         var report = await db.StatusReports.AsNoTracking().SingleAsync(r => r.Id == id, ct);
-        return new { message = $"Reported {type.Name} – \"{title}\" on {ItemViews.KeyOf(item)}", report = (await ViewsAsync([report], ctx, db, withItem: true, ct))[0] };
+        var view = (await ViewsAsync([report], ctx, db, withItem: true, ct))[0];
+        // doc 20 §4.4: what was done meanwhile is skipped, not refused – said so.
+        var skipped = completes.Count - report.CompletesMilestones.Count + meets.Count - report.MeetsCriteria.Count;
+        var did = string.Concat(view["completed"] is JsonArray done ? $"; completed {string.Join(", ", done.Select(t => t!.GetValue<string>()))}" : "",
+            view["criteriaMet"] is JsonArray met ? $"; criteria met: {string.Join(", ", met.Select(t => t!.GetValue<string>()))}" : "",
+            skipped > 0 ? $"; {skipped} skipped (done, cancelled or deleted meanwhile, or a gate)" : "");
+        return new { message = $"Reported {type.Name} – \"{title}\" on {ItemViews.KeyOf(item)}{did}", report = view };
+    }
+
+    /// <summary>
+    /// <c>create_report</c>'s <c>completes</c> and <c>meets</c> (doc 20 §4.6): the project's live milestones by id or title, their
+    /// criteria by id or text, ignoring case. Among several of the same name the open one; several open ones, or none, are refused.
+    /// The table decides the rest (a gate, one done meanwhile: skipped).
+    /// </summary>
+    private static async Task<(List<Guid> Milestones, List<Guid> Criteria)> MilestonesOfAsync(PgpmDbContext db, ItemEntity item,
+        IReadOnlyList<string> completes, IReadOnlyList<string> meets, CancellationToken ct)
+    {
+        if (completes.Count + meets.Count == 0)
+        {
+            return ([], []);
+        }
+        if (item.Type != ItemType.Project)
+        {
+            throw ToolException.Invalid("Only projects have milestones: completes and meets are for projects.");
+        }
+        var milestones = await db.Milestones.AsNoTracking().Where(m => m.ItemId == item.Id && !m.Deleted).ToListAsync(ct);
+        var ids = milestones.Select(m => m.Id).ToList();
+        var criteria = await db.DodItems.AsNoTracking().Where(d => ids.Contains(d.MilestoneId) && !d.Deleted).ToListAsync(ct);
+        static bool Open(MilestoneEntity m) => m.Status is MilestoneStatus.Planned or MilestoneStatus.InProgress;
+        Guid One<T>(IReadOnlyList<T> rows, Func<T, Guid> idOf, Func<T, string> textOf, Func<T, bool> open, string value, string what)
+        {
+            var found = rows.Where(r => Guid.TryParse(value, out var id) ? idOf(r) == id : string.Equals(textOf(r).Trim(), value.Trim(), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (found.Count > 1 && found.Count(open) == 1)
+            {
+                found = [.. found.Where(open)];
+            }
+            return found.Count switch
+            {
+                0 => throw ToolException.NotFound($"{what} {value} of {ItemViews.KeyOf(item)} (get_item)"),
+                1 => idOf(found[0]),
+                _ => throw ToolException.Invalid($"Several {what}s of {ItemViews.KeyOf(item)} are called {value}: give the id (get_item)."),
+            };
+        }
+        var byId = milestones.ToDictionary(m => m.Id);
+        return (
+            [.. completes.Select(c => One(milestones, m => m.Id, m => m.Title, Open, c, "milestone")).Distinct()],
+            [.. meets.Select(c => One(criteria, d => d.Id, d => d.Text, d => d.State == DodState.Open && Open(byId[d.MilestoneId]), c, "criterion")).Distinct()]);
     }
 
     /// <summary>A report type by id or name (not case-sensitive); archived ones only to filter by.</summary>
@@ -177,6 +235,13 @@ public static class ReportTools
             .GroupBy(f => f.ReportId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         var items = withItem ? await ItemDetails.RefsAsync(reports.Select(r => r.ItemId), ctx, db, ct) : [];
         var pages = await db.Items.AsNoTracking().Where(i => reports.Select(r => r.ItemId).Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.Type, ct);
+        // doc 20 §4.3: what a report completed, by name.
+        var milestoneIds = reports.SelectMany(r => r.CompletesMilestones).Distinct().ToList();
+        var titles = milestoneIds.Count == 0 ? []
+            : await db.Milestones.AsNoTracking().Where(m => milestoneIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Title, ct);
+        var criterionIds = reports.SelectMany(r => r.MeetsCriteria).Distinct().ToList();
+        var texts = criterionIds.Count == 0 ? []
+            : await db.DodItems.AsNoTracking().Where(d => criterionIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Text, ct);
         return [.. reports.Select(r =>
         {
             var type = types.GetValueOrDefault(r.TypeId);
@@ -197,6 +262,14 @@ public static class ReportTools
                 ["url"] = pages.TryGetValue(r.ItemId, out var itemType) && ItemKinds.Of(itemType) is { } kind
                     ? ctx.Link($"{kind.Page}/{r.ItemId}/reports/{r.Id}") : null,
             };
+            if (r.CompletesMilestones.Count > 0)
+            {
+                json["completed"] = new JsonArray([.. r.CompletesMilestones.Select(id => (JsonNode)titles.GetValueOrDefault(id, "a deleted milestone"))]);
+            }
+            if (r.MeetsCriteria.Count > 0)
+            {
+                json["criteriaMet"] = new JsonArray([.. r.MeetsCriteria.Select(id => (JsonNode)texts.GetValueOrDefault(id, "a deleted criterion"))]);
+            }
             if (withItem)
             {
                 json["item"] = items[r.ItemId].DeepClone();

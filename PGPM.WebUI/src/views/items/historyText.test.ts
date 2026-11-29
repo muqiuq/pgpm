@@ -165,6 +165,30 @@ describe('historyText: one line per change', () => {
     expect(entryLines(note, refs)[0]!.diff).toBeNull()
   })
 
+  it('marks a milestone completed and a criterion met by the report of the operation (doc 20 §4.4)', () => {
+    const done = {
+      ...entry(
+        'milestones',
+        'update',
+        'Prototype built',
+        [change('milestone_status', 'in_progress', 'done', { field: 'status', label: 'Status' })],
+        'milestone',
+      ),
+      byReport: true,
+    }
+    const met = {
+      ...entry('dod_items', 'update', 'Prototype built › Test data', [
+        change('dod_state', 'open', 'done', { field: 'state', label: 'State' }),
+      ]),
+      byReport: true,
+    }
+    expect(entryLines(done, refs).map((l) => l.note)).toEqual(['by report'])
+    expect(entryLines(met, refs).map((l) => [l.verb, l.subject, l.note])).toEqual([
+      ['Done', 'Prototype built › Test data', 'by report'],
+    ])
+    expect(entryLines({ ...done, byReport: null }, refs)[0]!.note).toBeNull()
+  })
+
   it('says what was added and removed below the item, by table', () => {
     const lines = [
       entry('item_sections', 'create', 'Feasibility', []),

@@ -32,7 +32,8 @@ internal sealed class OperationKey
 /// (doc 17) and a section's embedded files whose section they can't view – by its groups or its confidentiality level
 /// (docs/14) – are left out (docs/06 S-01), and so are the status reports above their clearance with their files (doc 16); a
 /// link's target they can't read stays <i>a restricted item</i>. A value entered for a form request is marked with it, and a
-/// submission carries its revision (doc 17 §2.4, <see cref="RevisionAsync"/>).
+/// submission carries its revision (doc 17 §2.4, <see cref="RevisionAsync"/>); a milestone or criterion a report completed is
+/// marked <i>by report</i> (doc 20 §4.4) – when the viewer sees the report.
 /// The visibility rules of the History live here, for the tab and MCP alike; a new table's rows are filtered here too.
 /// </summary>
 public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
@@ -268,6 +269,12 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         /// <summary>The page's status reports (doc 16): their type's name and their title.</summary>
         public Dictionary<Guid, (string Type, string Title, bool Deleted)> Reports { get; set; } = [];
 
+        /// <summary>
+        /// The milestones and criteria a report on the page completed (doc 20 §4.4), by the report's operation: their changes there
+        /// are <i>by report</i>.
+        /// </summary>
+        public HashSet<(string Operation, Guid Id)> ByReport { get; } = [];
+
         public Dictionary<Guid, (string Name, bool Deleted)> Groups { get; set; } = [];
 
         public Dictionary<Guid, (string Name, bool Deleted)> Persons { get; set; } = [];
@@ -389,6 +396,14 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         var reportTypeIds = reports.Select(r => r.TypeId).Distinct().ToList();
         var reportTypes = await db.ReportTypes.AsNoTracking().Where(t => reportTypeIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
         lookups.Reports = reports.ToDictionary(r => r.Id, r => (reportTypes.GetValueOrDefault(r.TypeId, "Report"), r.Title, r.Deleted));
+        // A report's create names what it completed, as the server applied it (doc 20 §4.4).
+        foreach (var p in parsed.Where(p => p.Row.Entity == "status_reports" && p.Row.Action == ChangeActions.Create))
+        {
+            foreach (var id in p.List.Where(c => Field(c) is "completesMilestones" or "meetsCriteria").SelectMany(c => IdsIn(c["new"])))
+            {
+                lookups.ByReport.Add((KeyOf(p.Row), id));
+            }
+        }
 
         // The ids in values, by what they name.
         var ids = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal);
@@ -639,6 +654,8 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             Detail = Detail(row, lookups),
             FieldId = row.Entity == "field_values" && lookups.ValueFields.TryGetValue(row.EntityId, out var fieldId) ? fieldId : null,
             Request = RequestOf(row, lookups),
+            ByReport = row.Entity is "milestones" or "dod_items" && row.Action == ChangeActions.Update && lookups.ByReport.Contains((KeyOf(row), row.EntityId))
+                ? true : null,
         };
     }
 

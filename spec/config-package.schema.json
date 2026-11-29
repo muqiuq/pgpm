@@ -449,7 +449,7 @@
 
     "reportType": {
       "type": "object",
-      "description": "report_types (doc 16 §2.3): a type of status report – where it applies, whether it needs attention (highlighted, counted, filterable), and the Markdown template filled into a new report's empty long description. Names unique, ignoring case.",
+      "description": "report_types (doc 16 §2.3): a type of status report – where it applies, whether it needs attention (highlighted, counted, filterable), and the Markdown template filled into a new report's empty long description. Names unique, ignoring case. forMilestones (doc 20 §4.3): suggested for milestone reports – at most one type, for projects.",
       "required": ["name", "color", "appliesTo"],
       "additionalProperties": false,
       "properties": {
@@ -465,7 +465,8 @@
         },
         "needsAttention": { "type": "boolean", "default": false },
         "bodyTemplate": { "type": "string", "maxLength": 10000 },
-        "sortOrder": { "$ref": "#/$defs/sortOrder" }
+        "sortOrder": { "$ref": "#/$defs/sortOrder" },
+        "forMilestones": { "type": "boolean", "default": false, "description": "Suggested for milestone reports (doc 20 §4.3): a new report on a project gets this type when a milestone is ticked. At most one type, for projects." }
       }
     },
 

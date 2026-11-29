@@ -8,15 +8,21 @@ import ToastService from 'primevue/toastservice'
 import Tooltip from 'primevue/tooltip'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
+import MoreMenu from '@/components/MoreMenu.vue'
 import { useDatabase } from '@/local/db'
 import { createItem } from '@/local/items'
 import { createMilestone, dodItemsOf } from '@/local/milestones'
 import { repo, setRepoContext } from '@/local/repo'
-import type { ItemRow, MilestoneRow } from '@/local/rows'
+import type { Access, ItemRow, MilestoneRow } from '@/local/rows'
 import { memoryDb, until } from '@/test/memoryDb'
+import { formatDay } from '@/views/items/itemList'
 import ItemMilestones from './ItemMilestones.vue'
 
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ query: {} }) }))
+const { push, route } = vi.hoisted(() => ({
+  push: vi.fn(),
+  route: { query: {} as Record<string, string>, fullPath: '/projects/p/milestones' },
+}))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }), useRoute: () => route }))
 vi.stubGlobal('matchMedia', (query: string) => ({
   matches: false,
   media: query,
@@ -38,15 +44,22 @@ describe('the Milestones tab (docs/01 §11)', () => {
   let db: ReturnType<typeof memoryDb>
   let project: ItemRow
   let gate: MilestoneRow
+  let prototype: MilestoneRow
 
   beforeEach(async () => {
+    push.mockReset()
+    route.query = {}
     db = memoryDb()
     useDatabase(db)
     setRepoContext({ userId: ANA, changed: null })
     project = await repo.transaction((tx) =>
       createItem(tx, { type: 'project', title: 'Chat bot', statusId: 's-poc', shares: [] }),
     )
-    await createMilestone(repo, project.id, { kind: 'milestone', title: 'Prototype built', dueDate: '2020-01-10' })
+    prototype = await createMilestone(repo, project.id, {
+      kind: 'milestone',
+      title: 'Prototype built',
+      dueDate: '2020-01-10',
+    })
     gate = await createMilestone(repo, project.id, {
       kind: 'gate',
       title: 'PoC decision',
@@ -60,9 +73,10 @@ describe('the Milestones tab (docs/01 §11)', () => {
     await db.delete()
   })
 
-  function view(canEdit = true) {
+  function view(canEdit = true, access?: Access) {
+    const item = access ? { ...project, access } : project
     const Host = defineComponent({
-      setup: () => () => [h(ConfirmDialog), h(ItemMilestones, { item: project, canEdit })],
+      setup: () => () => [h(ConfirmDialog), h(ItemMilestones, { item, canEdit })],
     })
     return mount(Host, {
       attachTo: document.body,
@@ -155,5 +169,93 @@ describe('the Milestones tab (docs/01 §11)', () => {
     expect(wrapper.findAllComponents(Checkbox).every((c) => c.props('disabled'))).toBe(true)
     expect(wrapper.find('form.add').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  describe('report on milestones (doc 20 §4.2)', () => {
+    const synced = { seq: 1, rev: 1, deleted: false, deleteBatchId: null }
+    const report = (id: string, completes: string[], pending: boolean) => ({
+      ...synced,
+      id,
+      itemId: project.id,
+      typeId: 'reached',
+      title: `${id} reached`,
+      summary: 'Done.',
+      body: null,
+      occurredOn: '2026-11-20',
+      level: 1,
+      statusLine: null,
+      completesMilestones: completes,
+      meetsCriteria: [],
+      createdAt: '2026-11-20T10:00:00Z',
+      createdBy: ANA,
+      updatedAt: '2026-11-20T10:00:00Z',
+      updatedBy: ANA,
+      _local: pending ? { serverRev: null, pending: true } : { serverRev: 1, pending: false },
+    })
+    const cardButtons = (wrapper: ReturnType<typeof view>) => wrapper.findAll('[data-testid="report-on-milestone"]')
+    const menuLabels = (wrapper: ReturnType<typeof view>) =>
+      wrapper.findAllComponents(MoreMenu).map((m) => (m.props('items') as { label: string }[]).map((i) => i.label))
+
+    it('offers Report on with report access as buttons, to editors in the ⋯ menu, and nothing to readers', async () => {
+      const owner = view(false, 'report')
+      await settle(owner, () => cardButtons(owner).length === 2, 'the buttons')
+      const header = owner.find('[data-testid="report-on-milestones"]')
+      expect(header.text()).toBe('Report on milestones')
+      await header.trigger('click')
+      expect(push).toHaveBeenLastCalledWith({
+        name: 'project-report-new',
+        params: { id: project.id },
+        query: { back: '/projects/p/milestones', milestones: '1' },
+      })
+      await owner.find(`[data-testid="milestone-${gate.id}"] [data-testid="report-on-milestone"]`).trigger('click')
+      expect(push).toHaveBeenLastCalledWith({
+        name: 'project-report-new',
+        params: { id: project.id },
+        query: { back: '/projects/p/milestones', milestone: gate.id },
+      })
+      // Done or cancelled: nothing to report on.
+      await db.synced('milestones').update(prototype.id, { status: 'done' })
+      await settle(owner, () => cardButtons(owner).length === 1, 'one button')
+      expect(owner.findAllComponents(MoreMenu)).toHaveLength(0)
+      owner.unmount()
+
+      const editor = view(true)
+      await settle(editor, () => editor.findAll('section.milestone').length === 2, 'the milestones')
+      expect(editor.find('[data-testid="report-on-milestones"]').exists()).toBe(true)
+      expect(cardButtons(editor)).toHaveLength(0)
+      expect(menuLabels(editor)).toEqual([['Delete milestone…'], ['Report on this milestone', 'Delete gate…']])
+      editor.unmount()
+
+      const reader = view(false, 'read')
+      await settle(reader, () => reader.findAll('section.milestone').length === 2, 'the milestones')
+      expect(reader.find('[data-testid="report-on-milestones"]').exists()).toBe(false)
+      expect(cardButtons(reader)).toHaveLength(0)
+      reader.unmount()
+    })
+
+    it('says which report completed a milestone, and that one completing it waits for the sync', async () => {
+      await db.synced('milestones').update(prototype.id, { status: 'done' })
+      await db
+        .synced('status_reports')
+        .bulkPut([report('Prototype', [prototype.id], false), report('Gate', [gate.id], true)] as never[])
+      const wrapper = view(false, 'report')
+      await settle(wrapper, () => wrapper.find('[data-testid="by-report"]').exists(), 'by report')
+      const done = wrapper.find(`[data-testid="milestone-${prototype.id}"]`)
+      expect(done.find('[data-testid="by-report"]').text().replace(/\s+/g, ' ')).toBe(
+        `by report Prototype reached · ${formatDay('2026-11-20')}`,
+      )
+      const waiting = wrapper.find(`[data-testid="milestone-${gate.id}"]`)
+      expect(waiting.find('[data-testid="reported-pending"]').text()).toBe('Reported done – not synced yet')
+      expect(done.find('[data-testid="reported-pending"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('selects the milestone a link names', async () => {
+      route.query = { milestone: gate.id }
+      const wrapper = view(false, 'report')
+      const card = () => wrapper.find(`[data-testid="milestone-${gate.id}"]`)
+      await settle(wrapper, () => card().exists() && card().classes().includes('selected'), 'selected')
+      wrapper.unmount()
+    })
   })
 })

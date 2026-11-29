@@ -3,7 +3,7 @@ import Button from 'primevue/button'
 import Popover from 'primevue/popover'
 import Select from 'primevue/select'
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
 import EmptyState from '@/components/EmptyState.vue'
 import AttachmentsPanel from '@/components/files/AttachmentsPanel.vue'
@@ -25,15 +25,25 @@ import { localDb } from '@/local/db'
 import { useMarkdownFiles } from '@/local/files'
 import { daysInStatus, overdueReason, selectableStatuses } from '@/local/items'
 import { useGroups, useStatuses, useUserPersons } from '@/local/lookups'
+import { mayWriteReports, reportOnRoute } from '@/local/reports'
 import { repo } from '@/local/repo'
-import { itemKey, type ItemRow, type ItemShareRow, type ProjectTemplateRow, type Stored } from '@/local/rows'
+import {
+  allowsAccess,
+  itemKey,
+  type ItemRow,
+  type ItemShareRow,
+  type ProjectTemplateRow,
+  type Stored,
+} from '@/local/rows'
 import { allowedStatuses } from '@/local/templates'
 import { useLive } from '@/local/useLive'
 import { formatDay, formatValue } from './itemList'
 
 /**
  * An item's *Overview* tab (docs/01 §4.4, §7–§10): a project's status line above it all (doc 10), the latest status
- * report in a line (doc 16 §2.1), the description
+ * report in a line (doc 16 §2.1) beside *Report on this …* for whoever may report (doc 20 §4.1: the primary button with
+ * *report* access only, a text button for editors; a project's status line box offers it instead while it has no
+ * line), the description
  * rendered with *Edit* to its editing page, the
  * sections of ideas and projects (`ItemSections`, the `#sections` slot's default), the attachments; beside it the fixed
  * fields of the type edited inline (title, status – a project's among those its template allows –, colour, pinned, the
@@ -49,6 +59,7 @@ const props = defineProps<{
   /** The idea or lead it was converted from (projects); null: not on this device. */
   origin?: Stored<ItemRow> | null
 }>()
+const route = useRoute()
 const router = useRouter()
 const notify = useNotify()
 const now = useNow()
@@ -58,6 +69,11 @@ const people = useUserPersons()
 const files = useMarkdownFiles(() => props.item.id)
 const { templates } = useTemplates()
 const info = computed(() => itemTypes[props.item.type])
+/** *Report on this …* (doc 20 §4.1): everyone who may report; the primary button for those who may only report. */
+const mayReport = computed(() => mayWriteReports(props.item) && !props.item.deleted)
+const reportOnly = computed(() => mayReport.value && !allowsAccess(props.item.access, 'edit'))
+const boxOffersReport = computed(() => props.item.type === 'project' && reportOnly.value && !props.item.statusLine)
+const reportOn = () => router.push(reportOnRoute(props.item, route.fullPath))
 
 const template = useLive(
   async () =>
@@ -227,8 +243,28 @@ const fixed = computed<Fixed[]>(() => {
 <template>
   <div class="two-columns overview">
     <div class="column">
-      <StatusLineBox v-if="item.type === 'project'" :key="item.id" :item="item" :can-edit="canEdit" />
-      <LatestReportLine v-if="item.type !== 'note'" :item="item" />
+      <StatusLineBox
+        v-if="item.type === 'project'"
+        :key="item.id"
+        :item="item"
+        :can-edit="canEdit"
+        :can-report="reportOnly"
+        @report="reportOn"
+      />
+      <div v-if="item.type !== 'note'" class="report-row">
+        <LatestReportLine class="latest" :item="item" />
+        <Button
+          v-if="mayReport && !boxOffersReport"
+          :label="`Report on this ${info.label}`"
+          icon="pi pi-megaphone"
+          size="small"
+          :text="!reportOnly"
+          :severity="reportOnly ? undefined : 'secondary'"
+          class="report-on"
+          data-testid="report-on"
+          @click="reportOn"
+        />
+      </div>
       <section class="panel description" aria-labelledby="description-title">
         <div class="panel-header with-action">
           <span id="description-title">{{ info.descriptionLabel }}</span>
@@ -390,6 +426,26 @@ const fixed = computed<Fixed[]>(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.report-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--pgpm-space-2) var(--pgpm-space-3);
+}
+
+/* Nothing in it (no report yet, nobody may write one): no gap either. */
+.report-row:empty {
+  display: none;
+}
+
+.report-row > .latest {
+  flex: 1 1 16rem;
+}
+
+.report-row > .report-on {
+  margin-left: auto;
 }
 
 .description .panel-body {

@@ -180,6 +180,11 @@ public static class HistoryText
         {
             text += $" ({late} day{(late == 1 ? "" : "s")} late)";
         }
+        // doc 20 §4.4: Milestone Prototype built status: In progress → Done (by report).
+        if (e.ByReport == true)
+        {
+            text += " (by report)";
+        }
         return text + ForRequest(e);
     }
 

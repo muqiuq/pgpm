@@ -1,0 +1,206 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import {
+  Api,
+  createTeam,
+  offlineReady,
+  problems,
+  pullAll,
+  pushInserts,
+  signInAs,
+  uuidv7,
+  type Team,
+  type TestUser,
+} from './helpers'
+
+/**
+ * Report on milestones (doc 20 §4.7, end to end) against the e2e stack: a project owner who may only report (a *report*
+ * share, doc 15) opens *Report on this milestone* on the Milestones tab – the editor with the milestone selected and
+ * *Milestone reached* suggested –, ticks two criteria and *completed*, sees the override warning for the one left open,
+ * and submits offline; the card says *Reported done – not synced yet*. Back online, the server applies it with the report,
+ * and a colleague's Milestones tab shows the milestone done live, *by report*. axe-core's WCAG 2.1 A and AA rules (as
+ * a11y.spec.ts) check the tab and the editor's block.
+ */
+
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
+
+let staff: Team
+let owners: Team
+const contexts: BrowserContext[] = []
+
+test.beforeEach(async ({ baseURL }) => {
+  staff = await createTeam(baseURL, ['Ana'], { Projects: 'Create', History: 'View' })
+  owners = await createTeam(baseURL, ['Olga'], {})
+})
+
+test.afterEach(async () => {
+  for (const context of contexts.splice(0)) await context.close()
+  await staff.admin.dispose()
+  await owners.admin.dispose()
+})
+
+async function device(browser: Browser, user: TestUser, path: string): Promise<Page> {
+  const context = await browser.newContext()
+  contexts.push(context)
+  const page = await context.newPage()
+  await signInAs(page, user, path)
+  return page
+}
+
+async function audit(page: Page, what: string) {
+  await expect(page.locator('.p-progressspinner')).toHaveCount(0)
+  await page.waitForTimeout(400)
+  const result = await new AxeBuilder({ page }).withTags(TAGS).analyze()
+  const found = result.violations.map(
+    (v) =>
+      `${v.id} (${v.impact}) ${v.help}: ${v.nodes
+        .slice(0, 4)
+        .map((n) => n.target.join(' '))
+        .join(' | ')}`,
+  )
+  expect(found, `axe on ${what}`).toEqual([])
+}
+
+/** Ana's project – shared with her team at edit, with the owners at report – with a milestone of three criteria and a gate. */
+async function project(baseURL: string | undefined, ana: TestUser, title: string) {
+  const api = await Api.create(baseURL)
+  await api.signIn(ana.username, ana.password)
+  const [projectId, prototype, gate] = [uuidv7(), uuidv7(), uuidv7()]
+  const criteria = { concept: uuidv7(), data: uuidv7(), evaluation: uuidv7(), goals: uuidv7() }
+  const dod = (id: string, milestoneId: string, text: string, sortOrder: string) => ({
+    table: 'dod_items',
+    row: { id, milestoneId, text, state: 'open', sortOrder },
+  })
+  const rows = [
+    { table: 'items', row: { id: projectId, type: 'project', title, tags: [] } },
+    { table: 'item_shares', row: { id: uuidv7(), itemId: projectId, groupId: staff.group.id, access: 'edit' } },
+    { table: 'item_shares', row: { id: uuidv7(), itemId: projectId, groupId: owners.group.id, access: 'report' } },
+    {
+      table: 'milestones',
+      row: {
+        id: prototype,
+        itemId: projectId,
+        kind: 'milestone',
+        title: 'Prototype built',
+        status: 'in_progress',
+        dueDate: '2026-12-03',
+        sortOrder: 'a0',
+      },
+    },
+    dod(criteria.concept, prototype, 'Test concept', 'a0'),
+    dod(criteria.data, prototype, 'Test data', 'a1'),
+    dod(criteria.evaluation, prototype, 'Evaluation criteria', 'a2'),
+    {
+      table: 'milestones',
+      row: {
+        id: gate,
+        itemId: projectId,
+        kind: 'gate',
+        title: 'PoC decision',
+        status: 'planned',
+        decision: 'pending',
+        dueDate: '2026-12-17',
+        sortOrder: 'a1',
+      },
+    },
+    dod(criteria.goals, gate, 'Goals and success criteria defined', 'a0'),
+  ]
+  expect([...new Set(await pushInserts(api, rows))]).toEqual(['accepted'])
+  await api.dispose()
+  return { projectId, prototype, gate, criteria }
+}
+
+test('a project owner reports a milestone done offline; a colleague sees it done live, by report', async ({
+  browser,
+  baseURL,
+}) => {
+  const stamp = Date.now().toString(36)
+  const title = `Invoice capture ${stamp}`
+  const [ana] = staff.users as [TestUser]
+  const [olga] = owners.users as [TestUser]
+  const { projectId, prototype, gate, criteria } = await project(baseURL, ana, title)
+
+  // Ana watches the Milestones tab: nothing done yet; she may tick milestones herself.
+  const colleague = await device(browser, ana, `/projects/${projectId}/milestones`)
+  const colleagueSeen = problems(colleague)
+  const theirs = colleague.getByTestId(`milestone-${prototype}`)
+  await expect(theirs).toContainText('Prototype built')
+  await expect(colleague.getByTestId('milestones-summary')).toHaveText('0 of 2 done')
+  await expect(colleague.getByTestId('report-on-milestones')).toBeVisible()
+  await expect(colleague.getByTestId('report-on-milestone')).toHaveCount(0)
+
+  // Olga, who may read and report: the buttons, on the open milestone and the gate.
+  const page = await device(browser, olga, `/projects/${projectId}/milestones`)
+  const seen = problems(page)
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+  await expect(page.getByTestId('report-access')).toHaveText('Read and report')
+  await expect(page.getByTestId('report-on-milestone')).toHaveCount(2)
+  await audit(page, 'the Milestones tab of a project owner')
+  await page.getByRole('button', { name: 'Report on this milestone: Prototype built' }).click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/reports/new\\?`))
+  const block = page.getByTestId('report-milestones')
+  await expect(block.getByTestId(`report-milestone-${prototype}`)).toHaveClass(/focused/)
+  await expect(page.getByRole('combobox', { name: 'Type' })).toContainText('Milestone reached')
+  await expect(block.getByLabel('Test concept')).toBeVisible()
+  await expect(block.getByTestId(`report-milestone-${gate}`)).toContainText(
+    'criteria only – the deciders record the decision',
+  )
+
+  // Offline: two criteria and completed – one criterion stays open, which the warning says.
+  await offlineReady(page)
+  await page.context().setOffline(true)
+  await expect(page.getByTestId('sync-indicator')).toContainText('Offline')
+  await block.getByLabel('Test concept').check()
+  await block.getByLabel('Test data').check()
+  await block.getByRole('checkbox', { name: /^Prototype built.*completed$/ }).check()
+  await expect(block.getByTestId('override-warning')).toContainText('1 criterion still open')
+  await expect(page.locator('#report-title')).toHaveValue('Prototype built reached')
+  await audit(page, 'the report editor’s block Milestones')
+  await page.locator('#report-summary').fill('The prototype runs on the test data; the evaluation follows next week.')
+  await page.getByRole('button', { name: 'Submit report' }).click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/reports/[0-9a-f-]{36}$`))
+  const reportId = /reports\/([0-9a-f-]{36})$/.exec(page.url())![1]!
+  const mine = page.getByTestId(`report-${reportId}`)
+  await expect(mine).toContainText('Not synced yet')
+  await expect(mine.getByTestId('report-outcome')).toContainText('Completed: Prototype built')
+  await expect(mine.getByTestId('report-outcome')).toContainText('Criteria met: Test concept, Test data')
+  await page.getByRole('link', { name: 'Milestones', exact: true }).click()
+  const card = page.getByTestId(`milestone-${prototype}`)
+  await expect(card.getByTestId('reported-pending')).toHaveText('Reported done – not synced yet')
+  await page.waitForTimeout(1000)
+  await expect(theirs).not.toHaveClass(/\bdone\b/)
+
+  // Back online: the server applies it with the report; Ana's tab shows it done, by report, without reloading.
+  await page.context().setOffline(false)
+  await expect(card.getByTestId('by-report')).toContainText('Prototype built reached', { timeout: 20_000 })
+  await expect(card.getByTestId('reported-pending')).toHaveCount(0)
+  await expect(theirs.getByTestId('by-report')).toContainText('Prototype built reached', { timeout: 20_000 })
+  await expect(theirs).toHaveClass(/\bdone\b/)
+  await expect(colleague.getByTestId('milestones-summary')).toHaveText('1 of 2 done')
+  await expect(theirs.getByTestId('dod-progress')).toHaveText('2 / 3')
+  await expect
+    .poll(
+      async () => {
+        const api = await Api.create(baseURL)
+        await api.signIn(ana.username, ana.password)
+        const rows = await pullAll(api)
+        await api.dispose()
+        const state = (id: string) => (rows.dod_items ?? []).find((d) => d.id === id)
+        return [
+          (rows.milestones ?? []).filter((m) => m.id === prototype).map((m) => m.status),
+          [criteria.concept, criteria.data, criteria.evaluation].map(
+            (id) => `${state(id)?.state} ${state(id)?.stateChangedBy ?? ''}`,
+          ),
+          (rows.status_reports ?? []).filter((r) => r.id === reportId).map((r) => r.completesMilestones),
+        ]
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual([['done'], [`done ${olga.id}`, `done ${olga.id}`, 'open '], [[prototype]]])
+  // The History names it: by report.
+  await colleague.getByRole('link', { name: 'History' }).click()
+  await expect(colleague.getByText('by report').first()).toBeVisible({ timeout: 20_000 })
+
+  expect(seen).toEqual([])
+  expect(colleagueSeen).toEqual([])
+})

@@ -4,17 +4,19 @@ import Tag from 'primevue/tag'
 import { computed, useId } from 'vue'
 import AttachmentsPanel from '@/components/files/AttachmentsPanel.vue'
 import MarkdownView from '@/components/markdown/MarkdownView.vue'
+import ReportOutcome from '@/components/reports/ReportOutcome.vue'
 import type { MarkdownFile } from '@/components/markdown/types'
 import { levelTag } from '@/domain/confidentiality'
 import { formatAbsolute } from '@/format'
-import type { ReportTypeRow, StatusReportRow, Stored } from '@/local/rows'
+import type { ItemType, ReportTypeRow, StatusReportRow, Stored } from '@/local/rows'
 import { formatDay } from '@/views/items/itemList'
 
 /**
  * A status report (doc 16 §2.1), folded and expanded: the type (icon, colour, name), when it happened, its author, the
  * level tag for cleared users (docs/14), the title and short description, the number of attachments, and *edited* with
- * the last change; types that need attention are highlighted. Expanded, the long description rendered and the
- * attachments (preview and download as an item's), with *Edit* and *Delete* where the user may.
+ * the last change; types that need attention are highlighted; a project's report says which milestones it completed and
+ * which criteria it met (doc 20 §4.3). Expanded, the long description rendered and the attachments (preview and download
+ * as an item's), with *Edit* and *Delete* where the user may.
  */
 const props = defineProps<{
   report: Stored<StatusReportRow>
@@ -25,6 +27,8 @@ const props = defineProps<{
   open: boolean
   canChange: boolean
   canDelete: boolean
+  /** The item's type: a project's report shows its milestones. */
+  itemType?: ItemType
 }>()
 const emit = defineEmits<{ toggle: []; edit: []; delete: [] }>()
 
@@ -82,6 +86,7 @@ const edited = computed(
         @click="emit('toggle')"
       />
     </div>
+    <ReportOutcome v-if="itemType === 'project'" :report="report" :item-type="itemType" />
     <div v-if="open" :id="bodyId" class="body">
       <MarkdownView v-if="report.body" :source="report.body" :files="files" />
       <p v-else class="muted empty">No long description.</p>

@@ -130,6 +130,11 @@ public sealed class PackageCheckTests
             ("report type name twice", p => Ai(p)["reportTypes"]!["report_type:experiment_result"]!["name"] = "delay",
                 "report type name 'delay' is already used"),
             ("report type unknown icon", p => Core(p)["reportTypes"]!["report_type:delay"]!["icon"] = "pi-snail", "not a PrimeIcons"),
+            ("report type for milestones not a boolean", p => Core(p)["reportTypes"]!["report_type:delay"]!["forMilestones"] = "yes", "boolean"),
+            ("two report types for milestones", p => Core(p)["reportTypes"]!["report_type:delay"]!["forMilestones"] = true,
+                "is suggested for milestone reports already: one type at most"),
+            ("report type for milestones not for projects", p => Core(p)["reportTypes"]!["report_type:milestone_reached"]!["appliesTo"] = new JsonArray("idea"),
+                "a type suggested for milestone reports applies to projects"),
         };
         var failures = new List<string>();
         foreach (var (name, mutate, expected) in cases)
@@ -216,6 +221,8 @@ public sealed class PackageImportTests
         Assert.AreEqual(Count("reportTypes"), await db.ConfigKeys.CountAsync(k => k.Entity == "report_types" && (k.Package == "core" || k.Package == "innovation-ai")),
             "the packages' report types (doc 16)");
         Assert.IsTrue(await db.ReportTypes.AnyAsync(t => t.Name == "Delay" && t.NeedsAttention && t.AppliesTo.Contains("project") && t.BodyTemplate!.Contains("## Why")));
+        Assert.AreEqual("Milestone reached", await db.ReportTypes.Where(t => t.ForMilestones).Select(t => t.Name).SingleAsync(),
+            "core 1.4.0 suggests it for milestone reports (doc 20 §4.5)");
         Assert.AreEqual(Count("savedViews"), await db.SavedViews.CountAsync(v => !v.Deleted && v.IsShared));
         Assert.AreEqual(Count("mapTemplates") + Count("matrixPresets"), await db.Maps.CountAsync(m => m.IsTemplate && !m.Deleted));
         Assert.AreEqual(1, await db.Maps.CountAsync(m => m.IsTemplate && m.Kind == MapKind.Matrix));

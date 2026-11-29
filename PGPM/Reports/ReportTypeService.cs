@@ -13,8 +13,9 @@ namespace PGPM.Reports;
 
 /// <summary>
 /// The report types' administration (doc 16 §2.3, <i>Configuration: Manage</i>): create, edit, order, archive; delete only a
-/// type no report ever had (a type in use is archived: the reports and their History keep its name). Every write goes through
-/// a <see cref="SyncWrite"/> (source <c>admin</c>), so every device receives it live.
+/// type no report ever had (a type in use is archived: the reports and their History keep its name). One type at most is
+/// <i>Suggested for milestone reports</i> (doc 20 §4.3): setting it takes it from the other. Every write goes through a
+/// <see cref="SyncWrite"/> (source <c>admin</c>), so every device receives it live.
 /// </summary>
 public sealed partial class ReportTypeService(PgpmDbContext db, SyncWriter writer, IHttpContextAccessor accessor)
 {
@@ -60,6 +61,7 @@ public sealed partial class ReportTypeService(PgpmDbContext db, SyncWriter write
             Id = Ids.New(),
             SortOrder = (await db.ReportTypes.Where(t => !t.Deleted).MaxAsync(t => (int?)t.SortOrder, ct) ?? 0) + 10,
         };
+        await TakeForMilestonesAsync(db, r.ForMilestones == true ? type.Id : null, ct);
         Apply(type, r, appliesTo);
         db.ReportTypes.Add(type);
         Audit(type.Id, type.Name, "created");
@@ -78,6 +80,7 @@ public sealed partial class ReportTypeService(PgpmDbContext db, SyncWriter write
         {
             await RequireUniqueNameAsync(r.Name!, id, ct);
         }
+        await TakeForMilestonesAsync(db, r.ForMilestones == true ? id : null, ct);
         Apply(type, r, appliesTo);
         Audit(type.Id, type.Name, "updated");
         await db.SaveChangesAsync(ct);
@@ -148,6 +151,7 @@ public sealed partial class ReportTypeService(PgpmDbContext db, SyncWriter write
             .Check(r.Color is { } c && ColorPattern().IsMatch(c.ToLowerInvariant()), "color", "A colour #rrggbb.")
             .Check(appliesTo.Count > 0 && appliesTo.All(ItemTypes.Contains), "appliesTo", "One or more of idea, lead, project.")
             .Check(r.BodyTemplate is null || r.BodyTemplate.Length <= MaxTemplate, "bodyTemplate", "At most 10,000 characters.")
+            .Check(r.ForMilestones != true || appliesTo.Contains("project"), "forMilestones", "Only a type for projects: milestones are theirs.")
             .ThrowIfInvalid();
         return [.. ItemTypes.Where(appliesTo.Contains)];
     }
@@ -161,6 +165,26 @@ public sealed partial class ReportTypeService(PgpmDbContext db, SyncWriter write
         type.AppliesTo = appliesTo;
         type.NeedsAttention = r.NeedsAttention ?? false;
         type.BodyTemplate = string.IsNullOrWhiteSpace(r.BodyTemplate) ? null : r.BodyTemplate;
+        type.ForMilestones = r.ForMilestones ?? false;
+    }
+
+    /// <summary>
+    /// The flag <i>Suggested for milestone reports</i> about to be set on <paramref name="type"/> (doc 20 §4.5, at most one): taken
+    /// from every other type first, saved before the type gets it (the unique index checks each statement). The packages use it too.
+    /// </summary>
+    public static async Task TakeForMilestonesAsync(PgpmDbContext db, Guid? type, CancellationToken ct)
+    {
+        if (type is not { } id)
+        {
+            return;
+        }
+        var others = await db.ReportTypes.Where(t => t.ForMilestones && t.Id != id && !t.Deleted).ToListAsync(ct);
+        if (others.Count == 0)
+        {
+            return;
+        }
+        others.ForEach(t => t.ForMilestones = false);
+        await db.SaveChangesAsync(ct);
     }
 
     private async Task RequireUniqueNameAsync(string name, Guid? except, CancellationToken ct)
@@ -175,5 +199,8 @@ public sealed partial class ReportTypeService(PgpmDbContext db, SyncWriter write
     private Task<int> CountAsync(Guid id, CancellationToken ct) => db.StatusReports.CountAsync(r => r.TypeId == id && !r.Deleted, ct);
 
     public static ReportTypeItem ToItem(ReportTypeEntity t, int reports) =>
-        new(t.Id, t.Name, t.Description, t.Icon, t.Color, t.AppliesTo, t.NeedsAttention, t.BodyTemplate, t.SortOrder, t.IsArchived, t.Rev, reports);
+        new(t.Id, t.Name, t.Description, t.Icon, t.Color, t.AppliesTo, t.NeedsAttention, t.BodyTemplate, t.SortOrder, t.IsArchived, t.Rev, reports)
+        {
+            ForMilestones = t.ForMilestones,
+        };
 }

@@ -35,13 +35,19 @@ public sealed class ReportTypeEntity : SyncedEntity
     public int SortOrder { get; set; }
 
     public bool IsArchived { get; set; }
+
+    /// <summary>
+    /// <i>Suggested for milestone reports</i> (doc 20 §4.3): the type a new report on a project gets when a milestone is ticked;
+    /// at most one type.
+    /// </summary>
+    public bool ForMilestones { get; set; }
 }
 
 /// <summary>
 /// A status report on an idea, lead or project (doc 16 §3 <c>status_reports</c>) [S]: what happened, by whom (<c>created_by</c>
 /// is the author), when (<see cref="OccurredOn"/>), how confidential (<see cref="Level"/>, docs/14). Seen with the item and the
 /// level; written with <i>report</i> access (doc 15 §2.1). A project's <see cref="StatusLine"/> is copied to the item when the
-/// report is accepted.
+/// report is accepted, and so are the milestones it completes and the criteria it meets (doc 20 §4.4).
 /// </summary>
 public sealed class StatusReportEntity : SyncedEntity
 {
@@ -66,4 +72,16 @@ public sealed class StatusReportEntity : SyncedEntity
 
     /// <summary>A project's status line set with the report (doc 16 §2.4): copied to the item on insert; null: unchanged.</summary>
     public string? StatusLine { get; set; }
+
+    /// <summary>
+    /// A project's plain milestones the report completes (doc 20 §4.4): set done on insert, then trimmed to those it was; at most
+    /// 50.
+    /// </summary>
+    public List<Guid> CompletesMilestones { get; set; } = [];
+
+    /// <summary>
+    /// The Definition-of-Done criteria of the project's milestones the report meets: set done on insert, then trimmed to those it
+    /// was; at most 200.
+    /// </summary>
+    public List<Guid> MeetsCriteria { get; set; } = [];
 }

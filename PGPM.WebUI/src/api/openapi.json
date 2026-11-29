@@ -5521,6 +5521,12 @@
                 "$ref": "#/components/schemas/HistoryRequest"
               }
             ]
+          },
+          "byReport": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -7357,6 +7363,9 @@
           "reports": {
             "type": "integer",
             "format": "int32"
+          },
+          "forMilestones": {
+            "type": "boolean"
           }
         }
       },
@@ -7421,6 +7430,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "forMilestones": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }

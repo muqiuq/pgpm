@@ -1,3 +1,4 @@
+import { compareMilestones } from '@/domain/milestones'
 import type { PgpmDb, StoredRow } from './db'
 import type { FilePipeline, HeldFile } from './files'
 import type { OutboxEntry } from './outbox'
@@ -5,11 +6,15 @@ import type { Repo } from './repo'
 import {
   allowsAccess,
   type Access,
+  type AssignmentRow,
+  type DodItemRow,
   type FileRow,
   type ItemType,
+  type MilestoneRow,
   type ReportItemType,
   type ReportTypeRow,
   type StatusReportRow,
+  type Stored,
 } from './rows'
 
 /**
@@ -18,7 +23,8 @@ import {
  * the push would); the editor's form and its checks; the drafts – crash-safe on this device only, a new report's files
  * held with it (`files.ts` `heldSink`) – and the writes: the submit (the report, then its files, in one outbox batch),
  * the edit, the delete. A new report the server refused at the push (its author lost access meanwhile) becomes a draft
- * again ({@link keepRefusedReport}).
+ * again ({@link keepRefusedReport}). *Report on* (doc 20 §4): the page it opens, the milestones a new report on a project
+ * completes and the criteria it meets – which ones it offers, the type and title it suggests – and what a report did.
  */
 
 /** How long after writing it its author may delete a report (doc 16 §2.5, decision #3); a manager may at any time. */
@@ -27,6 +33,9 @@ export const authorDeleteHours = 24
 export const maxTitle = 200
 export const maxSummary = 500
 export const maxStatusLine = 200
+/** The most milestones and criteria one report completes (doc 20 §4.5). */
+export const maxCompletes = 50
+export const maxMeets = 200
 
 /** Types that need attention count in the lists' *Attention reports* over these days, and colour a card's badge. */
 export const attentionDays = { list: 30, card: 14 } as const
@@ -143,7 +152,10 @@ export function mayDeleteReport(
 
 // --- the form ------------------------------------------------------------------------------------------------------
 
-/** What the editor edits (doc 16 §2.2). The status line goes with a new report on a project only. */
+/**
+ * What the editor edits (doc 16 §2.2). The status line goes with a new report on a project only, and so do the milestones
+ * it completes and the criteria it meets (doc 20 §4.3).
+ */
 export interface ReportForm {
   typeId: string | null
   title: string
@@ -154,6 +166,10 @@ export interface ReportForm {
   level: number
   updateStatusLine: boolean
   statusLine: string
+  /** Plain milestones' ids. */
+  completes: string[]
+  /** Criteria's ids. */
+  meets: string[]
 }
 
 export type ReportErrors = Partial<Record<keyof ReportForm, string>>
@@ -189,6 +205,11 @@ export function validateReport(
     else if (!line) errors.statusLine = 'Write the new status line, or don’t update it.'
     else if (line.length > maxStatusLine) errors.statusLine = `At most ${maxStatusLine} characters.`
     else if (!oneLine(line)) errors.statusLine = 'One line only.'
+  }
+  if (context.isNew && (form.completes.length || form.meets.length)) {
+    if (context.itemType !== 'project') errors.completes = 'Only projects have milestones.'
+    else if (form.completes.length > maxCompletes) errors.completes = `At most ${maxCompletes} milestones.`
+    else if (form.meets.length > maxMeets) errors.completes = `At most ${maxMeets} criteria.`
   }
   return errors
 }
@@ -243,7 +264,11 @@ export function parseDraft(text: string | null | undefined): ReportDraft | null 
   try {
     const draft = JSON.parse(text ?? '') as ReportDraft
     return draft && typeof draft.id === 'string' && typeof draft.itemId === 'string' && draft.form
-      ? { ...draft, files: draft.files ?? [] }
+      ? {
+          ...draft,
+          form: { ...draft.form, completes: draft.form.completes ?? [], meets: draft.form.meets ?? [] },
+          files: draft.files ?? [],
+        }
       : null
   } catch {
     return null
@@ -277,6 +302,8 @@ export function reportRow(draft: ReportDraft, itemType: ItemType): Partial<Statu
     occurredOn: f.occurredOn,
     level: f.level,
     statusLine: itemType === 'project' && f.updateStatusLine ? f.statusLine.trim() : null,
+    completesMilestones: itemType === 'project' ? [...new Set(f.completes)] : [],
+    meetsCriteria: itemType === 'project' ? [...new Set(f.meets)] : [],
   }
 }
 
@@ -359,6 +386,8 @@ export async function keepRefusedReport(db: PgpmDb, entry: OutboxEntry, message:
       level: row.level ?? 1,
       updateStatusLine: !!row.statusLine,
       statusLine: row.statusLine ?? '',
+      completes: [...(row.completesMilestones ?? [])],
+      meets: [...(row.meetsCriteria ?? [])],
     },
     files: files
       .filter((f) => blobs.some((b) => b!.id === f.id))
@@ -380,4 +409,170 @@ export async function keepRefusedReport(db: PgpmDb, entry: OutboxEntry, message:
   return async () => {
     for (const blob of blobs) await db.blobs.put({ ...blob!, held: key, uploaded: false, nextChunk: 0, error: null })
   }
+}
+
+// --- report on (doc 20 §4) -----------------------------------------------------------------------------------------
+
+/** The page *Back* returns to: a path of this app (`/projects/…`), never another site's. */
+export function backPath(value: unknown): string | null {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : null
+}
+
+/**
+ * *Report on …* (doc 20 §4.1, §4.2): a new report's page as a router location. `back`: the page it is opened from, where
+ * *Back* returns; `milestones`: the block *Milestones* unfolded, with one milestone selected when it is an id.
+ */
+export function reportOnRoute(
+  item: { type: ItemType; id: string },
+  back: string | null | undefined,
+  milestones?: string | true,
+) {
+  const query: Record<string, string> = {}
+  if (backPath(back)) query.back = back!
+  if (milestones === true) query.milestones = '1'
+  else if (milestones) query.milestone = milestones
+  return { name: `${item.type}-report-new`, params: { id: item.id }, query }
+}
+
+/** A milestone the block *Milestones* offers (doc 20 §4.3). */
+export interface MilestoneChoice {
+  milestone: Stored<MilestoneRow>
+  /** Its open criteria, in their order (done and n/a ones are met already). */
+  open: Stored<DodItemRow>[]
+  /** How many criteria it has (n/a ones too). */
+  total: number
+  /** The user's person is responsible for it (a decider of a gate). */
+  yours: boolean
+}
+
+/**
+ * The milestones a report may complete or report progress on (doc 20 §4.3, decision #2): the project's milestones and
+ * gates that are not done or cancelled, the user's own first (their person assigned to it), then by due date (none
+ * last), then in their order.
+ */
+export function milestoneChoices(
+  milestones: readonly Stored<MilestoneRow>[],
+  dod: readonly Stored<DodItemRow>[],
+  assignments: readonly Pick<AssignmentRow, 'milestoneId' | 'personId' | 'deleted'>[],
+  personId: string | null | undefined,
+): MilestoneChoice[] {
+  const mine = new Set(
+    assignments.filter((a) => !a.deleted && !!personId && a.personId === personId).map((a) => a.milestoneId),
+  )
+  return milestones
+    .filter((m) => !m.deleted && m.status !== 'done' && m.status !== 'cancelled')
+    .map((m) => {
+      const criteria = dod
+        .filter((d) => d.milestoneId === m.id && !d.deleted)
+        .sort((a, b) => (a.sortOrder < b.sortOrder ? -1 : a.sortOrder > b.sortOrder ? 1 : a.id < b.id ? -1 : 1))
+      return {
+        milestone: m,
+        open: criteria.filter((d) => d.state === 'open'),
+        total: criteria.length,
+        yours: mine.has(m.id),
+      }
+    })
+    .sort(
+      (a, b) =>
+        Number(b.yours) - Number(a.yours) ||
+        (a.milestone.dueDate ?? '9999').localeCompare(b.milestone.dueDate ?? '9999') ||
+        compareMilestones(a.milestone, b.milestone),
+    )
+}
+
+/** The type a milestone report gets (doc 20 §4.3): the live one *Suggested for milestone reports*, for projects. */
+export function milestoneType(types: readonly ReportTypeRow[]): ReportTypeRow | undefined {
+  return types.find((t) => t.forMilestones === true && !t.deleted && !t.isArchived && t.appliesTo.includes('project'))
+}
+
+/**
+ * Ticking a plain milestone *completed* (doc 20 §4.3): an empty type becomes the one suggested for milestone reports
+ * (its template filling an empty long description), an empty title *<milestone> reached*. Unticking takes the milestone
+ * out; what was filled in stays.
+ */
+export function withCompleted(
+  form: ReportForm,
+  milestone: Pick<MilestoneRow, 'id' | 'title'>,
+  on: boolean,
+  types: readonly ReportTypeRow[],
+): ReportForm {
+  if (!on) return { ...form, completes: form.completes.filter((id) => id !== milestone.id) }
+  const next: ReportForm = { ...form, completes: [...new Set([...form.completes, milestone.id])] }
+  if (!next.title.trim()) next.title = `${milestone.title} reached`.slice(0, maxTitle)
+  return next.typeId ? next : withSuggestedType(next, types)
+}
+
+/** An empty type becomes the one suggested for milestone reports (*Report on this milestone*, doc 20 §4.3). */
+export function withSuggestedType(form: ReportForm, types: readonly ReportTypeRow[]): ReportForm {
+  const type = milestoneType(types)
+  return form.typeId || !type ? form : withTemplate(form, type)
+}
+
+/** Ticks or unticks a criterion. */
+export function withMet(form: ReportForm, criterionId: string, on: boolean): ReportForm {
+  return {
+    ...form,
+    meets: on ? [...new Set([...form.meets, criterionId])] : form.meets.filter((id) => id !== criterionId),
+  }
+}
+
+/** The override warning of a milestone ticked *completed* with criteria left open (docs/01 §11), or null. */
+export function overrideWarning(choice: MilestoneChoice, form: Pick<ReportForm, 'completes' | 'meets'>): string | null {
+  if (choice.milestone.kind !== 'milestone' || !form.completes.includes(choice.milestone.id)) return null
+  const left = choice.open.filter((d) => !form.meets.includes(d.id)).length
+  if (!left) return null
+  return `${left === 1 ? '1 criterion' : `${left} criteria`} still open – the milestone is marked done anyway; this is recorded.`
+}
+
+/**
+ * The selection as it can still be applied (doc 20 §4.4): plain milestones still open, open criteria of open milestones
+ * – what was done or deleted meanwhile goes before the report does (the server would skip it).
+ */
+export function liveSelection(
+  form: Pick<ReportForm, 'completes' | 'meets'>,
+  choices: readonly MilestoneChoice[],
+): { completes: string[]; meets: string[] } {
+  const plain = new Set(choices.filter((c) => c.milestone.kind === 'milestone').map((c) => c.milestone.id))
+  const open = new Set(choices.flatMap((c) => c.open.map((d) => d.id)))
+  return { completes: form.completes.filter((id) => plain.has(id)), meets: form.meets.filter((id) => open.has(id)) }
+}
+
+/** A report's milestones (doc 20 §4.3, *Completed: … · Criteria met: …*), by name, as far as the device has them. */
+export interface ReportOutcome {
+  completed: { id: string; title: string }[]
+  met: { id: string; text: string; milestoneId: string }[]
+}
+
+export function reportOutcome(
+  report: Pick<StatusReportRow, 'completesMilestones' | 'meetsCriteria'>,
+  milestones: ReadonlyMap<string, Pick<MilestoneRow, 'id' | 'title'>>,
+  dod: ReadonlyMap<string, Pick<DodItemRow, 'id' | 'text' | 'milestoneId'>>,
+): ReportOutcome {
+  return {
+    completed: (report.completesMilestones ?? []).flatMap((id) => {
+      const m = milestones.get(id)
+      return m ? [{ id, title: m.title }] : []
+    }),
+    met: (report.meetsCriteria ?? []).flatMap((id) => {
+      const d = dod.get(id)
+      return d ? [{ id, text: d.text, milestoneId: d.milestoneId }] : []
+    }),
+  }
+}
+
+/**
+ * What the item's reports say of its milestones (doc 20 §4.2), by milestone: the report that completed it, and whether
+ * one completing it is still waiting for the sync (*Reported done – not synced yet*).
+ */
+export function reportedMilestones(
+  reports: readonly Stored<StatusReportRow>[],
+): Map<string, { report: Stored<StatusReportRow>; pending: boolean }> {
+  const out = new Map<string, { report: Stored<StatusReportRow>; pending: boolean }>()
+  for (const report of sortReports(reports).reverse()) {
+    for (const id of report.completesMilestones ?? []) {
+      const pending = !!report._local?.pending && report._local.serverRev === null
+      if (!out.get(id)?.pending) out.set(id, { report, pending })
+    }
+  }
+  return out
 }

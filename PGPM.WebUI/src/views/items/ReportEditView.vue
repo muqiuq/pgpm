@@ -13,6 +13,8 @@ import MarkdownEditor from '@/components/markdown/MarkdownEditor.vue'
 import { provideMarkdownServices } from '@/components/markdown/services'
 import type { ItemLink, MarkdownFile, MarkdownSave } from '@/components/markdown/types'
 import RelativeTime from '@/components/RelativeTime.vue'
+import ReportMilestones from '@/components/reports/ReportMilestones.vue'
+import ReportOutcome from '@/components/reports/ReportOutcome.vue'
 import { useNotify } from '@/composables/useNotify'
 import { confidentialityLevels } from '@/domain/confidentiality'
 import { itemPath, itemRoute, reportRoute } from '@/domain/itemTypes'
@@ -24,12 +26,15 @@ import { today } from '@/local/items'
 import { useOnline } from '@/local/lookups'
 import { repo } from '@/local/repo'
 import {
+  backPath,
   editDraftKey,
+  liveSelection,
   maxStatusLine,
   maxSummary,
   maxTitle,
   mayChangeReport,
   mayWriteReports,
+  milestoneChoices,
   newDraftKey,
   newDrafts,
   parseDraft,
@@ -38,15 +43,22 @@ import {
   submitReport,
   typesFor,
   validateReport,
+  withCompleted,
+  withMet,
+  withSuggestedType,
   withTemplate,
+  type MilestoneChoice,
   type ReportDraft,
   type ReportErrors,
   type ReportForm,
 } from '@/local/reports'
 import {
   itemKey,
+  type AssignmentRow,
+  type DodItemRow,
   type ItemRow,
   type ItemType,
+  type MilestoneRow,
   type ReportTypeRow,
   type StatusReportRow,
   type Stored,
@@ -66,6 +78,9 @@ import { useItem } from './useItem'
  * `status_reports:<id>:edit`), a new report's files held with it until it is submitted; *Continue* in the Reports tab or
  * `?draft=<id>` opens one, *New report* the newest. Submitting works offline: the report and then its files go into the
  * outbox in one batch; the server refusing it (access lost meanwhile) brings the draft back (local/reports.ts).
+ * *Report on* (doc 20 §4): a new report on a project has the block *Milestones* (`ReportMilestones`) – `?milestones=1`
+ * unfolds it, `?milestone=<id>` with that milestone selected and the type suggested for milestone reports –; an edit
+ * shows what the report completed, read-only. `?back=<path>`: where *Back* returns (the Overview, the Milestones tab).
  */
 const props = defineProps<{ type: ItemType; id: string; reportId?: string }>()
 const route = useRoute()
@@ -89,7 +104,27 @@ const stored = useLive(
 )
 const types = useLive(() => reportTypes(localDb()), [] as ReportTypeRow[])
 const itemFiles = useMarkdownFiles(() => props.id)
-const loaded = computed(() => itemLoaded.value && stored.loaded.value && types.loaded.value)
+/** A project's milestones with their criteria and persons, for the block *Milestones* (doc 20 §4.3). */
+const plan = useLive(
+  async () => {
+    const db = localDb()
+    if (props.type !== 'project' || props.reportId) return [] as MilestoneChoice[]
+    const milestones = (await db.synced('milestones').where('itemId').equals(props.id).toArray()) as unknown as Stored<
+      MilestoneRow[]
+    >
+    const ids = milestones.map((m) => m.id)
+    const dod = ids.length
+      ? ((await db.synced('dod_items').where('milestoneId').anyOf(ids).toArray()) as unknown as Stored<DodItemRow[]>)
+      : []
+    const assignments = ids.length
+      ? ((await db.synced('assignments').where('milestoneId').anyOf(ids).toArray()) as unknown as AssignmentRow[])
+      : []
+    return milestoneChoices(milestones, dod, assignments, session.personId)
+  },
+  [] as MilestoneChoice[],
+  () => `${props.type}:${props.id}:${props.reportId ?? ''}:${session.personId ?? ''}`,
+)
+const loaded = computed(() => itemLoaded.value && stored.loaded.value && types.loaded.value && plan.loaded.value)
 
 /** The report's id: a new one's chosen when writing starts (or the draft's). */
 const reportId = ref<string>(props.reportId ?? '')
@@ -105,6 +140,9 @@ const errors = ref<ReportErrors>({})
 const saving = ref(false)
 const detailsOpen = ref(true)
 const editor = ref<InstanceType<typeof MarkdownEditor> | null>(null)
+/** *Report on this milestone* (doc 20 §4.2): the milestone selected; *Report on milestones*: the block unfolded. */
+const focus = typeof route.query.milestone === 'string' ? route.query.milestone : null
+const milestonesOpen = ref(!!focus || route.query.milestones === '1')
 
 const allowed = computed(() =>
   isNew.value
@@ -131,6 +169,8 @@ function emptyForm(row: ItemRow): ReportForm {
     level: 1,
     updateStatusLine: false,
     statusLine: row.statusLine ?? '',
+    completes: [],
+    meets: [],
   }
 }
 
@@ -144,15 +184,25 @@ function fromRow(row: StatusReportRow): ReportForm {
     level: row.level,
     updateStatusLine: false,
     statusLine: '',
+    completes: [],
+    meets: [],
   }
 }
 
+/** The type and long description as opened (a type suggested on opening and its template are not the user's yet). */
+let openedType: string | null = null
+let openedBody = ''
 function open(next: ReportForm, files: HeldFile[] = []) {
   form.value = next
   body.value = next.body
   held.value = files
   opened = JSON.stringify({ ...next, body: '' })
+  openedType = next.typeId
+  openedBody = next.body
 }
+
+/** *Report on this milestone* (doc 20 §4.3): an empty type becomes the one suggested for milestone reports. */
+const suggested = (next: ReportForm) => (focus ? withSuggestedType(next, types.value.value) : next)
 
 watch(
   loaded,
@@ -164,11 +214,12 @@ watch(
       const found = wanted ? drafts.find((d) => d.draft.id === wanted) : drafts[0]
       if (found) {
         reportId.value = found.draft.id
-        open(found.draft.form, found.draft.files)
+        open(suggested(found.draft.form), found.draft.files)
         restored.value = { at: found.savedAt, refused: found.draft.refused ?? null }
+        if (found.draft.form.completes.length || found.draft.form.meets.length) milestonesOpen.value = true
       } else {
         reportId.value = uuidv7()
-        open(emptyForm(item.value))
+        open(suggested(emptyForm(item.value)))
       }
       return
     }
@@ -217,12 +268,21 @@ function markSaved() {
   if (form.value) opened = JSON.stringify({ ...form.value, body: '' })
   savedAt.value = Date.now()
 }
-/** Worth keeping: a new report with anything in it, an edit with changes. */
+/** Worth keeping: a new report with anything in it (a type and template suggested on opening don't count), an edit with changes. */
 function worthKeeping(): boolean {
   const f = form.value
   if (!f) return false
   if (!isNew.value) return detailsDirty.value || (body.value ?? '') !== (base.value?.body ?? '')
-  return !!(f.title.trim() || f.summary.trim() || (body.value ?? '').trim() || f.typeId || held.value.length)
+  const text = body.value ?? ''
+  return !!(
+    f.title.trim() ||
+    f.summary.trim() ||
+    (text.trim() && text !== openedBody) ||
+    (f.typeId && f.typeId !== openedType) ||
+    held.value.length ||
+    f.completes.length ||
+    f.meets.length
+  )
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -332,18 +392,41 @@ function pickType(id: string | null) {
   errors.value = { ...errors.value, typeId: undefined }
 }
 
+// --- the milestones (doc 20 §4.3) --------------------------------------------------------------------------------
+
+/** Ticking *completed*: the type suggested for milestone reports and *<milestone> reached* fill empty fields. */
+function completeMilestone(choice: MilestoneChoice, on: boolean) {
+  if (!form.value) return
+  const next = withCompleted({ ...form.value, body: body.value ?? '' }, choice.milestone, on, types.value.value)
+  form.value = { ...next, body: form.value.body }
+  if (next.body !== (body.value ?? '')) body.value = next.body
+  errors.value = { ...errors.value, completes: undefined, typeId: next.typeId ? undefined : errors.value.typeId }
+}
+
+function meetCriterion(id: string, on: boolean) {
+  if (form.value) form.value = withMet(form.value, id, on)
+}
+
 const detailsSummary = computed(() => [chosen.value?.name, form.value?.title.trim()].filter((s) => !!s).join(' · '))
 
+/** *Back*: where *Report on* was opened (doc 20 §4.1), else the Reports tab; an edit back to its report. */
 const back = () =>
-  isNew.value || !reportId.value
-    ? router.push(itemRoute({ type: props.type, id: props.id }, 'reports'))
-    : router.push(reportRoute({ type: props.type, id: props.id }, reportId.value))
+  isNew.value && backPath(route.query.back)
+    ? router.push(backPath(route.query.back)!)
+    : isNew.value || !reportId.value
+      ? router.push(itemRoute({ type: props.type, id: props.id }, 'reports'))
+      : router.push(reportRoute({ type: props.type, id: props.id }, reportId.value))
 
 async function save(change: MarkdownSave) {
   const f = form.value
   if (!f || !item.value) return
   body.value = change.markdown
-  const next: ReportForm = { ...f, body: change.markdown }
+  // What was done or deleted meanwhile goes before the report does (doc 20 §4.4).
+  const next: ReportForm = {
+    ...f,
+    body: change.markdown,
+    ...(isNew.value && project.value ? liveSelection(f, plan.value.value) : {}),
+  }
   errors.value = validateReport(next, {
     itemType: item.value.type,
     clearance: session.clearance,
@@ -519,6 +602,37 @@ async function save(change: MarkdownSave) {
               Everyone who reads the project sees its status line, whatever the report’s confidentiality.
             </small>
           </div>
+          <div v-if="isNew && project" class="field milestones">
+            <ReportMilestones
+              v-model:open="milestonesOpen"
+              :choices="plan.value.value"
+              :completes="form.completes"
+              :meets="form.meets"
+              :focus="focus"
+              :error="errors.completes"
+              @complete="completeMilestone"
+              @meet="meetCriterion"
+            />
+            <small
+              v-if="milestonesOpen && (form.completes.length || form.meets.length) && form.level > 1"
+              class="field-hint"
+            >
+              Everyone who reads the project sees its milestones, whatever the report’s confidentiality.
+            </small>
+          </div>
+          <div
+            v-else-if="
+              !isNew &&
+              stored.value.value &&
+              (stored.value.value.completesMilestones?.length || stored.value.value.meetsCriteria?.length)
+            "
+            class="field milestones"
+            data-testid="report-milestones-done"
+          >
+            <span class="label">Milestones</span>
+            <ReportOutcome :report="stored.value.value" :item-type="type" />
+            <small class="field-hint">Set when the report was submitted; editing it doesn’t change them.</small>
+          </div>
         </form>
       </template>
     </MarkdownEditor>
@@ -541,8 +655,13 @@ async function save(change: MarkdownSave) {
 
 .report-form .title,
 .report-form .summary,
-.report-form .status-line {
+.report-form .status-line,
+.report-form .milestones {
   grid-column: 1 / -1;
+}
+
+.milestones > .label {
+  font-weight: 600;
 }
 
 .type-option {

@@ -9,8 +9,9 @@ namespace PGPM.Packages;
 /// <c>Checker</c> (same rules, same wording, so its self-test cases hold here too): keys unique across packages, references
 /// resolvable within a package and what it requires, score inputs numeric and without cycles, derivable rescale/normalise
 /// maxima, default statuses, template statuses, section <c>defaultFor</c> ⊆ <c>appliesTo</c>, gate suggestions, map elements
-/// on existing layers, views, matrix presets and field defaults fitting their fields, icons in PrimeIcons, report type names; score inputs of no
-/// higher confidentiality level than the score, matrix axes of Normal sections (docs/14 §2.4).
+/// on existing layers, views, matrix presets and field defaults fitting their fields, icons in PrimeIcons, report type names and the
+/// one type suggested for milestone reports; score inputs of no higher confidentiality level than the score, matrix axes of Normal
+/// sections (docs/14 §2.4).
 /// </summary>
 public sealed partial class PackageChecker
 {
@@ -245,13 +246,30 @@ public sealed partial class PackageChecker
         }
     }
 
-    /// <summary>Report types (doc 16 §2.3): names unique, ignoring case; icons of PrimeIcons.</summary>
+    /// <summary>
+    /// Report types (doc 16 §2.3): names unique, ignoring case; icons of PrimeIcons; one type at most suggested for milestone
+    /// reports, one for projects (doc 20 §4.5).
+    /// </summary>
     private void CheckReportTypes()
     {
         CheckUniqueNames("reportTypes", "report type name");
-        foreach (var (_, entity, path) in Each("reportTypes"))
+        string? suggested = null;
+        foreach (var (key, entity, path) in Each("reportTypes"))
         {
             CheckIcon(entity, path);
+            if (!Bool(entity, "forMilestones"))
+            {
+                continue;
+            }
+            if (!Arr(entity, "appliesTo").Any(t => t?.GetValue<string>() == "project"))
+            {
+                Err(path + ".forMilestones", "a type suggested for milestone reports applies to projects");
+            }
+            if (suggested is not null)
+            {
+                Err(path + ".forMilestones", $"'{suggested}' is suggested for milestone reports already: one type at most");
+            }
+            suggested ??= key;
         }
     }
 

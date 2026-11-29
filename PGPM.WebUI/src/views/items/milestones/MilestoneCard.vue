@@ -23,9 +23,18 @@ import {
   progressText,
   statusOptions,
 } from '@/domain/milestones'
+import { reportRoute } from '@/domain/itemTypes'
 import { deleteMilestone, moveMilestone, updateMilestone, type MilestoneChange } from '@/local/milestones'
 import { repo } from '@/local/repo'
-import type { AssignmentRow, DodItemRow, ItemRow, MilestoneRow, MilestoneStatus, Stored } from '@/local/rows'
+import type {
+  AssignmentRow,
+  DodItemRow,
+  ItemRow,
+  MilestoneRow,
+  MilestoneStatus,
+  StatusReportRow,
+  Stored,
+} from '@/local/rows'
 import { formatDay } from '@/views/items/itemList'
 import DodChecklist from './DodChecklist.vue'
 import MilestonePersons from './MilestonePersons.vue'
@@ -35,7 +44,9 @@ import MilestonePersons from './MilestonePersons.vue'
  * with a decision – or after the user confirms an override, which the History records as the status change), due date
  * with *overdue*, colour (default the project's), description (Markdown, edited on its own page), the persons
  * responsible, the Definition of Done and – gates – the decision. Moved up/down, deleted from the ⋯ menu. Read-only
- * without *edit*.
+ * without *edit*. While it is open, *Report on this milestone* (doc 20 §4.2): a button with *report* access only, a ⋯
+ * menu entry for editors; done by a report, it says which (*by report …*), and a report completing it that is still on
+ * this device only says *Reported done – not synced yet*.
  */
 const props = defineProps<{
   milestone: Stored<MilestoneRow>
@@ -48,7 +59,12 @@ const props = defineProps<{
   first: boolean
   last: boolean
   selected?: boolean
+  /** May write reports on the project (doc 20 §4.2). */
+  canReport?: boolean
+  /** The report that completed it, or one completing it that waits for the sync. */
+  reported?: { report: Stored<StatusReportRow>; pending: boolean } | null
 }>()
+const emit = defineEmits<{ report: [] }>()
 const router = useRouter()
 const notify = useNotify()
 const confirm = useConfirm()
@@ -58,6 +74,11 @@ const overdue = computed(() => isMilestoneOverdue(props.milestone, props.today))
 const done = computed(() => countsAsDone(props.milestone, props.dod))
 const color = computed(() => props.milestone.color ?? props.project.color ?? null)
 const gate = computed(() => props.milestone.kind === 'gate')
+const open = computed(() => props.milestone.status !== 'done' && props.milestone.status !== 'cancelled')
+const reportable = computed(() => !!props.canReport && open.value)
+const byReport = computed(() =>
+  props.milestone.status === 'done' && props.reported && !props.reported.pending ? props.reported.report : null,
+)
 const titleId = computed(() => `milestone-${props.milestone.id}-title`)
 
 async function save(change: MilestoneChange) {
@@ -127,6 +148,9 @@ async function move(step: -1 | 1) {
 }
 
 const more = computed<MenuItem[]>(() => [
+  ...(reportable.value
+    ? [{ label: 'Report on this milestone', icon: 'pi pi-megaphone', command: () => emit('report') }]
+    : []),
   { label: gate.value ? 'Delete gate…' : 'Delete milestone…', icon: 'pi pi-trash', command: remove },
 ])
 </script>
@@ -156,12 +180,29 @@ const more = computed<MenuItem[]>(() => [
       <span v-if="progress.total" class="muted progress" :title="`Definition of Done: ${progressText(progress)}`">
         <i class="pi pi-list-check" aria-hidden="true" /> {{ progressText(progress) }}
       </span>
+      <Tag
+        v-if="reported?.pending && open"
+        icon="pi pi-cloud-upload"
+        value="Reported done – not synced yet"
+        severity="secondary"
+        data-testid="reported-pending"
+      />
       <i
         v-if="milestone._local?.pending"
         v-tooltip.top="'Not synced yet'"
         role="img"
         class="pi pi-cloud-upload muted"
         aria-label="Not synced yet"
+      />
+      <Button
+        v-if="reportable && !canEdit"
+        label="Report on this milestone"
+        icon="pi pi-megaphone"
+        size="small"
+        outlined
+        :aria-label="`Report on this milestone: ${milestone.title}`"
+        data-testid="report-on-milestone"
+        @click="emit('report')"
       />
       <template v-if="canEdit">
         <Button
@@ -204,6 +245,11 @@ const more = computed<MenuItem[]>(() => [
           <small v-if="milestone.status === 'done' && !done" class="warn"
             >Done without {{ progress.complete ? 'a decision' : 'a complete DoD' }}</small
           >
+          <small v-if="byReport" class="by-report" data-testid="by-report">
+            by report
+            <RouterLink :to="reportRoute(project, byReport.id)">{{ byReport.title }}</RouterLink>
+            · {{ formatDay(byReport.occurredOn) }}
+          </small>
         </dd>
         <dt>Due</dt>
         <dd class="due" :class="{ late: overdue }">
@@ -341,6 +387,11 @@ const more = computed<MenuItem[]>(() => [
 .warn {
   margin-left: var(--pgpm-space-2);
   color: var(--pgpm-warn);
+}
+
+.by-report {
+  margin-left: var(--pgpm-space-2);
+  color: var(--pgpm-muted);
 }
 
 .swatch {

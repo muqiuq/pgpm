@@ -212,10 +212,39 @@ describe('Administration → Report types (doc 16 §2.3)', () => {
       appliesTo: ['idea', 'project'],
       needsAttention: true,
       bodyTemplate: '## Question\n\n## Options\n',
+      forMilestones: false,
     })
     await until(() => syncNow.mock.calls.length === 1, 'the sync')
     await until(() => reportTypesApi.list.mock.calls.length === 2, 'the counts again')
     await until(() => !dialog(), 'the dialog closed')
+    wrapper.unmount()
+  })
+
+  it('suggests one type for milestone reports, for projects, and says which it takes it from (doc 20 §4.3)', async () => {
+    await db.synced('report_types').put({ ...rows[0]!, forMilestones: true })
+    reportTypesApi.update.mockResolvedValueOnce({})
+    const wrapper = view()
+    await until(() => wrapper.findAll('[data-testid^="report-type-"]').length === 3, 'the types')
+    await until(() => row(wrapper, 't2').text().includes('For milestone reports'), 'the flag')
+    expect(row(wrapper, 't1').text()).not.toContain('For milestone reports')
+    await wrapper.get('[aria-label="Edit Progress update"]').trigger('click')
+    await until(() => !!dialog(), 'the dialog')
+    expect(dialog()!.querySelector<HTMLInputElement>('#rt-milestones')!.checked).toBe(false)
+    dialog()!.querySelector<HTMLInputElement>('#rt-milestones')!.click()
+    await until(() => dialog()!.textContent!.includes('Delay is suggested now; this type takes it over.'), 'the hint')
+    // Not without projects: milestones are theirs.
+    dialog()!.querySelector<HTMLInputElement>('#rt-applies-project')!.click()
+    buttonIn(dialog()!, 'Save')!.click()
+    await until(() => dialog()!.textContent!.includes('Only a type for projects'), 'the validation')
+    expect(reportTypesApi.update).not.toHaveBeenCalled()
+    dialog()!.querySelector<HTMLInputElement>('#rt-applies-project')!.click()
+    buttonIn(dialog()!, 'Save')!.click()
+    await until(() => reportTypesApi.update.mock.calls.length === 1, 'the save')
+    expect(reportTypesApi.update.mock.calls[0]![0]).toBe('t1')
+    expect(reportTypesApi.update.mock.calls[0]![1]).toMatchObject({
+      forMilestones: true,
+      appliesTo: ['idea', 'lead', 'project'],
+    })
     wrapper.unmount()
   })
 

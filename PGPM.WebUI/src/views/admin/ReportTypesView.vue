@@ -27,8 +27,8 @@ import { iconName } from './templates/templateForm'
 /**
  * *Administration → Statuses → Report types* (doc 16 §2.3, *Configuration: Manage*): the types of status reports in
  * their order – icon in its colour, name, description (the help in the type picker), the item types it applies to,
- * *Needs attention* (highlighted, counted, filterable), archived, and how many reports have it (`GET
- * /api/v1/config/report-types`, online). New, edit (with the template that fills an empty long description), move
+ * *Needs attention* (highlighted, counted, filterable), *Suggested for milestone reports* (doc 20 §4.3, one type at
+ * most), archived, and how many reports have it (`GET /api/v1/config/report-types`, online). New, edit (with the template that fills an empty long description), move
  * up/down, archive/unarchive and delete go through the report-types endpoints (online only); a type with reports can
  * only be archived (409 `report_type_in_use`). The rows are synced read-only configuration and come back through the
  * sync.
@@ -138,10 +138,15 @@ const icon = ref('')
 const color = ref('#64748b')
 const appliesTo = ref<ReportItemType[]>([])
 const needsAttention = ref(false)
+const forMilestones = ref(false)
 const bodyTemplate = ref('')
 const errors = ref<Record<string, string | undefined>>({})
 const saving = ref(false)
 const title = computed(() => (edited.value ? `Edit report type ${edited.value.name}` : 'New report type'))
+/** The type suggested for milestone reports now, when this one would take it over. */
+const milestonesElsewhere = computed(() =>
+  forMilestones.value ? types.value.value.find((t) => t.forMilestones && t.id !== edited.value?.id) : undefined,
+)
 const iconClass = computed(() => {
   const value = iconName(icon.value)
   return value && /^pi-[a-z0-9-]+$/.test(value) ? `pi ${value}` : null
@@ -155,6 +160,7 @@ function openDialog(type: ReportTypeRow | null) {
   color.value = type?.color ?? '#64748b'
   appliesTo.value = type ? [...type.appliesTo] : itemTypes.map((i) => i.value)
   needsAttention.value = type?.needsAttention ?? false
+  forMilestones.value = type?.forMilestones ?? false
   bodyTemplate.value = type?.bodyTemplate ?? ''
   errors.value = {}
   open.value = true
@@ -173,6 +179,8 @@ function validate(): boolean {
   const value = iconName(icon.value)
   if (value && !/^pi-[a-z0-9-]+$/.test(value)) next.icon = 'A PrimeIcons name such as pi-clock.'
   if (!appliesTo.value.length) next.appliesTo = 'Ideas, leads or projects – at least one.'
+  if (forMilestones.value && !appliesTo.value.includes('project'))
+    next.forMilestones = 'Only a type for projects: milestones are theirs.'
   if (bodyTemplate.value.length > 10_000) next.bodyTemplate = 'At most 10,000 characters.'
   errors.value = next
   return !Object.values(next).some(Boolean)
@@ -189,6 +197,7 @@ async function save() {
     appliesTo: itemTypes.map((i) => i.value).filter((t) => appliesTo.value.includes(t)),
     needsAttention: needsAttention.value,
     bodyTemplate: bodyTemplate.value.trim() ? bodyTemplate.value : null,
+    forMilestones: forMilestones.value,
   }
   try {
     if (edited.value) await reportTypesApi.update(edited.value.id, body)
@@ -202,7 +211,10 @@ async function save() {
       errors.value = { name: e.field('name') ?? e.message }
     } else if (e instanceof ApiError && Object.keys(e.errors).length) {
       errors.value = Object.fromEntries(
-        ['name', 'description', 'icon', 'color', 'appliesTo', 'bodyTemplate'].map((f) => [f, e.field(f)]),
+        ['name', 'description', 'icon', 'color', 'appliesTo', 'bodyTemplate', 'forMilestones'].map((f) => [
+          f,
+          e.field(f),
+        ]),
       )
       if (!Object.values(errors.value).some(Boolean)) notify.error(e, 'Not saved')
     } else {
@@ -305,6 +317,7 @@ async function archiveInstead() {
           </span>
           <span class="applies muted" data-testid="applies-to">{{ appliesText(t) }}</span>
           <Tag v-if="t.needsAttention" icon="pi pi-exclamation-triangle" value="Needs attention" severity="warn" />
+          <Tag v-if="t.forMilestones" icon="pi pi-flag" value="For milestone reports" severity="success" />
           <Tag v-if="t.isArchived" value="Archived" severity="secondary" />
           <span class="count muted" data-testid="report-count">{{ countText(t) }}</span>
           <span class="actions">
@@ -384,6 +397,19 @@ async function archiveInstead() {
             <label for="rt-attention">Needs attention</label>
           </span>
           <small class="field-hint">Highlighted, counted and filterable: delays, risks, blockers.</small>
+        </div>
+        <div class="field">
+          <span class="choice">
+            <Checkbox v-model="forMilestones" binary input-id="rt-milestones" />
+            <label for="rt-milestones">Suggested for milestone reports</label>
+          </span>
+          <small v-if="errors.forMilestones" class="field-error">{{ errors.forMilestones }}</small>
+          <small v-else-if="milestonesElsewhere" class="field-hint">
+            {{ milestonesElsewhere.name }} is suggested now; this type takes it over.
+          </small>
+          <small v-else class="field-hint">
+            A new report on a project gets this type when a milestone is ticked. One type at most.
+          </small>
         </div>
         <div class="field">
           <label for="rt-template">Template for the long description</label>

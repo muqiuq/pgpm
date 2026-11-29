@@ -408,6 +408,11 @@ export type ReportTypeRow = SyncedColumns & {
   bodyTemplate: string | null
   sortOrder: number
   isArchived: boolean
+  /**
+   * *Suggested for milestone reports* (doc 20 §4.3): a new report on a project gets it when a milestone is ticked; one type
+   * at most. Missing on rows a device got before.
+   */
+  forMilestones?: boolean
 }
 
 /**
@@ -429,6 +434,12 @@ export type StatusReportRow = SyncedColumns & {
   level: number
   /** A project's status line set with the report: the server copies it to the project. */
   statusLine: string | null
+  /**
+   * A project's plain milestones the report completes and the criteria it meets (doc 20 §4.4): the server sets them done
+   * when it accepts the report and keeps only those it did. Insert-only; missing on rows a device got before.
+   */
+  completesMilestones?: string[]
+  meetsCriteria?: string[]
 }
 
 /** A row as stored locally: the row and its bookkeeping. */

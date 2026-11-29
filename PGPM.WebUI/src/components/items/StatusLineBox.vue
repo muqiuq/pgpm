@@ -16,10 +16,12 @@ import { useSession } from '@/stores/session'
  * in a box above the description (the project's page, a map's side panel). Below the text who wrote it and when, as the
  * server recorded it; a change not synced yet says so instead. Edited inline (`InlineField`, 200 characters) with *edit*
  * access, offline too (a patch of the local data); while the editor is open the others see *… is editing* (the target
- * `status_line`), and this box shows who else is. Without a line, editors see *No status line yet* with *Add*; readers
- * see nothing.
+ * `status_line`), and this box shows who else is. Without a line, editors see *No status line yet* with *Add*; a user who
+ * may only report sees it with *Report on this project* (`canReport`, doc 20 §4.1: a report sets the line); readers see
+ * nothing.
  */
-const props = defineProps<{ item: Stored<ItemRow>; canEdit: boolean }>()
+const props = defineProps<{ item: Stored<ItemRow>; canEdit: boolean; canReport?: boolean }>()
+const emit = defineEmits<{ report: [] }>()
 
 const MAX_STATUS_LINE = 200
 
@@ -68,7 +70,7 @@ onBeforeUnmount(() => stopAnnouncing?.())
 
 <template>
   <div
-    v-if="line || canEdit"
+    v-if="line || canEdit || canReport"
     class="status-line-box"
     :class="{ empty: !line }"
     role="group"
@@ -88,7 +90,10 @@ onBeforeUnmount(() => stopAnnouncing?.())
         :maxlength="MAX_STATUS_LINE"
         @editing="(v: boolean) => (open = v)"
       />
-      <small v-if="open || !line" class="muted">
+      <small v-if="!line && !canEdit" class="muted">
+        Where the project stands, in one line: a status report can set it.
+      </small>
+      <small v-else-if="open || !line" class="muted">
         Where the project stands, in one line. Its status is the lifecycle state.
       </small>
       <small v-else-if="unsynced" class="muted">
@@ -112,6 +117,14 @@ onBeforeUnmount(() => stopAnnouncing?.())
       text
       aria-label="Add status line"
       @click="field?.begin()"
+    />
+    <Button
+      v-else-if="canReport && !canEdit && !line"
+      label="Report on this project"
+      icon="pi pi-megaphone"
+      size="small"
+      data-testid="report-on"
+      @click="emit('report')"
     />
   </div>
 </template>

@@ -325,12 +325,20 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 return role;
             }
             case "reportTypes":
-                return new JsonObject
+            {
+                var type = new JsonObject
                 {
                     ["name"] = Opt("name"), ["description"] = Opt("description"), ["icon"] = Opt("icon"), ["color"] = Opt("color"),
                     ["appliesTo"] = SortedStrings(Arr(e, "appliesTo")), ["needsAttention"] = Bool(e, "needsAttention"),
                     ["bodyTemplate"] = Opt("bodyTemplate"), ["sortOrder"] = Opt("sortOrder") ?? 0,
                 };
+                // doc 20 §4.5: only when set – the form (and its hash) of every other type stays as it was.
+                if (Bool(e, "forMilestones"))
+                {
+                    type["forMilestones"] = true;
+                }
+                return type;
+            }
             case "savedViews":
                 return new JsonObject
                 {
@@ -498,12 +506,21 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
             case "reportTypes":
             {
                 var t = await db.ReportTypes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && !x.Deleted, ct);
-                return t is null ? null : new JsonObject
+                if (t is null)
+                {
+                    return null;
+                }
+                var type = new JsonObject
                 {
                     ["name"] = t.Name, ["description"] = t.Description, ["icon"] = t.Icon, ["color"] = t.Color,
                     ["appliesTo"] = Strings(t.AppliesTo.Order(StringComparer.Ordinal)), ["needsAttention"] = t.NeedsAttention, ["bodyTemplate"] = t.BodyTemplate,
                     ["sortOrder"] = t.SortOrder,
                 };
+                if (t.ForMilestones)
+                {
+                    type["forMilestones"] = true;
+                }
+                return type;
             }
             case "savedViews":
             {
@@ -839,6 +856,12 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 type.BodyTemplate = Str(e, "bodyTemplate");
                 type.SortOrder = (int)(Num(e, "sortOrder") ?? 0);
                 type.IsArchived = false;
+                // doc 20 §4.5: at most one type – the package's takes it from another.
+                if (Bool(e, "forMilestones"))
+                {
+                    await ReportTypeService.TakeForMilestonesAsync(db, id, ct);
+                }
+                type.ForMilestones = Bool(e, "forMilestones");
                 if (create)
                 {
                     db.ReportTypes.Add(type);

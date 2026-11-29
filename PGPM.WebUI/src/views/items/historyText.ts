@@ -445,13 +445,17 @@ function changeLine(entry: HistoryEntry, change: HistoryChange, refs: Refs): His
   }
 }
 
-/** An entry's lines: one per change, one for an entry without (an added section, a deleted file). */
+/**
+ * An entry's lines: one per change, one for an entry without (an added section, a deleted file). A milestone completed,
+ * a criterion met by the report of the operation says so: *by report* (doc 20 §4.4).
+ */
 export function entryLines(entry: HistoryEntry, refs: Refs): HistoryLine[] {
   if (entry.entity === 'form_requests' && entry.action !== 'conflict' && entry.action !== 'conflict_resolved')
     return requestLines(entry, refs)
   if ((entry.action === 'create' && entry.entity !== 'items') || entry.changes.length === 0)
     return [wholeLine(entry, refs)]
-  return entry.changes.map((c) => changeLine(entry, c, refs))
+  const lines = entry.changes.map((c) => changeLine(entry, c, refs))
+  return entry.byReport ? lines.map((l) => ({ ...l, note: l.note ? `${l.note} · by report` : 'by report' })) : lines
 }
 
 /** An operation's lines, in the order of its rows. */

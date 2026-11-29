@@ -74,6 +74,10 @@ public sealed record HistoryEntry(string Entity, Guid EntityId, string Action, s
     /// <summary>A form request's entry, or a field value's entered for one (<i>for Anna Muster's request</i>, doc 17 §2.4).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HistoryRequest? Request { get; init; }
+
+    /// <summary>A milestone completed, a criterion met by the status report of the same operation (doc 20 §4.4): <i>by report</i>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ByReport { get; init; }
 }
 
 /// <summary>

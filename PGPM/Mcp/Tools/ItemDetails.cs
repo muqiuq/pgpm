@@ -115,13 +115,20 @@ public static class ItemDetails
 
     public static readonly IReadOnlyList<ItemDetailPart> Parts = [Shares, Persons, Links, Attachments, Sections, Milestones, ReportTools.Recent];
 
-    /// <summary>A project's milestones and gates (or one of them), in order, with DoD criteria, progress, decision and persons.</summary>
+    /// <summary>
+    /// A project's milestones and gates (or one of them), in order, with DoD criteria, progress, decision and persons, and the report
+    /// that completed one (doc 20 §4.6) when the token sees it.
+    /// </summary>
     public static async Task<JsonArray> MilestonesAsync(PgpmDbContext db, ToolContext ctx, Guid projectId, Guid? only, CancellationToken ct)
     {
         var config = await ctx.ConfigAsync(db, ct);
         var milestones = (await db.Milestones.AsNoTracking().Where(m => m.ItemId == projectId && !m.Deleted && (only == null || m.Id == only)).ToListAsync(ct))
             .OrderBy(m => m.SortOrder, StringComparer.Ordinal).ThenBy(m => m.Id).ToList();
         var ids = milestones.Select(m => m.Id).ToList();
+        var completing = (await Reports.ReportRules.Visible(db.StatusReports.AsNoTracking(), ctx.Viewer, ctx.Access(db))
+                .Where(r => r.ItemId == projectId && !r.Deleted && r.CompletesMilestones.Count > 0)
+                .Select(r => new { r.Id, r.Title, r.OccurredOn, r.CompletesMilestones }).ToListAsync(ct))
+            .SelectMany(r => r.CompletesMilestones.Select(m => (Milestone: m, Report: r))).GroupBy(x => x.Milestone).ToDictionary(g => g.Key, g => g.First().Report);
         var dod = (await db.DodItems.AsNoTracking().Where(d => ids.Contains(d.MilestoneId) && !d.Deleted).ToListAsync(ct))
             .OrderBy(d => d.SortOrder, StringComparer.Ordinal).ThenBy(d => d.Id).ToLookup(d => d.MilestoneId);
         var deciders = await ItemViews.NamesAsync(db, milestones.Select(m => m.DecidedBy), ct);
@@ -140,6 +147,14 @@ public static class ItemDetails
                 ["completedAt"] = m.CompletedAt,
                 ["rev"] = m.Rev,
             };
+            if (completing.TryGetValue(m.Id, out var report))
+            {
+                json["completedByReport"] = new JsonObject
+                {
+                    ["id"] = report.Id.ToString(), ["title"] = report.Title,
+                    ["occurredOn"] = report.OccurredOn.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                };
+            }
             if (m.Kind == MilestoneKind.Gate)
             {
                 json["decision"] = m.Decision is { } d ? ToolConfig.EnumText(d) : "pending";

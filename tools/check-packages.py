@@ -681,10 +681,20 @@ class Checker:
                 self.err(path + ".receivesRequests", "a role granting read receives no requests: grant report or more, or none")
 
     def check_report_types(self):
-        """Report types (doc 16 §2.3): names unique, ignoring case; icons of PrimeIcons."""
+        """Report types (doc 16 §2.3): names unique, ignoring case; icons of PrimeIcons; one type at most suggested for
+        milestone reports, one for projects (doc 20 §4.5)."""
         self.check_unique_names("reportTypes", "report type name")
-        for _, rt, path in self.each("reportTypes"):
+        suggested = None
+        for key, rt, path in self.each("reportTypes"):
             self.check_icon(rt, path)
+            if not rt.get("forMilestones"):
+                continue
+            if "project" not in rt.get("appliesTo", []):
+                self.err(path + ".forMilestones", "a type suggested for milestone reports applies to projects")
+            if suggested is not None:
+                self.err(path + ".forMilestones",
+                         "%r is suggested for milestone reports already: one type at most" % suggested)
+            suggested = suggested or key
 
     def check_view_field(self, view_type, ref, path):
         if view_type not in ("idea", "project"):
@@ -875,8 +885,9 @@ def summary(data):
         "%d roles (%d granting access, %d receiving requests)" % (
             len(data.get("roles", {})), sum(r.get("grants", "none") != "none" for r in data.get("roles", {}).values()),
             sum(bool(r.get("receivesRequests")) for r in data.get("roles", {}).values())),
-        "%d report types (%d needing attention)" % (
-            len(data.get("reportTypes", {})), sum(t.get("needsAttention", False) for t in data.get("reportTypes", {}).values())),
+        "%d report types (%d needing attention, %d for milestones)" % (
+            len(data.get("reportTypes", {})), sum(t.get("needsAttention", False) for t in data.get("reportTypes", {}).values()),
+            sum(t.get("forMilestones", False) for t in data.get("reportTypes", {}).values())),
         "%d saved views" % len(data.get("savedViews", {})),
         "%d map templates (%d elements)" % (
             len(data.get("mapTemplates", {})), sum(len(m["elements"]) for m in data.get("mapTemplates", {}).values())),
@@ -980,6 +991,12 @@ def self_test(schema, packages):
          "report type name 'delay' is already used"),
         ("report type unknown icon", lambda p: p[core]["reportTypes"]["report_type:delay"].update(icon="pi-snail"),
          "not a PrimeIcons"),
+        ("report type for milestones not a boolean", lambda p: p[core]["reportTypes"]["report_type:delay"].update(
+            forMilestones="yes"), "boolean"),
+        ("two report types for milestones", lambda p: p[core]["reportTypes"]["report_type:delay"].update(
+            forMilestones=True), "is suggested for milestone reports already: one type at most"),
+        ("report type for milestones not for projects", lambda p: p[core]["reportTypes"]["report_type:milestone_reached"]
+         .update(appliesTo=["idea"]), "a type suggested for milestone reports applies to projects"),
     ]
     failures = []
     base = check(schema, packages)

@@ -7,7 +7,8 @@ namespace PGPM.Data;
 
 /// <summary>
 /// Status reports (doc 16 §3): <c>report_types</c> [S, ro], <c>status_reports</c> [S] below items, and the report a file belongs
-/// to (<c>files.report_id</c>). A report cascades with its item; a type in use is never deleted (restrict).
+/// to (<c>files.report_id</c>). A report cascades with its item; a type in use is never deleted (restrict). A report names the
+/// milestones and criteria it completed (doc 20 §4.5) by id, without foreign keys: they may be deleted, the report stays.
 /// </summary>
 public partial class PgpmDbContext
 {
@@ -28,6 +29,8 @@ public partial class PgpmDbContext
                 t.HasCheckConstraint("ck_report_types_body_template", "body_template IS NULL OR char_length(body_template) <= 10000");
             });
             e.HasIndex(r => r.Name).IsUnique().HasFilter("NOT is_archived AND NOT deleted");
+            // doc 20 §4.5: at most one type is suggested for milestone reports.
+            e.HasIndex(r => r.ForMilestones).IsUnique().HasFilter("for_milestones AND NOT deleted");
             Synced(e);
         });
         b.Entity<StatusReportEntity>(e =>
@@ -38,8 +41,13 @@ public partial class PgpmDbContext
                 t.HasCheckConstraint("ck_status_reports_summary", "char_length(summary) BETWEEN 1 AND 500");
                 t.HasCheckConstraint("ck_status_reports_level", "level BETWEEN 1 AND 3");
                 t.HasCheckConstraint("ck_status_reports_status_line", "status_line IS NULL OR char_length(status_line) BETWEEN 1 AND 200");
+                t.HasCheckConstraint("ck_status_reports_completes_milestones", "cardinality(completes_milestones) <= 50");
+                t.HasCheckConstraint("ck_status_reports_meets_criteria", "cardinality(meets_criteria) <= 200");
             });
             e.Property(r => r.Level).HasDefaultValue(Sharing.Confidentiality.Normal);
+            // doc 20 §4.5: what the report completed, insert-only.
+            e.Property(r => r.CompletesMilestones).HasDefaultValueSql("'{}'").ValueGeneratedNever();
+            e.Property(r => r.MeetsCriteria).HasDefaultValueSql("'{}'").ValueGeneratedNever();
             e.HasOne<ItemEntity>().WithMany().HasForeignKey(r => r.ItemId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ReportTypeEntity>().WithMany().HasForeignKey(r => r.TypeId).OnDelete(DeleteBehavior.Restrict);
             // An item's reports, newest first (the tab, the last report).

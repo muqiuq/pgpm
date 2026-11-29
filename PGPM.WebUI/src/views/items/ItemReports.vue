@@ -222,6 +222,7 @@ async function discardDraft(reportId: string) {
         :open="open.has(r.id)"
         :can-change="!item.deleted && mayChangeReport(r, item.access, userId)"
         :can-delete="!item.deleted && mayDeleteReport(r, item.access, userId, now)"
+        :item-type="item.type"
         @toggle="toggle(r.id)"
         @edit="edit(r)"
         @delete="remove(r)"

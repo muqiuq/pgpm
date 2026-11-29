@@ -23,11 +23,21 @@ public sealed class ReportTypeRequest
 
     /// <summary>Markdown filled into an empty long description; at most 10,000 characters, or none.</summary>
     public string? BodyTemplate { get; set; }
+
+    /// <summary>
+    /// <i>Suggested for milestone reports</i> (doc 20 §4.3): picked for a new report on a project when a milestone is ticked; only a
+    /// type for projects. At most one type has it: setting it takes it from the other.
+    /// </summary>
+    public bool? ForMilestones { get; set; }
 }
 
 /// <summary>A report type as the administration lists it: <see cref="Reports"/> counts the reports of the type (in use: archive, don't delete).</summary>
 public sealed record ReportTypeItem(Guid Id, string Name, string? Description, string? Icon, string Color, IReadOnlyList<string> AppliesTo,
-    bool NeedsAttention, string? BodyTemplate, int SortOrder, bool IsArchived, int Rev, int Reports);
+    bool NeedsAttention, string? BodyTemplate, int SortOrder, bool IsArchived, int Rev, int Reports)
+{
+    /// <summary><i>Suggested for milestone reports</i> (doc 20 §4.3).</summary>
+    public bool ForMilestones { get; init; }
+}
 
 /// <summary><c>PUT /api/v1/config/report-types/order</c>: every type's id, in the new order.</summary>
 public sealed class ReportTypeOrderRequest

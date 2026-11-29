@@ -91,7 +91,7 @@ describe('a project’s status line (doc 10 §2.1)', () => {
     await db.delete()
   })
 
-  async function show(item: Stored<ItemRow>, canEdit = true) {
+  async function show(item: Stored<ItemRow>, canEdit = true, canReport = false) {
     await db.synced('items').put(item)
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -101,7 +101,7 @@ describe('a project’s status line (doc 10 §2.1)', () => {
       session: { totpDue: false },
     } as unknown as MeResponse)
     const wrapper = mount(StatusLineBox, {
-      props: { item, canEdit },
+      props: { item, canEdit, canReport },
       attachTo: document.body,
       global: { plugins: [[PrimeVue, { unstyled: true }], ToastService, pinia], directives: { tooltip: Tooltip } },
     })
@@ -183,6 +183,19 @@ describe('a project’s status line (doc 10 §2.1)', () => {
     mounted.pop()
     const none = await show(project(), false)
     expect(none.find('[data-testid="status-line"]').exists()).toBe(false)
+  })
+
+  it('stays for a user who may only report, with Report on this project while there is no line (doc 20 §4.1)', async () => {
+    const box = await show(project({ access: 'report' }), false, true)
+    expect(box.find('[data-testid="status-line"]').exists()).toBe(true)
+    expect(box.text()).toContain('No status line yet')
+    expect(box.text()).toContain('a status report can set it')
+    expect(box.find('button[aria-label="Add status line"]').exists()).toBe(false)
+    await box.find('[data-testid="report-on"]').trigger('click')
+    expect(box.emitted('report')).toHaveLength(1)
+    await box.setProps({ item: project({ access: 'report', statusLine: 'On hold' }) })
+    expect(box.text()).toContain('On hold')
+    expect(box.find('[data-testid="report-on"]').exists()).toBe(false)
   })
 
   it('says who else is editing the line, not the description, and never oneself', async () => {

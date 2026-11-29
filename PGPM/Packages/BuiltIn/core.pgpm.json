@@ -5,7 +5,7 @@
   "name": "core",
   "title": "Core",
   "description": "Base configuration of every PGPM installation: the status lists of ideas, leads and general projects, the groups Members and Viewers, the template General project, the base assignment roles, the status report types and the shared view Learnings (docs/01 §4.7, §5, §10.2; docs/03 §6.2).",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "requires": [],
   "groups": {
     "group:members": {
@@ -186,7 +186,8 @@
       "color": "#16a34a",
       "appliesTo": ["project"],
       "bodyTemplate": "## What was reached\n\n## Evidence\n",
-      "sortOrder": 20
+      "sortOrder": 20,
+      "forMilestones": true
     },
     "report_type:delay": {
       "name": "Delay",

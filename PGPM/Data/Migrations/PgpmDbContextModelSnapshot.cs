@@ -3351,6 +3351,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<bool>("ForMilestones")
+                        .HasColumnType("boolean")
+                        .HasColumnName("for_milestones");
+
                     b.Property<string>("Icon")
                         .HasColumnType("text")
                         .HasColumnName("icon");
@@ -3395,6 +3399,11 @@ namespace PGPM.Data.Migrations
                         .HasDatabaseName("ix_report_types_delete_batch_id")
                         .HasFilter("delete_batch_id IS NOT NULL");
 
+                    b.HasIndex("ForMilestones")
+                        .IsUnique()
+                        .HasDatabaseName("ix_report_types_for_milestones")
+                        .HasFilter("for_milestones AND NOT deleted");
+
                     b.HasIndex("Name")
                         .IsUnique()
                         .HasDatabaseName("ix_report_types_name")
@@ -3427,6 +3436,12 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("body");
 
+                    b.PrimitiveCollection<List<Guid>>("CompletesMilestones")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("completes_milestones")
+                        .HasDefaultValueSql("'{}'");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -3452,6 +3467,12 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("smallint")
                         .HasDefaultValue((short)1)
                         .HasColumnName("level");
+
+                    b.PrimitiveCollection<List<Guid>>("MeetsCriteria")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("meets_criteria")
+                        .HasDefaultValueSql("'{}'");
 
                     b.Property<DateOnly>("OccurredOn")
                         .HasColumnType("date")
@@ -3511,7 +3532,11 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("status_reports", null, t =>
                         {
+                            t.HasCheckConstraint("ck_status_reports_completes_milestones", "cardinality(completes_milestones) <= 50");
+
                             t.HasCheckConstraint("ck_status_reports_level", "level BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("ck_status_reports_meets_criteria", "cardinality(meets_criteria) <= 200");
 
                             t.HasCheckConstraint("ck_status_reports_status_line", "status_line IS NULL OR char_length(status_line) BETWEEN 1 AND 200");
 

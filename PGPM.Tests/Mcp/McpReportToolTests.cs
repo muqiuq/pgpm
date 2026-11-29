@@ -12,8 +12,9 @@ namespace PGPM.Tests.Mcp;
 
 /// <summary>
 /// The status report tools (doc 16 §6): <c>create_report</c> needs a write token and <i>report</i> access, writes Normal unless
-/// a level up to the user's clearance is given (decision #9) and sets a project's status line; <c>list_reports</c> lists what
-/// the user may read, at their levels, newest first, filtered; <c>get_item</c> has the last three, <c>list_config</c> the types.
+/// a level up to the user's clearance is given (decision #9), sets a project's status line and completes its milestones and
+/// criteria (doc 20 §4.6); <c>list_reports</c> lists what the user may read, at their levels, newest first, filtered; <c>get_item</c>
+/// has the last three and which report completed a milestone, <c>list_config</c> the types.
 /// </summary>
 [TestClass]
 public sealed class McpReportToolTests
@@ -125,6 +126,81 @@ public sealed class McpReportToolTests
             {
                 item = readable.ToString(), type = progress.ToString(), title = "Read only", summary = "Refused.",
             })).Code());
+        }
+    }
+
+    /// <summary>
+    /// doc 20 §4.6: <c>completes</c> and <c>meets</c> by title, text or id – the open one among several of a name, several open ones
+    /// refused –, a gate and what is done meanwhile skipped and said so, projects only; <c>get_item</c> names the report that completed
+    /// a milestone, <c>list_reports</c> what a report completed.
+    /// </summary>
+    [TestMethod]
+    public async Task AReportCompletesMilestonesAndMeetsCriteriaByTheirNames()
+    {
+        var reporters = await Sync.SyncKit.GroupAsync(app, "mcp-rm-reporters");
+        var owner = await MemberAsync(app, "mcp-rm-owner");
+        var (reporter, read, write) = await WriterAsync(app, "mcp-rm", reporters);
+        var project = await ItemAsync(app, owner, "project", "Invoice capture", await ContentKit.StatusAsync(app, ItemType.Project), "report", reporters);
+        var idea = await ItemAsync(app, owner, "idea", "An idea", await ContentKit.StatusAsync(app, ItemType.Idea), "report", reporters);
+        var (prototype, earlier, gate, testData, oldData, gateData, again) = (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        JsonObject Milestone(Guid id, string kind, string title, string order, string status) => Insert("milestones", id, new JsonObject
+        {
+            ["itemId"] = project.ToString(), ["kind"] = kind, ["title"] = title, ["status"] = status, ["sortOrder"] = order,
+            ["decision"] = kind == "gate" ? "pending" : null,
+        });
+        JsonObject Criterion(Guid id, Guid milestone, string text, string order, string state = "open") => Insert("dod_items", id, new JsonObject
+        {
+            ["milestoneId"] = milestone.ToString(), ["text"] = text, ["state"] = state, ["sortOrder"] = order,
+        });
+        await SyncAsync(app, owner, Milestone(earlier, "milestone", "Prototype built", "a0", "done"), Milestone(prototype, "milestone", "Prototype built", "a1", "planned"),
+            Milestone(gate, "gate", "PoC decision", "a2", "planned"), Criterion(oldData, earlier, "Test data", "a0", "done"),
+            Criterion(testData, prototype, "Test data", "a0"), Criterion(again, prototype, "Result documented", "a1"),
+            Criterion(gateData, gate, "Result documented", "a0"));
+        var type = await ReportKit.TypeAsync(app, ["idea", "project"], name: $"Reached {ContentKit.Tag()}");
+
+        await using (var client = await ClientAsync(app, write))
+        {
+            Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "create_report", new
+            {
+                item = project.ToString(), type = type.ToString(), title = "Ambiguous", summary = "Which one?", meets = new[] { "Result documented" },
+            })).Code(), "two open criteria of the name");
+            Assert.AreEqual("not_found", (await ErrorAsync(client, "create_report", new
+            {
+                item = project.ToString(), type = type.ToString(), title = "Unknown", summary = "No such.", completes = new[] { "Moon landing" },
+            })).Code());
+            Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "create_report", new
+            {
+                item = idea.ToString(), type = type.ToString(), title = "Idea", summary = "Ideas have none.", completes = new[] { "Prototype built" },
+            })).Code(), "projects only");
+            var created = await OkAsync(client, "create_report", new
+            {
+                item = project.ToString(), type = type.ToString(), title = "Prototype built reached", summary = "It runs.", occurredOn = "2026-11-20",
+                completes = new[] { "prototype built", "PoC decision" }, meets = new[] { "Test data", gateData.ToString() },
+            });
+            var report = created.GetProperty("report");
+            CollectionAssert.AreEqual(new[] { "Prototype built" }, report.Each("completed").Select(t => t.GetString()).ToList());
+            CollectionAssert.AreEquivalent(new[] { "Test data", "Result documented" }, report.Each("criteriaMet").Select(t => t.GetString()).ToList());
+            StringAssert.Contains(created.S("message"), "completed Prototype built");
+            StringAssert.Contains(created.S("message"), "1 skipped");
+        }
+        await using (var db = app.NewDb())
+        {
+            var states = await db.Milestones.Where(m => m.ItemId == project).ToDictionaryAsync(m => m.Id, m => m.Status);
+            Assert.AreEqual((MilestoneStatus.Done, MilestoneStatus.Planned), (states[prototype], states[gate]), "the open one of the name; never a gate");
+            Assert.AreEqual(DodState.Done, await db.DodItems.Where(d => d.Id == testData).Select(d => d.State).SingleAsync(), "the open criterion of the name");
+            Assert.AreEqual(DodState.Done, await db.DodItems.Where(d => d.Id == gateData).Select(d => d.State).SingleAsync());
+            Assert.AreEqual(PGPM.Sync.ChangeSource.Mcp, await db.ChangeLog.Where(c => c.Entity == "milestones" && c.EntityId == prototype).OrderByDescending(c => c.Id)
+                .Select(c => c.Source).FirstAsync());
+        }
+        await using (var client = await ClientAsync(app, read))
+        {
+            var detail = await OkAsync(client, "get_item", new { id = project.ToString() });
+            var done = detail.Each("milestones").Single(m => m.S("id") == prototype.ToString());
+            Assert.AreEqual(("Prototype built reached", "2026-11-20"), (done.GetProperty("completedByReport").S("title"),
+                done.GetProperty("completedByReport").S("occurredOn")));
+            Assert.IsTrue(detail.Each("milestones").Single(m => m.S("id") == earlier.ToString()).Missing("completedByReport"));
+            var listed = await OkAsync(client, "list_reports", new { item = project.ToString() });
+            CollectionAssert.AreEqual(new[] { "Prototype built" }, listed.Each("items").First().Each("completed").Select(t => t.GetString()).ToList());
         }
     }
 }

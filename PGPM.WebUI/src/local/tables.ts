@@ -249,7 +249,7 @@ export const tables: readonly TableDef[] = [
     writes: 'all',
     // A report whose level was raised above the user's clearance is evicted, its files with it.
     root: 'report',
-    defaults: () => ({ body: null, level: 1, statusLine: null }),
+    defaults: () => ({ body: null, level: 1, statusLine: null, completesMilestones: [], meetsCriteria: [] }),
     since: 5,
   },
 ]
