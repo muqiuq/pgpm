@@ -85,6 +85,16 @@ export const routes: RouteRecordRaw[] = [
   // Where a user lands (doc 15 decision #5): the guard sends `home` to My work or the maps (guard.ts homeRoute).
   { path: '/', name: 'home', component: () => import('@/views/home/MyWorkView.vue') },
   ...menuRoutes,
+  // Submitting an initiative with a form (doc 20 §6.3), before the item pages; without a form, as the shortcut does: the
+  // list's *Submit an initiative* (one form: its page, several: the chooser).
+  {
+    path: '/initiatives/new/:formId',
+    name: 'initiative-new',
+    component: () => import('@/views/initiatives/SubmitInitiativeView.vue'),
+    props: true,
+    meta: { title: 'Submit an initiative', icon: 'pi pi-send' },
+  },
+  { path: '/initiatives/new', redirect: { path: '/initiatives', query: { new: '1' } } },
   // Per item type: the description's editing page (docs/03 §18.2) before the page with its tabs (§12.2); the types with
   // sections (ideas, projects, initiatives) also a Markdown field's (`<type>-field-edit`), projects a milestone
   // description's.
@@ -303,7 +313,8 @@ router.beforeEach(async (to) => {
   )
 })
 
-// `/notes?new=1` (the installed app's shortcuts): the list without `new`, which opens its create dialog.
+// `/notes?new=1` (once the installed app's shortcuts): the list without `new`, which opens its create dialog;
+// `/initiatives?new=1` (the shortcut *Submit an initiative*) its form or the chooser.
 router.beforeEach((to) => takeCreateRequest(to) ?? true)
 
 /** "Projects · PGPM". */

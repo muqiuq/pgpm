@@ -28,8 +28,9 @@ const manifest = {
     { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
   ],
   // The installed app's jump list, the same for everyone (static): pages every user can reach – *New note* and *New idea*
-  // landed most users without the right on *You can't create…* (doc 20 §5.2). An open window is focused and handed the
-  // URL (launch_handler, src/pwa/launch.ts); a list's `?new=1` still opens its create dialog
+  // landed most users without the right on *You can't create…* (doc 20 §5.2) – and *Submit an initiative*, which
+  // everyone may by default (doc 20 §6.3, decision #8): its form, or the chooser. An open window is focused and handed
+  // the URL (launch_handler, src/pwa/launch.ts); a list's `?new=1` still opens its create dialog
   // (src/views/items/createRequest.ts).
   shortcuts: [
     {
@@ -37,6 +38,13 @@ const manifest = {
       short_name: 'My work',
       description: 'What waits for you',
       url: '/my-work',
+      icons: [{ src: '/pwa-192.png', sizes: '192x192', type: 'image/png' }],
+    },
+    {
+      name: 'Submit an initiative',
+      short_name: 'Initiative',
+      description: 'Propose something worth doing',
+      url: '/initiatives?new=1',
       icons: [{ src: '/pwa-192.png', sizes: '192x192', type: 'image/png' }],
     },
     { name: 'Maps', url: '/maps' },

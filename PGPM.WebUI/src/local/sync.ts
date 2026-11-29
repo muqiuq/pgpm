@@ -633,7 +633,7 @@ export class SyncEngine {
       if (r.kept) {
         this.notify({
           severity: 'error',
-          summary: 'Report not submitted',
+          summary: r.table === 'items' ? 'Initiative not submitted' : 'Report not submitted',
           detail: `${r.title ? `${r.title}: ` : ''}${r.message} It is kept as a draft on this device.`,
         })
         continue

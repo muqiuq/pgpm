@@ -267,8 +267,12 @@ test('the installed app’s shortcuts lead where everyone may go; a list’s `?n
 }) => {
   await signedIn(page, '/maps')
   const manifest = await (await page.request.get('/manifest.webmanifest')).json()
-  // doc 20 §5.2: no *New note* / *New idea* – most users may create neither.
-  expect((manifest.shortcuts as { url: string }[]).map((s) => s.url)).toEqual(['/my-work', '/maps'])
+  // doc 20 §5.2: no *New note* / *New idea* – most users may create neither; *Submit an initiative* everyone may (§6.3).
+  expect((manifest.shortcuts as { url: string }[]).map((s) => s.url)).toEqual([
+    '/my-work',
+    '/initiatives?new=1',
+    '/maps',
+  ])
   await page.goto('/notes?new=1')
   await expect(page.getByRole('dialog', { name: 'New note' })).toBeVisible()
   // The list's URL doesn't keep it: a reload doesn't open it again.

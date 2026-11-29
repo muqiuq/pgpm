@@ -4,7 +4,7 @@ import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
 import Tag from 'primevue/tag'
 import type { MenuItem } from 'primevue/menuitem'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import EmptyState from '@/components/EmptyState.vue'
 import ConvertDialog from '@/components/items/ConvertDialog.vue'
@@ -27,6 +27,7 @@ import { useLive } from '@/local/useLive'
 import { itemKey, type InitiativeFormRow, type ItemType } from '@/local/rows'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
+import { submittedBanner } from '@/views/initiatives/submit'
 import ItemMapsTab from '@/views/maps/ItemMapsTab.vue'
 import ItemHistory from './ItemHistory.vue'
 import ItemLinks from './ItemLinks.vue'
@@ -43,7 +44,8 @@ import { useItemFields } from './useItemFields'
  * (`/<list>/:id/<tab>`; a report's `…/reports/<id>`). Ideas and leads offer *Convert to project*, initiatives
  * *Convert…* into an idea, a project or a note (doc 20 §6.7: with *Initiatives: Manage*, into a type the user may
  * create); once converted, the header says *Converted to I-43*. An initiative's header names the form it was submitted
- * with (doc 20 §6.2). Everything is written to the local data and synced; with *read*
+ * with (doc 20 §6.2); just submitted, it says who will look at it (§6.3) until that is dismissed or the page left.
+ * Everything is written to the local data and synced; with *read*
  * access the page is read-only, with *report* too (doc 15 §2.1: the header says the user may read it and report on it).
  */
 const props = defineProps<{ type: ItemType; id: string; tab?: string; reportId?: string }>()
@@ -97,6 +99,12 @@ const formRow = useLive(
   () => item.value?.initiativeFormId ?? '',
 )
 const form = computed(() => formRow.value.value)
+// *Submitted. Innovation team will look at it.* (doc 20 §6.3): once, after the submission page.
+const submitted = computed(() => (submittedBanner.value?.itemId === props.id ? submittedBanner.value.text : null))
+const dismissSubmitted = () => (submittedBanner.value = null)
+onBeforeUnmount(() => {
+  if (submitted.value) dismissSubmitted()
+})
 const tabs = computed(() =>
   itemTabs(props.type, tabOptions.value).map((key) => ({
     key,
@@ -260,6 +268,9 @@ const more = computed<MenuItem[]>(() =>
           <MoreMenu v-if="more.length" :items="more" :label="`More ${info.label} actions`" />
         </template>
       </PageHeader>
+      <Message v-if="submitted" severity="success" closable data-testid="submitted-banner" @close="dismissSubmitted">
+        {{ submitted }}
+      </Message>
       <Message v-if="item.deleted" severity="warn" :closable="false">
         This {{ info.label }} was deleted.
         <RouterLink v-if="canManage" :to="{ name: 'trash' }">Open the Trash</RouterLink>

@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
+import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
+import SelectButton from 'primevue/selectbutton'
+import Textarea from 'primevue/textarea'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
@@ -32,7 +35,9 @@ import RatingInput from './RatingInput.vue'
  * Discard, Enter, Esc), ratings with one click, single and multi choices with their colours and points saved as picked,
  * persons by type-ahead, Markdown rendered with *Edit* to its editing page, scores read-only and live. A value the
  * field refuses stays in the editor with the reason underneath. `readonly`: why it can't be changed (shown as a
- * tooltip of the lock), or null.
+ * tooltip of the lock), or null. `form` (submitting an initiative, doc 20 §6.3): nothing is saved field by field – texts,
+ * numbers, dates and switches are plain inputs, and every change goes to `save` as it is, unchecked (the form checks
+ * them all at its end and marks those it refuses with `invalid`); Markdown is the form's own editor.
  */
 const props = withDefaults(
   defineProps<{
@@ -47,8 +52,22 @@ const props = withDefaults(
     itemType?: SectionItemType
     itemId?: string
     files?: readonly MarkdownFile[] | null
+    form?: boolean
+    /** In a form: the input's id (its label's `for`; `<id>-label` labels a choice of yes or no). */
+    inputId?: string
+    invalid?: boolean
   }>(),
-  { readonly: null, context: () => ({}), overdue: null, itemType: undefined, itemId: undefined, files: null },
+  {
+    readonly: null,
+    context: () => ({}),
+    overdue: null,
+    itemType: undefined,
+    itemId: undefined,
+    files: null,
+    form: false,
+    inputId: undefined,
+    invalid: false,
+  },
 )
 const router = useRouter()
 const notify = useNotify()
@@ -59,6 +78,10 @@ const error = ref<string | null>(null)
 
 /** Saves through the caller; a refused value shows its reason (and throws for InlineField, which keeps the editor). */
 async function store(value: unknown, rethrow = false) {
+  if (props.form) {
+    await props.save(value)
+    return
+  }
   const problem = valueError(props.field, value)
   if (problem) {
     if (rethrow) throw new ApiError(400, { code: 'validation_failed', errors: { value: [problem] } })
@@ -133,6 +156,16 @@ async function saveTime() {
   if (!error.value) editingTime.value = false
 }
 
+// --- in a form ---------------------------------------------------------------------------------------------------
+const formText = computed(() => (typeof props.value === 'string' ? props.value : ''))
+const yesNo = [
+  { value: true, label: 'Yes' },
+  { value: false, label: 'No' },
+]
+const decimals = computed(() =>
+  Number.isInteger(props.field.config?.decimals) ? (props.field.config!.decimals as number) : 6,
+)
+
 // --- rating -----------------------------------------------------------------------------------------------------
 const rating = computed(() => (props.value === 'na' || typeof props.value === 'number' ? props.value : null))
 
@@ -179,6 +212,63 @@ function editMarkdown() {
       @update:model-value="(v) => store(v)"
     />
 
+    <!-- in a form: plain inputs, every change the value -->
+    <template v-else-if="form && (inlineType || widget.type === 'datetime')">
+      <InputText
+        v-if="inlineType === 'text'"
+        :id="inputId"
+        :model-value="formText"
+        :type="field.type === 'email' ? 'email' : field.type === 'url' ? 'url' : 'text'"
+        :invalid="invalid"
+        fluid
+        @update:model-value="(v) => store(v ? v : null)"
+      />
+      <Textarea
+        v-else-if="inlineType === 'textarea'"
+        :id="inputId"
+        :model-value="formText"
+        rows="3"
+        auto-resize
+        :invalid="invalid"
+        fluid
+        @update:model-value="(v) => store(v ? v : null)"
+      />
+      <InputNumber
+        v-else-if="inlineType === 'number'"
+        :input-id="inputId"
+        :model-value="typeof value === 'number' ? value : null"
+        :max-fraction-digits="decimals"
+        :invalid="invalid"
+        @update:model-value="(v: number | null) => store(v ?? null)"
+      />
+      <InputText
+        v-else-if="inlineType === 'date'"
+        :id="inputId"
+        :model-value="formText"
+        type="date"
+        :invalid="invalid"
+        @update:model-value="(v) => store(v ? v : null)"
+      />
+      <SelectButton
+        v-else-if="inlineType === 'bool'"
+        :model-value="typeof value === 'boolean' ? value : null"
+        :options="yesNo"
+        option-label="label"
+        option-value="value"
+        :aria-labelledby="inputId ? `${inputId}-label` : undefined"
+        :invalid="invalid"
+        @update:model-value="(v: boolean | null) => store(v ?? null)"
+      />
+      <InputText
+        v-else
+        :id="inputId"
+        :model-value="dateTimeToLocal(value)"
+        type="datetime-local"
+        :invalid="invalid"
+        @update:model-value="(v) => store(dateTimeFromLocal(v ?? ''))"
+      />
+    </template>
+
     <!-- texts, numbers, dates, switches -->
     <div v-else-if="inlineType" class="inline">
       <InlineField
@@ -202,10 +292,12 @@ function editMarkdown() {
       option-value="id"
       :option-disabled="(o: { removed: boolean }) => o.removed"
       show-clear
-      size="small"
+      :size="form ? undefined : 'small'"
       placeholder="–"
+      :input-id="inputId"
       :aria-label="field.label"
       :disabled="busy"
+      :invalid="invalid"
       class="choice"
       @update:model-value="pickOne"
     >
@@ -230,10 +322,12 @@ function editMarkdown() {
       option-label="label"
       option-value="id"
       :option-disabled="(o: { removed: boolean; id: string }) => o.removed && !chosen.includes(o.id)"
-      size="small"
+      :size="form ? undefined : 'small'"
       placeholder="–"
+      :input-id="inputId"
       :aria-label="field.label"
       :disabled="busy"
+      :invalid="invalid"
       :show-toggle-all="false"
       class="choice"
       @update:model-value="pickMany"

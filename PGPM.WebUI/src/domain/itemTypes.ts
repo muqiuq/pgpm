@@ -25,7 +25,7 @@ export interface ItemTypeInfo {
   create: readonly [Area, Level]
   /**
    * Created with the list's *New …* dialog (ItemCreateDialog). Initiatives are submitted with a form instead (doc 20
-   * §6.3), so their list has no *New* button.
+   * §6.3): their list has *Submit an initiative*.
    */
   createDialog: boolean
   /** Ideas, leads, projects and initiatives have statuses (docs/01 §5). */

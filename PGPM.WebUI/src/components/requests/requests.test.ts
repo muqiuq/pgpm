@@ -4,7 +4,7 @@ import { defineComponent, h } from 'vue'
 import { useDatabase, type PgpmDb } from '@/local/db'
 import { setRepoContext } from '@/local/repo'
 import type { FieldDefinitionRow, ItemRow, PersonRow } from '@/local/rows'
-import { fields, seedConfig } from '@/test/configFixture'
+import { fields, seedConfig, seedInitiatives } from '@/test/configFixture'
 import { memoryDb, until } from '@/test/memoryDb'
 import { button, menuItem, mountPage } from '@/test/mountPage'
 import ItemSections from '@/components/items/ItemSections.vue'
@@ -172,6 +172,51 @@ describe('form requests in the item’s sections (doc 17 §2.1–§2.3)', () => 
     expect(section()!.querySelector('[data-testid="request-state"]')!.textContent).toBe(
       'Requested from Clara Roth · open',
     )
+    wrapper.unmount()
+  })
+
+  it('asks an initiative’s submitter for more: Request from submitter…, the submitter preselected (doc 20 §6.2)', async () => {
+    await seedInitiatives(db)
+    requestable.mockResolvedValue([{ personId: P_CLARA, reason: null }])
+    const initiative = 'i-initiative'
+    await db.synced('items').put(
+      row({
+        id: initiative,
+        type: 'initiative',
+        number: 7,
+        title: 'Invoice recognition',
+        access: 'edit',
+        ownerUserId: CLARA,
+        statusId: 's-initiative-submitted',
+        initiativeFormId: 'form-ai',
+      }) as never,
+    )
+    await db
+      .synced('item_sections')
+      .put(row({ id: 'is-2', itemId: initiative, sectionId: 'sec-proposal', sortOrder: 10 }) as never)
+    await db.synced('assignments').put(
+      row({
+        id: 'a3',
+        itemId: initiative,
+        milestoneId: null,
+        personId: P_CLARA,
+        role: 'Submitter',
+        roleId: 'role-submitter',
+        sortOrder: 'a0',
+      }) as never,
+    )
+    setRepoContext({ userId: ANNA })
+    const current = (await db.synced('items').get(initiative)) as unknown as ItemRow
+    const wrapper = mountPage(ItemSections, { item: current, canEdit: true }, { id: ANNA, personId: 'p-anna' })
+    const proposal = () => document.body.querySelector('[data-testid="section-sec-proposal"]') as HTMLElement | null
+    await until(() => !!proposal(), 'the section')
+    ;(proposal()!.querySelector('[aria-label="More actions for Proposal"]') as HTMLElement).click()
+    await until(() => !!menuItem('Request from submitter…'), 'the menu')
+    ;(menuItem('Request from submitter…')!.firstElementChild as HTMLElement).click()
+    const choice = () => document.body.querySelector(`[data-testid="request-person-${P_CLARA}"]`)
+    await until(() => !!choice(), 'the dialog')
+    await until(() => (choice()!.querySelector('input') as HTMLInputElement).checked, 'the submitter preselected')
+    expect(choice()!.textContent).toContain('Submitter')
     wrapper.unmount()
   })
 

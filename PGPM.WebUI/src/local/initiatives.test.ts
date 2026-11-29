@@ -18,6 +18,7 @@ import {
 } from '@/test/configFixture'
 import { memoryDb, until } from '@/test/memoryDb'
 import { testClient, type TestClient } from '@/test/syncClient'
+import { applyResults, syncScope } from './apply'
 import { buildCatalogue, loadCatalogue } from './catalogue'
 import type { PgpmDb } from './db'
 import { fieldValuesOf, itemSectionsOf } from './fields'
@@ -30,7 +31,10 @@ import {
   formLabels,
   formsAvailableTo,
   initialValues,
+  initiativeDraftKey,
+  initiativeDrafts,
   loadInitiativeForms,
+  parseInitiativeDraft,
   submissionErrors,
   SubmissionError,
   submitInitiative,
@@ -245,15 +249,29 @@ describe('submitting an initiative (doc 20 §6.3)', () => {
     })
   })
 
-  it('assigns no Submitter without the role, or without the person on the device', async () => {
+  it('assigns no Submitter without the role, without a person, or to a person the device knows was deleted', async () => {
     await seedInitiatives(db, { submitter: false })
     const first = await submitInitiative({ repo, files }, await formOf('form-ai'), filled)
     expect(await db.synced('assignments').where('itemId').equals(first.id).count()).toBe(0)
     await seedInitiatives(db)
-    const second = await submitInitiative({ repo, files }, await formOf('form-ai'), { ...filled, personId: 'gone' })
+    const gone = '01970000-0000-7000-8000-00000000b009'
+    await db.synced('persons').put({ id: gone, displayName: 'Gone', userId: null, deleted: true } as never)
+    const second = await submitInitiative({ repo, files }, await formOf('form-ai'), { ...filled, personId: gone })
     expect(await db.synced('assignments').where('itemId').equals(second.id).count()).toBe(0)
     const third = await submitInitiative({ repo, files }, await formOf('form-general'), { title: 'Better coffee' })
     expect(await db.synced('assignments').where('itemId').equals(third.id).count()).toBe(0)
+  })
+
+  it('assigns the submitter’s own person whose row the device doesn’t hold yet (a user without data)', async () => {
+    await seedInitiatives(db)
+    await db.synced('persons').delete(PERSON)
+    const item = await submitInitiative({ repo, files }, await formOf('form-ai'), filled)
+    const assignments = (await db
+      .synced('assignments')
+      .where('itemId')
+      .equals(item.id)
+      .toArray()) as unknown as AssignmentRow[]
+    expect(assignments).toMatchObject([{ personId: PERSON, role: 'Submitter', roleId: 'role-submitter' }])
   })
 
   it('takes files only where the form allows them: attachments, and the images the texts show', async () => {
@@ -293,6 +311,85 @@ describe('submitting an initiative (doc 20 §6.3)', () => {
       submitInitiative({ repo, files }, general, { title: 'Better coffee', files: [held[0]!] }),
     ).rejects.toThrow('General initiative takes no attachments.')
     expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('keeps drafts per form, newest first; a broken one is skipped', async () => {
+    const put = (formId: string, id: string, savedAt: string, text?: string) =>
+      db.drafts.put({
+        key: initiativeDraftKey(formId, id),
+        revision: null,
+        text: text ?? JSON.stringify({ id, formId, title: id, description: '', values: {}, files: [] }),
+        savedAt,
+      })
+    await put('form-ai', 'd1', '2026-11-28T10:00:00.000Z')
+    await put('form-ai', 'd2', '2026-11-29T10:00:00.000Z')
+    await put('form-ai', 'd3', '2026-11-30T10:00:00.000Z', '{not json')
+    await put('form-general', 'd4', '2026-11-30T10:00:00.000Z')
+    expect((await initiativeDrafts(db, 'form-ai')).map((d) => [d.key, d.draft.title])).toEqual([
+      ['new:initiatives:form-ai:d2', 'd2'],
+      ['new:initiatives:form-ai:d1', 'd1'],
+    ])
+    // Older drafts lack nothing they need.
+    expect(parseInitiativeDraft(JSON.stringify({ id: 'd5', formId: 'form-ai' }))).toEqual({
+      id: 'd5',
+      formId: 'form-ai',
+      title: '',
+      description: '',
+      values: {},
+      files: [],
+    })
+    expect(parseInitiativeDraft('{"id": 1}')).toBeNull()
+  })
+
+  it('brings a submission the server refused back as a draft of its form, its files held again (doc 20 §6.3)', async () => {
+    await seedInitiatives(db)
+    const key = initiativeDraftKey('form-ai', 'd1')
+    const held: HeldFile[] = []
+    const pdf = await files
+      .heldSink(key, (f) => held.push(f))
+      .store(new File([new Uint8Array([37, 80, 68, 70])], 'brief.pdf'), 'attachment')
+    const item = await submitInitiative({ repo, files }, await formOf('form-ai'), { ...filled, files: held })
+    const sent = await db.outbox.orderBy('seq').toArray()
+    const summary = await db.transaction('rw', syncScope(db), () =>
+      applyResults(
+        db,
+        sent,
+        sent.map((e, i) =>
+          i === 0
+            ? {
+                mutationId: e.mutationId,
+                status: 'rejected',
+                code: 'daily_limit',
+                message: 'You submitted 20 initiatives within the last 24 hours, the most there may be.',
+              }
+            : { mutationId: e.mutationId, status: 'rejected', code: 'parent_missing', message: 'No item.' },
+        ) as never,
+        [],
+      ),
+    )
+    expect(summary.rejected).toEqual([
+      expect.objectContaining({
+        table: 'items',
+        kept: true,
+        title: 'Invoice recognition',
+        message: 'You submitted 20 initiatives within the last 24 hours, the most there may be.',
+      }),
+    ])
+    for (const table of ['items', 'item_shares', 'item_sections', 'field_values', 'assignments', 'files'])
+      expect(await db.synced(table).count(), table).toBe(0)
+    expect(await db.outbox.count()).toBe(0)
+    const [kept] = await initiativeDrafts(db, 'form-ai')
+    expect(kept?.key).toBe(initiativeDraftKey('form-ai', item.id))
+    expect(kept?.draft).toMatchObject({
+      id: item.id,
+      formId: 'form-ai',
+      title: 'Invoice recognition',
+      description: 'Read the invoices for us.',
+      refused: 'You submitted 20 initiatives within the last 24 hours, the most there may be.',
+      values: { 'f-problem': 'We type every invoice.', 'f-expected_output': 'Booked invoices' },
+    })
+    expect(kept?.draft.files.map((f) => [f.id, f.purpose])).toEqual([[pdf!.id, 'attachment']])
+    expect((await db.blobs.get(pdf!.id))?.held).toBe(kept?.key)
   })
 })
 
@@ -374,5 +471,35 @@ describe('a submission through the sync (doc 20 §6.5)', () => {
       [`${G_TEAM} edit`, `${G_BOARD} read`].sort(),
     )
     expect(ana.notices.length).toBeGreaterThan(0)
+  })
+
+  it('a submission the server refuses (its form archived meanwhile) comes back as a draft, with the reason', async () => {
+    await ana.engine.sync({ pull: true })
+    const form = (await loadInitiativeForms(ana.db)).byId.get('form-ai')!
+    server.table('initiative_forms').get('form-ai')!.isArchived = true
+    const item = await submitInitiative({ repo: ana.repo }, form, {
+      title: 'Invoice recognition',
+      description: 'Read the invoices for us.',
+      values: { 'f-problem': 'We type every invoice.' },
+      personId: PERSON,
+    })
+    await ana.engine.sync({ pull: true })
+    await until(async () => (await ana.db.outbox.count()) === 0, 'the outbox answered')
+    expect(server.table('items').get(item.id)).toBeUndefined()
+    expect(await ana.db.synced('items').get(item.id)).toBeUndefined()
+    const [kept] = await initiativeDrafts(ana.db, 'form-ai')
+    expect(kept?.draft).toMatchObject({
+      id: item.id,
+      title: 'Invoice recognition',
+      refused: 'No such form.',
+      values: { 'f-problem': 'We type every invoice.' },
+    })
+    expect(ana.notices).toEqual([
+      expect.objectContaining({
+        severity: 'error',
+        summary: 'Initiative not submitted',
+        detail: 'Invoice recognition: No such form. It is kept as a draft on this device.',
+      }),
+    ])
   })
 })

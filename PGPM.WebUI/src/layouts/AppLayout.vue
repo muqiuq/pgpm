@@ -16,12 +16,14 @@ import { usePreferences } from '@/stores/preferences'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 import { useMyWorkBadge } from '@/views/home/myWork'
+import SubmitInitiativeButton from '@/views/initiatives/SubmitInitiativeButton.vue'
 import { type NavGroup, visibleNavigation } from './navigation'
 
 /**
  * The shell (PNMTD, docs/03 §12.2): a drawer with the menu's groups, an app bar of 48 px, the page. On a desktop the
  * drawer folds to an icon rail; below 960 px it is a rail; below 600 px an overlay that starts closed. The app bar: the
- * global search, the sync indicator, the theme and the user menu.
+ * global search, *Submit an initiative* (doc 20 §6.3: for those who may, the icon only on a phone), the sync indicator,
+ * the theme and the user menu.
  */
 const session = useSession()
 const preferences = usePreferences()
@@ -237,6 +239,7 @@ const userItems = computed<MenuItem[]>(() => [
             aria-label="Search"
             @click="searching = true"
           />
+          <SubmitInitiativeButton bar :compact="phone" data-testid="submit-initiative-bar" />
           <SyncIndicator />
           <Button
             v-tooltip.bottom="preferences.isDark() ? 'Light theme' : 'Dark theme'"

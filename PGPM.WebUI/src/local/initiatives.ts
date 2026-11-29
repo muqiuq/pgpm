@@ -2,13 +2,16 @@ import { computed } from 'vue'
 import { isEmptyValue, valueError } from '@/domain/fields/fieldWidget'
 import { useSession } from '@/stores/session'
 import { loadCatalogue, useCatalogue, type Catalogue } from './catalogue'
-import { localDb, type PgpmDb } from './db'
+import { localDb, type PgpmDb, type StoredRow } from './db'
 import type { FilePipeline, HeldFile } from './files'
 import { assignPerson, createItem, fileIdsIn, titleError } from './items'
+import type { OutboxEntry } from './outbox'
 import { inTransaction, type Repo, type RepoTransaction } from './repo'
 import { loadRoles, roleNamed } from './roles'
 import type {
   FieldDefinitionRow,
+  FieldValueRow,
+  FileRow,
   InitiativeFormFieldRow,
   InitiativeFormGroupRow,
   InitiativeFormRow,
@@ -26,7 +29,8 @@ import { useLive } from './useLive'
  * shares (*Goes to*) and groups (*Available to*), synced read-only configuration every user receives – and the
  * submission: the whole initiative in one outbox batch, offline too. The server checks again what it must (the right,
  * the form available to the user, the daily limit), forces the form's status and shares, and adds the sections the
- * submitter can't see (`ItemCompletion`).
+ * submitter can't see (`ItemCompletion`). A submission's drafts are kept on this device per form, its files held with
+ * them; one the server refused at the push becomes a draft again ({@link keepRefusedInitiative}).
  */
 
 /** The role the submission assigns to the submitter's person (doc 20 §6.5): it grants *report* and receives requests. */
@@ -208,7 +212,11 @@ export interface InitiativeSubmission {
    * `files.dropHeld`).
    */
   files?: readonly HeldFile[]
-  /** The submitter's person (`session.personId`): assigned as *Submitter* when the role and the person are here. */
+  /**
+   * The submitter's own person (`session.personId`): assigned as *Submitter* when the role is on the device – its row
+   * need not be (a user without data has no persons here; the reconcile brings it once the pull names it), unless the
+   * device knows it was deleted.
+   */
   personId?: string | null
 }
 
@@ -271,8 +279,8 @@ export function submissionErrors(
  *    (`setUpItem`);
  * 4. the field values: the submitter's values of asked and required fields and the presets' values, then the fields'
  *    own defaults – not in sections the user may not edit, as the create dialog does;
- * 5. the *Submitter* assignment of the submitter's person, when the role (a live one of that name) and the person are on
- *    the device;
+ * 5. the *Submitter* assignment of the submitter's person, when the role (a live one of that name) is on the device
+ *    and the person isn't known as deleted;
  * 6. the files: attachments (if the form allows them) and the images the texts show, released from the draft.
  *
  * Refused with a {@link SubmissionError} naming what is missing or wrong ({@link submissionErrors}) before anything is
@@ -325,9 +333,10 @@ async function write(
     carried: { sectionIds: [], values },
   })
 
+  // The user's own person, whose row the device may not hold yet (it keeps the persons its data names).
   const role = roleNamed((await loadRoles(tx.db)).values(), SUBMITTER_ROLE)
   const person = input.personId ? ((await tx.db.synced('persons').get(input.personId)) as PersonRow | undefined) : null
-  if (role && person && !person.deleted) await assignPerson(tx, item.id, person.id, role.name, role.id)
+  if (role && input.personId && !person?.deleted) await assignPerson(tx, item.id, input.personId, role.name, role.id)
 
   const held = heldFor(form, input, description, values)
   if (pipeline && held.length) {
@@ -372,4 +381,117 @@ function groupBySection(held: readonly { file: HeldFile; sectionId: string | nul
     else groups.set(sectionId, [file])
   }
   return groups
+}
+
+// --- drafts (doc 20 §6.3) -------------------------------------------------------------------------------------------
+
+/**
+ * A submission's draft (the draft store's text, as JSON), crash-safe on this device, per form: the title, the
+ * description, the asked fields' values by field id and the files held for it (`files.heldSink` under the draft's key).
+ * `refused`: the server's answer when a submission was refused – the draft is what is left of it.
+ */
+export interface InitiativeDraft {
+  /** Chosen when writing starts (a refused submission's: the initiative's id). */
+  id: string
+  formId: string
+  title: string
+  /** Markdown. */
+  description: string
+  values: Record<string, unknown>
+  files: HeldFile[]
+  refused?: string | null
+}
+
+const draftPrefix = 'new:initiatives:'
+
+/** A submission's draft key: `new:initiatives:<form>:<draft>` – kept (and swept after 30 days) without a row. */
+export function initiativeDraftKey(formId: string, draftId: string): string {
+  return `${draftPrefix}${formId}:${draftId}`
+}
+
+export function parseInitiativeDraft(text: string | null | undefined): InitiativeDraft | null {
+  try {
+    const draft = JSON.parse(text ?? '') as InitiativeDraft
+    return draft && typeof draft.id === 'string' && typeof draft.formId === 'string'
+      ? {
+          ...draft,
+          title: typeof draft.title === 'string' ? draft.title : '',
+          description: typeof draft.description === 'string' ? draft.description : '',
+          values: draft.values && typeof draft.values === 'object' ? draft.values : {},
+          files: Array.isArray(draft.files) ? draft.files : [],
+        }
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** The drafts of submissions with a form on this device, newest first. */
+export async function initiativeDrafts(
+  db: PgpmDb,
+  formId: string,
+): Promise<{ key: string; savedAt: string; draft: InitiativeDraft }[]> {
+  const rows = await db.drafts.where('key').startsWith(`${draftPrefix}${formId}:`).toArray()
+  return rows
+    .map((r) => ({ key: r.key, savedAt: r.savedAt, draft: parseInitiativeDraft(r.text) }))
+    .filter((d): d is { key: string; savedAt: string; draft: InitiativeDraft } => d.draft !== null)
+    .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
+}
+
+/** An outbox entry submitting an initiative: the item's insert. */
+export function submitsInitiative(entry: Pick<OutboxEntry, 'table' | 'op' | 'row'>): boolean {
+  return (
+    entry.table === 'items' && entry.op === 'insert' && (entry.row as Partial<ItemRow> | null)?.type === 'initiative'
+  )
+}
+
+/**
+ * An initiative the server refused at the push (doc 20 §6.3: the daily limit, its form archived or no longer available
+ * meanwhile), inside the results' transaction, before its local tree goes: what was submitted becomes a draft of its
+ * form again, with the answer – the title, the description, the values of its fields as the device has them – and its
+ * files, about to go with it, are held for that draft. Answers what puts their bytes back once the tree went (nothing
+ * for any other entry).
+ */
+export async function keepRefusedInitiative(
+  db: PgpmDb,
+  entry: OutboxEntry,
+  message: string,
+): Promise<() => Promise<void>> {
+  const row = (entry.row ?? {}) as Partial<ItemRow>
+  if (!submitsInitiative(entry) || typeof row.initiativeFormId !== 'string') return async () => undefined
+  const values = (
+    (await db.synced('field_values').where('itemId').equals(entry.id).toArray()) as unknown as (FieldValueRow &
+      StoredRow)[]
+  ).filter((v) => v.deleted !== true && !isEmptyValue(v.value))
+  const files = (
+    (await db.synced('files').where('itemId').equals(entry.id).toArray()) as unknown as (FileRow & StoredRow)[]
+  ).filter((f) => f.deleted !== true)
+  const blobs = (await db.blobs.bulkGet(files.map((f) => f.id))).filter((b) => !!b)
+  const key = initiativeDraftKey(row.initiativeFormId, entry.id)
+  const draft: InitiativeDraft = {
+    id: entry.id,
+    formId: row.initiativeFormId,
+    title: row.title ?? '',
+    description: row.description ?? '',
+    values: Object.fromEntries(values.map((v) => [v.fieldId, v.value])),
+    files: files
+      .filter((f) => blobs.some((b) => b!.id === f.id))
+      .map((f) => ({
+        id: f.id,
+        fileName: f.fileName,
+        contentType: f.contentType,
+        sizeBytes: f.sizeBytes,
+        sha256: f.sha256,
+        width: f.width,
+        height: f.height,
+        thumbnail: f.thumbnail,
+        purpose: f.purpose,
+      })),
+    refused: message,
+  }
+  await db.drafts.put({ key, revision: null, text: JSON.stringify(draft), savedAt: new Date().toISOString() })
+  // The bytes go with the initiative's tree: put back afterwards, held for the draft.
+  return async () => {
+    for (const blob of blobs) await db.blobs.put({ ...blob!, held: key, uploaded: false, nextChunk: 0, error: null })
+  }
 }

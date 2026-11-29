@@ -12,6 +12,7 @@ import {
   type StatusRow,
   type Stored,
 } from '@/local/rows'
+import { itemTypes } from '@/domain/itemTypes'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
 import { formatDay } from '@/views/items/itemList'
@@ -93,7 +94,10 @@ export interface MyItem {
   item: ItemRow
   key: string
   status: StatusRow | null
-  /** The access the role gives (*report access*), or null. */
+  /**
+   * The access the role gives (*report access*) – *your initiative* on the user's own item, whose owner has more than
+   * any role gives (a submitter's initiative, doc 20 §6.5) –, or null.
+   */
   level: string | null
   /** The extras' texts by their key. */
   extras: Record<string, string>
@@ -129,7 +133,8 @@ export async function readMyItems(
 /**
  * *My items* from the local rows (pure): the items my person is assigned to (item assignments, live items on the
  * device), grouped by role – configured roles in their order, then free-text ones by name, then those without a role –
- * each group's items by type (as the menu lists them: initiatives, then projects) and title.
+ * each group's items by type (as the menu lists them: initiatives, then projects) and title. `userId`: the user's, whose
+ * own items say so instead of a role's access.
  */
 export function myItemGroups(
   assignments: readonly AssignmentRow[],
@@ -137,6 +142,7 @@ export function myItemGroups(
   roles: ReadonlyMap<string, AssignmentRoleRow>,
   statuses: ReadonlyMap<string, StatusRow>,
   extras: Readonly<Record<string, ReadonlyMap<string, string>>> = {},
+  userId: string | null = null,
 ): MyItemGroup[] {
   const typeOrder = ['initiative', 'project', 'lead', 'idea', 'note']
   const groups = new Map<string, { order: number; items: MyItem[] }>()
@@ -152,7 +158,10 @@ export function myItemGroups(
       item,
       key: itemKey(item),
       status: item.statusId ? (statuses.get(item.statusId) ?? null) : null,
-      level: grantsLabel(assignmentGrants(a, roles)),
+      level:
+        !!userId && item.ownerUserId === userId && assignmentGrants(a, roles) !== 'none'
+          ? `your ${itemTypes[item.type].label}`
+          : grantsLabel(assignmentGrants(a, roles)),
       extras: Object.fromEntries(
         Object.entries(extras).flatMap(([key, values]) => (values.has(item.id) ? [[key, values.get(item.id)!]] : [])),
       ),

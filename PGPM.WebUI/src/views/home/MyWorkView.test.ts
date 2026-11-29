@@ -157,6 +157,44 @@ describe('My work (doc 15 §2.4)', () => {
       new Map(),
     )
     expect(groups.map((g) => [g.role, g.items.map((i) => i.key)])).toEqual([['Submitter', ['IN-7', 'P-0006']]])
+    expect(groups[0]!.items.map((i) => i.level)).toEqual(['report access', 'report access'])
+  })
+
+  it('says “your initiative” where the submitter owns it – owning gives more than the role (doc 20 §6.5)', () => {
+    const items = new Map(
+      [
+        item('p6', 'project', 'Invoice robot'),
+        item('in7', 'initiative', 'Invoice recognition', { ownerUserId: 'u-sam', access: 'manage' }),
+        item('i8', 'idea', 'Labelled only', { ownerUserId: 'u-sam', access: 'manage' }),
+      ].map((i) => [i.id, i]),
+    )
+    const roles = new Map([
+      ['r-sub', role('r-sub', 'Submitter', 10, 'report')],
+      ['r-ct', role('r-ct', 'Contact', 20)],
+    ])
+    const groups = myItemGroups(
+      [
+        assignment('a1', 'p6', 'Submitter', 'r-sub'),
+        assignment('a2', 'in7', 'Submitter', 'r-sub'),
+        assignment('a3', 'i8', 'Contact', 'r-ct'),
+      ],
+      items,
+      roles,
+      new Map(),
+      {},
+      'u-sam',
+    )
+    expect(groups.map((g) => [g.role, g.items.map((i) => [i.key, i.level])])).toEqual([
+      [
+        'Submitter',
+        [
+          ['IN-7', 'your initiative'],
+          ['P-0006', 'report access'],
+        ],
+      ],
+      // A role that grants nothing stays a label.
+      ['Contact', [['I-8', null]]],
+    ])
   })
 
   it('shows its blocks in their order: the requests for me, My items, the recent reports, the requests I sent', () => {

@@ -62,6 +62,8 @@
  *
  * - `saved()`: call once the save is accepted (in the local repo), before navigating: the draft is
  *   cleared and the text counts as saved, so leaving doesn't ask.
+ * - `current()`: the text as the active editor holds it now, the visual editor's last keystrokes too (v-model follows
+ *   them after a pause): for a form that saves the text itself (the inline layout, doc 20 §6.3).
  * - `focus()`, `insertMarkdown(text)`.
  *
  * ## The conflict: the view drives it
@@ -694,6 +696,7 @@ onBeforeUnmount(() => {
 
 defineExpose({
   saved,
+  current,
   focus: () =>
     surface.value === 'visual'
       ? visual.value?.focus()

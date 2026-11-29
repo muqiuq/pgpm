@@ -178,7 +178,7 @@ describe('the item list page (docs/01 §4.3)', () => {
     expect(document.body.querySelector('[data-testid="saved-views"]')!.textContent).toContain('Learnings')
   })
 
-  it('lists initiatives with their form and who submitted them, without New, filtered Submitted by me and Open', async () => {
+  it('lists initiatives with their form and who submitted them, Submit an initiative, filtered Submitted by me and Open', async () => {
     const status = (id: string, name: string, category: string) => ({
       ...synced,
       id,
@@ -212,6 +212,8 @@ describe('the item list page (docs/01 §4.3)', () => {
     const wrapper = open({ Initiatives: 'Create' }, 'initiative')
     await until(() => rows().length === 3, 'the initiatives')
     expect(wrapper.text()).not.toContain('New initiative')
+    // Its New is Submit an initiative (doc 20 §6.3): a form is available to the user.
+    await until(() => wrapper.text().includes('Submit an initiative'), 'the button')
     const headers = [...document.body.querySelectorAll('thead th')].map((h) => h.textContent?.trim())
     expect(headers).toEqual([
       '',

@@ -14,8 +14,9 @@ import { myItemGroups, myItemsExtras, readMyItems, type MyItemGroup } from './my
 
 /**
  * *My items* (doc 15 §2.4): the items my person is assigned to, grouped by my role, each with its key and title (to its
- * page), its status, a project's status line (doc 10) and the access a role gives – plus the columns later packages
- * add (`myItemsExtras`, P7's last report). From the local data, live.
+ * page), its status, a project's status line (doc 10) and the access a role gives (*your initiative* on my own: a
+ * submitter's, doc 20 §6.5) – plus the columns later packages add (`myItemsExtras`, P7's last report). From the local
+ * data, live.
  */
 const session = useSession()
 const sync = useSyncStore()
@@ -37,10 +38,11 @@ const groups = useLive(
       await loadRoles(db),
       new Map(statuses.map((s) => [s.id, s])),
       extras,
+      session.user?.id ?? null,
     )
   },
   [] as MyItemGroup[],
-  () => session.personId,
+  () => `${session.personId ?? ''}:${session.user?.id ?? ''}`,
 )
 const count = computed(() => groups.value.value.reduce((n, g) => n + g.items.length, 0))
 </script>

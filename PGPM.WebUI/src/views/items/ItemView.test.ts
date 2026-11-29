@@ -12,6 +12,7 @@ import { setRepoContext } from '@/local/repo'
 import type { ItemRow } from '@/local/rows'
 import { useSession } from '@/stores/session'
 import { memoryDb, until } from '@/test/memoryDb'
+import { submittedBanner } from '@/views/initiatives/submit'
 import ItemView from './ItemView.vue'
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
@@ -377,5 +378,29 @@ describe('an item’s page (docs/01 §4.4)', () => {
     const initiative = open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Manage', Ideas: 'Create' })
     await until(() => initiative.text().includes('Converted to I-43'), 'the tag')
     expect(button('Convert…')).toBeUndefined()
+  })
+
+  it('says who will look at a just submitted initiative, its key pending until the sync, until dismissed', async () => {
+    await db.synced('statuses').put(status('s-sub', 'initiative', 'Submitted', { isDefault: true }))
+    await db.synced('items').put({
+      ...item('in9', 'initiative', 'Invoice recognition', { statusId: 's-sub', access: 'manage' }),
+      number: null,
+      _local: { serverRev: null, pending: true },
+    } as never)
+    submittedBanner.value = { itemId: 'in9', text: 'Submitted. Innovation team will look at it.' }
+    const other = open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Create' })
+    await flushPromises()
+    expect(other.find('[data-testid="submitted-banner"]').exists()).toBe(false)
+    const wrapper = open({ type: 'initiative', id: 'in9' }, { Initiatives: 'Create' })
+    await until(() => wrapper.find('[data-testid="submitted-banner"]').exists(), 'the banner')
+    expect(wrapper.find('[data-testid="submitted-banner"]').text()).toContain(
+      'Submitted. Innovation team will look at it.',
+    )
+    expect(wrapper.text()).toContain('IN-…')
+    expect(wrapper.text()).toContain('Not synced yet')
+    await wrapper.find('[data-testid="submitted-banner"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="submitted-banner"]').exists()).toBe(false)
+    expect(submittedBanner.value).toBeNull()
   })
 })

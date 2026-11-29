@@ -2,6 +2,7 @@ import Dexie from 'dexie'
 import type { Eviction, FieldConflict, MutationResult } from '@/api/sync'
 import type { ConflictEntry, ConflictField } from './conflicts'
 import { withoutLocal, type PgpmDb, type StoredRow } from './db'
+import { keepRefusedInitiative, submitsInitiative } from './initiatives'
 import { applyPatch, rebase, type Changes, type OutboxEntry, type Row } from './outbox'
 import { keepRefusedReport } from './reports'
 import { metaOf } from './repo'
@@ -201,7 +202,7 @@ export async function clearSyncedTables(db: PgpmDb): Promise<void> {
 export interface ResultSummary {
   accepted: number
   conflicts: number
-  /** `kept`: a new status report kept as a draft (doc 16 §2.2). */
+  /** `kept`: a new status report or a submitted initiative kept as a draft (doc 16 §2.2, doc 20 §6.3). */
   rejected: { table: string; id: string; title: string | null; code: string; message: string; kept?: boolean }[]
 }
 
@@ -309,9 +310,13 @@ export async function applyResults(
     }
 
     if (result.status === 'rejected') {
-      const message = result.message ?? 'The server refused the change.'
-      // A new status report refused (doc 16 §2.2: its author lost access meanwhile) stays a draft on this device.
-      const kept = table === 'status_reports' && entry.op === 'insert' && !result.current
+      // A new status report refused (doc 16 §2.2: its author lost access meanwhile) stays a draft on this device, and so
+      // does a submitted initiative (doc 20 §6.3: the daily limit, its form no longer offered).
+      const initiative = submitsInitiative(entry)
+      const kept = ((table === 'status_reports' && entry.op === 'insert') || initiative) && !result.current
+      // A refused submission names what was wrong with it (*The form … is archived.*), not only that something was.
+      const reason = kept && initiative ? Object.values(result.errors ?? {}).flat()[0] : undefined
+      const message = reason ?? result.message ?? 'The server refused the change.'
       summary.rejected.push({
         table,
         id,
@@ -327,7 +332,11 @@ export async function applyResults(
         await settle(db, table, { ...server, id }, currentRev)
       } else {
         // A refused insert, or a row the user can't see (any more): it goes with what hangs below it.
-        const restore = kept ? await keepRefusedReport(db, entry, message) : null
+        const restore = !kept
+          ? null
+          : initiative
+            ? await keepRefusedInitiative(db, entry, message)
+            : await keepRefusedReport(db, entry, message)
         await removeTree(db, table, id)
         await restore?.()
       }

@@ -49,6 +49,7 @@ import {
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
+import SubmitInitiativeButton from '@/views/initiatives/SubmitInitiativeButton.vue'
 import QuadrantFilter from '@/views/maps/QuadrantFilter.vue'
 import { useItemQuadrants } from '@/views/maps/quadrants'
 import { createRequested } from './createRequest'
@@ -83,7 +84,7 @@ import {
  * all in memory, offline. The state (filters, sort, columns, view) is remembered per user (`user_settings`
  * `list:<type>`) and the quick filters, sort, search and view are in the URL. Pinned notes first. Initiatives (doc 20
  * §6.2) have their form as a column and the quick filters *Submitted by me* and *Open*; they are submitted with a form,
- * so their list has no *New* button.
+ * so their list's *New* is *Submit an initiative* (doc 20 §6.3), which answers `?new=1` too.
  */
 type Item = Stored<ItemRow>
 
@@ -311,12 +312,12 @@ function clearFilters() {
 const conflicted = computed(() => new Set(sync.conflicts.filter((c) => c.table === 'items').map((c) => c.rowId)))
 const canCreate = computed(() => info.createDialog && session.allows(info.create))
 const creating = ref(false)
-// *New note* / *New idea* from a link (`?new=1`, once the installed app's shortcuts).
+// *New note* / *New idea* from a link (`?new=1`, once the installed app's shortcuts); initiatives' is their button's.
 const notify = useNotify()
 watch(
   createRequested,
   (type) => {
-    if (type !== props.type) return
+    if (type !== props.type || isInitiative) return
     createRequested.value = null
     if (canCreate.value) creating.value = true
     else notify.info(`You can’t create ${info.plural.toLowerCase()}`, 'Your rights don’t include it.')
@@ -382,6 +383,7 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
           @click="router.push({ name: 'gates' })"
         />
         <Button v-if="canCreate" :label="`New ${info.label}`" icon="pi pi-plus" size="small" @click="creating = true" />
+        <SubmitInitiativeButton v-if="isInitiative" request data-testid="submit-initiative-list" />
       </template>
     </PageHeader>
     <FilterBar
