@@ -1,6 +1,6 @@
 # PGPM 1.1 – Release Notes
 
-> Release 1.1.1 · image `uisach/pgpm:v1.1.1` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
+> Release 1.1.2 · image `uisach/pgpm:v1.1.2` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
@@ -13,13 +13,14 @@ ship together (P13 of doc 20 was not built: its §2 explains assignment roles as
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
 
-**1.1.1** is the first published 1.1 image: 1.1.0 was tagged, but its image wasn't published (the release's checks
-failed on GitHub's runners). Against 1.1.0 it changes:
+**1.1.2** is the first published 1.1 image: 1.1.0 and 1.1.1 were tagged, but their images weren't published (the
+release's checks failed on GitHub's runners). Against 1.1.0 it changes:
 - The sync indicator's name contains what it shows while changes are pending, so voice control finds it by its
   visible label (WCAG 2.5.3): the counts are badges beside the label, read out in its name (*Sync: Live, 2 pending*).
 - A caption or a shape's text typed right after another change of the element (an icon picked, a move) is kept and
   saved; before, the side panel emptied the field when that change arrived. The same for a video's title.
 - A video on a map is clipped only with rounded corners, as an image – less to draw on maps with many videos.
+- *Show revision* lists a section's fields that share a position in the same order as the item page.
 - Tests that depended on the order of the others in a shared database or on the machine's speed.
 
 ## For users
@@ -248,7 +249,7 @@ failed on GitHub's runners). Against 1.1.0 it changes:
 
 ## Upgrading from 1.0
 
-`deploy/update.sh --tag v1.1.1` takes a backup, pulls the image and starts it; the database is **migrated
+`deploy/update.sh --tag v1.1.2` takes a backup, pulls the image and starts it; the database is **migrated
 automatically** at the start, and the browsers upgrade their local database by themselves
 ([admin guide §9](admin-guide.md#9-backup-restore-update) lists what each migration does). No new first sync: devices
 receive the rows the migrations changed (one reset for some users, below). What changes for whom:
