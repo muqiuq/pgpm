@@ -131,6 +131,7 @@ function what(entry: OutboxEntry): string {
         severity="warn"
         size="small"
         :closable="false"
+        data-testid="sync-error"
       >
         {{ sync.status.error }}
       </Message>

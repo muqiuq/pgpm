@@ -1,6 +1,17 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { Api, createTeam, problems, pullAll, pushInserts, signInAs, uuidv7, type Team, type TestUser } from './helpers'
+import {
+  Api,
+  createTeam,
+  problems,
+  pullAll,
+  pushInserts,
+  signInAs,
+  uuidv7,
+  transitionsOver,
+  type Team,
+  type TestUser,
+} from './helpers'
 
 /**
  * Converting initiatives (doc 20 §6.7) against the e2e stack: an admin makes a section of initiatives and ideas with a
@@ -40,7 +51,7 @@ async function device(browser: Browser, user: TestUser, path: string): Promise<{
 
 async function audit(page: Page, what: string, include: string) {
   await expect(page.locator('.p-progressspinner')).toHaveCount(0)
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const result = await new AxeBuilder({ page }).withTags(TAGS).include(include).analyze()
   const found = result.violations.map(
     (v) =>

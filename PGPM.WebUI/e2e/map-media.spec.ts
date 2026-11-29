@@ -13,6 +13,7 @@ import {
   pushInserts,
   signInAs,
   uuidv7,
+  transitionsOver,
   type Team,
   type TestUser,
   type WireRow,
@@ -301,7 +302,7 @@ test('a small MP4 is uploaded with a poster made by the browser and plays in the
     .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 })
     .toBeGreaterThan(0.3)
 
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const result = await new AxeBuilder({ page }).include('.map-drawer').withTags(TAGS).analyze()
   const found = result.violations.map(
     (v) => `${v.id} (${v.impact}) ${v.help}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`,

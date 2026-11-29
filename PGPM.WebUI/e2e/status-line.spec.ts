@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { Api, createTeam, pushInserts, signInAs, uuidv7, type Team, type TestUser } from './helpers'
+import { Api, createTeam, pushInserts, signInAs, uuidv7, transitionsOver, type Team, type TestUser } from './helpers'
 
 /**
  * A project's status line (doc 10) in two browsers against the e2e stack: Ana sets it offline, and once she is back
@@ -33,7 +33,7 @@ async function device(browser: Browser, user: TestUser, path: string): Promise<P
 
 async function audit(page: Page, what: string) {
   await expect(page.locator('.p-progressspinner')).toHaveCount(0)
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const result = await new AxeBuilder({ page }).withTags(TAGS).analyze()
   const found = result.violations.map(
     (v) =>

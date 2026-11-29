@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { createTeam, problems, signInAsAdmin, type Team } from './helpers'
+import { createTeam, problems, signInAsAdmin, transitionsOver, type Team } from './helpers'
 
 /**
  * *Administration → Initiative forms* (doc 20 §6.4) against the e2e stack: an admin makes a form in the editor – two fields of
@@ -15,7 +15,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 
 async function audit(page: Page, what: string) {
   await expect(page.locator('.p-progressspinner')).toHaveCount(0)
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const result = await new AxeBuilder({ page }).withTags(TAGS).analyze()
   const found = result.violations.map(
     (v) =>

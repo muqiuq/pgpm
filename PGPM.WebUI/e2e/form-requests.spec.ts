@@ -9,6 +9,7 @@ import {
   pushInserts,
   signInAs,
   uuidv7,
+  transitionsOver,
   type Team,
   type TestUser,
 } from './helpers'
@@ -56,7 +57,7 @@ async function device(browser: Browser, user: TestUser, path: string): Promise<D
 
 async function audit(page: Page, what: string, include?: string) {
   await expect(page.locator('.p-progressspinner')).toHaveCount(0)
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const builder = new AxeBuilder({ page }).withTags(TAGS)
   const result = await (include ? builder.include(include) : builder).analyze()
   const found = result.violations.map(

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { createTeam, signInAs, signInAsAdmin, type Team } from './helpers'
+import { createTeam, signInAs, signInAsAdmin, transitionsOver, type Team } from './helpers'
 
 /**
  * Accessibility (docs/05 §4, docs/03 §12.10): axe-core's WCAG 2.1 A and AA rules on the main pages – sign-in, the item
@@ -15,7 +15,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
 /** The page as it settles: no spinner, transitions (dialogs, the side panel) over. */
 async function settle(page: Page) {
   await expect(page.locator('.p-progressspinner')).toHaveCount(0)
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
 }
 
 async function audit(page: Page, what: string) {

@@ -32,6 +32,23 @@ export function problems(page: Page): string[] {
  * Waits until the service worker controls the page (the first one claims it: src/sw.ts) – from then on every chunk of
  * the app is precached, so pages not opened yet load offline too, as for a user who has used the app once before.
  */
+/**
+ * Before an axe audit: the page's transitions and animations over – a dialog opening, a message fading in (PrimeVue's
+ * Message animates even when it appears with its dialog). axe measures colours as drawn, and text still fading in fails
+ * its contrast check (it did on GitHub's runners). Endless animations (a pulsing dot) don't count.
+ */
+export async function transitionsOver(page: Page) {
+  await page.waitForTimeout(400)
+  await page.waitForFunction(
+    () =>
+      document
+        .getAnimations()
+        .every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity),
+    undefined,
+    { timeout: 10_000 },
+  )
+}
+
 export async function offlineReady(page: Page) {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 30_000 })
 }

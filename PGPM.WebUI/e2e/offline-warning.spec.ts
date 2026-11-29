@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { createTeam, problems, signInAs, type Team } from './helpers'
+import { createTeam, problems, signInAs, transitionsOver, type Team } from './helpers'
 
 /**
  * The red "not synced" note (docs/19 §5): changes waiting on the device that don't get through show in the app bar –
@@ -176,12 +176,31 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await context.setOffline(false)
       await expect(page.getByTestId('sync-not-synced')).toHaveCount(0)
     })
+
+    test(`the dialog's warning with the server's error passes axe, contrast included (${colorScheme})`, async ({
+      page,
+    }) => {
+      await noteOpen(page, `Warning ${colorScheme}`)
+      await page.route('**/api/v1/sync', (route) =>
+        route.fulfill({
+          status: 500,
+          contentType: 'application/problem+json',
+          body: JSON.stringify({ title: 'Internal server error', status: 500 }),
+        }),
+      )
+      await editTitle(page, `Warning ${colorScheme}, refused`)
+      await expect(indicator(page)).toHaveClass(/not-synced/, { timeout: 3000 })
+      await indicator(page).click()
+      await expect(page.getByTestId('sync-error')).toContainText('Internal server error')
+      await audit(page, '[data-testid="sync-dialog"]', `the sync dialog with the server's error (${colorScheme})`)
+      await page.unroute('**/api/v1/sync')
+    })
   })
 }
 
 /** axe-core's WCAG 2.1 A and AA rules on a part of the page, once its transitions are over (as a11y.spec.ts). */
 async function audit(page: Page, selector: string, what: string) {
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const result = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .include(selector)

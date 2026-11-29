@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { createTeam, localRows, problems, signInAs, type Team } from './helpers'
+import { createTeam, localRows, problems, signInAs, transitionsOver, type Team } from './helpers'
 
 /**
  * The readable History (docs/11 §7): a project created from the *AI use case* template, its status changed and one
@@ -24,7 +24,7 @@ test.afterEach(async () => {
 
 async function audit(page: Page, what: string) {
   await expect(page.locator('.p-progressspinner')).toHaveCount(0)
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const result = await new AxeBuilder({ page }).withTags(TAGS).analyze()
   const found = result.violations.map(
     (v) =>

@@ -1,6 +1,15 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { createTeam, pngWithMetadata, signInAs, signInAsAdmin, signOut, type Team, type TestUser } from './helpers'
+import {
+  createTeam,
+  pngWithMetadata,
+  signInAs,
+  signInAsAdmin,
+  signOut,
+  transitionsOver,
+  type Team,
+  type TestUser,
+} from './helpers'
 
 /**
  * The Dashboard and the branding (doc 21 §2, §3) in two browsers: the admin writes the welcome box and the initiative
@@ -42,7 +51,7 @@ async function newPage(browser: Browser): Promise<Page> {
 
 async function audit(page: Page, what: string) {
   await expect(page.locator('.p-progressspinner')).toHaveCount(0)
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const result = await new AxeBuilder({ page }).withTags(TAGS).analyze()
   const found = result.violations.map(
     (v) =>

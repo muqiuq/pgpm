@@ -7,6 +7,7 @@ import {
   problems,
   signInAs,
   signInAsAdmin,
+  transitionsOver,
   type Api,
   type Team,
   type TestUser,
@@ -72,7 +73,7 @@ test.afterAll(async () => {
 
 async function audit(page: Page, what: string) {
   await expect(page.locator('.p-progressspinner')).toHaveCount(0)
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const result = await new AxeBuilder({ page }).withTags(TAGS).analyze()
   const found = result.violations.map(
     (v) =>

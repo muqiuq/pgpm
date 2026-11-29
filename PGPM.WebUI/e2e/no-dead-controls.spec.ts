@@ -1,6 +1,17 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { Api, createTeam, problems, pullAll, pushInserts, signInAs, uuidv7, type Team, type TestUser } from './helpers'
+import {
+  Api,
+  createTeam,
+  problems,
+  pullAll,
+  pushInserts,
+  signInAs,
+  uuidv7,
+  transitionsOver,
+  type Team,
+  type TestUser,
+} from './helpers'
 
 /**
  * No dead controls (doc 20 §5, end to end): a read-only user – a group without rights, an idea and a canvas map shared
@@ -138,7 +149,7 @@ async function expectDrawer(page: Page, labels: string[]) {
 
 /** axe-core on the drawer alone. */
 async function auditDrawer(page: Page, what: string) {
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const result = await new AxeBuilder({ page }).include('aside[aria-label="Navigation"]').withTags(TAGS).analyze()
   const found = result.violations.map(
     (v) =>

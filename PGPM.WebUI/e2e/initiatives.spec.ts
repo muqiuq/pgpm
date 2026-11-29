@@ -1,6 +1,17 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { Api, createTeam, problems, pullAll, pushInserts, signInAs, uuidv7, type Team, type WireRow } from './helpers'
+import {
+  Api,
+  createTeam,
+  problems,
+  pullAll,
+  pushInserts,
+  signInAs,
+  uuidv7,
+  transitionsOver,
+  type Team,
+  type WireRow,
+} from './helpers'
 
 /**
  * Initiatives (doc 20 §6, the item type and its forms – the submission page comes with the next part) against the e2e stack:
@@ -29,7 +40,7 @@ test.afterEach(async () => {
 
 async function audit(page: Page, what: string) {
   await expect(page.locator('.p-progressspinner')).toHaveCount(0)
-  await page.waitForTimeout(400)
+  await transitionsOver(page)
   const result = await new AxeBuilder({ page }).withTags(TAGS).analyze()
   const found = result.violations.map(
     (v) =>
