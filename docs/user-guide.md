@@ -677,6 +677,7 @@ lands here after signing in. It is built from the data on your device, so it wor
 | Block | Shows |
 |---|---|
 | **Requests for me** | sections someone asked you to fill out: section, item, *From* whom, the due date (*Overdue* when passed), the message; a click opens the item at the section (section 15) |
+| **Reports to review** | status reports on items you may edit that wait for a review, oldest first (section 14) |
 | **Due soon** | milestones and gates of your items that are due within 14 days or overdue; as a project owner who reports, **Report on this milestone** |
 | **Recent reports** | status reports on your items from the last 30 days, at most 10, newest first; reports that need attention are highlighted |
 | **My items** | the items you are assigned to, grouped by your role: key and title, status, a project's status line, the access your role gives (on your own items *your initiative*, *your project* …), and *Last report*; your initiatives are under *Submitter* |

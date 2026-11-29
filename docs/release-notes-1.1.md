@@ -3,16 +3,26 @@
 > Release 1.1.0 · image `uisach/pgpm:v1.1.0` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
-The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: project owners who see only their projects and report on
-them – their milestones too –, confidentiality levels, status reports, form requests, a History that reads like a
-diary, many groups, persons and videos on maps, a warning nobody can miss when changes don't get through, menus that
-show only what holds something for the user, and initiatives anyone can submit and a triage team turns into ideas,
-projects or notes. The packages P0–P12 and field comments ship together (P13 of doc 20 was not built: its §2 explains
-assignment roles as they are); each has its plan with what was built differently in its *Deviations*
-([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
-[20](20-initiatives-reporting-roles.md)).
+The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
+own logo and welcome text; project owners who see only their projects and report on them – their milestones too –,
+status reports that someone reviews, confidentiality levels, form requests, a History that reads like a diary, many
+groups, persons, videos, files with their PDF pages and icons on maps, a warning nobody can miss when changes don't get
+through, menus that show only what holds something for the user, initiatives anyone can submit and a triage team turns
+into ideas, projects or notes, and editors that save without closing. The packages P0–P12, P14–P19 and field comments
+ship together (P13 of doc 20 was not built: its §2 explains assignment roles as they are); each has its plan with what
+was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
+[20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
 
 ## For users
+
+**The Dashboard** (P14, P15)
+- *My work* becomes the **Dashboard** (`/dashboard`), everyone's landing page, built from the device's data and so
+  offline too: a greeting, the administrators' **welcome box** (fold it; it opens again when its text changes), a large
+  **Submit an initiative** box (a tile per form when there are several) with *Your initiatives*, tiles with counts, and
+  the blocks *Requests for me*, *Reports to review*, *Due soon* (milestones and gates due within 14 days or overdue),
+  *Recent reports*, *My items* and *Requests I sent* – two side by side on wide screens.
+- The installation's **own logo** with a second line under it, in the sidebar, the collapsed sidebar and on the sign-in
+  page; under the sidebar the credits (the repository, the author).
 
 **Never lose track of unsynced changes** (P0)
 - When changes wait on the device and don't get through, the sync indicator turns into a big red note: *Offline · 3
@@ -40,6 +50,16 @@ assignment roles as they are); each has its plan with what was built differently
 - Reports everywhere: *Work → Reports* across all items, the latest report on the Overview, a *Last report* badge on map
   cards, list columns *Last report* and *Attention reports (30 days)*, the global search, the History.
 
+**Every status report is reviewed** (P16)
+- A new report is *To review* until someone who may edit its item reviews it. The Reports tab shows those first, tagged
+  and tinted, with their number; the Dashboard lists them under *Reports to review*; *Work → Reports* has a *Review*
+  column and filter.
+- **Review** on a project ticks the milestones and criteria the report says are done: untick what you don't accept,
+  tick what it describes without ticking, add a note to the author, then **Accept and mark reviewed** (or **Mark
+  reviewed**). The review – no longer the submission – marks them done.
+- Reviewed, a report is done: its author can't change or delete it any more. A manager can, and may **Reopen review**
+  (the milestones stay as the review left them). Who may review writes theirs with **Submit and mark reviewed**.
+
 **Report on** (P10)
 - **Report on this project** (*idea*, *lead*) on the Overview – the main button for users who may only report, a text
   button for editors –, in the status line box of a project without a line, and in the map's side panel; **Report on
@@ -48,10 +68,11 @@ assignment roles as they are); each has its plan with what was built differently
   criteria met of any open milestone or gate, with the override warning when criteria stay open; a gate takes criteria
   only, its decision stays with its deciders. The type *Suggested for milestone reports* (*Milestone reached*) and the
   title *… reached* fill in.
-- The server applies it with the report, also for users with only *report* access: milestones done on the report's
-  *occurred on* date, criteria stamped with the reporter; what a colleague did meanwhile is skipped. The report says
-  *Completed: … · Criteria met: …*, the milestone card and the History *by report*; a pending one *Reported done – not
-  synced yet*.
+- Its review applies it (P16, above), for reports by users with only *report* access too: milestones done on the
+  report's *occurred on* date, criteria stamped with the reviewer; what a colleague did meanwhile is skipped. Until
+  then the milestone card says *Reported done – awaiting review* (*… – not synced yet* while the report is only on the
+  device); then the report says *Completed: … · Criteria met: … · Declined: …*, the milestone card and the History
+  *by report*.
 - **Project owners fill out the milestones** on the Milestones tab and in a map's milestone panel, without a report:
   with *report* access they set a milestone's status and tick the Definition of Done of milestones and gates, with
   *n/a* and notes. Planning them – titles, dates, criteria, persons, a gate's status and decision – stays with editors.
@@ -63,16 +84,17 @@ assignment roles as they are); each has its plan with what was built differently
 - Controls that would be refused are gone: *Share* below *manage* (the Overview's *Shared with* stays), *Add to map…*
   without a canvas to edit, the maps' *Templates* tab without *Maps: Create*, the list selection without an item to
   edit.
-- The installed app's shortcuts are *My work*, *Submit an initiative* and *Maps*.
+- The installed app's shortcuts are *Dashboard*, *Submit an initiative* and *Maps*.
 
 **Initiatives** (P12)
-- Anyone may **Submit an initiative** – in the top bar, at the top of *My work*, on the new *Initiatives* list, from
-  the app's shortcut – with a form an administrator configured: its intro and labels, the fields asked under their
+- Anyone may **Submit an initiative** – in the top bar, in the Dashboard's initiative box, on the new *Initiatives*
+  list, from the app's shortcut – with a form an administrator configured: its intro and labels, the fields asked under their
   sections, required ones marked, attachments, *Goes to:*. A crash-safe draft per form; offline too, with the red
   note; a submission the server refuses comes back as a draft with the reason.
 - Initiatives (`IN-12`) have a status (*Submitted*, *In review*, *Accepted*, *Declined*, *Duplicate*), sections, links,
   persons, History, search, saved views and maps – no status reports, no milestones. The submitter owns theirs, finds it
-  in *My work* under *Submitter* and answers *Request from submitter…*; the status is the triage team's.
+  on the Dashboard under *Your initiatives* and *Submitter* and answers *Request from submitter…*; the status is the
+  triage team's.
 - Triage teams (*Initiatives: Manage*) set the status and **Convert…** an initiative into an idea, a project or a note:
   an idea or a project takes the sections and values that apply to it, a note the description and the submitted values
   as text; shares, persons (the *Submitter* too), links and attachments come along. The initiative says *Converted to
@@ -80,15 +102,14 @@ assignment roles as they are); each has its plan with what was built differently
 - The innovation package adds the form *AI use case proposal* (after the playbook's idea description), the section
   *Triage* with the outcome and feedback for the submitter, and the view *Initiatives to triage*.
 
-**Project owners and *My work*** (P6)
+**Project owners** (P6)
 - A new access level **report** between *read* and *edit*: read the item, write status reports, fill out requested
   sections – nothing else. Item shares can grant it.
 - **Roles that grant access:** assigning a person with a configured role such as *Project owner* gives them that access
   to the item (at their first sign-in if they have no account yet). The persons panel shows it (*Project owner → report
   access*), the Share dialog lists *Access through roles*.
-- **My work** for everyone: requests for me, my items grouped by role (with status, status line, access and last
-  report), recent reports on my items, requests I sent; a badge counts open requests. It is the landing page of users
-  who can't create anything.
+- What is theirs for everyone: requests for me, my items grouped by role (with status, status line, access and last
+  report), recent reports on my items, requests I sent – on the **Dashboard** (above); a badge counts open requests.
 
 **Form requests** (P8)
 - A section's ⋯ menu asks the project owner (or another person on the item who sees the section) to fill it out, with
@@ -125,16 +146,34 @@ assignment roles as they are); each has its plan with what was built differently
   like images with a poster the browser makes, played in the side panel only. Maps with videos open as fast as
   without, offline too.
 
+**Files and icons on maps** (P17, P19)
+- **Any file** on a map – with the *File* tool, or dropped or pasted (images and videos stay images and videos), up to
+  the attachments' 25 MB, offline too. A **PDF** shows a picture of its first page, drawn once by the browser that adds
+  it, so a map with PDFs opens as fast as one with images, offline too; another file shows a tile of its type and size.
+- **The viewer** (a double-click, the side panel's **Open**, a PDF attachment's preview): **Previous** and **Next
+  page**, zoom, **Open in new tab**, **Download**, and on a map **Show this page on the map**. A map's files open
+  offline once they were opened online.
+- **Icons:** *Good*, *Bad*, *To review*, *Accepted*, *Declined*, *Check*, *Pending*, *Happy*, *Funny*, *Heart* and
+  *Laughter*, from the *Icon* tool's palette, with an optional caption, coloured in the style editor – the same on
+  every device.
+
+**Saving in place** (P18)
+- **Ctrl/⌘ S** and **Save** save a description, a Markdown field, a milestone's description or an edited report and
+  keep the page open (*Saved 10:42*); **Save & close** saves and goes back; *Cancel* is *Close* once nothing is unsaved.
+- On a new report and on *Submit an initiative*, Ctrl/⌘ S keeps the draft (*Draft saved on this device*) and never
+  submits.
+
 **Persons on the device** (P9)
 - A device keeps only the persons its user works with instead of the whole directory; everybody still searches the
   whole directory online (the pickers' *From the directory* block, the Persons page, the global search). Offline,
   pickers offer the persons on the device and say so.
 
 **MCP**
-- 30 tools (21 in 1.0): `get_history`, `add_person_to_map`, `list_reports`, `create_report` (on a project also
-  completing milestones and meeting criteria), `list_requests`, `create_request`, `submit_request`,
+- 31 tools (21 in 1.0): `get_history`, `add_person_to_map`, `list_reports` (with `review=pending|reviewed`),
+  `create_report` (on a project also reporting milestones done and criteria met), `review_report` (accepting them),
+  `list_requests`, `create_request`, `submit_request`,
   `create_initiative`, `convert_item` (an initiative into an idea, a project or a note; `convert_to_project` is its
-  alias); the item tools read and write the status line and field comments; group lists are searched and capped at 100.
+  alias); the item tools read and write the status line and field comments; `get_map` describes files and icons; group lists are searched and capped at 100.
   Write tokens never assign a role that grants access.
 
 **Fixes**
@@ -151,11 +190,20 @@ assignment roles as they are); each has its plan with what was built differently
   editor's, the window split in two.
 - *Add group…* (sharing, sections, an initiative form's *Goes to*) emptied itself after a pick only when something
   had been typed; a group picked straight from the list left its name and description in the field.
+- A double-click on a map's text or video did nothing (the canvas captures the pointer, so the clicks went to the
+  canvas): it edits the text and plays the video in full screen again.
 - A criterion's **n/a** button was named *Not applicable: …* for screen readers, so voice control didn't find it by
   what it shows; it is *n/a (not applicable): …* now.
 
 ## For administrators
 
+- **Administration → Settings** (*Configuration: Manage*): the Dashboard's **welcome box** (a title and Markdown
+  content, shown once *Show on the dashboard* is ticked) and the **initiative box**'s heading and text; **Branding** –
+  PGPM's logo or your own (PNG, JPEG or WebP, prepared in the browser to fit 464 × 96 px, at most 64 KB) and a second
+  line of at most 40 characters. The logo and the line are public: the sign-in page shows them.
+- **Files on maps** follow the attachments' rules (`Files:MaxAttachmentBytes`, the blocked types) and are stored like
+  them; [admin guide §9](admin-guide.md#9-backup-restore-update) says where uploaded files live and how they are backed
+  up.
 - **New right *History: View*** (*Groups & Rights*). Seeded for *Members* and *Innovation team*.
 - **New rights area *Initiatives*:** *Create* (submit) < *Manage* (also set the status and convert). Seeded *Create*
   for *Viewers*, *Review board* and *Compliance*, *Manage* for *Members* and *Innovation team*.
@@ -229,13 +277,24 @@ receive the rows the migrations changed (one reset for some users, below). What 
   of a list, and `GroupDetail.members` is a count – a group's members come from `GET /api/v1/users?groupId=…`; members
   are added with `POST …/members`, removed with `DELETE …/members/{userId}`, pasted lists resolved with `POST
   …/members/resolve`. `GET /api/v1/history` needs *History: View* and returns pages of operations (`HistoryOperation`) instead of rows.
-  `GET /api/v1/info` also says `maps.videoSites` and `maps.maxVideoBytes`. MCP's `list_config include=groups` returns at
+  `GET /api/v1/info` also says `maps.videoSites`, `maps.maxVideoBytes` and `branding`. MCP's `list_config include=groups` returns at
   most 100 groups (`groupQuery`, `groupsTruncated`).
 - **Videos:** for Microsoft Stream / SharePoint links, add the SharePoint origin to `Maps:VideoSites`. Behind nginx,
   turn `proxy_buffering off` for `/api/v1/files/`, and plan disk and backup space for videos.
 - **API (doc 20):** `/api/v1/config/initiative-forms` (*Configuration: Manage*); statuses have `onConvert`, report types
   `forMilestones`, status reports `completesMilestones` and `meetsCriteria`, items `initiativeFormId`; MCP's
-  `list_config include=initiativeForms`. Devices upgrade their local database to version 6 by themselves.
+  `list_config include=initiativeForms`.
+- **API (doc 21):** `/api/v1/config/settings` (with `…/logo`; *Configuration: Manage*) and the anonymous
+  `/api/v1/info/logo/{sha256}`; status reports have `reviewState`, `reviewNote`, `reviewedAt`, `reviewedBy`,
+  `acceptedMilestones` and `acceptedCriteria`, and what they report done applies when a report becomes `reviewed`
+  (a patch, or a new report submitted reviewed); map elements have the kinds `icon` and `file`, files the purpose `map_file`. Devices
+  upgrade their local database to version 8 by themselves.
+- **Reports are reviewed.** The upgrade marks every existing report *reviewed*, with what it completed as accepted, so
+  no project starts with a pile to review. Reports written after it wait for a review before their milestones and
+  criteria apply: tell the editors of projects with reporting project owners.
+- ***My work* is the *Dashboard*** at `/dashboard`, and everyone lands there after signing in (users who may create
+  landed on the maps before). `/my-work` answers *Not found*: bookmarks need the new address; the installed app's old
+  shortcut works again once the browser has refreshed its manifest.
 - **Dark theme:** the text of error messages (e.g. the sync dialog's red block) is red 300 instead of red 500, for
   contrast.
 - **Going back** to 1.0 needs the update's backup archive: 1.0 refuses the migrated database.
@@ -257,8 +316,13 @@ receive the rows the migrations changed (one reset for some users, below). What 
 - **Initiatives** have no status reports or milestones and are converted once; a form asks only fields of *Normal*
   sections without groups and shows the fields' own labels; submitters get no notification but what *My work* and the
   initiative show.
-- **Report on:** a report never completes a gate; editing or deleting a report doesn't change the milestones it
-  completed.
+- **Report on:** a report never completes a gate; editing or deleting a report, or reopening its review, doesn't change
+  the milestones it completed.
+- **Reviews** are per report (no *Mark reviewed* for several at once) and by who may edit the item – there is no
+  reviewer role.
+- **Files on maps:** a PDF that arrives without its picture (through MCP, from an older client) shows a tile; PDFs
+  whose fonts aren't embedded are drawn with the browser's fonts; no upload progress on the element; a map's files
+  open offline only once opened online. **Branding:** one logo for both themes, no SVG; the credits are fixed.
 - **Videos** play online only and are never stored on devices; MP4 (H.264/AAC) or WebM, no transcoding; links only
   from `Maps:VideoSites`; no playback on the canvas itself; no videos in Markdown texts or as attachments with a player.
 - **Persons:** offline, only the persons on the device can be picked; the map library's *Persons* tab lists those only;
@@ -275,5 +339,6 @@ receive the rows the migrations changed (one reset for some users, below). What 
   storage of websites that aren't installed; signing out of PGPM doesn't sign out of Microsoft; proxies must pass
   WebSockets with an idle timeout of 60 s or more; one time zone per installation.
 
-Planned for later 1.x: e-mail notifications, a sync of Entra security groups, KPI tracking, a funnel and ambition
+Planned for later 1.x: e-mail notifications, *Continue where you left off* on the Dashboard, a logo for the dark theme,
+*Keep this map's files offline*, a sync of Entra security groups, KPI tracking, a funnel and ambition
 dashboard, MCP assessment drafts, tags, export and import, presence on maps.

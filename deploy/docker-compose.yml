@@ -30,7 +30,7 @@ services:
       options: { max-size: "10m", max-file: "3" }
 
   pgpm:
-    image: ${PGPM_IMAGE:-uisach/pgpm}:${PGPM_IMAGE_TAG:-v1.0.0}
+    image: ${PGPM_IMAGE:-uisach/pgpm}:${PGPM_IMAGE_TAG:-v1.1.0}
     restart: unless-stopped
     depends_on:
       db:

@@ -641,7 +641,10 @@ the database at its start. The migrations:
   decided things. Each device then drops the persons it doesn't need at its first reconcile, the first time it is
   online: no reset, no new first sync.
 - re-send the groups an Entra app role manages, the assignments that got a role and the images that got a section, so
-  devices receive them with the new columns.
+  devices receive them with the new columns;
+- add the instance's settings (`app_settings`: the Dashboard's boxes, the logo and its second line – empty until you
+  set them, section 2), the reviews of status reports – every existing report is marked **reviewed**, with what it
+  completed as accepted, so no project starts with a pile to review – and icons and files on maps.
 
 The browsers upgrade their local database by themselves. After the update, as an admin:
 1. Import `core` 1.4.0 and `innovation-ai` 1.3.0 (section 8), or set *Preselect for new items* on the groups you want –
@@ -652,7 +655,8 @@ The browsers upgrade their local database by themselves. After the update, as an
 3. Look at the form *General initiative* under *Administration → Initiative forms*: its intro, where it goes, who may
    use it (section 7).
 4. If you use levels: clearances for the groups, levels for the sections, then the project owners (section 7).
-5. For video links from Stream/SharePoint, `Maps:VideoSites`; for nginx, `proxy_buffering off` on `/api/v1/files/`
+5. Write the Dashboard's welcome box and set your logo (*Administration → Settings*, section 2). For video links from
+   Stream/SharePoint, `Maps:VideoSites`; for nginx, `proxy_buffering off` on `/api/v1/files/`
    (section 1); room on the disk for videos.
 6. Tell the users: the red "not synced" note, the History right, the new default sharing, that offline they can only
    assign persons already on their device, and what changes on their screens: the sidebar shows only the entries that
