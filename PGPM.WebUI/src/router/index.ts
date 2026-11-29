@@ -33,7 +33,7 @@ const reportEdit = () => import('@/views/items/ReportEditView.vue')
 
 /** The menu entries that are pages already; the others show their placeholder. */
 const views: Record<string, () => Promise<RouteComponent>> = {
-  'my-work': () => import('@/views/home/MyWorkView.vue'),
+  dashboard: () => import('@/views/home/DashboardView.vue'),
   users: () => import('@/views/admin/UsersView.vue'),
   groups: () => import('@/views/admin/GroupsView.vue'),
   'audit-log': () => import('@/views/admin/AuditLogView.vue'),
@@ -47,6 +47,7 @@ const views: Record<string, () => Promise<RouteComponent>> = {
   sections: () => import('@/views/admin/sections/SectionsView.vue'),
   templates: () => import('@/views/admin/templates/TemplatesView.vue'),
   'initiative-forms': () => import('@/views/admin/InitiativeFormsView.vue'),
+  settings: () => import('@/views/admin/SettingsView.vue'),
   packages: () => import('@/views/admin/packages/PackagesView.vue'),
   maps: () => import('@/views/maps/MapsView.vue'),
   system: () => import('@/views/admin/SystemView.vue'),
@@ -82,8 +83,8 @@ const menuRoutes: RouteRecordRaw[] = navigation.flatMap((group) =>
 )
 
 export const routes: RouteRecordRaw[] = [
-  // Where a user lands (doc 15 decision #5): the guard sends `home` to My work or the maps (guard.ts homeRoute).
-  { path: '/', name: 'home', component: () => import('@/views/home/MyWorkView.vue') },
+  // Where a user lands (doc 21 decision #1): the guard sends `home` to the Dashboard (guard.ts homeRoute).
+  { path: '/', name: 'home', component: () => import('@/views/home/DashboardView.vue') },
   ...menuRoutes,
   // Submitting an initiative with a form (doc 20 §6.3), before the item pages; without a form, as the shortcut does: the
   // list's *Submit an initiative* (one form: its page, several: the chooser).

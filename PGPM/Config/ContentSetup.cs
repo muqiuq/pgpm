@@ -25,6 +25,7 @@ public static class ContentSetup
         services.AddScoped<FileService>();
         services.AddScoped<ConfigService>();
         services.AddScoped<Reports.ReportTypeService>();
+        services.AddScoped<Settings.AppSettingsService>();
         services.AddScoped<Initiatives.InitiativeFormService>();
         services.AddScoped<MapSharingService>();
         services.AddScoped<PackageImporter>();

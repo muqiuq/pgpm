@@ -34,10 +34,10 @@ const manifest = {
   // (src/views/items/createRequest.ts).
   shortcuts: [
     {
-      name: 'My work',
-      short_name: 'My work',
+      name: 'Dashboard',
+      short_name: 'Dashboard',
       description: 'What waits for you',
-      url: '/my-work',
+      url: '/dashboard',
       icons: [{ src: '/pwa-192.png', sizes: '192x192', type: 'image/png' }],
     },
     {

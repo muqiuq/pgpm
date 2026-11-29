@@ -40,7 +40,7 @@ import SectionPanel from './SectionPanel.vue'
  * local data at once (offline too) and scores recomputed live, the comments beside them likewise (docs/08, with *… is
  * editing* on them while online). With *edit* access: *Add section* (the sections that apply to the type and aren't
  * shown) and *Remove section* (the values stay). Form requests (doc 17): each section's requests, the dialog to ask and
- * edit, cancel and submit; `?section=<id>` opens that section and brings it into view (*My work*'s links).
+ * edit, cancel and submit; `?section=<id>` opens that section and brings it into view (the *Dashboard*'s links).
  */
 const props = defineProps<{ item: ItemRow; canEdit: boolean; files?: readonly MarkdownFile[] | null }>()
 const { ask, notify } = useActions()
@@ -176,7 +176,7 @@ async function submit(section: SectionRow, request: FormRequestRow) {
   }
 }
 
-// *My work* links open the item at a section: open and in view once it is there.
+// the *Dashboard* links open the item at a section: open and in view once it is there.
 const focused = ref<string | null>(null)
 watch(
   () => [loaded.value, route?.query.section] as const,

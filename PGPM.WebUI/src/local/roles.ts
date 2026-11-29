@@ -4,7 +4,7 @@ import { allowsAccess, type Access, type AssignmentRoleRow, type AssignmentRow, 
 /**
  * Roles that grant access (doc 15 §2.2), as the device knows them: what a configured role gives, what it takes to
  * assign it – the server's rule (`AssignmentsTable.NeededToAssign`), checked here before a role is offered and again at
- * the push – and how the persons panel, the Share dialog and *My work* name it. Pure but for {@link loadRoles}.
+ * the push – and how the persons panel, the Share dialog and the *Dashboard* name it. Pure but for {@link loadRoles}.
  */
 
 /** What a role gives (none for no role, an unknown one and rows synced before grants existed). */

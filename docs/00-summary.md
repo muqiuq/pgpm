@@ -33,7 +33,7 @@ converted items.
 ```
 Sidebar                       Each item type                 Map
 ├─ Work                       ├─ List: search · filter ·     ├─ Canvas: toolbar · layers ·
-│  ├─ My work                 │   sort · columns · saved     │   filter bar · minimap ·
+│  ├─ Dashboard                     │   sort · columns · saved     │   filter bar · minimap ·
 │  ├─ Initiatives             │   views · bulk actions       │   library panel
 │  ├─ Maps (+ Templates)      └─ Detail: header (key,        ├─ Matrix: axes · quadrants ·
 │  ├─ Projects                    status, owner, Share) +    │   "not yet assessed" tray
@@ -83,7 +83,7 @@ pending / conflicts; red "not synced" note) · theme · user menu
 - **History** as a readable diary (one entry per operation, names, dates and
   times, filters, timeline, *Restore this value*), for users with *History:
   View*; **Trash** with full restore (incl. map cards).
-- **My work**: one's requests, items and recent reports, *Submit an
+- the **Dashboard**: one's requests, items and recent reports, *Submit an
   initiative*; the landing page of users who only report.
 
 **Maps**
@@ -128,7 +128,7 @@ configuration package)
   clearance, never granting access.
 
 **Offline and sync**
-- Installable PWA; all data the user may see lives in the browser (IndexedDB),
+- Installable PWA; all data user may see lives in the browser (IndexedDB),
   so everything incl. maps and scores works offline – confidential sections only
   on cleared users' devices, and of the directory only the persons of one's data
   (the whole directory is searched online).

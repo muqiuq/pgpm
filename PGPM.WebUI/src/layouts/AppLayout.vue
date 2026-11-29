@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
+import Popover from 'primevue/popover'
 import type { MenuItem } from 'primevue/menuitem'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GlobalSearch from '@/components/GlobalSearch.vue'
-import LogoMark from '@/components/LogoMark.vue'
+import AppCredits from '@/components/AppCredits.vue'
+import BrandMark from '@/components/BrandMark.vue'
 import SyncIndicator from '@/components/sync/SyncIndicator.vue'
 import { useActions } from '@/composables/useActions'
 import { useMedia } from '@/composables/useMedia'
 import { useNotify } from '@/composables/useNotify'
+import { useBranding } from '@/local/branding'
 import { useNavPresence } from '@/local/lookups'
 import { installStatus, manualInstallSteps, promptInstall } from '@/pwa/install'
 import { usePreferences } from '@/stores/preferences'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
-import { useMyWorkBadge } from '@/views/home/myWork'
+import { useDashboardBadge } from '@/views/home/dashboard'
 import SubmitInitiativeButton from '@/views/initiatives/SubmitInitiativeButton.vue'
 import { type NavGroup, visibleNavigation } from './navigation'
 
@@ -31,6 +34,10 @@ const route = useRoute()
 const router = useRouter()
 const notify = useNotify()
 
+// The drawer's brand (doc 21 §3.3): the own logo and second line, or the PGPM mark.
+const branding = useBranding(() => session.user !== null)
+const about = ref<InstanceType<typeof Popover> | null>(null)
+
 const phone = useMedia('(max-width: 599px)')
 const narrow = useMedia('(max-width: 959px)')
 const overlayOpen = ref(false)
@@ -43,8 +50,8 @@ const drawer = ref<HTMLElement | null>(null)
 // The entries by the rights and by what the device holds for the user (doc 20 §5.1), live.
 const { presence } = useNavPresence()
 const groups = computed(() => visibleNavigation(session.allows, presence.value))
-// What waits for the user on *My work* (doc 15 §2.4): a badge on its entry, from the sources later packages add.
-const myWorkBadge = useMyWorkBadge()
+// What waits for the user on the Dashboard (doc 15 §2.4, doc 21 §2): a badge on its entry, from the sources packages add.
+const dashboardBadge = useDashboardBadge()
 
 // A page can hold the drawer as a rail while it is open (the map canvas); opening it then is for that page only.
 const openedWhileHeld = ref(false)
@@ -166,9 +173,14 @@ const userItems = computed<MenuItem[]>(() => [
       aria-label="Navigation"
       @keydown="onDrawerKey"
     >
-      <RouterLink to="/" class="drawer-brand" aria-label="PGPM home">
-        <LogoMark :size="24" />
-        <span v-if="!rail" class="wordmark">PGPM</span>
+      <RouterLink
+        v-tooltip.right="rail && branding.text ? branding.text : undefined"
+        to="/"
+        class="drawer-brand"
+        :class="{ lines: !!branding.text && !rail }"
+        :aria-label="`${branding.text ?? 'PGPM'} home`"
+      >
+        <BrandMark :rail="rail" />
       </RouterLink>
       <nav class="drawer-nav">
         <section v-for="group in groups" :key="group.label" class="group">
@@ -198,18 +210,32 @@ const userItems = computed<MenuItem[]>(() => [
               <span v-if="!rail" class="label">{{ item.label }}</span>
               <span v-else class="sr-only">{{ item.label }}</span>
               <span
-                v-if="item.name === 'my-work' && myWorkBadge > 0"
+                v-if="item.name === 'dashboard' && dashboardBadge > 0"
                 class="nav-badge"
                 :class="{ dot: rail }"
-                data-testid="my-work-badge"
-                >{{ rail ? '' : myWorkBadge }}<span class="sr-only"> waiting for you</span></span
+                data-testid="dashboard-badge"
+                >{{ rail ? '' : dashboardBadge }}<span class="sr-only"> waiting for you</span></span
               >
             </RouterLink>
           </div>
         </section>
       </nav>
-      <footer v-if="!rail" class="drawer-footer">
-        <div class="muted">PGPM {{ session.info?.version ?? '' }}</div>
+      <footer v-if="!rail" class="drawer-footer" data-testid="drawer-footer">
+        <AppCredits />
+      </footer>
+      <footer v-else class="drawer-footer rail-footer">
+        <Button
+          v-tooltip.right="'About PGPM'"
+          icon="pi pi-info-circle"
+          text
+          rounded
+          severity="secondary"
+          aria-label="About PGPM"
+          aria-haspopup="true"
+          data-testid="about-button"
+          @click="(e: Event) => about?.toggle(e)"
+        />
+        <Popover ref="about"><AppCredits /></Popover>
       </footer>
     </aside>
 
@@ -334,6 +360,10 @@ const userItems = computed<MenuItem[]>(() => [
   flex: 0 0 auto;
 }
 
+.drawer-brand.lines {
+  height: 60px;
+}
+
 .rail .drawer-brand {
   padding: 0;
   justify-content: center;
@@ -341,12 +371,6 @@ const userItems = computed<MenuItem[]>(() => [
 
 .drawer-brand:hover {
   text-decoration: none;
-}
-
-.wordmark {
-  font-size: 1.2rem;
-  font-weight: 500;
-  letter-spacing: 0.06em;
 }
 
 .drawer-nav {
@@ -451,6 +475,12 @@ const userItems = computed<MenuItem[]>(() => [
   padding: var(--pgpm-space-3) var(--pgpm-space-4);
   border-top: 1px solid var(--pgpm-border);
   font-size: 0.857rem;
+}
+
+.rail-footer {
+  display: flex;
+  justify-content: center;
+  padding: var(--pgpm-space-2) 0;
 }
 
 .main-column {

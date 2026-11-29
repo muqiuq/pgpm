@@ -17,9 +17,9 @@ import {
 /**
  * Project owners (doc 15 §6, end to end) against the e2e stack: an admin makes a role grant *report* in the roles admin
  * and assigns a fresh user's person to a staff project with it in the persons panel. That user – no create right –
- * lands on *My work* with exactly that project; its page is read-only with the report tag and without the section only
+ * lands on the *Dashboard* with exactly that project; its page is read-only with the report tag and without the section only
  * staff may see. Removing the assignment takes the project from their device live. axe-core's WCAG 2.1 A and AA rules
- * (as a11y.spec.ts) check *My work*. The *Reports* tab offers *New report* (doc 16; reports.spec.ts writes one).
+ * (as a11y.spec.ts) check the *Dashboard*. The *Reports* tab offers *New report* (doc 16; reports.spec.ts writes one).
  */
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
@@ -96,7 +96,7 @@ async function staffProject(baseURL: string | undefined, ana: TestUser, stamp: s
   return { id, title, sectionName: `Staff only ${stamp}`, fieldId: field.id }
 }
 
-test('a project owner reports on their project only: My work, read-only, no staff section, gone when unassigned', async ({
+test('a project owner reports on their project only: the Dashboard, read-only, no staff section, gone when unassigned', async ({
   browser,
   baseURL,
 }) => {
@@ -152,18 +152,18 @@ test('a project owner reports on their project only: My work, read-only, no staf
     })
     .toEqual([['report'], 0])
 
-  // Olga lands on My work: exactly her project.
+  // Olga lands on the Dashboard: exactly her project.
   const page = await browserPage(browser)
   const seen = problems(page)
   await signInAs(page, olga!, '/')
-  await expect(page).toHaveURL(/\/my-work$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'My work' })).toBeVisible()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
   const myItems = page.getByTestId('my-items')
   await expect(myItems.getByRole('link', { name: project.title })).toBeVisible()
   await expect(myItems.locator('li')).toHaveCount(1)
   await expect(myItems.locator(`[data-role="${roleName}"]`)).toContainText('report access')
-  await expect(page.getByRole('link', { name: 'My work' })).toHaveAttribute('aria-current', 'page')
-  await audit(page, 'My work')
+  await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
+  await audit(page, 'the Dashboard')
 
   // Its page: read-only, with the report tag, without the staff section.
   await myItems.getByRole('link', { name: project.title }).click()
@@ -179,7 +179,7 @@ test('a project owner reports on their project only: My work, read-only, no staf
   await expect(page.getByRole('button', { name: 'New report' })).toBeVisible()
 
   // Unassigned by the admin: the project leaves her device live.
-  await page.goto('/my-work')
+  await page.goto('/dashboard')
   await expect(myItems.getByRole('link', { name: project.title })).toBeVisible()
   await expect(page.getByTestId('sync-indicator')).toContainText('Live')
   await panel.getByRole('button', { name: `Remove ${olga!.name}` }).click()
@@ -188,7 +188,7 @@ test('a project owner reports on their project only: My work, read-only, no staf
   await expect
     .poll(async () => (await localRows(page, 'items')).filter((i) => i.id === project.id).length, { timeout: 20_000 })
     .toBe(0)
-  await audit(page, 'My work, empty')
+  await audit(page, 'the Dashboard, empty')
 
   expect(seen).toEqual([])
   expect(adminProblems).toEqual([])

@@ -29,6 +29,7 @@ public sealed class EndpointAuditTests
     [
         "GET /healthz",
         "GET /api/v1/info",
+        "GET /api/v1/info/logo/{sha256}",
         "POST /api/v1/auth/login",
         "POST /api/v1/auth/login/totp",
         "GET /api/v1/auth/me",
@@ -41,7 +42,8 @@ public sealed class EndpointAuditTests
     /// <summary>The anonymous endpoints the matrix leaves out: they answer signed-out callers by design.</summary>
     private static readonly string[] OutsideTheMatrix =
     [
-        "GET /api/v1/info", "POST /api/v1/auth/login", "POST /api/v1/auth/login/totp", "GET /api/v1/auth/options", "GET /api/v1/auth/sso/microsoft",
+        "GET /api/v1/info", "GET /api/v1/info/logo/{sha256}", "POST /api/v1/auth/login", "POST /api/v1/auth/login/totp", "GET /api/v1/auth/options",
+        "GET /api/v1/auth/sso/microsoft",
     ];
 
     /// <summary>
@@ -132,6 +134,10 @@ public sealed class EndpointAuditTests
         ["POST /api/v1/config/roles"] = "Configuration:Manage",
         ["PUT /api/v1/config/roles/{id:guid}"] = "Configuration:Manage",
         ["DELETE /api/v1/config/roles/{id:guid}"] = "Configuration:Manage",
+        ["GET /api/v1/config/settings"] = "Configuration:Manage",
+        ["PUT /api/v1/config/settings"] = "Configuration:Manage",
+        ["PUT /api/v1/config/settings/logo"] = "Configuration:Manage",
+        ["DELETE /api/v1/config/settings/logo"] = "Configuration:Manage",
         ["GET /api/v1/config/report-types"] = "Configuration:Manage",
         ["POST /api/v1/config/report-types"] = "Configuration:Manage",
         ["PUT /api/v1/config/report-types/{id:guid}"] = "Configuration:Manage",

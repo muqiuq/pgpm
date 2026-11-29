@@ -26,7 +26,7 @@ import {
  * submitted values – the preset too – are in the idea's *Use case profile* and *Value*, the initiative reads *Accepted*
  * and *Converted to I-…* and leaves the view. The submitter sees the status and the feedback live, can't change the
  * status or the Triage section (nor can his device's server writes), and follows the idea through the *Submitter* role
- * carried along (report access, in *My work → My items*). A review-board member reads the initiative and can change
+ * carried along (report access, in *the Dashboard → My items*). A review-board member reads the initiative and can change
  * nothing; a colleague of an unrelated group never receives it. axe-core's WCAG 2.1 A and AA rules (as a11y.spec.ts)
  * check the submission page, the view, the initiative with its Triage section (the triager's and the submitter's) and
  * the convert dialog.
@@ -170,10 +170,10 @@ test('a submitter proposes an AI use case offline; the innovation team triages i
   const colleague = await device(browser, cleo, '/initiatives')
   await expect(colleague.page.getByRole('heading', { level: 1, name: 'Initiatives' })).toBeVisible()
 
-  // Sam may only submit: My work, the top bar's button, the chooser (core's form and this one), the AI form's page.
+  // Sam may only submit: the Dashboard, the top bar's button, the chooser (core's form and this one), the AI form's page.
   const submitter = await device(browser, sam, '/')
   const page = submitter.page
-  await expect(page).toHaveURL(/\/my-work$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
   await page.getByTestId('submit-initiative-bar').click()
   const chooser = page.getByRole('dialog', { name: 'Submit an initiative' })
   await chooser.getByRole('link', { name: new RegExp(`^${FORM} Describe a task where AI could help\\.`) }).click()
@@ -346,8 +346,8 @@ test('a submitter proposes an AI use case offline; the innovation team triages i
   expect((samRows.items ?? []).find((i) => i.id === ideaId)?.access).toBe('report')
   await samApi.dispose()
 
-  // My work → My items, under Submitter: his initiative, and the idea with the role's report access.
-  await page.getByRole('link', { name: 'My work', exact: true }).click()
+  // the Dashboard → My items, under Submitter: his initiative, and the idea with the role's report access.
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
   const mine = page.getByTestId('my-items').locator('[data-role="Submitter"]')
   const own = mine.getByRole('listitem').filter({ has: page.getByText(key, { exact: true }) })
   await expect(own).toContainText('your initiative', { timeout: 20_000 })

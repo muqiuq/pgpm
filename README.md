@@ -103,7 +103,7 @@ digitalswitzerland AI playbook comes built in. One-page overview: [docs/00-summa
   Markdown text with documents, a *Reports* tab, a cross-item list and badges on map cards. A report can complete a
   project's milestones and tick their criteria (*Report on this milestone*).
 - **Project owners:** a *report* access level (read, report, fill out the milestones and what is asked), **form
-  requests** that ask a person to fill out a section – with revisions in the History – and **My work** with what is
+  requests** that ask a person to fill out a section – with revisions in the History – and the **Dashboard** with what is
   yours and asked of you. Menus and buttons show only what a user can use.
 - **Initiatives:** anyone submits a proposal with a configurable form (the AI use case proposal comes built in); a
   triage team sets its status, gives feedback and converts it into an idea, a project or a note.
@@ -148,7 +148,7 @@ digitalswitzerland AI playbook comes built in. One-page overview: [docs/00-summa
 │ Vue 3 + PrimeVue UI             │  ───────▶ │ ASP.NET Core (.NET 10)            │
 │ Service worker (Workbox):       │  /api/v1  │  REST API · auth (cookie, TOTP,   │   ┌──────────────┐
 │   app shell offline             │           │  Entra OIDC) · rights · sharing   │──▶│ PostgreSQL 18│
-│ Dexie (IndexedDB): all data the │  /api/v1/ │  Sync: SyncWriter · pull pages ·  │   └──────────────┘
+│ Dexie (IndexedDB): all data │  /api/v1/ │  Sync: SyncWriter · pull pages ·  │   └──────────────┘
 │   user may see, outbox, blobs   │ sync/live │  evictions · live hub (WebSocket) │   ┌──────────────┐
 │ Sync engine: push/pull, live    │ ◀═══════▶ │  Files (chunked uploads)          │──▶│ files/ folder│
 │   channel, conflicts            │   WS      │  Config packages · Maps · Persons │   └──────────────┘

@@ -109,7 +109,15 @@ Uploads, videos included, come in chunks of 4 MiB, so the body limit of 32 MB st
    chooses them (empty: none); they are imported once per database. An existing installation imports newer versions
    itself (section 8).
 4. Add users (section 6) or connect Microsoft Entra (section 3), and put them into groups.
-5. Schedule backups (section 9).
+5. Make the **Dashboard** and the drawer yours: *Administration → Settings* (*Configuration: Manage*).
+   - **Welcome box:** a title and Markdown content (links, lists; at most 20,000 characters) everyone sees at the top
+     of their Dashboard, offline too, once *Show on the dashboard* is ticked. A user may fold it; it opens again when
+     you change the text.
+   - **Initiative box:** its heading and text (empty: *Have an idea?* and a line about the innovation team).
+   - **Branding:** PGPM's logo, or your own – PNG, JPEG or WebP, prepared in the browser to fit 464 × 96 pixels (shown at
+     half that), at most 64 KB – and a **second line** under it (at most 40 characters, made smaller to fit). The
+     sign-in page shows them too, so the logo and the line are public. Choose *PGPM (default)* to go back.
+6. Schedule backups (section 9).
 
 ## 3. Microsoft Entra: single sign-on
 
@@ -322,8 +330,7 @@ per group under *Administration → Groups & Rights*.
 The upgrade to 1.1 granted *Create* to every existing group and *Manage* to *Members* and *Innovation team* (by their
 package keys). A group you create later starts without it: grant *Create* where its members should submit, and take
 it away from groups that shouldn't. *Manage* includes *Create*; it sets the status of the initiatives the user may
-edit and converts them, so give it to the triage teams. *Initiatives: Create* doesn't change where a user lands after
-signing in: without another *Create* right it is *My work*.
+edit and converts them, so give it to the triage teams. Everyone lands on the *Dashboard* after signing in, whatever their rights.
 
 **Managing users.** *Administration → Users* (admins): add local users (a temporary password is shown once, valid for
 7 days, changed at the first sign-in), deactivate, reset passwords and 2FA, set the admin flag, link a Microsoft
@@ -457,12 +464,12 @@ parts of them, report on them, fill out their milestones and what is asked of th
 5. **Assignment.** On each project: *Persons → Assign person* → the owner (the picker finds the whole directory online)
    → role *Project owner* → *Assign*. It needs *edit* on the project. A person without an account gets the access at
    their first sign-in.
-6. **Check.** The project's *Share* dialog lists them under *Access through roles*. Signed in, they land on *My work*,
+6. **Check.** The project's *Share* dialog lists them under *Access through roles*. Signed in, they land on the *Dashboard*,
    see the project read-only with *Read and report* in its header, its sections up to *Normal*, the *Reports* tab with
    *New report*, and the sections requested from them. On the Milestones tab they set a milestone's status and tick
    the Definition of Done with notes (not a gate's status or decision, nothing of the plan); *Report on this project*
    on the Overview and *Report on this milestone* do the same through a report (user guide sections 6 and 14); their
-   sidebar shows *My work, Projects, Reports, Persons* (and *Initiatives* if their group may
+   sidebar shows *Dashboard, Projects, Reports, Persons* (and *Initiatives* if their group may
    submit).
 
 **Setting up initiatives, step by step.** Users submit initiatives with a form; the groups the form goes to triage them,
@@ -640,7 +647,7 @@ The browsers upgrade their local database by themselves. After the update, as an
 6. Tell the users: the red "not synced" note, the History right, the new default sharing, that offline they can only
    assign persons already on their device, and what changes on their screens: the sidebar shows only the entries that
    hold something for them, the item's *Share* button only shows with *manage*, *Report on* buttons let project owners
-   complete milestones, **Submit an initiative** is in the top bar, and the installed app's shortcuts are *My work*,
+   complete milestones, **Submit an initiative** is in the top bar, and the installed app's shortcuts are the *Dashboard*,
    *Submit an initiative* and *Maps* (instead of *New note* and *New idea*).
 
 Going back to 1.0 needs the update's archive, as above: 1.0 refuses the migrated database.

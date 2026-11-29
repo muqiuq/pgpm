@@ -7,25 +7,28 @@ import {
   type AssignmentRoleRow,
   type AssignmentRow,
   type ItemRow,
+  type MilestoneRow,
   type ReportTypeRow,
   type StatusReportRow,
   type StatusRow,
   type Stored,
 } from '@/local/rows'
 import { itemTypes } from '@/domain/itemTypes'
+import { today } from '@/local/items'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
 import { formatDay } from '@/views/items/itemList'
 import { openForMeCount } from './requests'
 
 /**
- * *My work* (doc 15 §2.4), the plug-in points: the page shows the blocks of `blocks.ts` in their `order`, the sidebar
- * entry the sum of {@link myWorkBadgeSources}, and *My items* a column per {@link myItemsExtras} entry. Everything reads
- * the local data, so it works offline. The later packages add themselves here and nowhere else:
+ * The *Dashboard* (doc 21 §2, formerly the *Dashboard*, doc 15 §2.4), the plug-in points: the page shows the blocks of
+ * `blocks.ts` in their `order` and width, the tiles of {@link dashboardTiles} above them, the sidebar entry the sum of
+ * {@link dashboardBadgeSources}, and *My items* a column per {@link myItemsExtras} entry. Everything reads the local
+ * data, so it works offline. The later packages add themselves here and nowhere else:
  *
  * - **P8 (doc 17)**: blocks `requests-for-me` (order 10) and `requests-i-sent` (order 40) in `blocks.ts`, and a badge
  *   source `{ key: 'requests-for-me', count: (db, me) => <open requests for me.personId> }` in
- *   {@link myWorkBadgeSources}.
+ *   {@link dashboardBadgeSources}.
  * - **P7 (doc 16 §2.6)**, built: the block `recent-reports` (order 30, RecentReportsBlock.vue) in `blocks.ts`, and the
  *   extra {@link lastReportExtra} in {@link myItemsExtras}.
  *
@@ -34,19 +37,19 @@ import { openForMeCount } from './requests'
  */
 
 /** The user a badge source counts for. */
-export interface MyWorkUser {
+export interface DashboardUser {
   userId: string | null
   personId: string | null
 }
 
-/** Something that waits for the user, counted on the sidebar's *My work* (P8: the open requests for me). */
-export interface MyWorkBadgeSource {
+/** Something that waits for the user, counted on the sidebar's *Dashboard* (P8: the open requests for me). */
+export interface DashboardBadgeSource {
   key: string
-  count: (db: PgpmDb, me: MyWorkUser) => Promise<number>
+  count: (db: PgpmDb, me: DashboardUser) => Promise<number>
 }
 
 /** The badge's sources: P8's open requests for me (doc 17 §5). */
-export const myWorkBadgeSources: MyWorkBadgeSource[] = [
+export const dashboardBadgeSources: DashboardBadgeSource[] = [
   { key: 'requests-for-me', count: (db, me) => openForMeCount(db, me.personId) },
 ]
 
@@ -73,14 +76,14 @@ export const lastReportExtra: MyItemsExtra = {
 /** *My items*' extra columns: P7's last report. */
 export const myItemsExtras: MyItemsExtra[] = [lastReportExtra]
 
-/** The badge on the sidebar's *My work*: the sources' sum, live; 0 (no badge) without sources. */
-export function useMyWorkBadge(): ComputedRef<number> {
+/** The badge on the sidebar's *Dashboard*: the sources' sum, live; 0 (no badge) without sources. */
+export function useDashboardBadge(): ComputedRef<number> {
   const session = useSession()
   const live = useLive(
     async () => {
-      if (!myWorkBadgeSources.length) return 0
+      if (!dashboardBadgeSources.length) return 0
       const me = { userId: session.user?.id ?? null, personId: session.personId }
-      const counts = await Promise.all(myWorkBadgeSources.map((s) => s.count(localDb(), me)))
+      const counts = await Promise.all(dashboardBadgeSources.map((s) => s.count(localDb(), me)))
       return counts.reduce((a, b) => a + b, 0)
     },
     0,
@@ -222,3 +225,109 @@ export async function readRecentReports(db: PgpmDb, personId: string, since: str
   const types = new Map((await reportTypes(db)).map((t) => [t.id, t]))
   return recentReports(reports, new Map(items.map((i) => [i.id, i])), types, since)
 }
+
+// --- the Dashboard's top (doc 21 §2.3–§2.6) -------------------------------------------------------------------------
+
+/** *Good morning*, *Good afternoon*, *Good evening* by the hour, with the first name when there is one. */
+export function greeting(now: Date, displayName: string | null | undefined): string {
+  const hour = now.getHours()
+  const part = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+  const first = displayName?.trim().split(/\s+/)[0]
+  return first ? `${part}, ${first}.` : `${part}.`
+}
+
+/** A tile above the blocks (doc 21 §2.6): a count that leads to its block (`block`: the block's `data-testid`). */
+export interface DashboardTile {
+  key: string
+  label: string
+  icon: string
+  block: string
+  count: (db: PgpmDb, me: DashboardUser) => Promise<number>
+  /** How many of them are overdue: the tile says so, in red. */
+  alert?: (db: PgpmDb, me: DashboardUser) => Promise<number>
+}
+
+/** The days *Due soon* looks ahead. */
+export const dueSoonDays = 14
+
+/** A line of *Due soon*: an open milestone or gate of one of my items, due within {@link dueSoonDays} days or overdue. */
+export interface DueMilestone {
+  milestone: MilestoneRow
+  item: ItemRow
+  /** Days until due: negative when overdue, 0 today. */
+  days: number
+}
+
+/** Whole days from `today` to `day` (both `yyyy-mm-dd`). */
+export function daysBetween(today: string, day: string): number {
+  const [a, b] = [today, day].map((d) => {
+    const [y, m, dd] = d.split('-').map(Number)
+    return Date.UTC(y!, (m ?? 1) - 1, dd ?? 1)
+  })
+  return Math.round((b! - a!) / 86_400_000)
+}
+
+/**
+ * *Due soon* from the local rows (pure): the milestones and gates of the items given that are not done or cancelled and
+ * have a due date at most {@link dueSoonDays} days ahead (overdue ones included), by due date, then title.
+ */
+export function dueSoon(
+  milestones: readonly MilestoneRow[],
+  items: ReadonlyMap<string, ItemRow>,
+  today: string,
+  days = dueSoonDays,
+): DueMilestone[] {
+  return milestones
+    .filter((m) => !m.deleted && m.dueDate && m.status !== 'done' && m.status !== 'cancelled' && items.has(m.itemId))
+    .map((m) => ({ milestone: m, item: items.get(m.itemId)!, days: daysBetween(today, m.dueDate!) }))
+    .filter((d) => d.days <= days)
+    .sort((a, b) => a.days - b.days || a.milestone.title.localeCompare(b.milestone.title))
+}
+
+/** The milestones due soon on my items; [] when nothing is mine. */
+export async function readDueSoon(db: PgpmDb, personId: string, today: string): Promise<DueMilestone[]> {
+  const { items } = await readMyItems(db, personId)
+  if (!items.length) return []
+  const milestones = (await db
+    .synced('milestones')
+    .where('itemId')
+    .anyOf(items.map((i) => i.id))
+    .toArray()) as unknown as MilestoneRow[]
+  return dueSoon(milestones, new Map(items.map((i) => [i.id, i])), today)
+}
+
+/** *Your initiatives* (doc 21 §2.5): the user's own live initiatives, newest first, at most `max`. */
+export function myInitiatives(items: readonly ItemRow[], userId: string | null, max = 3): ItemRow[] {
+  if (!userId) return []
+  return items
+    .filter((i) => i.type === 'initiative' && !i.deleted && i.ownerUserId === userId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+    .slice(0, max)
+}
+
+/** The tiles: *Requests for me*, *Milestones due in 14 days*, *My items* (P16 adds *Reports to review*). */
+export const dashboardTiles: DashboardTile[] = [
+  {
+    key: 'requests-for-me',
+    label: 'Requests for me',
+    icon: 'pi pi-inbox',
+    block: 'requests-mine',
+    count: (db, me) => openForMeCount(db, me.personId),
+  },
+  {
+    key: 'due-soon',
+    label: `Milestones due in ${dueSoonDays} days`,
+    icon: 'pi pi-calendar-clock',
+    block: 'due-soon',
+    count: async (db, me) => (me.personId ? (await readDueSoon(db, me.personId, today())).length : 0),
+    alert: async (db, me) =>
+      me.personId ? (await readDueSoon(db, me.personId, today())).filter((d) => d.days < 0).length : 0,
+  },
+  {
+    key: 'my-items',
+    label: 'My items',
+    icon: 'pi pi-briefcase',
+    block: 'my-items',
+    count: async (db, me) => (me.personId ? (await readMyItems(db, me.personId)).items.length : 0),
+  },
+]

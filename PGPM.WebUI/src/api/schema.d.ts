@@ -2313,6 +2313,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/info/logo/{sha256}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sha256: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The file's bytes. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config/initiative-forms": {
         parameters: {
             query?: never;
@@ -4004,6 +4041,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AppSettingsItem"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AppSettingsRequest"];
+                    "text/json": components["schemas"]["AppSettingsRequest"];
+                    "application/*+json": components["schemas"]["AppSettingsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AppSettingsItem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/settings/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AppLogoRequest"];
+                    "text/json": components["schemas"]["AppLogoRequest"];
+                    "application/*+json": components["schemas"]["AppLogoRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AppSettingsItem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AppSettingsItem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sync": {
         parameters: {
             query?: never;
@@ -4533,6 +4690,33 @@ export interface components {
             name: string;
             version: string;
             maps: components["schemas"]["MapMediaInfo"];
+            branding: components["schemas"]["BrandingInfo"];
+        };
+        AppLogoRequest: {
+            data?: null | string;
+        };
+        AppSettingsItem: {
+            welcomeShown: boolean;
+            welcomeTitle: null | string;
+            welcomeBody: null | string;
+            initiativeTitle: null | string;
+            initiativeText: null | string;
+            logoText: null | string;
+            logoSha256: null | string;
+            /** Format: int32 */
+            logoWidth: null | number;
+            /** Format: int32 */
+            logoHeight: null | number;
+            /** Format: int32 */
+            rev: number;
+        };
+        AppSettingsRequest: {
+            welcomeShown?: boolean;
+            welcomeTitle?: null | string;
+            welcomeBody?: null | string;
+            initiativeTitle?: null | string;
+            initiativeText?: null | string;
+            logoText?: null | string;
         };
         /** @enum {unknown} */
         Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Initiatives" | "Maps" | "History" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System";
@@ -4584,6 +4768,10 @@ export interface components {
         AuditTone: "Neutral" | "Success" | "Warn" | "Danger";
         /** @enum {unknown} */
         AuthMethod: "Password" | "Microsoft";
+        BrandingInfo: {
+            logoText: null | string;
+            logo: null | string;
+        };
         ChangePasswordRequest: {
             currentPassword?: null | string;
             newPassword?: null | string;

@@ -1317,10 +1317,28 @@ offline) becomes a patch of `value` – the later one wins, no conflict.
 Device-local UI state (theme, sidebar, column widths, Markdown editor modes
 `{page, field}`) stays in `localStorage` (PNMTD `stores/preferences.ts`).
 
+### `app_settings` [S, ro] (doc 21 §2.8)
+
+The instance's settings, **one row** (`id` `019ac000-0000-7000-8000-000000000001`,
+made by the first save), synced to every signed-in user without an access
+filter; written by `/api/v1/config/settings` (*Configuration: Manage*), audited.
+No row: the defaults.
+
+| Column | Type | Notes |
+|---|---|---|
+| `welcome_shown` | boolean | the Dashboard's welcome box shows (with a title or content) |
+| `welcome_title` | text null | one line, ≤ 120 |
+| `welcome_body` | text null | Markdown, ≤ 20,000 |
+| `initiative_title`, `initiative_text` | text null | the initiative box's heading (≤ 80) and text (≤ 300); null: the defaults |
+| `logo` | bytea null | the own logo: PNG, JPEG or WebP by its bytes, ≤ 64 KB, ≤ 464 × 96 px; base64 on the wire; null: the PGPM mark |
+| `logo_sha256`, `logo_content_type`, `logo_width`, `logo_height` | | its hash (the address `/api/v1/info/logo/{sha256}`), type and size |
+| `logo_text` | text null | the drawer's second line, one line, ≤ 40 |
+| + synced-row columns | | |
+
 ## 14. Client database (IndexedDB, Dexie)
 
 Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
-`dbVersion` 6).
+`dbVersion` 7).
 
 | Store | Key | Indexes | Content |
 |---|---|---|---|
@@ -1340,6 +1358,7 @@ Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
 | 4 | `form_requests` (indexes `itemId`, `personId`) |
 | 5 | `report_types`; `status_reports` (indexes `itemId`, `typeId`); the index `files.reportId`; `blobs` by `held` |
 | 6 | `initiative_forms`; `initiative_form_fields`, `initiative_form_shares`, `initiative_form_groups` (index `formId`, below their form) |
+| 7 | `app_settings` (doc 21 §2.8) |
 
 Rows are stored whole, so new columns without an index need no version:
 `field_values.comment`, `items.statusLine…`, `sections.level`,

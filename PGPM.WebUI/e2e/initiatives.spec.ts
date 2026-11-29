@@ -5,7 +5,7 @@ import { Api, createTeam, problems, pullAll, pushInserts, signInAs, uuidv7, type
 /**
  * Initiatives (doc 20 §6, the item type and its forms – the submission page comes with the next part) against the e2e stack:
  * an admin makes a form going to a triage group; a user of a group whose only right is *Initiatives: Create* submits through
- * the API, claiming another status. The server gives it the form's status; the submitter lands on *My work*, finds it under
+ * the API, claiming another status. The server gives it the form's status; the submitter lands on the *Dashboard*, finds it under
  * *Initiatives* (axe-core's WCAG 2.1 A and AA rules check the list) and on its page with the form's tag and without the
  * *Reports* and *Milestones* tabs. A colleague of another group never receives it.
  */
@@ -98,10 +98,10 @@ test('a user who may only submit sends an initiative to the form’s group: forc
   expect((cleosRows.items ?? []).filter((i) => i.id === id)).toEqual([])
   expect((cleosRows.initiative_forms ?? []).some((f) => f.id === form.id)).toBe(true)
 
-  // Only Initiatives: Create is no create right: Sam lands on My work; Initiatives is in his sidebar.
+  // Only Initiatives: Create is no create right: Sam lands on the Dashboard; Initiatives is in his sidebar.
   const seen = problems(page)
   await signInAs(page, sam!, '/')
-  await expect(page).toHaveURL(/\/my-work$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
   await page.getByRole('link', { name: 'Initiatives', exact: true }).click()
   await expect(page).toHaveURL(/\/initiatives$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Initiatives' })).toBeVisible()

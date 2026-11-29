@@ -278,3 +278,17 @@ export const packagesApi = {
     return { json: JSON.parse(text) as Json, text }
   },
 }
+
+/**
+ * *Administration → Settings* (doc 21 §2.7, §3.2): the Dashboard's boxes and the drawer's second line at once, the own logo
+ * (base64, as the browser prepared it: 415 `not_an_image`, 413 `too_large`). Every user reads them from the sync.
+ */
+export type AppSettingsItem = Schemas['AppSettingsItem']
+export type AppSettingsInput = Schemas['AppSettingsRequest']
+
+export const settingsApi = {
+  get: () => call<AppSettingsItem>(client.GET('/api/v1/config/settings')),
+  update: (body: AppSettingsInput) => call<AppSettingsItem>(client.PUT('/api/v1/config/settings', { body })),
+  setLogo: (data: string) => call<AppSettingsItem>(client.PUT('/api/v1/config/settings/logo', { body: { data } })),
+  clearLogo: () => call<AppSettingsItem>(client.DELETE('/api/v1/config/settings/logo')),
+}

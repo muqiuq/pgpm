@@ -51,6 +51,7 @@ describe('the table registry (data model §14)', () => {
         'initiative_form_fields',
         'initiative_form_shares',
         'initiative_form_groups',
+        'app_settings',
       ].sort(),
     )
     for (const table of tables) {

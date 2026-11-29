@@ -269,7 +269,7 @@ test('the installed app’s shortcuts lead where everyone may go; a list’s `?n
   const manifest = await (await page.request.get('/manifest.webmanifest')).json()
   // doc 20 §5.2: no *New note* / *New idea* – most users may create neither; *Submit an initiative* everyone may (§6.3).
   expect((manifest.shortcuts as { url: string }[]).map((s) => s.url)).toEqual([
-    '/my-work',
+    '/dashboard',
     '/initiatives?new=1',
     '/maps',
   ])

@@ -3,7 +3,7 @@ import { isOverdue, recentlySubmitted, requestsFor } from '@/local/requests'
 import { itemKey, type FormRequestRow, type ItemRow, type PersonRow, type SectionRow, type Stored } from '@/local/rows'
 
 /**
- * *My work*'s requests (doc 17 §2.2, §2.3): *Requests for me* – the open ones naming my person – and *Requests I sent* –
+ * the *Dashboard*'s requests (doc 17 §2.2, §2.3): *Requests for me* – the open ones naming my person – and *Requests I sent* –
  * open and recently submitted ones –, from the local data (offline too), and the sidebar badge's count.
  */
 

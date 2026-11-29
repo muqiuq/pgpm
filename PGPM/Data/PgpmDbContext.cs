@@ -53,6 +53,8 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
 
     public DbSet<UserSettingEntity> UserSettings => Set<UserSettingEntity>();
 
+    public DbSet<AppSettingsEntity> AppSettings => Set<AppSettingsEntity>();
+
     public DbSet<SyncCounterEntity> SyncCounter => Set<SyncCounterEntity>();
 
     public DbSet<SyncStateEntity> SyncState => Set<SyncStateEntity>();
@@ -245,6 +247,20 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
         });
 
         // User settings (docs/02 §13): own rows only.
+        // The instance's settings (doc 21 §2.8): one row.
+        modelBuilder.Entity<AppSettingsEntity>(e =>
+        {
+            e.ToTable("app_settings", t =>
+            {
+                t.HasCheckConstraint("ck_app_settings_welcome_title", "welcome_title IS NULL OR char_length(welcome_title) BETWEEN 1 AND 120");
+                t.HasCheckConstraint("ck_app_settings_welcome_body", "welcome_body IS NULL OR char_length(welcome_body) <= 20000");
+                t.HasCheckConstraint("ck_app_settings_initiative_title", "initiative_title IS NULL OR char_length(initiative_title) BETWEEN 1 AND 80");
+                t.HasCheckConstraint("ck_app_settings_initiative_text", "initiative_text IS NULL OR char_length(initiative_text) BETWEEN 1 AND 300");
+                t.HasCheckConstraint("ck_app_settings_logo", "logo IS NULL OR octet_length(logo) <= 65536");
+                t.HasCheckConstraint("ck_app_settings_logo_text", "logo_text IS NULL OR char_length(logo_text) BETWEEN 1 AND 40");
+            });
+            Synced(e);
+        });
         modelBuilder.Entity<UserSettingEntity>(e =>
         {
             e.ToTable("user_settings");

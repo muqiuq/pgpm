@@ -22,8 +22,9 @@ test('the first admin, a new group and user, and what that user sees', async ({ 
   await signIn(page, 'admin', initialAdminPassword)
   await expect(page).toHaveURL(/\/change-password/)
   await changePassword(page, initialAdminPassword, adminPassword)
-  await expect(page).toHaveURL(/\/maps$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'Maps' })).toBeVisible()
+  // Everyone lands on the Dashboard (doc 21 decision #1).
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
 
   // A group with a right …
   const group = `E2E team ${stamp}`
@@ -67,13 +68,13 @@ test('the first admin, a new group and user, and what that user sees', async ({ 
   // The new user: the temporary password, a new one, and no administration.
   await signIn(page, username, temporary)
   await changePassword(page, temporary, 'e2e-user-password-1')
-  await expect(page).toHaveURL(/\/maps$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
   const nav = page.locator('nav.drawer-nav')
   await expect(nav.getByRole('link', { name: 'Notes', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Administration' })).toHaveCount(0)
   await expect(nav.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0)
   await page.goto('/admin/users')
-  await expect(page).toHaveURL(/\/maps$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
   await page.getByTestId('user-menu').click()
   await expect(page.getByRole('menuitem', { name: 'Account' })).toBeVisible()
   await page.getByRole('menuitem', { name: 'Security' }).click()

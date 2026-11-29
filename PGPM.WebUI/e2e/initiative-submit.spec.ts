@@ -9,7 +9,7 @@ import { Api, createTeam, offlineReady, problems, pullAll, signInAs, type Team, 
  * from the top bar, picks the form in the chooser, leaves the required field empty (the page names it), fills the form,
  * attaches a file, goes offline and submits: the initiative's page says who will look at it, its key waits for the sync
  * and the red not-synced note shows. Back online, the staff user's Initiatives list shows it live, its page the values
- * and the file; the submitter finds it in My work under *Submitter*. axe-core's WCAG 2.1 A and AA rules (as
+ * and the file; the submitter finds it in the Dashboard under *Submitter*. axe-core's WCAG 2.1 A and AA rules (as
  * a11y.spec.ts) check the chooser, the page and the new initiative's page.
  */
 
@@ -53,7 +53,7 @@ async function audit(page: Page, what: string) {
   expect(found, `axe on ${what}`).toEqual([])
 }
 
-test('a user who may only submit fills a form offline; the staff group sees it live with its values; My work has it', async ({
+test('a user who may only submit fills a form offline; the staff group sees it live with its values; the Dashboard has it', async ({
   browser,
   baseURL,
 }) => {
@@ -123,12 +123,13 @@ test('a user who may only submit fills a form offline; the staff group sees it l
   const colleagueSeen = problems(colleague)
   await expect(colleague.getByRole('heading', { level: 1, name: 'Initiatives' })).toBeVisible()
 
-  // Sam may only submit: he lands on My work, with the button in the top bar and at the top of the page.
+  // Sam may only submit: he lands on the Dashboard, with the button in the top bar and at the top of the page.
   const page = await device(browser, sam, '/')
   const seen = problems(page)
-  await expect(page).toHaveURL(/\/my-work$/)
+  await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByTestId('sync-indicator')).toContainText('Live')
-  await expect(page.getByTestId('submit-initiative-my-work')).toBeVisible()
+  // Two forms: a tile for each in the Dashboard's initiative box (doc 21 §2.5).
+  await expect(page.getByTestId('initiative-box').getByTestId('initiative-forms')).toBeVisible()
   await page.getByTestId('submit-initiative-bar').click()
   const chooser = page.getByRole('dialog', { name: 'Submit an initiative' })
   await expect(chooser.getByRole('link', { name: `${formName} Describe a task where AI could help.` })).toBeVisible()
@@ -219,8 +220,8 @@ test('a user who may only submit fills a form offline; the staff group sees it l
     )
     .toEqual([[`${submitted.id} ${sam.id} edit`], ['invoice-samples.pdf available'], ['Submitter']])
 
-  // Sam's My work: under Submitter, his own.
-  await page.getByRole('link', { name: 'My work', exact: true }).click()
+  // Sam's the Dashboard: under Submitter, his own.
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
   const mine = page.getByTestId('my-items').locator('[data-role="Submitter"]')
   await expect(mine).toContainText(title, { timeout: 20_000 })
   await expect(mine).toContainText('your initiative')

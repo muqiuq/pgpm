@@ -3,9 +3,11 @@ import { defineComponent, h } from 'vue'
 import { useDatabase } from '@/local/db'
 import { daysBefore } from '@/local/reports'
 import type {
+  AppSettingsRow,
   AssignmentRoleRow,
   AssignmentRow,
   ItemRow,
+  MilestoneRow,
   PersonRow,
   ReportTypeRow,
   StatusReportRow,
@@ -14,9 +16,19 @@ import type {
 import { memoryDb, until } from '@/test/memoryDb'
 import { mountPage } from '@/test/mountPage'
 import { formatDay } from '@/views/items/itemList'
-import { myWorkBlocks, orderedBlocks } from './blocks'
-import { lastReportExtra, myItemGroups, myItemsExtras, noRole, recentReports } from './myWork'
-import MyWorkView from './MyWorkView.vue'
+import { dashboardBlocks, orderedBlocks } from './blocks'
+import {
+  daysBetween,
+  dueSoon,
+  greeting,
+  lastReportExtra,
+  myInitiatives,
+  myItemGroups,
+  myItemsExtras,
+  noRole,
+  recentReports,
+} from './dashboard'
+import DashboardView from './DashboardView.vue'
 
 const synced = {
   seq: 1,
@@ -102,7 +114,7 @@ const report = (id: string, itemId: string, typeId: string, occurredOn: string, 
     ...extra,
   }) as StatusReportRow
 
-describe('My work (doc 15 §2.4)', () => {
+describe('the Dashboard (doc 15 §2.4, doc 21 §2)', () => {
   it('groups my items by role – configured ones in their order, free text, then none – projects first', () => {
     const items = new Map(
       [
@@ -197,22 +209,66 @@ describe('My work (doc 15 §2.4)', () => {
     ])
   })
 
-  it('shows its blocks in their order: the requests for me, My items, the recent reports, the requests I sent', () => {
-    expect(orderedBlocks().map((b) => b.key)).toEqual([
-      'requests-for-me',
-      'my-items',
-      'recent-reports',
-      'requests-i-sent',
+  it('shows its blocks in their order and widths: requests for me, due soon, recent reports, My items, requests I sent', () => {
+    expect(orderedBlocks().map((b) => [b.key, b.width])).toEqual([
+      ['requests-for-me', 'half'],
+      ['due-soon', 'half'],
+      ['recent-reports', 'half'],
+      ['my-items', 'full'],
+      ['requests-i-sent', 'full'],
     ])
     const Stub = defineComponent({ render: () => h('div') })
-    expect(orderedBlocks([...myWorkBlocks, { key: 'later', order: 35, component: Stub }]).map((b) => b.key)).toEqual([
-      'requests-for-me',
-      'my-items',
-      'recent-reports',
-      'later',
-      'requests-i-sent',
-    ])
+    expect(
+      orderedBlocks([...dashboardBlocks, { key: 'later', order: 35, width: 'half', component: Stub }]).map(
+        (b) => b.key,
+      ),
+    ).toEqual(['requests-for-me', 'due-soon', 'recent-reports', 'my-items', 'later', 'requests-i-sent'])
     expect(myItemsExtras).toEqual([lastReportExtra])
+  })
+
+  it('greets by the hour, with the first name', () => {
+    expect(greeting(new Date(2026, 10, 29, 8), 'Anna Muster')).toBe('Good morning, Anna.')
+    expect(greeting(new Date(2026, 10, 29, 14), 'Anna')).toBe('Good afternoon, Anna.')
+    expect(greeting(new Date(2026, 10, 29, 20), '  ')).toBe('Good evening.')
+  })
+
+  it('lists what is due soon on my items: open ones within 14 days or overdue, by due date (doc 21 §2.6)', () => {
+    const milestone = (id: string, itemId: string, dueDate: string | null, extra: Partial<MilestoneRow> = {}) =>
+      ({ ...synced, id, itemId, kind: 'milestone', title: id, dueDate, status: 'planned', ...extra }) as MilestoneRow
+    const items = new Map([item('p1', 'project', 'Website')].map((i) => [i.id, i]))
+    const rows = [
+      milestone('soon', 'p1', '2026-12-05'),
+      milestone('late', 'p1', '2026-11-26', { kind: 'gate' }),
+      milestone('far', 'p1', '2026-12-20'),
+      milestone('done', 'p1', '2026-11-30', { status: 'done' }),
+      milestone('cancelled', 'p1', '2026-11-30', { status: 'cancelled' }),
+      milestone('undated', 'p1', null),
+      milestone('other', 'p9', '2026-11-30'),
+      milestone('today', 'p1', '2026-11-29'),
+    ]
+    const due = dueSoon(rows, items, '2026-11-29')
+    expect(due.map((d) => [d.milestone.id, d.days])).toEqual([
+      ['late', -3],
+      ['today', 0],
+      ['soon', 6],
+    ])
+    expect(daysBetween('2026-03-28', '2026-03-30')).toBe(2)
+  })
+
+  it('lists my own initiatives, newest first, at most three', () => {
+    const own = (id: string, createdAt: string, extra: Partial<ItemRow> = {}) =>
+      item(id, 'initiative', id, { ownerUserId: 'u-ana', createdAt, ...extra })
+    const rows = [
+      own('in1', '2026-11-01'),
+      own('in2', '2026-11-03'),
+      own('in3', '2026-11-02'),
+      own('in4', '2026-11-04'),
+      own('in5', '2026-11-05', { deleted: true }),
+      own('in6', '2026-11-06', { ownerUserId: 'u-other' }),
+      item('p1', 'project', 'Not an initiative', { ownerUserId: 'u-ana' }),
+    ]
+    expect(myInitiatives(rows, 'u-ana').map((i) => i.id)).toEqual(['in4', 'in2', 'in3'])
+    expect(myInitiatives(rows, null)).toEqual([])
   })
 
   it('takes the recent reports of my items: since the day given, newest first, at most so many', () => {
@@ -274,10 +330,11 @@ describe('My work (doc 15 §2.4)', () => {
       await db
         .synced('status_reports')
         .bulkPut([report('r1', 'p7', 't-progress', '2026-10-30'), report('r2', 'p7', 't-delay', '2026-11-03')])
-      const wrapper = mountPage(MyWorkView, {}, { personId: 'me' })
+      const wrapper = mountPage(DashboardView, {}, { personId: 'me' })
       const block = () => wrapper.find('[data-testid="my-items"]')
       await until(() => block().text().includes('Invoice capture'), 'my item')
-      expect(wrapper.find('h1').text()).toBe('My work')
+      expect(wrapper.find('h1').text()).toBe('Dashboard')
+      expect(wrapper.find('[data-testid="greeting"]').text()).toMatch(/^Good (morning|afternoon|evening), Ana\.$/)
       expect(block().find('[data-role="Project owner"] h2').text()).toBe('Project owner')
       const text = block().text()
       expect(text).toContain('P-0007')
@@ -291,10 +348,10 @@ describe('My work (doc 15 §2.4)', () => {
     })
 
     it('says so when nothing is assigned, and drops an item that left the device', async () => {
-      const wrapper = mountPage(MyWorkView, {}, { personId: 'nobody' })
+      const wrapper = mountPage(DashboardView, {}, { personId: 'nobody' })
       await until(() => wrapper.text().includes('Nothing is assigned to you yet.'), 'the empty state')
       wrapper.unmount()
-      const mine = mountPage(MyWorkView, {}, { personId: 'me' })
+      const mine = mountPage(DashboardView, {}, { personId: 'me' })
       await until(() => mine.text().includes('Invoice capture'), 'my item')
       // Evicted (the assignment removed): the item goes from the device, and from the list.
       await db.synced('items').delete('p7')
@@ -317,13 +374,13 @@ describe('My work (doc 15 §2.4)', () => {
           report('r4', 'p8', 't-progress', two, { title: 'Not mine' }),
           report('r5', 'p7', 't-progress', two, { title: 'Deleted', deleted: true }),
         ])
-      const wrapper = mountPage(MyWorkView, {}, { personId: 'me' })
+      const wrapper = mountPage(DashboardView, {}, { personId: 'me' })
       const block = () => wrapper.find('[data-testid="recent-reports"]')
       await until(() => block().exists() && block().findAll('li').length === 2, 'the recent reports')
-      // After My items.
+      // Before My items (a half beside the requests, doc 21 §2.3).
       expect(wrapper.findAll('section.panel').map((s) => s.attributes('data-testid'))).toEqual([
-        'my-items',
         'recent-reports',
+        'my-items',
       ])
       const [first, second] = block().findAll('li')
       expect(first!.attributes('data-report')).toBe('r1')
@@ -356,13 +413,66 @@ describe('My work (doc 15 §2.4)', () => {
 
     it('says so when my items have no recent reports, and shows nothing without items', async () => {
       await db.synced('status_reports').put(report('r1', 'p8', 't-progress', daysBefore(1)))
-      const mine = mountPage(MyWorkView, {}, { personId: 'me' })
+      const mine = mountPage(DashboardView, {}, { personId: 'me' })
       await until(() => mine.text().includes('No reports on your items in the last 30 days.'), 'the empty line')
       mine.unmount()
-      const nobody = mountPage(MyWorkView, {}, { personId: 'nobody' })
+      const nobody = mountPage(DashboardView, {}, { personId: 'nobody' })
       await until(() => nobody.text().includes('Nothing is assigned to you yet.'), 'the empty state')
       expect(nobody.find('[data-testid="recent-reports"]').exists()).toBe(false)
       nobody.unmount()
+    })
+
+    it('shows the welcome box an admin set, folds it until its text changes (doc 21 §2.4)', async () => {
+      localStorage.removeItem('pgpm.dashboard.welcome-folded')
+      const settings = {
+        ...synced,
+        id: 'settings',
+        welcomeShown: true,
+        welcomeTitle: 'Welcome to the hub',
+        welcomeBody: 'Read **the playbook**.',
+        initiativeTitle: null,
+        initiativeText: null,
+        logo: null,
+        logoSha256: null,
+        logoContentType: null,
+        logoWidth: null,
+        logoHeight: null,
+        logoText: null,
+      } as AppSettingsRow
+      await db.synced('app_settings').put(settings)
+      const wrapper = mountPage(DashboardView, {}, { personId: 'me' })
+      const box = () => wrapper.find('[data-testid="welcome-box"]')
+      await until(() => box().exists() && box().text().includes('the playbook'), 'the welcome box')
+      expect(box().text()).toContain('Welcome to the hub')
+      await box().find('[data-testid="welcome-fold"]').trigger('click')
+      expect(box().text()).not.toContain('the playbook')
+      // A changed text unfolds again; switched off, the box goes.
+      await db.synced('app_settings').put({ ...settings, welcomeBody: 'Read the new playbook.' })
+      await until(() => box().text().includes('the new playbook'), 'the new text')
+      await db.synced('app_settings').put({ ...settings, welcomeShown: false })
+      await until(() => !box().exists(), 'the box gone')
+      wrapper.unmount()
+    })
+
+    it('shows no welcome box and no initiative box without settings, forms or own initiatives', async () => {
+      const wrapper = mountPage(DashboardView, {}, { personId: 'me' })
+      await until(() => wrapper.text().includes('Invoice capture'), 'my item')
+      expect(wrapper.find('[data-testid="welcome-box"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="initiative-box"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="tile-my-items"]').text()).toContain('1')
+      wrapper.unmount()
+    })
+
+    it('offers a submitter their own initiatives in the initiative box, with the default heading', async () => {
+      await db
+        .synced('items')
+        .put(item('in3', 'initiative', 'Invoice triage', { ownerUserId: 'u-ana', createdAt: '2026-11-20' }))
+      const wrapper = mountPage(DashboardView, {}, { personId: 'me' })
+      const box = () => wrapper.find('[data-testid="initiative-box"]')
+      await until(() => box().exists() && box().text().includes('Invoice triage'), 'the initiative box')
+      expect(box().text()).toContain('Have an idea?')
+      expect(box().find('[data-testid="my-initiatives"]').text()).toContain('IN-3')
+      wrapper.unmount()
     })
   })
 })

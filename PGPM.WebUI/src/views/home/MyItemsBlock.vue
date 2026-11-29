@@ -10,7 +10,7 @@ import type { StatusRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
-import { myItemGroups, myItemsExtras, readMyItems, type MyItemGroup } from './myWork'
+import { myItemGroups, myItemsExtras, readMyItems, type MyItemGroup } from './dashboard'
 
 /**
  * *My items* (doc 15 §2.4): the items my person is assigned to, grouped by my role, each with its key and title (to its

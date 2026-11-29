@@ -12,7 +12,7 @@ import { firstLine, submitRoute } from './submit'
 /**
  * *Submit an initiative* (doc 20 §6.3, decision #7) for everyone with *Initiatives: Create* and a form available to them
  * – nothing otherwise: in the top bar (`bar`: icon and label; `compact` on phones: the icon, named for assistive
- * technology), at the top of *My work*, on the *Initiatives* list (its *New*). With one form it opens that form's page;
+ * technology), at the top of the *Dashboard*, on the *Initiatives* list (its *New*). With one form it opens that form's page;
  * with several a chooser lists them with the first line of their intro. `request`: this one answers `/initiatives?new=1`
  * (createRequest.ts: the installed app's shortcut) once the forms are on the device.
  */

@@ -145,6 +145,8 @@ public sealed class SyncSecurityTests
                      "template_milestones", "assignment_roles", "report_types",
                      // doc 20 §6.9: the initiative forms.
                      "initiative_forms", "initiative_form_fields", "initiative_form_shares", "initiative_form_groups",
+                     // doc 21 §2.8: the instance's settings.
+                     "app_settings",
                  })
         {
             var configId = table switch

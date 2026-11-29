@@ -66,7 +66,7 @@ changes reach all other connected users live.
 | **Field comment** | One line of text beside a field's value, where an administrator switched comments on for the field (§6.4). |
 | **Form request** | A request to a person on an item to fill out one section; each submission is a revision in the History (§6.5). |
 | **Status report** | A report on an idea, lead or project: a type (e.g. *Delay*), title, short and long description, and when it happened (§4.11). |
-| **My work** | Everyone's page of their requests, items and recent reports; the landing page of users who create nothing – submitting initiatives doesn't count (§4.12). |
+| the **Dashboard** | Everyone's page of their requests, items and recent reports; the landing page of users who create nothing – submitting initiatives doesn't count (§4.12). |
 | **Rating** | A field type: score 0–5 (or *n/a*). |
 | **Score** | A computed, read-only field (sum, average, product … of other fields), e.g. the feasibility index. |
 | **Template** | A blueprint for new projects: allowed statuses, sections, default values, default shares, milestones and gates. |
@@ -89,8 +89,9 @@ there or when it holds something for them; the *Administration* entries by
 right; empty groups disappear.
 
 - **Work**
-  1. **My work** – the user's requests, items and recent reports (§4.12); a
-     badge counts the open requests for them – always
+  1. **Dashboard** – everyone's landing page: the welcome box, submitting an
+     initiative, the user's requests, items, milestones due and recent reports
+     (§4.12); a badge counts the open requests for them – always
   2. **Initiatives** – the initiatives the user can read (§19) – with
      *Initiatives: Create*, or an initiative on the device
   3. **Maps** – maps the user can see (tabs: Maps · Templates) → map – with
@@ -107,6 +108,8 @@ right; empty groups disappear.
   10. **Persons** – always: everyone may look up colleagues (§16)
 - **Administration** (folded by default; admins / users with the respective rights)
   - Users · Groups & Rights · MCP
+  - Settings (the Dashboard's welcome box and initiative box, the logo and its
+    second line, §4.12)
   - Statuses (tabs: Statuses · Assignment roles · Report types) · Sections & Fields ·
     Project Templates · Initiative forms (§19.3) · Configuration packages
   - Microsoft integration (SSO + directory sync settings, last sync result, *Run now*)
@@ -117,8 +120,8 @@ and offline – an entry appears with the first readable item of its kind and go
 with the last. During the very first sync the rights decide alone, and the
 other entries fill in as the rows arrive. The pages stay reachable (bookmarks,
 links in reports): a list whose entry is hidden says *Nothing of this kind is
-shared with you.* A project owner who only reports sees *My work, Projects,
-Reports, Persons*; a user who may only submit initiatives *My work,
+shared with you.* A project owner who only reports sees *Dashboard, Projects,
+Reports, Persons*; a user who may only submit initiatives *the Dashboard,
 Initiatives, Persons* – and the *Trash* once they own one, which they may
 delete.
 
@@ -128,9 +131,18 @@ or a canvas the user may edit, the maps' *Templates* tab without *Maps:
 Create* (§12.1), a list's selection and bulk actions without *edit* on one of
 its items (§4.3).
 
-The landing page is *Maps*, or *My work* for users without any *Create* right
-(e.g. project owners who only report). *Initiatives: Create* doesn't count here:
-it is seeded for every group (§15.3).
+The landing page is the *Dashboard*, for everyone (doc 21 decision #1; before,
+users with a *Create* right landed on *Maps*). `/dashboard` is gone without a
+redirect.
+
+The drawer's corner shows PGPM's mark and name, or the **own logo** an admin
+uploaded (*Administration → Settings → Branding*), with an optional **second
+line** under it (at most 40 characters, made smaller to fit one line, then cut
+with … and shown whole in a tooltip). The sign-in page shows the same, before
+the sign-in. The drawer's foot names the version, links the repository
+(*GitHub*, https://github.com/muqiuq/pgpm) and says *Created by Philipp
+Albrecht* (https://uisa.ch); both open a new tab. In the rail an ⓘ button
+shows them.
 
 Top bar: global search (`Ctrl/Cmd + K`, searches all item types, status reports
 and the persons on the device offline; online a last entry *Search the directory
@@ -140,7 +152,7 @@ pending changes / conflicts, and a big red note while changes don't get through,
 §14.3), theme toggle (light/dark/system), user menu (account incl. *Default
 sharing*, security incl. own MCP tokens, install app, logout).
 
-The installed app's shortcuts are the same for everyone: *My work*, *Submit an
+The installed app's shortcuts are the same for everyone: the *Dashboard*, *Submit an
 initiative*, *Maps* (§14.1).
 
 ## 4. Common behaviour of all items
@@ -334,7 +346,7 @@ All data is local, so search/filter/sort run client-side, instantly and offline.
   - Only assignments on the item grant access, not those on its milestones.
   - Changing what a role grants, or a person's link to a user, resets the
     devices of the users concerned.
-- "Assigned to me" works via the person linked to the current user.
+- "Assigned to me" works via person linked to the current user.
 
 ### 4.7 Links between items
 
@@ -570,33 +582,49 @@ reporting starts once one has become an idea or a project (§19.1).
   |---|---|
   | Overview | the latest report in one line (below a project's status line), linking to the tab |
   | *Work → Reports* | the reports on all items the user can read; filters by type, *needs attention*, item type, period, author; a row opens the report |
-  | *My work* | recent reports on one's items (§4.12) |
+  | the *Dashboard* | recent reports on one's items (§4.12) |
   | Item lists | the columns *Last report* and *Attention reports (30 days)* (§4.3) |
   | Map cards | an optional *Last report* badge (§12.3) |
   | Global search | titles and short descriptions |
   | History | written, changed, deleted (filter *Reports*) |
   | MCP | listed and written (§15.4) |
 
-### 4.12 My work
+### 4.12 Dashboard
 
-A page for everyone (*Work → My work*), and the landing page of users without
-any *Create* right, e.g. project owners who only report. At its top it offers
-**Submit an initiative** to those who may (§19.2). It lists in blocks (the
-request blocks only when there are requests):
+A page for everyone (*Work → Dashboard*, `/dashboard`; called the *Dashboard* until
+doc 21) and everyone's landing page. From the top:
 
-- **Requests for me** (§6.5): item, section, from whom, due date (*overdue*
-  marked), message; a click opens the item at the section.
-- **My items**: the items the user's person is assigned to, grouped by role,
-  with status, status line, the access the role gives and the date of the last
-  report. A submitter finds their initiatives under *Submitter* (§19.4); on an
-  item the user owns the line says *your initiative* (*your project*, …)
-  instead of the role's access, since the owner has more than any role gives.
-- **Recent reports** on these items: the last 30 days, at most 10, newest
-  first; types that need attention highlighted.
-- **Requests I sent**: open ones, and those submitted within 14 days.
+- **Greeting** and the date: *Good afternoon, Anna.*
+- **Welcome box**: the title and Markdown content an admin set in
+  *Administration → Settings* (switched on, with a title or content). Each user
+  may fold it; it unfolds again when its text changes.
+- **Initiative box** (§19.2), for those who may submit and have a form, or have
+  initiatives of their own: a heading and text an admin may set (*Have an
+  idea?* by default); with one form a large *Submit an initiative*, with
+  several a tile per form (from five on four tiles and *All forms…*); then
+  **Your initiatives**: the newest three with their status.
+- **Tiles**: counts that lead to their block – *Requests for me*, *Reports to
+  review* (§4.11, for reviewers), *Milestones due in 14 days* (overdue ones
+  said, in red), *My items*. A tile shows only when its count isn't 0.
+- The **blocks**, two side by side from 1200 px on (the request blocks and
+  the others only when they have something):
+  - **Requests for me** (§6.5): item, section, from whom, due date (*overdue*
+    marked), message; a click opens the item at the section.
+  - **Due soon**: the milestones and gates of my items not done or cancelled,
+    due within 14 days or overdue, by due date; *Report on this milestone* for
+    report-only users.
+  - **Recent reports** on my items: the last 30 days, at most 10, newest
+    first; types that need attention highlighted.
+  - **My items**: the items the user's person is assigned to, grouped by role,
+    with status, status line, the access the role gives and the date of the
+    last report. A submitter finds their initiatives under *Submitter* (§19.4);
+    on an item the user owns the line says *your initiative* (*your project*,
+    …) instead of the role's access, since the owner has more than any role
+    gives.
+  - **Requests I sent**: open ones, and those submitted within 14 days.
 
 A badge on the sidebar entry counts the open requests for the user. Everything
-comes from the local data and works offline.
+comes from the local data – the settings too, synced – and works offline.
 
 ## 5. Statuses (ideas, leads, projects, initiatives)
 
@@ -798,7 +826,7 @@ section out**.
   account; the server checks the rest). A message (up to 1,000 characters) and a
   due date are optional. There is one open request per section and person;
   asking again edits it. Works offline.
-- **For the requested person**: *My work → Requests for me* (§4.12), and on the
+- **For the requested person**: *Dashboard → Requests for me* (§4.12), and on the
   item page and in the map's side panel a **banner** on the section – message,
   due date, progress over the required fields, **Submit**. While the request is
   open, the section's fields and comments are editable for them – also with
@@ -1192,7 +1220,7 @@ the section *Triage* (§19.7). Details: doc 04 §4.2.
 ### 14.1 PWA
 
 - Installable on desktop and mobile (manifest, icons, standalone display).
-- The installed app's shortcuts, the same for every user: *My work*, *Submit an
+- The installed app's shortcuts, the same for every user: the *Dashboard*, *Submit an
   initiative* (its form, or the chooser; §19.2) and *Maps*. A list's `?new=1`
   still opens its create dialog, for links people kept.
 - The app shell is cached; the app starts without network.
@@ -1211,7 +1239,7 @@ the section *Triage* (§19.7). Details: doc 04 §4.2.
 | Markdown editing in both modes, pasting images and files, diagrams | Trash: restore and permanent delete |
 | Write and submit status reports (files queued), drafts; complete milestones by report | History tab with revisions and *Restore this value*, audit log, MCP token management |
 | Ask for, fill out and submit form requests | *… is editing* notice |
-| *My work* and its badge | Checking who qualifies for a form request (offline only *no account* is known) |
+| the *Dashboard* and its badge | Checking who qualifies for a form request (offline only *no account* is known) |
 | Submit initiatives (files held, drafts per form) | |
 
 Every confidentiality level works offline on the devices of users cleared for
@@ -1468,7 +1496,7 @@ note (§14.3), field comments (§6.4), the status line (§10.1), the readable
 History and *History: View* (§4.8, §15.3), groups at scale (§4.2, §15.2),
 persons and videos on maps (§12.3–§12.5), confidentiality levels (§6.3), only
 the persons one works with on the device (§16), *report* access and roles that
-grant access with *My work* (§4.2, §4.6, §4.12), status reports (§4.11) and form
+grant access with the *Dashboard* (§4.2, §4.6, §4.12), status reports (§4.11) and form
 requests (§6.5).
 
 **Second round of 1.x** – the packages of
@@ -1486,7 +1514,7 @@ assignment roles work (§4.6), and nothing is to change.
 - Element grouping, alignment guides, "arrange selection" on maps
 - Share target (share text/links from other apps into a new note)
 - Notifications by e-mail or push (milestone due, assignment, gate decision,
-  new reports and requests, reminders; doc 09 Q7); today *My work* and its
+  new reports and requests, reminders; doc 09 Q7); today the *Dashboard* and its
   badge show what is new in the app
 - Assignment roles revisited (doc 20 §7, P13): the persons panel higher up,
   labels and reasons in the picker, archived roles, roles per item type, role
@@ -1526,7 +1554,7 @@ assignment roles work (§4.6), and nothing is to change.
    *Preselect for new items*, else private (§4.2).
 2. **Hosting** – domain name and reverse proxy for production (needed for the
    Entra redirect URI and WebSocket configuration) – see doc 05 §2.
-3. **Notifications** – in the app only (*My work*, its badge, the *Reports*
+3. **Notifications** – in the app only (the *Dashboard*, its badge, the *Reports*
    list, card badges), or e-mail too? E-mail needs SMTP or Microsoft Graph
    `Mail.Send`, templates and opt-outs: a package of its own (doc 09 Q7).
 4. **Where the many groups come from** – manual, Entra app roles, or Entra
@@ -1604,20 +1632,20 @@ A fifth item type, beside note, idea, lead and project.
 | Converted to | link | the idea, project or note it became (§19.6) |
 | + common attributes | | key `IN-12`; no status reports, no milestones (§18.4 #11) |
 
-- **Initiatives** in the sidebar, after *My work* (§3). The list: key, title,
+- **Initiatives** in the sidebar, after the *Dashboard* (§3). The list: key, title,
   status, form, submitted by, submitted on, days in status, converted to; quick
   filters *Submitted by me* and *Open* (closed ones hidden); its *New* is
   *Submit an initiative*. Search, filters, saved views, the global search, maps
   (as cards, added as existing items), field comments and the History
   (*Created initiative IN-12*) work as for ideas.
 - **Form requests** work on initiatives (§6.5): *Request from submitter…* asks
-  the submitter for more in a section; the request reaches them in *My work*.
+  the submitter for more in a section; the request reaches them in the *Dashboard*.
 
 ### 19.2 Submitting
 
 - **Submit an initiative** – for everyone with *Initiatives: Create* who has a
   form available – sits in the top bar (icon and label; the icon alone on
-  phones), at the top of *My work*, on the *Initiatives* list in place of *New*,
+  phones), at the top of the *Dashboard*, on the *Initiatives* list in place of *New*,
   and is the installed app's shortcut. With one form it opens that form, with
   several a chooser lists them with the first line of their intro.
 - **The page** (`/initiatives/new/<form>`, the whole window like the Markdown
@@ -1650,7 +1678,7 @@ A fifth item type, beside note, idea, lead and project.
   archived or no longer available meanwhile – comes back as a draft of its form,
   with the reason.
 - **Later** the submitter finds it under *Initiatives* (*Submitted by me*) and
-  in *My work → My items* under *Submitter*. They see its status and the triage
+  in *Dashboard → My items* under *Submitter*. They see its status and the triage
   feedback, edit its fields as its owner, answer requests and may withdraw it
   (delete it). They can't change its status.
 - **A limit against flooding**: at most 20 initiatives per user within 24 hours

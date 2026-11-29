@@ -34,7 +34,7 @@ export interface TableDef {
 }
 
 /** The Dexie version of the schema; raise it with every change of {@link tables} or the local stores. */
-export const dbVersion = 6
+export const dbVersion = 7
 
 /** Members every synced row has that only the server sets (data model §1.1). */
 export const syncedColumns = [
@@ -225,7 +225,7 @@ export const tables: readonly TableDef[] = [
   },
   {
     name: 'form_requests',
-    // doc 17 §3: an item's requests (its sections' state), a person's (*My work*).
+    // doc 17 §3: an item's requests (its sections' state), a person's (the *Dashboard*).
     indexes: ['itemId', 'personId'],
     parents: [belowItem],
     writes: 'all',
@@ -260,6 +260,8 @@ export const tables: readonly TableDef[] = [
   config('initiative_form_fields', ['formId'], [belowForm], 6),
   config('initiative_form_shares', ['formId'], [belowForm], 6),
   config('initiative_form_groups', ['formId'], [belowForm], 6),
+  // --- 7 (doc 21 §2.8): the instance's settings – the Dashboard's boxes, the logo ---
+  config('app_settings', [], [], 7),
 ]
 
 const byName = new Map(tables.map((t) => [t.name, t]))

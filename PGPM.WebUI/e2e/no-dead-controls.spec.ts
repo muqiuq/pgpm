@@ -167,12 +167,16 @@ test.afterEach(async () => {
   for (const team of [staff, readers, owners]) await team.admin.dispose()
 })
 
-async function device(browser: Browser, user: TestUser, home = /\/my-work$/): Promise<{ page: Page; seen: string[] }> {
+async function device(
+  browser: Browser,
+  user: TestUser,
+  home = /\/dashboard$/,
+): Promise<{ page: Page; seen: string[] }> {
   const context = await browser.newContext()
   contexts.push(context)
   const page = await context.newPage()
   const seen = problems(page)
-  // Without a Create right the landing page is My work (doc 15 decision #5, unchanged by doc 20).
+  // Everyone lands on the Dashboard (doc 21 decision #1).
   await signInAs(page, user, '/')
   await expect(page).toHaveURL(home)
   await expect(page.getByTestId('sync-indicator')).toContainText('Live', { timeout: 30_000 })
@@ -332,10 +336,10 @@ test('a read-only user sees only what holds something for them, and no control t
   const data = await work(baseURL, staff.users[0]!, owners.users[0]!, stamp)
   const { page, seen } = await device(browser, rita)
 
-  // The drawer: My work and Persons for everyone, the lists with something in them (doc 20 §5.1).
-  await expectDrawer(page, ['My work', 'Maps', 'Ideas', 'Reports', 'Persons'])
+  // The drawer: the Dashboard and Persons for everyone, the lists with something in them (doc 20 §5.1).
+  await expectDrawer(page, ['Dashboard', 'Maps', 'Ideas', 'Reports', 'Persons'])
   await auditDrawer(page, 'the drawer of a read-only user')
-  await noDeadControls(page, '/my-work')
+  await noDeadControls(page, '/dashboard')
 
   // The list: no New idea, no selection, no bulk actions (doc 20 §5.2).
   await page.getByRole('complementary', { name: 'Navigation' }).getByRole('link', { name: 'Ideas' }).click()
@@ -390,7 +394,7 @@ test('a read-only user sees only what holds something for them, and no control t
   expect(seen).toEqual([])
 })
 
-test('a report-only project owner sees My work, Projects, Reports and Persons, and no control that would be refused', async ({
+test('a report-only project owner sees the Dashboard, Projects, Reports and Persons, and no control that would be refused', async ({
   browser,
   baseURL,
 }) => {
@@ -400,10 +404,10 @@ test('a report-only project owner sees My work, Projects, Reports and Persons, a
   const { page, seen } = await device(browser, olga)
 
   // doc 20 §5.1: exactly this for the project owner of doc 15.
-  await expectDrawer(page, ['My work', 'Projects', 'Reports', 'Persons'])
+  await expectDrawer(page, ['Dashboard', 'Projects', 'Reports', 'Persons'])
   await auditDrawer(page, 'the drawer of a project owner')
   await expect(page.getByTestId('my-items').getByRole('link', { name: data.project })).toBeVisible()
-  await noDeadControls(page, '/my-work')
+  await noDeadControls(page, '/dashboard')
 
   await page.getByRole('complementary', { name: 'Navigation' }).getByRole('link', { name: 'Projects' }).click()
   await expect(page.getByRole('link', { name: data.project })).toBeVisible()
@@ -442,8 +446,8 @@ test('the lists find their controls where they work: the owner’s pages have th
   const stamp = Date.now().toString(36)
   const [ana] = staff.users as [TestUser]
   const data = await work(baseURL, ana, owners.users[0]!, stamp)
-  const { page, seen } = await device(browser, ana, /\/maps$/)
-  await expectDrawer(page, ['My work', 'Maps', 'Projects', 'Ideas', 'Reports', 'Trash', 'Persons'])
+  const { page, seen } = await device(browser, ana)
+  await expectDrawer(page, ['Dashboard', 'Maps', 'Projects', 'Ideas', 'Reports', 'Trash', 'Persons'])
 
   await page.goto('/ideas')
   await expect(page.getByRole('link', { name: data.idea })).toBeVisible()

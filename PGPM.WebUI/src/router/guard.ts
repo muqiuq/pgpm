@@ -23,7 +23,7 @@ export type GuardResult = true | { name: string; query?: Record<string, string> 
 
 /**
  * The rights that create something (docs/03 §6.2): items of each type and maps – not *Initiatives: Create*, which every
- * group holds (doc 20 §5.1, decision #8): a user who may only submit initiatives still lands on *My work*.
+ * group holds (doc 20 §5.1, decision #8). The drawer shows *Trash* with one of them.
  */
 export const createRights: readonly Right[] = [
   ['Notes', 'Create'],
@@ -34,11 +34,11 @@ export const createRights: readonly Right[] = [
 ]
 
 /**
- * Where a user lands – at `/`, after a sign-in, without the right for a page (doc 15 decision #5): *My work* for a user
- * without any *create* right (a project owner who reports), the maps – the menu's first work – for everyone else.
+ * Where a user lands – at `/`, after a sign-in, without the right for a page: the Dashboard, for everyone (doc 21
+ * decision #1; before, doc 15 decision #5 sent users with a *create* right to the maps).
  */
-export function homeRoute(allows: (right: Right) => boolean): 'maps' | 'my-work' {
-  return createRights.some((right) => allows(right)) ? 'maps' : 'my-work'
+export function homeRoute(): 'dashboard' {
+  return 'dashboard'
 }
 
 /**
@@ -65,7 +65,7 @@ export function safeReturnUrl(value: unknown): string | null {
  */
 export function decide(to: GuardTarget, state: GuardState): GuardResult {
   const returnUrl: Record<string, string> = safeReturnUrl(to.fullPath) ? { returnUrl: to.fullPath } : {}
-  const home = homeRoute(state.allows)
+  const home = homeRoute()
   if (to.public) {
     return state.signedIn && to.name === 'sign-in' ? { name: home } : true
   }

@@ -25,7 +25,7 @@ installation may have changed or renamed parts of that configuration.
 9. [Sharing](#9-sharing)
 10. [Maps](#10-maps)
 11. [Working offline](#11-working-offline)
-12. [My work](#12-my-work)
+12. [Dashboard](#12-dashboard)
 13. [The History](#13-the-history)
 14. [Status reports](#14-status-reports)
 15. [Form requests](#15-form-requests)
@@ -38,9 +38,7 @@ installation may have changed or renamed parts of that configuration.
 
 ## 1. Signing in
 
-Signing in always needs a connection. After you sign in, PGPM opens **Maps**. If you can't create anything – for
-example as a project owner who reports on projects – it opens **My work** instead (section 12). Submitting initiatives
-doesn't count here: everyone may.
+Signing in always needs a connection. After you sign in, PGPM opens the **Dashboard** (section 12).
 
 - **Microsoft account:** click **Sign in with Microsoft**; Microsoft's own multi-factor authentication applies. If
   PGPM has no account for you (*There is no PGPM account for your Microsoft account*), ask an administrator.
@@ -83,7 +81,7 @@ PGPM is a Progressive Web App: installed, it opens in its own window and starts 
 | Android (Chrome) | User menu → **Install app**, or the browser's menu → *Install app* / *Add to Home screen* |
 
 - **Install app** disappears from the user menu once you use PGPM as an installed app.
-- **Shortcuts** of the installed app (right-click or long-press its icon): *My work*, *Submit an initiative* (section
+- **Shortcuts** of the installed app (right-click or long-press its icon): the *Dashboard*, *Submit an initiative* (section
   16) and *Maps*.
 - **Persistent storage:** after each sign-in PGPM asks the browser to keep its data; otherwise the browser may delete
   it (with unsent changes) when space runs low.
@@ -93,15 +91,15 @@ PGPM is a Progressive Web App: installed, it opens in its own window and starts 
 
 ## 3. Finding your way around
 
-- **Sidebar:** *Work* (My work, Initiatives, Maps, Projects, Leads, Ideas, Notes, Reports, Trash), *Directory*
-  (Persons) and, folded, *Administration* (visible only with the matching rights). A number on **My work** counts the
+- **Sidebar:** *Work* (the Dashboard, Initiatives, Maps, Projects, Leads, Ideas, Notes, Reports, Trash), *Directory*
+  (Persons) and, folded, *Administration* (visible only with the matching rights). A number on the **Dashboard** counts the
   form requests waiting for you (section 15). The ☰ button folds the sidebar to an icon rail; on phones it opens the
   menu as an overlay. Each browser remembers which groups are folded.
-- **Only what holds something for you:** *My work* and *Persons* are always there. A list such as *Projects* or
+- **Only what holds something for you:** the *Dashboard* and *Persons* are always there. A list such as *Projects* or
   *Initiatives* shows when you may create there or when at least one of its items is shared with you; *Maps* likewise;
   *Reports* when you can read an idea, a lead or a project; *Trash* when you may create notes, ideas, leads, projects or
   maps, or manage an item or a map. PGPM decides it from the data on your device, offline too: an entry appears with
-  the first item of its kind and goes with the last. A project owner who only reports sees *My work, Projects,
+  the first item of its kind and goes with the last. A project owner who only reports sees *Dashboard, Projects,
   Reports, Persons* (and *Initiatives* if they may submit). A link to a hidden list still opens it and says *Nothing of
   this kind is shared with you.*
 - **Submit an initiative** in the top bar (on phones its icon only) is there when you may submit initiatives (section
@@ -653,17 +651,25 @@ PGPM undoes it on your device and tells you why (*Change undone*).
   (section 2) and go online regularly.
 - **Sign out** wipes the device's data; PGPM warns about unsent changes and open conflicts first.
 
-## 12. My work
+## 12. Dashboard
 
-**My work** (first entry of the sidebar, `/my-work`) collects what is yours and what is asked of you. It is built from
-the data on your device, so it works offline. Users who can't create anything land here after signing in. At its top,
-**Submit an initiative** if you may (section 16).
+The **Dashboard** (first entry of the sidebar, `/dashboard`) collects what is yours and what is asked of you. Everyone
+lands here after signing in. It is built from the data on your device, so it works offline. From the top:
+
+- a greeting and today's date;
+- the **welcome box** your administrators wrote (if they did): fold it with ˄; it opens again when its text changes;
+- the **initiative box** if you may submit initiatives (section 16): one form – a large **Submit an initiative**;
+  several – a tile per form. Under it **Your initiatives**, the newest three with their status;
+- **tiles** with counts – requests for you, reports to review, milestones due in 14 days (overdue ones in red), your
+  items; a click goes to the block;
+- the blocks:
 
 | Block | Shows |
 |---|---|
 | **Requests for me** | sections someone asked you to fill out: section, item, *From* whom, the due date (*Overdue* when passed), the message; a click opens the item at the section (section 15) |
-| **My items** | the items you are assigned to, grouped by your role: key and title, status, a project's status line, the access your role gives (on your own items *your initiative*, *your project* …), and *Last report*; your initiatives are under *Submitter* |
+| **Due soon** | milestones and gates of your items that are due within 14 days or overdue; as a project owner who reports, **Report on this milestone** |
 | **Recent reports** | status reports on your items from the last 30 days, at most 10, newest first; reports that need attention are highlighted |
+| **My items** | the items you are assigned to, grouped by your role: key and title, status, a project's status line, the access your role gives (on your own items *your initiative*, *your project* …), and *Last report*; your initiatives are under *Submitter* |
 | **Requests I sent** | your open requests and those submitted in the last 14 days, with whom you asked and their state |
 
 Blocks without content don't show; *My items* says *Nothing is assigned to you yet.* The number on the sidebar entry
@@ -766,7 +772,7 @@ and restoring brings them back.
 - **Work → Reports:** the reports on every item you can read, searchable, with filters by type, **Needs attention
   only**, item type, period (*Last 7 days* … *Last 12 months*) and author, and columns item, type, title, date, author
   and level. A row opens the report.
-- **My work** (section 12), list columns *Last report* and *Attention reports (30 days)* (section 4), the *Last report*
+- the **Dashboard** (section 12), list columns *Last report* and *Attention reports (30 days)* (section 4), the *Last report*
   badge on map cards (section 10), the global search (titles and short descriptions) and the History.
 
 The core package brings these types (your installation may have others): *Progress update*, *Milestone reached*,
@@ -792,10 +798,10 @@ could fill out yourself):
 The section's header then shows the state to everyone who sees the section: *Requested from Clara Roth · due 5 Dec ·
 open* (or *overdue*), and for 14 days after a submission *Revision 2 submitted by Clara Roth on 2 Dec · History* (with
 *History: View*, the link opens the History filtered to requests). The **⋯** menu has **Edit request…** (message and due date), **Cancel
-request** and, after a submission, **Request again…**. *My work → Requests I sent* lists your requests.
+request** and, after a submission, **Request again…**. *Dashboard → Requests I sent* lists your requests.
 
 **Answer a request** (as the person asked):
-1. *My work → Requests for me* lists it (with *Overdue* when the due date has passed); a click opens the item at the
+1. *Dashboard → Requests for me* lists it (with *Overdue* when the due date has passed); a click opens the item at the
    section. The section shows a banner: who asked, by when, the message, the progress (*3 of 5 required fields
    filled*) and **Submit**. The banner is in the map's side panel too.
 2. Fill in the section's fields and their comments. While the request is open you may edit them, even with only
@@ -820,7 +826,7 @@ ones into an idea, a project or a note. Initiatives have keys like `IN-12` and t
 
 **Submit one** (needs the right *Initiatives: Create*, which most groups have; without the button, ask an
 administrator):
-1. Click **Submit an initiative**: in the top bar (on phones its paper-plane icon), at the top of **My work**, on the
+1. Click **Submit an initiative**: in the top bar (on phones its paper-plane icon), at the top of the **Dashboard**, on the
    **Initiatives** list, or the installed app's shortcut (section 2). With several forms offered to you, a chooser asks
    *Which form fits what you want to propose?* and shows each form's name with the first line of its intro.
 2. The form opens on a full-window page, *Submit an initiative · AI use case proposal*: the form's intro, the title and
@@ -846,7 +852,7 @@ administrator):
 
 **After submitting**
 - You are its owner – *Submitted by* in its *Details* – and assigned to it as *Submitter*. You find it under
-  **Initiatives** (**Submitted by me**) and in **My work → My items** under *Submitter* (*your initiative*).
+  **Initiatives** (**Submitted by me**) and in **Dashboard → My items** under *Submitter* (*your initiative*).
 - You may change its title, description and fields, and withdraw it (**⋯** → **Delete initiative…**). Its status is
   the triage team's: you see it, but can't change it.
 - **Statuses:** *Submitted* (marked *Overdue* after 14 days: every initiative gets an answer within two weeks),
@@ -854,7 +860,7 @@ administrator):
 - With the innovation package, the section **Triage** says what becomes of it (*Triage outcome*) and holds the
   *Triage feedback* for you. Only the innovation team edits it.
 - The triage team may ask you for more information with *Request from submitter…*: the request reaches you in
-  **My work → Requests for me** (section 15).
+  **Dashboard → Requests for me** (section 15).
 - Once converted, its header says *Converted to I-43* (a link). The *Submitter* role comes along to the new idea or
   project and gives you *report* access there: you see it, can write status reports on it and can be asked to fill out
   sections. Its editors may remove you.

@@ -44,14 +44,17 @@ export interface NavGroup {
   items: NavItem[]
 }
 
-/** Configuration: Manage – statuses, sections and fields, templates, initiative forms, configuration packages (docs/03 §6.2). */
+/**
+ * Configuration: Manage – the settings, statuses, sections and fields, templates, initiative forms, configuration packages
+ * (docs/03 §6.2).
+ */
 const configuration: Right = ['Configuration', 'Manage']
 
 /** The item types with status reports (their pages' *Reports* tab, doc 16 §2.1): the *Reports* list's. */
 const reportedTypes = itemTypeList.filter((t) => itemTabs(t).includes('reports'))
 
 /**
- * The drawer (docs/01 §3): the work first – *My work* at its top, everyone's (doc 15 §2.4), then *Initiatives* for those
+ * The drawer (docs/01 §3): the work first – the *Dashboard* at its top, everyone's (doc 15 §2.4, doc 21 §2), then *Initiatives* for those
  * who may submit them or see one (doc 20 §6.2) –, then the people directory, then the administration, folded. Entries
  * the user lacks the right for go, and a group without entries with them; a work entry shows when the user may create
  * there or when it holds something for them (doc 20 §5.1) – the routes stay reachable. Every icon is used once.
@@ -60,7 +63,7 @@ export const navigation: NavGroup[] = [
   {
     label: 'Work',
     items: [
-      { label: 'My work', icon: 'pi pi-inbox', to: '/my-work', name: 'my-work' },
+      { label: 'Dashboard', icon: 'pi pi-home', to: '/dashboard', name: 'dashboard' },
       {
         label: 'Initiatives',
         icon: 'pi pi-send',
@@ -110,6 +113,8 @@ export const navigation: NavGroup[] = [
       { label: 'Users', icon: 'pi pi-users', to: '/admin/users', name: 'users', right: 'admin' },
       { label: 'Groups & Rights', icon: 'pi pi-sitemap', to: '/admin/groups', name: 'groups', right: 'admin' },
       { label: 'MCP', icon: 'pi pi-microchip-ai', to: '/admin/mcp', name: 'admin-mcp', right: ['Mcp', 'View'] },
+      // doc 21 §2.7: the Dashboard's boxes, the logo.
+      { label: 'Settings', icon: 'pi pi-cog', to: '/admin/settings', name: 'settings', right: configuration },
       { label: 'Statuses', icon: 'pi pi-tag', to: '/admin/statuses', name: 'statuses', right: configuration },
       {
         label: 'Sections & Fields',

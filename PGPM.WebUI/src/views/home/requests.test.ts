@@ -3,8 +3,8 @@ import { useDatabase, type PgpmDb } from '@/local/db'
 import type { FormRequestRow, ItemRow, PersonRow, SectionRow } from '@/local/rows'
 import { memoryDb, until } from '@/test/memoryDb'
 import { mountPage } from '@/test/mountPage'
-import { myWorkBadgeSources } from './myWork'
-import MyWorkView from './MyWorkView.vue'
+import { dashboardBadgeSources } from './dashboard'
+import DashboardView from './DashboardView.vue'
 import { forMe, openForMeCount, requestEntries, sentBy } from './requests'
 
 const synced = { seq: 1, rev: 1, deleted: false, deleteBatchId: null, createdBy: null, updatedBy: null }
@@ -114,7 +114,7 @@ describe('My work’s requests (doc 17 §2.2, §2.3)', () => {
     })
 
     it('shows Requests for me and Requests I sent, each linking to the item at the section', async () => {
-      const wrapper = mountPage(MyWorkView, {}, { id: 'u-clara', personId: 'me' })
+      const wrapper = mountPage(DashboardView, {}, { id: 'u-clara', personId: 'me' })
       const mine = () => wrapper.find('[data-testid="requests-mine"]')
       const sent = () => wrapper.find('[data-testid="requests-sent"]')
       await until(() => mine().exists() && sent().exists(), 'the blocks')
@@ -136,7 +136,7 @@ describe('My work’s requests (doc 17 §2.2, §2.3)', () => {
       wrapper.unmount()
 
       // Nothing for nobody: no block at all.
-      const nobody = mountPage(MyWorkView, {}, { id: 'u-nobody', personId: 'nobody' })
+      const nobody = mountPage(DashboardView, {}, { id: 'u-nobody', personId: 'nobody' })
       await until(() => nobody.find('[data-testid="my-items"]').exists(), 'the page')
       expect(nobody.find('[data-testid="requests-mine"]').exists()).toBe(false)
       expect(nobody.find('[data-testid="requests-sent"]').exists()).toBe(false)
@@ -144,12 +144,12 @@ describe('My work’s requests (doc 17 §2.2, §2.3)', () => {
     })
 
     it('counts the open requests for me on the badge, only those whose item and section are here', async () => {
-      expect(myWorkBadgeSources.map((s) => s.key)).toEqual(['requests-for-me'])
+      expect(dashboardBadgeSources.map((s) => s.key)).toEqual(['requests-for-me'])
       expect(await openForMeCount(db, 'me')).toBe(1)
       expect(await openForMeCount(db, null)).toBe(0)
       await db.synced('form_requests').put(request('r3', { sectionId: 'hidden' }) as never)
       await db.synced('form_requests').put(request('r4', { state: 'submitted' }) as never)
-      expect(await myWorkBadgeSources[0]!.count(db, { userId: 'u-clara', personId: 'me' })).toBe(1)
+      expect(await dashboardBadgeSources[0]!.count(db, { userId: 'u-clara', personId: 'me' })).toBe(1)
     })
   })
 })

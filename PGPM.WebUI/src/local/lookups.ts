@@ -115,7 +115,7 @@ export function useMyPerson() {
 }
 
 /**
- * The live item assignments of the signed-in user's person (doc 15 §2.4, *My work*): on the items the device has – a
+ * The live item assignments of the signed-in user's person (doc 15 §2.4, the *Dashboard*): on the items the device has – a
  * role that grants access brings its item with it. Milestone assignments are left out.
  */
 export function useMyAssignments() {

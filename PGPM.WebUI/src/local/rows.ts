@@ -421,6 +421,24 @@ export function hasReports(type: ItemType): type is ReportItemType {
 }
 
 /** `report_types` (doc 16 §3): read-only configuration, every user's. `icon`: a PrimeIcons name (`pi-clock`). */
+/**
+ * `app_settings` (doc 21 §2.8), the one row: the Dashboard's welcome box and initiative box (P14), the drawer's own logo –
+ * base64 on the wire, as a file's thumbnail – and its second line (P15). Missing: the defaults.
+ */
+export type AppSettingsRow = SyncedColumns & {
+  welcomeShown: boolean
+  welcomeTitle: string | null
+  welcomeBody: string | null
+  initiativeTitle: string | null
+  initiativeText: string | null
+  logo: string | null
+  logoSha256: string | null
+  logoContentType: string | null
+  logoWidth: number | null
+  logoHeight: number | null
+  logoText: string | null
+}
+
 export type ReportTypeRow = SyncedColumns & {
   name: string
   /** The help in the type picker. */

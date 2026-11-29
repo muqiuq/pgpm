@@ -18,7 +18,12 @@ test.beforeEach(async ({ page }) => {
 test('the shell shows the PGPM menu, folded administration and the System page', async ({ page }) => {
   const seen = problems(page)
   await page.goto('/')
-  await expect(page).toHaveURL(/\/maps$/)
+  // Everyone lands on the Dashboard (doc 21 decision #1); its credits under the drawer (doc 21 §3.5).
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
+  await expect(page.getByTestId('credits-repository')).toHaveAttribute('href', 'https://github.com/muqiuq/pgpm')
+  await expect(page.getByTestId('credits-author')).toHaveAttribute('href', 'https://uisa.ch')
+  await page.goto('/maps')
   await expect(page.getByRole('heading', { level: 1, name: 'Maps' })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Maps' }).getByRole('link', { name: 'Templates' })).toBeVisible()
   await expect(page).toHaveTitle('Maps · PGPM')

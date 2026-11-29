@@ -2257,6 +2257,36 @@
         }
       }
     },
+    "/api/v1/info/logo/{sha256}": {
+      "get": {
+        "tags": [
+          "Info"
+        ],
+        "parameters": [
+          {
+            "name": "sha256",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's bytes.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config/initiative-forms": {
       "get": {
         "tags": [
@@ -3960,6 +3990,118 @@
         }
       }
     },
+    "/api/v1/config/settings": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSettingsItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppSettingsRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppSettingsRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSettingsItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config/settings/logo": {
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppLogoRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppLogoRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppLogoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSettingsItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSettingsItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sync": {
       "post": {
         "tags": [
@@ -4501,7 +4643,8 @@
         "required": [
           "name",
           "version",
-          "maps"
+          "maps",
+          "branding"
         ],
         "type": "object",
         "properties": {
@@ -4513,6 +4656,132 @@
           },
           "maps": {
             "$ref": "#/components/schemas/MapMediaInfo"
+          },
+          "branding": {
+            "$ref": "#/components/schemas/BrandingInfo"
+          }
+        }
+      },
+      "AppLogoRequest": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AppSettingsItem": {
+        "required": [
+          "welcomeShown",
+          "welcomeTitle",
+          "welcomeBody",
+          "initiativeTitle",
+          "initiativeText",
+          "logoText",
+          "logoSha256",
+          "logoWidth",
+          "logoHeight",
+          "rev"
+        ],
+        "type": "object",
+        "properties": {
+          "welcomeShown": {
+            "type": "boolean"
+          },
+          "welcomeTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "welcomeBody": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "initiativeTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "initiativeText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "logoText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "logoSha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "logoWidth": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "logoHeight": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "rev": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "AppSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "welcomeShown": {
+            "type": "boolean"
+          },
+          "welcomeTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "welcomeBody": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "initiativeTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "initiativeText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "logoText": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -4764,6 +5033,27 @@
           "Password",
           "Microsoft"
         ]
+      },
+      "BrandingInfo": {
+        "required": [
+          "logoText",
+          "logo"
+        ],
+        "type": "object",
+        "properties": {
+          "logoText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "logo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "ChangePasswordRequest": {
         "type": "object",
@@ -10237,6 +10527,9 @@
     },
     {
       "name": "ReportTypes"
+    },
+    {
+      "name": "Settings"
     },
     {
       "name": "Sync"

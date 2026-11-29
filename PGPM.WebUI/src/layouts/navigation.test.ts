@@ -21,7 +21,7 @@ describe('the menu (docs/01 §3)', () => {
       ['Administration', true],
     ])
     expect(navigation[0]!.items.map((i) => i.label)).toEqual([
-      'My work',
+      'Dashboard',
       'Initiatives',
       'Maps',
       'Projects',
@@ -36,6 +36,7 @@ describe('the menu (docs/01 §3)', () => {
       'Users',
       'Groups & Rights',
       'MCP',
+      'Settings',
       'Statuses',
       'Sections & Fields',
       'Project Templates',
@@ -64,31 +65,31 @@ describe('the menu (docs/01 §3)', () => {
   it('shows a member who creates everything every work entry – Reports once an item with reports is there', () => {
     const groups = visibleNavigation(member, holdingData(['idea']))
     expect(groups.map((g) => g.label)).toEqual(['Work', 'Directory'])
-    expect(names(groups)).toEqual(['my-work', ...work, 'persons'])
+    expect(names(groups)).toEqual(['dashboard', ...work, 'persons'])
     // With an initiative on the device the member also sees Initiatives, which they may not submit.
     expect(names(visibleNavigation(member, holdingData([...itemTypeList], { maps: true, manages: true })))).toEqual([
-      'my-work',
+      'dashboard',
       'initiatives',
       ...work,
       'persons',
     ])
     // Nothing on the device yet: Reports is the only entry shown by data alone.
     expect(names(visibleNavigation(member, holdingData()))).toEqual([
-      'my-work',
+      'dashboard',
       ...work.filter((n) => n !== 'reports'),
       'persons',
     ])
   })
 
-  it('shows a user without rights and without data only My work and Persons – and so during the first sync', () => {
+  it('shows a user without rights and without data only the Dashboard and Persons – and so during the first sync', () => {
     // doc 20 §5.1: the rights decide alone until rows arrive; decision #5: Persons for everyone.
-    expect(names(visibleNavigation(holding({}), holdingData()))).toEqual(['my-work', 'persons'])
-    expect(names(visibleNavigation(holding({})))).toEqual(['my-work', 'persons'])
+    expect(names(visibleNavigation(holding({}), holdingData()))).toEqual(['dashboard', 'persons'])
+    expect(names(visibleNavigation(holding({})))).toEqual(['dashboard', 'persons'])
   })
 
-  it('shows the report-only project owner My work, Projects, Reports and Persons (doc 20 §5.1)', () => {
+  it('shows the report-only project owner the Dashboard, Projects, Reports and Persons (doc 20 §5.1)', () => {
     expect(names(visibleNavigation(holding({}), holdingData(['project'])))).toEqual([
-      'my-work',
+      'dashboard',
       'projects',
       'reports',
       'persons',
@@ -140,9 +141,9 @@ describe('the menu (docs/01 §3)', () => {
       expect(names(visibleNavigation(holding({ [area]: 'Create' }), holdingData())), area).toContain('trash')
   })
 
-  it('keeps My work and Persons for everyone, and the Administration by rights alone', () => {
+  it('keeps the Dashboard and Persons for everyone, and the Administration by rights alone', () => {
     const none = names(visibleNavigation(holding({}), holdingData()))
-    expect(none).toEqual(expect.arrayContaining(['my-work', 'persons']))
+    expect(none).toEqual(expect.arrayContaining(['dashboard', 'persons']))
     const data = holdingData([...itemTypeList], { maps: true, manages: true })
     expect(names(visibleNavigation(holding({}), data))).not.toContain('statuses')
     expect(names(visibleNavigation(holding({ Configuration: 'Manage' }), holdingData()))).toContain('statuses')
@@ -152,14 +153,14 @@ describe('the menu (docs/01 §3)', () => {
     const allows = holding({ Ideas: 'Create' })
     const presence = holdingData(['project'])
     const shown = names(visibleNavigation(allows, presence))
-    for (const name of [...work, 'my-work', 'persons'])
+    for (const name of [...work, 'dashboard', 'persons'])
       expect(nothingShared(name, allows, presence), name).toBe(!shown.includes(name))
     expect(nothingShared('ideas', allows, presence)).toBe(false)
     expect(nothingShared('notes', allows, presence)).toBe(true)
     expect(nothingShared('no-such-page', allows, presence)).toBe(false)
   })
 
-  it('shows Initiatives right after My work to those who may submit them or see one (doc 20 §5.1, §6.2), and opens its list to all', () => {
+  it('shows Initiatives right after the Dashboard to those who may submit them or see one (doc 20 §5.1, §6.2), and opens its list to all', () => {
     const entry = navigation[0]!.items.find((i) => i.name === 'initiatives')
     expect(entry).toEqual({
       label: 'Initiatives',
@@ -171,7 +172,11 @@ describe('the menu (docs/01 §3)', () => {
     expect(itemTypes.initiative.create).toEqual(['Initiatives', 'Create'])
     expect(names(visibleNavigation(holding({}), holdingData(['initiative'])))).toContain('initiatives')
     // A submitter who may create nothing else and holds nothing else: no Maps, no Trash (doc 20 §5.1).
-    expect(names(visibleNavigation(holding({ Initiatives: 'Create' })))).toEqual(['my-work', 'initiatives', 'persons'])
+    expect(names(visibleNavigation(holding({ Initiatives: 'Create' })))).toEqual([
+      'dashboard',
+      'initiatives',
+      'persons',
+    ])
     expect(names(visibleNavigation(holding({ Initiatives: 'Manage' })))).toContain('initiatives')
     expect(names(visibleNavigation(holding({ Ideas: 'Create' })))).not.toContain('initiatives')
     // The list is every reader's, as the other item lists (doc 20 §5.1: the routes stay reachable).
@@ -184,7 +189,7 @@ describe('the menu (docs/01 §3)', () => {
   it('opens the configuration pages with Configuration: Manage, and users and groups to admins only', () => {
     const configurator = names(visibleNavigation(holding({ Configuration: 'Manage' })))
     expect(configurator).toEqual(
-      expect.arrayContaining(['statuses', 'sections', 'templates', 'initiative-forms', 'packages']),
+      expect.arrayContaining(['settings', 'statuses', 'sections', 'templates', 'initiative-forms', 'packages']),
     )
     expect(configurator).not.toContain('users')
     expect(configurator).not.toContain('microsoft')
@@ -199,7 +204,7 @@ describe('the menu (docs/01 §3)', () => {
 
   it('has a route for every entry, with its name, path and right – a page, or the placeholder of its phase', () => {
     const built = [
-      'my-work',
+      'dashboard',
       'initiatives',
       'users',
       'groups',
@@ -217,6 +222,7 @@ describe('the menu (docs/01 §3)', () => {
       'initiative-forms',
       'packages',
       'admin-mcp',
+      'settings',
       'microsoft',
       'maps',
       'system',

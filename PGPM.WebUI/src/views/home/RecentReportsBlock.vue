@@ -9,7 +9,7 @@ import { itemKey } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
 import { formatDay } from '@/views/items/itemList'
-import { readRecentReports, recentReportDays, type RecentReport } from './myWork'
+import { readRecentReports, recentReportDays, type RecentReport } from './dashboard'
 
 /**
  * *Recent reports* (doc 15 §2.4, doc 16 §2.6): the status reports on my items – those *My items* lists – of the last 30

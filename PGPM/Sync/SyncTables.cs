@@ -61,6 +61,8 @@ public static class SyncTables
         new TemplateMilestonesTable(),
         new AssignmentRolesTable(),
         new ReportTypesTable(),
+        // The instance's settings (doc 21 §2.8): the Dashboard's boxes, the logo.
+        new AppSettingsTable(),
         // Initiative forms (doc 20 §6.9): before the items that name them.
         new Initiatives.InitiativeFormsTable(),
         new Initiatives.InitiativeFormFieldsTable(),

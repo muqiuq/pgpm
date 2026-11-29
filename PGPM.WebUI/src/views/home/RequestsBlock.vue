@@ -12,7 +12,7 @@ import { useSession } from '@/stores/session'
 import { forMe, loadRequestLookups, requestEntries, sentBy, type RequestEntry } from './requests'
 
 /**
- * A *My work* block of form requests (doc 17 §2.2, §2.3): `mine` – *Requests for me*: item, section, from whom, due
+ * A the *Dashboard* block of form requests (doc 17 §2.2, §2.3): `mine` – *Requests for me*: item, section, from whom, due
  * (*overdue* when passed), the message; `sent` – *Requests I sent*: open and recently submitted ones, with whom they ask
  * and their state. A click opens the item at the section. Nothing at all when there is nothing.
  */

@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import LogoMark from '@/components/LogoMark.vue'
-import { useSession } from '@/stores/session'
+import AppCredits from '@/components/AppCredits.vue'
+import BrandMark from '@/components/BrandMark.vue'
 
-/** The sign-in screens (PNMTD, with GGITSV's Microsoft button): a centred card with the logo. */
-const session = useSession()
+/**
+ * The sign-in screens (PNMTD, with GGITSV's Microsoft button): a centred card with the brand – the own logo and second
+ * line an admin set, before the sign-in too (doc 21 §3.4) –, the credits under it.
+ */
 </script>
 
 <template>
   <div class="auth-layout">
     <main class="auth-card panel">
       <header class="brand">
-        <LogoMark :size="32" />
-        <div class="wordmark">PGPM</div>
+        <BrandMark size="auth" />
       </header>
       <slot />
     </main>
-    <footer v-if="session.info?.version" class="muted">PGPM {{ session.info.version }}</footer>
+    <footer><AppCredits /></footer>
   </div>
 </template>
 
@@ -46,15 +47,9 @@ const session = useSession()
   color: var(--p-primary-color);
 }
 
-.wordmark {
-  font-size: 1.5rem;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  line-height: 1.1;
-}
-
 footer {
   font-size: 0.857rem;
+  text-align: center;
 }
 
 @media (max-width: 599px) {

@@ -4022,6 +4022,116 @@ namespace PGPM.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PGPM.Settings.AppSettingsEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("InitiativeText")
+                        .HasColumnType("text")
+                        .HasColumnName("initiative_text");
+
+                    b.Property<string>("InitiativeTitle")
+                        .HasColumnType("text")
+                        .HasColumnName("initiative_title");
+
+                    b.Property<byte[]>("Logo")
+                        .HasColumnType("bytea")
+                        .HasColumnName("logo");
+
+                    b.Property<string>("LogoContentType")
+                        .HasColumnType("text")
+                        .HasColumnName("logo_content_type");
+
+                    b.Property<int?>("LogoHeight")
+                        .HasColumnType("integer")
+                        .HasColumnName("logo_height");
+
+                    b.Property<string>("LogoSha256")
+                        .HasColumnType("text")
+                        .HasColumnName("logo_sha256");
+
+                    b.Property<string>("LogoText")
+                        .HasColumnType("text")
+                        .HasColumnName("logo_text");
+
+                    b.Property<int?>("LogoWidth")
+                        .HasColumnType("integer")
+                        .HasColumnName("logo_width");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<string>("WelcomeBody")
+                        .HasColumnType("text")
+                        .HasColumnName("welcome_body");
+
+                    b.Property<bool>("WelcomeShown")
+                        .HasColumnType("boolean")
+                        .HasColumnName("welcome_shown");
+
+                    b.Property<string>("WelcomeTitle")
+                        .HasColumnType("text")
+                        .HasColumnName("welcome_title");
+
+                    b.HasKey("Id")
+                        .HasName("pk_app_settings");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_app_settings_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_app_settings_seq");
+
+                    b.ToTable("app_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_app_settings_initiative_text", "initiative_text IS NULL OR char_length(initiative_text) BETWEEN 1 AND 300");
+
+                            t.HasCheckConstraint("ck_app_settings_initiative_title", "initiative_title IS NULL OR char_length(initiative_title) BETWEEN 1 AND 80");
+
+                            t.HasCheckConstraint("ck_app_settings_logo", "logo IS NULL OR octet_length(logo) <= 65536");
+
+                            t.HasCheckConstraint("ck_app_settings_logo_text", "logo_text IS NULL OR char_length(logo_text) BETWEEN 1 AND 40");
+
+                            t.HasCheckConstraint("ck_app_settings_welcome_body", "welcome_body IS NULL OR char_length(welcome_body) <= 20000");
+
+                            t.HasCheckConstraint("ck_app_settings_welcome_title", "welcome_title IS NULL OR char_length(welcome_title) BETWEEN 1 AND 120");
+                        });
+                });
+
             modelBuilder.Entity("PGPM.Settings.UserSettingEntity", b =>
                 {
                     b.Property<Guid>("Id")

@@ -15,7 +15,7 @@ import {
 
 /**
  * Form requests (doc 17 §6, end to end) against the e2e stack: Anna asks her project owner Clara (report access through a
- * role that receives requests) to fill out a section; Clara finds it in *My work*, fills two fields offline, reconnects
+ * role that receives requests) to fill out a section; Clara finds it in the *Dashboard*, fills two fields offline, reconnects
  * and submits; Anna sees the revision in the header and the History – Clara's values marked for her request, *revision
  * 1* –, restores one old value from the History, asks again, and after the second submission compares it with the
  * first. Clara can no longer edit the section. axe-core's WCAG 2.1 A and AA rules check the dialog and the banner.
@@ -145,10 +145,10 @@ test('Anna requests a section from her project owner Clara, who fills it out off
   await expect(dialog).toBeHidden()
   await expect(annaSection.getByTestId('request-state')).toContainText(`Requested from ${clara!.name}`)
 
-  // Clara: My work lists it; the item opens at the section, with the banner.
+  // Clara: the Dashboard lists it; the item opens at the section, with the banner.
   const claraDevice = await device(browser, clara!, '/')
   const claraPage = claraDevice.page
-  await expect(claraPage).toHaveURL(/\/my-work$/)
+  await expect(claraPage).toHaveURL(/\/dashboard$/)
   const mine = claraPage.getByTestId('requests-mine')
   await expect(mine).toContainText(sectionName)
   await expect(mine).toContainText(`From ${anna!.name}`)
