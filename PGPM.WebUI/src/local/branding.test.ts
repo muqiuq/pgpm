@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { brandingCache, refreshBranding } from './branding'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope, ref } from 'vue'
+import { memoryDb, until } from '@/test/memoryDb'
+import { brandingCache, refreshBranding, useBranding } from './branding'
+import { useDatabase } from './db'
+import { uuidv7 } from './uuid'
 
 describe('the branding before the sign-in (doc 21 §3.4)', () => {
   beforeEach(() => {
@@ -34,5 +38,33 @@ describe('the branding before the sign-in (doc 21 §3.4)', () => {
     })
     await refreshBranding({ logoText: 'Hub', logo: 'new' }, fetcher as unknown as typeof fetch)
     expect(brandingCache.value.sha).toBe('old')
+  })
+})
+
+describe('the branding signed out and in (doc 21 §3.3)', () => {
+  afterEach(() => useDatabase(null))
+
+  it('signed out shows the cache and opens no database (a sign-out has just deleted it); signed in, the synced row', async () => {
+    localStorage.clear()
+    brandingCache.value = { text: 'From the cache', sha: null, type: null, data: null }
+    const name = `test-${uuidv7()}`
+    const writer = memoryDb(name)
+    await writer.synced('app_settings').put({ id: uuidv7(), logoText: 'From the row', deleted: false, rev: 1, seq: 1 })
+    writer.close()
+    const db = memoryDb(name)
+    useDatabase(db)
+
+    const signedIn = ref(false)
+    const scope = effectScope()
+    const branding = scope.run(() => useBranding(() => signedIn.value))!
+    await new Promise((r) => setTimeout(r, 50))
+    expect(branding.value.text).toBe('From the cache')
+    expect(db.isOpen()).toBe(false)
+
+    signedIn.value = true
+    await until(() => branding.value.text === 'From the row', 'the row’s text')
+    expect(JSON.parse(localStorage.getItem('pgpm.branding')!)).toMatchObject({ text: 'From the row' })
+    scope.stop()
+    db.close()
   })
 })

@@ -102,10 +102,10 @@ export interface Branding {
 
 /**
  * The branding to show: the synced row's once it is on the device (`signedIn`), else the cache. Signed in, the row's
- * values go into the cache too, for the next sign-in page.
+ * values go into the cache too, for the next sign-in page; signed out, the database isn't opened.
  */
 export function useBranding(signedIn: () => boolean): ComputedRef<Branding> {
-  const { settings, loaded } = useAppSettings()
+  const { settings, loaded } = useAppSettings(signedIn)
   const fromRow = computed(() => signedIn() && loaded.value && settings.value !== null)
   const source = computed<BrandingCache>(() =>
     fromRow.value

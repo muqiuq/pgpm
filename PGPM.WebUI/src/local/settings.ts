@@ -57,9 +57,16 @@ export function textHash(text: string): string {
   return (h >>> 0).toString(36)
 }
 
-/** The settings, live from the device. */
-export function useAppSettings(): { settings: ComputedRef<AppSettingsRow | null>; loaded: ComputedRef<boolean> } {
-  const live = useLive(() => readAppSettings(localDb()), null as AppSettingsRow | null)
+/**
+ * The settings, live from the device. `enabled` false (signed out: the sign-in page's brand mark): null, and the database
+ * not opened – a sign-out has just deleted it, and a connection opened again would be told of the flush's second deletion
+ * and reload the page before it is done.
+ */
+export function useAppSettings(enabled: () => boolean = () => true): {
+  settings: ComputedRef<AppSettingsRow | null>
+  loaded: ComputedRef<boolean>
+} {
+  const live = useLive(() => (enabled() ? readAppSettings(localDb()) : null), null as AppSettingsRow | null, enabled)
   return { settings: computed(() => live.value.value), loaded: computed(() => live.loaded.value) }
 }
 
