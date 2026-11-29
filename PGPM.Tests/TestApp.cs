@@ -131,8 +131,9 @@ public static class TestUsers
         Member => new UserRights(false, new Dictionary<Area, Level>
         {
             [Area.Notes] = Level.Create, [Area.Ideas] = Level.Create, [Area.Leads] = Level.Create, [Area.Projects] = Level.Create,
-            [Area.Maps] = Level.Create, [Area.History] = Level.View, [Area.Mcp] = Level.Use,
+            [Area.Initiatives] = Level.Manage, [Area.Maps] = Level.Create, [Area.History] = Level.View, [Area.Mcp] = Level.Use,
         }),
+        Viewer => new UserRights(false, new Dictionary<Area, Level> { [Area.Initiatives] = Level.Create }),
         _ => UserRights.None,
     };
 

@@ -16,7 +16,7 @@ import { levelTag } from '@/domain/confidentiality'
 import { engine } from '@/local/boot'
 import { useCatalogue } from '@/local/catalogue'
 import { useGroups, useOnline } from '@/local/lookups'
-import type { FieldDefinitionRow, SectionRow } from '@/local/rows'
+import type { FieldDefinitionRow, SectionItemType, SectionRow } from '@/local/rows'
 import FieldDialog from './FieldDialog.vue'
 import SectionDialog from './SectionDialog.vue'
 import { typeLabel } from './fieldConfig'
@@ -58,8 +58,8 @@ const allFields = computed(() =>
 )
 const shownFields = computed(() => allFields.value.filter((f) => showArchived.value || !f.isArchived))
 
-const typeNames = { idea: 'Ideas', project: 'Projects' } as const
-const listText = (list: readonly ('idea' | 'project')[]) => list.map((t) => typeNames[t]).join(', ') || '–'
+const typeNames: Record<SectionItemType, string> = { idea: 'Ideas', project: 'Projects', initiative: 'Initiatives' }
+const listText = (list: readonly SectionItemType[]) => list.map((t) => typeNames[t]).join(', ') || '–'
 
 const busy = ref(false)
 async function call(action: () => Promise<unknown>, success: string, failure: string): Promise<boolean> {

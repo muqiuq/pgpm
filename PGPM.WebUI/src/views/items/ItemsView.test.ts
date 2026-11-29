@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MeResponse } from '@/api/auth'
 import { useDatabase } from '@/local/db'
 import { setRepoContext } from '@/local/repo'
+import type { ItemType } from '@/local/rows'
 import { useSession } from '@/stores/session'
 import { memoryDb, until } from '@/test/memoryDb'
 import { createRequested } from './createRequest'
@@ -89,7 +90,7 @@ describe('the item list page (docs/01 §4.3)', () => {
     await db.delete()
   })
 
-  function open(rights: Record<string, string> = { Notes: 'Create' }) {
+  function open(rights: Record<string, string> = { Notes: 'Create' }, type: ItemType = 'note') {
     const pinia = createPinia()
     setActivePinia(pinia)
     useSession().set({
@@ -105,7 +106,7 @@ describe('the item list page (docs/01 §4.3)', () => {
       session: { totpDue: false },
     } as unknown as MeResponse)
     const wrapper = mount(ItemsView, {
-      props: { type: 'note' },
+      props: { type },
       attachTo: document.body,
       global: {
         plugins: [[PrimeVue, { unstyled: true }], ToastService, ConfirmationService, pinia],
@@ -175,5 +176,64 @@ describe('the item list page (docs/01 §4.3)', () => {
     const headers = [...document.body.querySelectorAll('thead th')].map((h) => h.textContent?.trim())
     expect(headers).toContain('Links')
     expect(document.body.querySelector('[data-testid="saved-views"]')!.textContent).toContain('Learnings')
+  })
+
+  it('lists initiatives with their form and who submitted them, without New, filtered Submitted by me and Open', async () => {
+    const status = (id: string, name: string, category: string) => ({
+      ...synced,
+      id,
+      itemType: 'initiative',
+      name,
+      color: '#64748b',
+      icon: null,
+      category,
+      sortOrder: 10,
+      isDefault: false,
+      maxDays: null,
+      isArchived: false,
+    })
+    await db.synced('statuses').bulkPut([status('s-sub', 'Submitted', 'open'), status('s-dec', 'Declined', 'closed')])
+    await db
+      .synced('initiative_forms')
+      .put({ ...synced, id: 'form-ai', name: 'AI use case proposal', isArchived: false })
+    const initiative = (id: string, title: string, extra: Record<string, unknown>) => ({
+      ...note(id, title),
+      type: 'initiative',
+      initiativeFormId: 'form-ai',
+      ...extra,
+    })
+    await db
+      .synced('items')
+      .bulkPut([
+        initiative('i4', 'Invoice recognition', { statusId: 's-sub' }),
+        initiative('i5', 'Meeting minutes', { statusId: 's-dec' }),
+        initiative('i6', 'Translation bot', { statusId: 's-sub', ownerUserId: 'u-ben' }),
+      ])
+    const wrapper = open({ Initiatives: 'Create' }, 'initiative')
+    await until(() => rows().length === 3, 'the initiatives')
+    expect(wrapper.text()).not.toContain('New initiative')
+    const headers = [...document.body.querySelectorAll('thead th')].map((h) => h.textContent?.trim())
+    expect(headers).toEqual([
+      '',
+      'Key',
+      'Title',
+      'Status',
+      'Form',
+      'Submitted by',
+      'Submitted on',
+      'Days in status',
+      'Converted to',
+    ])
+    expect(rows()[0]).toContain('AI use case proposal')
+    expect(rows().join(' ')).toContain('IN-4')
+    const toggle = (label: string) =>
+      [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!
+    toggle('Open').click()
+    await until(() => rows().length === 2, 'the open ones')
+    expect(rows().join(' ')).not.toContain('Meeting minutes')
+    toggle('Submitted by me').click()
+    await until(() => rows().length === 1, 'mine, open')
+    expect(rows()[0]).toContain('Invoice recognition')
+    expect(replace).toHaveBeenLastCalledWith(expect.objectContaining({ query: expect.objectContaining({ open: '1' }) }))
   })
 })

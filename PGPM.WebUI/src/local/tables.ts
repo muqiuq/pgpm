@@ -34,7 +34,7 @@ export interface TableDef {
 }
 
 /** The Dexie version of the schema; raise it with every change of {@link tables} or the local stores. */
-export const dbVersion = 5
+export const dbVersion = 6
 
 /** Members every synced row has that only the server sets (data model §1.1). */
 export const syncedColumns = [
@@ -54,10 +54,11 @@ const belowMap = { table: 'maps', key: 'mapId' } as const
 const belowMilestone = { table: 'milestones', key: 'milestoneId' } as const
 const belowTemplate = { table: 'project_templates', key: 'templateId' } as const
 const belowReport = { table: 'status_reports', key: 'reportId' } as const
+const belowForm = { table: 'initiative_forms', key: 'formId' } as const
 
 /** Read-only configuration (data model §7), written online through admin endpoints: synced, never pushed. */
-function config(name: string, indexes: readonly string[] = [], parents: TableDef['parents'] = []): TableDef {
-  return { name, indexes, parents, writes: 'none', since: 2 }
+function config(name: string, indexes: readonly string[] = [], parents: TableDef['parents'] = [], since = 2): TableDef {
+  return { name, indexes, parents, writes: 'none', since }
 }
 
 export const tables: readonly TableDef[] = [
@@ -94,6 +95,8 @@ export const tables: readonly TableDef[] = [
       statusLine: null,
       statusLineChangedAt: null,
       statusLineChangedBy: null,
+      // doc 20 §6.4: an initiative's form, set with its insert.
+      initiativeFormId: null,
       access: 'manage',
     }),
     since: 1,
@@ -252,6 +255,11 @@ export const tables: readonly TableDef[] = [
     defaults: () => ({ body: null, level: 1, statusLine: null, completesMilestones: [], meetsCriteria: [] }),
     since: 5,
   },
+  // --- 6 (doc 20 §6.9): the initiative forms – their fields, where they go (shares), who may use them (groups) ---
+  config('initiative_forms', [], [], 6),
+  config('initiative_form_fields', ['formId'], [belowForm], 6),
+  config('initiative_form_shares', ['formId'], [belowForm], 6),
+  config('initiative_form_groups', ['formId'], [belowForm], 6),
 ]
 
 const byName = new Map(tables.map((t) => [t.name, t]))

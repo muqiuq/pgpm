@@ -21,23 +21,26 @@ import MapPickerDialog from '@/views/maps/MapPickerDialog.vue'
 import RoleInput from './RoleInput.vue'
 
 /**
- * The bulk actions of a list (docs/01 §4.3) on the picked items: assign a person (with a role), change the status, change
- * the colour, add to a canvas map (a card each, in a grid around the map's centre; with *Maps: Create* or a canvas the
- * user may edit, doc 20 §5.2), delete (to the Trash). Each is one outbox batch, offline too; items the user may not
- * change are skipped and counted.
+ * The bulk actions of a list (docs/01 §4.3) on the picked items: assign a person (with a role), change the status (an
+ * initiative's with *Initiatives: Manage*, doc 20 §6.5), change the colour, add to a canvas map (a card each, in a grid
+ * around the map's centre; with *Maps: Create* or a canvas the user may edit, doc 20 §5.2), delete (to the Trash). Each
+ * is one outbox batch, offline too; items the user may not change are skipped and counted.
  */
 const props = defineProps<{ type: ItemType; ids: readonly string[] }>()
 const emit = defineEmits<{ done: [] }>()
 const notify = useNotify()
 const confirm = useConfirm()
 const statuses = useStatuses()
-const info = computed(() => itemTypes[props.type])
 const session = useSession()
+const info = computed(() => itemTypes[props.type])
 const maps = useLive(
   async () => (await localDb().synced('maps').toArray()) as unknown as MapRecord[],
   [] as MapRecord[],
 )
 const canPlace = computed(() => mayAddToMap(maps.value.value, session.allows(['Maps', 'Create'])))
+const canChangeStatus = computed(
+  () => info.value.hasStatus && (!info.value.statusRight || session.allows(info.value.statusRight)),
+)
 
 const open = ref<'person' | 'status' | 'color' | null>(null)
 const personId = ref<string | null>(null)
@@ -127,7 +130,7 @@ const headers = { person: 'Assign a person', status: 'Change the status', color:
   <div class="bulk-actions" role="toolbar" :aria-label="`Actions on ${what}`" data-testid="bulk-actions">
     <span class="count">{{ what }} selected</span>
     <Button label="Assign person…" icon="pi pi-user-plus" size="small" text @click="open = 'person'" />
-    <Button v-if="info.hasStatus" label="Status…" icon="pi pi-tag" size="small" text @click="open = 'status'" />
+    <Button v-if="canChangeStatus" label="Status…" icon="pi pi-tag" size="small" text @click="open = 'status'" />
     <Button label="Colour…" icon="pi pi-palette" size="small" text @click="open = 'color'" />
     <Button v-if="canPlace" label="Add to map…" icon="pi pi-map" size="small" text @click="placing = true" />
     <Button label="Delete…" icon="pi pi-trash" size="small" text severity="danger" @click="remove" />

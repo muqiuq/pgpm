@@ -15,9 +15,9 @@ import FieldFilters from './FieldFilters.vue'
 
 /**
  * The further filters of an item list (docs/01 §4.3), in the *Filters* panel: owner, assigned person, colour, created
- * and modified ranges, shared with a group, hide closed, the dynamic field filters (ideas, projects) – and the link
- * filter a saved view may bring (*Learnings*), shown so that it can be removed. v-model is the list's filters; the quick
- * ones (status, assigned to me, overdue) are on the bar.
+ * and modified ranges, shared with a group, hide closed, the dynamic field filters (ideas, projects, initiatives) – and
+ * the link filter a saved view may bring (*Learnings*), shown so that it can be removed. v-model is the list's filters;
+ * the quick ones (status, assigned to me, overdue) are on the bar.
  */
 const props = defineProps<{ type: ItemType }>()
 const { catalogue } = useCatalogue()
@@ -175,7 +175,7 @@ const date = (value: unknown) => (typeof value === 'string' && value ? value : u
       />
     </div>
     <FieldFilters
-      v-if="type === 'idea' || type === 'project'"
+      v-if="info.hasSections"
       :model-value="filters.fields ?? []"
       :type="type"
       :catalogue="catalogue"

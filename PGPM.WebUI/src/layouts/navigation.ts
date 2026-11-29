@@ -51,16 +51,23 @@ const configuration: Right = ['Configuration', 'Manage']
 const reportedTypes = itemTypeList.filter((t) => itemTabs(t).includes('reports'))
 
 /**
- * The drawer (docs/01 §3): the work first – *My work* at its top, everyone's (doc 15 §2.4) –, then the people
- * directory, then the administration, folded. Entries the user lacks the right for go, and a group without entries with
- * them; a work entry shows when the user may create there or when it holds something for them (doc 20 §5.1) – the
- * routes stay reachable. Every icon is used once.
+ * The drawer (docs/01 §3): the work first – *My work* at its top, everyone's (doc 15 §2.4), then *Initiatives* for those
+ * who may submit them or see one (doc 20 §6.2) –, then the people directory, then the administration, folded. Entries
+ * the user lacks the right for go, and a group without entries with them; a work entry shows when the user may create
+ * there or when it holds something for them (doc 20 §5.1) – the routes stay reachable. Every icon is used once.
  */
 export const navigation: NavGroup[] = [
   {
     label: 'Work',
     items: [
       { label: 'My work', icon: 'pi pi-inbox', to: '/my-work', name: 'my-work' },
+      {
+        label: 'Initiatives',
+        icon: 'pi pi-send',
+        to: '/initiatives',
+        name: 'initiatives',
+        itemType: 'initiative',
+      },
       {
         label: 'Maps',
         icon: 'pi pi-map',

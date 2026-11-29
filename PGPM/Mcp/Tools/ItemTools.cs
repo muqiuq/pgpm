@@ -27,12 +27,12 @@ public static class ItemTools
     /// <summary>At most this many items are weighed by a field range or a quadrant (they are computed, not queried).</summary>
     public const int MaxComputed = 5000;
 
-    private static readonly Field FieldsArg = Map("fields",
-        "Ideas and projects: field values by the field's key (or label) from list_config – a rating 0…max or \"na\", a select's option " +
+    public static readonly Field FieldsArg = Map("fields",
+        "Ideas, projects and initiatives: field values by the field's key (or label) from list_config – a rating 0…max or \"na\", a select's option " +
         "(label or id), a number, a date yyyy-MM-dd, a text, true/false, persons (ids or e-mails); null removes a value. Scores are computed.");
 
     private static readonly Field CommentsArg = Map("field_comments",
-        "Ideas and projects: a one-line comment beside a field's value (why a rating, where a number comes from), by the field's key (or " +
+        "Ideas, projects and initiatives: a one-line comment beside a field's value (why a rating, where a number comes from), by the field's key (or " +
         "label) – only fields with allowComment in list_config; at most 500 characters, no line breaks; null removes it. A comment needs no " +
         "value, and the value stays as it is.");
 
@@ -65,17 +65,19 @@ public static class ItemTools
             "with their DoD criteria and decisions; the last three status reports (list_reports has all). Pass rev back as expectedRev to " +
             "update_item.",
             Schema([Text("id", ItemArg, required: true)]), null, Level.None, ToolKind.Read, GetAsync),
-        .. ItemKinds.All.Where(k => k.Creatable).Select(Create),
+        .. ItemKinds.All.Where(k => k.Creatable && !k.OwnCreate).Select(Create),
+        InitiativeTools.Create,
         new("update_item", "Update an item",
             "Changes the given fields of an item you may edit; the others stay: its own fields (a project's statusLine among them: one line on " +
-            "where it stands, not its status), status (id or name; a project's must be allowed by its template) and, for ideas and projects, " +
+            "where it stands, not its status), status (id or name; a project's must be allowed by its template, an initiative's needs " +
+            "Initiatives: Manage) and, for ideas, projects and initiatives, " +
             "field values and their comments in sections you may edit – with report access, those of a section a form request asks you to " +
             "fill out (list_requests; submit_request when done). With expectedRev (the rev you read) a change " +
             "made meanwhile is refused with changed_meanwhile and the current values, so you can read again and decide.",
             Schema([
                 Text("id", ItemArg, required: true),
                 .. ItemKinds.Updatable.Select(f => f.Schema),
-                Text("status", "Ideas, leads, projects: a status's id or name (list_config)"),
+                Text("status", "Ideas, leads, projects, initiatives: a status's id or name (list_config)"),
                 FieldsArg,
                 CommentsArg,
                 Int("expectedRev", "The rev you read (get_item, search_items)"),

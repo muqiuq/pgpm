@@ -44,6 +44,7 @@ const types: { label: string; value: ItemType }[] = [
   { label: 'Ideas', value: 'idea' },
   { label: 'Leads', value: 'lead' },
   { label: 'Projects', value: 'project' },
+  { label: 'Initiatives', value: 'initiative' },
 ]
 const initial = types.find((t) => t.value === route.query.type)?.value ?? 'idea'
 const itemType = ref<ItemType>(initial)

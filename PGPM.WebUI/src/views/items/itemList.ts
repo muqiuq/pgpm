@@ -7,6 +7,7 @@ import { allowsComment } from '@/local/fields'
 import { isOverdue, overdueReason, daysInStatus, relations, today } from '@/local/items'
 import { sortReports } from '@/local/reports'
 import {
+  hasSections,
   itemKey,
   type FieldDefinitionRow,
   type AssignmentRow,
@@ -29,8 +30,9 @@ import type { Quadrant } from '@/maps/matrixLayout'
  * `field:<key>`) plus the list's own –, the columns per type (the ids of `COLUMNS` in tools/check-packages.py and a
  * `field:<key>` column for every field of the sections that apply to the type, scores included, and a `comment:<key>`
  * column for every one of them with comments on, docs/08 §2.4), and what each column sorts by – ideas, leads and projects
- * with their *Last report* and *Attention reports (30 days)* (doc 16 §2.6). Further columns (phase 5's matrix
- * *quadrant*) come in through {@link registerColumns}.
+ * with their *Last report* and *Attention reports (30 days)* (doc 16 §2.6), initiatives with their form, who submitted
+ * them when and what they were converted to (doc 20 §6.2). Further columns (phase 5's matrix *quadrant*) come in through
+ * {@link registerColumns}.
  */
 
 /** A dynamic field filter (`viewFilters.fields`): `field` is `field:<key>`. */
@@ -62,7 +64,7 @@ export interface ItemFilters {
   /** Status aging (max days), a lead's next action due, a passed timebox date field – never in a closed status. */
   overdue?: boolean
   hasLink?: HasLinkFilter
-  /** Dynamic field filters (ideas and projects): all must match. */
+  /** Dynamic field filters (ideas, projects and initiatives): all must match. */
   fields?: FieldFilter[]
   // --- the list's own ---
   /** Owners (user ids). */
@@ -103,6 +105,10 @@ export interface ListContext {
   userName: (userId: string | null | undefined) => string
   /** Project template names by id. */
   templates: ReadonlyMap<string, string>
+  /** Initiative form names by id (doc 20 §6.2: the initiatives' *Form* column). */
+  forms?: ReadonlyMap<string, string>
+  /** The keys of the items on this device, by id (an initiative's *Converted to*). */
+  keys?: ReadonlyMap<string, string>
   me: { userId: string | null; personId: string | null }
   now: number
   /** The sections and fields the user sees (dynamic columns, filters, scores). */
@@ -171,7 +177,7 @@ export function itemFieldValue(item: Pick<ItemRow, 'id'>, field: FieldDefinition
 
 /** Why an item's timebox date fields make it overdue (docs/01 §6.1), or null; never in a closed status. */
 export function timeboxReason(item: ItemRow, ctx: ListContext): string | null {
-  if (item.type !== 'idea' && item.type !== 'project') return null
+  if (!hasSections(item.type)) return null
   const status = item.statusId ? ctx.statuses.get(item.statusId) : undefined
   if (status?.category === 'closed') return null
   const values = ctx.fieldValues.get(item.id)
@@ -526,6 +532,21 @@ const byType: Record<ItemType, ColumnDef[]> = {
     common.created_at,
     common.updated_at,
   ],
+  // doc 20 §6.2: the owner is who submitted it, the creation when; no reports (decision #11).
+  initiative: [
+    common.key,
+    common.title,
+    common.status,
+    column('form', 'Form', '12rem'),
+    column('owner', 'Submitted by', '10rem'),
+    column('created_at', 'Submitted on', '8rem'),
+    column('days_in_status', 'Days in status', '7rem', { align: 'right' }),
+    column('converted_to', 'Converted to', '9rem'),
+    common.persons,
+    column('links', 'Links', '9rem'),
+    common.color,
+    common.updated_at,
+  ],
 }
 
 const defaults: Record<ItemType, string[]> = {
@@ -533,6 +554,7 @@ const defaults: Record<ItemType, string[]> = {
   idea: ['key', 'title', 'status', 'persons', 'owner', 'updated_at'],
   lead: ['key', 'title', 'status', 'organisation', 'value', 'probability', 'next_action_due', 'owner'],
   project: ['key', 'title', 'status', 'persons', 'start_date', 'end_date', 'owner'],
+  initiative: ['key', 'title', 'status', 'form', 'owner', 'created_at', 'days_in_status', 'converted_to'],
 }
 
 const fieldWidths: Partial<Record<FieldDefinitionRow['type'], string>> = {
@@ -547,7 +569,7 @@ const fieldWidths: Partial<Record<FieldDefinitionRow['type'], string>> = {
 
 /** The `field:<key>` columns of a type: every field (not archived) of the sections that apply to it, in order. */
 export function fieldColumns(type: ItemType, catalogue: Catalogue): ColumnDef[] {
-  if (type !== 'idea' && type !== 'project') return []
+  if (!hasSections(type)) return []
   const sections = new Set(catalogue.sections.filter((s) => s.appliesTo.includes(type)).map((s) => s.id))
   return catalogue.fields
     .filter((f) => !f.isArchived && sections.has(f.sectionId))
@@ -671,6 +693,10 @@ export function sortValue(item: ItemRow, id: string, ctx: ListContext): unknown 
       return item.projectStartDate
     case 'end_date':
       return item.projectEndDate
+    case 'form':
+      return item.initiativeFormId ? (ctx.forms?.get(item.initiativeFormId) ?? null) : null
+    case 'converted_to':
+      return convertedKey(item, ctx)
     case 'status_line':
       return item.statusLine || null
     case 'status_line_updated':
@@ -693,6 +719,14 @@ export function sortValue(item: ItemRow, id: string, ctx: ListContext): unknown 
       return ctx.columnValue?.(item, id)
     }
   }
+}
+
+/**
+ * The key of the item an initiative was converted to (doc 20 §6.7: the server's `convertedToItemId`); *Restricted* when
+ * it isn't on this device, null when it wasn't converted.
+ */
+export function convertedKey(item: Pick<ItemRow, 'convertedToItemId'>, ctx: Pick<ListContext, 'keys'>): string | null {
+  return item.convertedToItemId ? (ctx.keys?.get(item.convertedToItemId) ?? 'Restricted') : null
 }
 
 /** The newest live report of each item, by item id: the list's {@link ListContext.lastReports}. */

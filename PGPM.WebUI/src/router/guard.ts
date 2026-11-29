@@ -21,7 +21,10 @@ export interface GuardTarget {
 
 export type GuardResult = true | { name: string; query?: Record<string, string> }
 
-/** The rights that create something (docs/03 §6.2): items of each type and maps. */
+/**
+ * The rights that create something (docs/03 §6.2): items of each type and maps – not *Initiatives: Create*, which every
+ * group holds (doc 20 §5.1, decision #8): a user who may only submit initiatives still lands on *My work*.
+ */
 export const createRights: readonly Right[] = [
   ['Notes', 'Create'],
   ['Ideas', 'Create'],

@@ -24,7 +24,8 @@ namespace PGPM.Packages;
 /// exports the configuration as a package.
 /// <list type="bullet">
 /// <item>Entities are found by <c>config_keys</c>; without a key the importer adopts one with the same natural key (a group
-///   by its seeded id or normalized name, a status by item type and name, a field by key) instead of making a second.</item>
+///   by its seeded id or normalized name, a status by item type and name, a field by key, a role or a report type by name)
+///   instead of making a second.</item>
 /// <item>An entity is compared in its package form (keys instead of ids, children in order, integer orders as ranks):
 ///   equal is <i>unchanged</i>; different is an <i>update</i> when the database still holds what was imported last
 ///   (<c>config_keys.hash</c>), else a <i>conflict</i> – a local edit, which wins unless <c>overwrite</c> names the key.</item>
@@ -251,6 +252,11 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 var typeName = Str(entry, "name")!.Trim().ToLower();
                 return await db.ReportTypes.Where(t => !t.Deleted && !t.IsArchived && t.Name.ToLower() == typeName && !keyed.Contains(t.Id))
                     .Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
+            case "roles":
+                // A role a migration seeded (doc 20's Submitter), or one made by hand: role names are unique, ignoring case.
+                var roleName = Str(entry, "name")!.Trim().ToLower();
+                return await db.AssignmentRoles.Where(r => !r.Deleted && r.Name.ToLower() == roleName && !keyed.Contains(r.Id))
+                    .Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
             case "fields":
                 var fieldKey = key["field:".Length..];
                 return await db.FieldDefinitions.Where(f => f.Key == fieldKey && !f.Deleted && !keyed.Contains(f.Id)).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);

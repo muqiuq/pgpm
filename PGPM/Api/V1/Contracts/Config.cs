@@ -7,7 +7,7 @@ namespace PGPM.Api.V1.Contracts;
 /// <summary><c>POST</c> / <c>PUT /api/v1/config/statuses[/{id}]</c>: the item type only on create (immutable).</summary>
 public sealed class StatusRequest
 {
-    /// <summary>idea, lead or project.</summary>
+    /// <summary>idea, lead, project or initiative.</summary>
     public ItemType? ItemType { get; set; }
 
     public string? Name { get; set; }
@@ -61,7 +61,7 @@ public sealed class SectionRequest
 
     public string? Description { get; set; }
 
-    /// <summary>⊆ {idea, project}, not empty.</summary>
+    /// <summary>⊆ {idea, project, initiative}, not empty.</summary>
     public List<string>? AppliesTo { get; set; }
 
     /// <summary>⊆ appliesTo.</summary>

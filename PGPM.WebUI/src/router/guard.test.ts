@@ -55,6 +55,8 @@ describe('the guard (PNMTD order)', () => {
         Array.isArray(right) && held.includes(right.join(':'))
     expect(homeRoute(holding())).toBe('my-work')
     expect(homeRoute(holding('History:View', 'Persons:Edit', 'Mcp:Use'))).toBe('my-work')
+    // Everyone may submit initiatives (doc 20 §5.1): that is no create right here.
+    expect(homeRoute(holding('Initiatives:Create', 'Initiatives:Manage'))).toBe('my-work')
     for (const create of ['Notes:Create', 'Ideas:Create', 'Leads:Create', 'Projects:Create', 'Maps:Create'])
       expect(homeRoute(holding(create)), create).toBe('maps')
     expect(

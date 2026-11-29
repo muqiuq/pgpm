@@ -11,8 +11,9 @@ namespace PGPM.Mcp;
 public static class McpRights
 {
     /// <summary>
-    /// The most the write token gets per area: creating items and maps, and reading their History. The areas that aren't here
-    /// (Persons, Configuration, Directory, MCP, Audit log, System) are PGPM's administration.
+    /// The most the write token gets per area: creating items and maps, triaging initiatives (their status, doc 20 §6.5), and
+    /// reading their History. The areas that aren't here (Persons, Configuration, Directory, MCP, Audit log, System) are PGPM's
+    /// administration.
     /// </summary>
     public static readonly IReadOnlyDictionary<Area, Level> Ceiling = new Dictionary<Area, Level>
     {
@@ -20,6 +21,7 @@ public static class McpRights
         [Area.Ideas] = Level.Create,
         [Area.Leads] = Level.Create,
         [Area.Projects] = Level.Create,
+        [Area.Initiatives] = Level.Manage,
         [Area.Maps] = Level.Create,
         [Area.History] = Level.View,
     };

@@ -322,6 +322,7 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
         ConfigurePersonRefs(modelBuilder);
         ConfigureRequests(modelBuilder);
         ConfigureReports(modelBuilder);
+        ConfigureInitiatives(modelBuilder);
 
         EnumsAsLowerCaseText(modelBuilder);
         base.OnModelCreating(modelBuilder);

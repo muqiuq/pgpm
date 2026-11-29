@@ -15,9 +15,11 @@ public sealed record ItemField(string Arg, string WireKey, ToolArgs.Field Schema
 /// <summary>
 /// An item type as the MCP tools know it (docs/03 §7.3): its name in the tools (<c>note</c>), the page its links go to, the
 /// fields only it has, and whether it has statuses. The tools are generic over these: adding a type is a kind here – and
-/// <c>create_{name}</c> appears by itself once the sync accepts the type (<see cref="ItemsTable.Creatable"/>).
+/// <c>create_{name}</c> appears by itself once the sync accepts the type (<see cref="ItemsTable.Creatable"/>), unless the kind
+/// has a create tool of its own (<see cref="OwnCreate"/>: initiatives, <c>create_initiative</c> with a form).
 /// </summary>
-public sealed record ItemKind(ItemType Type, string Name, string Page, string Description, IReadOnlyList<ItemField> Fields, bool HasStatus)
+public sealed record ItemKind(ItemType Type, string Name, string Page, string Description, IReadOnlyList<ItemField> Fields, bool HasStatus,
+    bool OwnCreate = false)
 {
     public Area Area => ItemsTable.AreaOf(Type);
 
@@ -28,8 +30,9 @@ public sealed record ItemKind(ItemType Type, string Name, string Page, string De
 
 /// <summary>
 /// The item types the tools offer, and the fields they share: notes, ideas, leads (their organisation, value and next
-/// action) and projects (their dates); <c>HasStatus</c> brings the <c>status</c> filter and argument. The configured fields
-/// of ideas and projects (ratings, scores) are <see cref="ToolConfig"/>'s.
+/// action), projects (their dates) and initiatives (submitted with a form, doc 20 §6); <c>HasStatus</c> brings the
+/// <c>status</c> filter and argument. The configured fields of the types with sections (ratings, scores) are
+/// <see cref="ToolConfig"/>'s.
 /// </summary>
 public static partial class ItemKinds
 {
@@ -110,11 +113,16 @@ public static partial class ItemKinds
             StatusLine,
         ], HasStatus: true);
 
-    /// <summary>Every kind the tools know.</summary>
-    public static readonly IReadOnlyList<ItemKind> All = [Note, Idea, Lead, Project];
+    public static readonly ItemKind Initiative = new(ItemType.Initiative, "initiative", "initiatives",
+        "An initiative: a proposal anyone may submit with an initiative form (list_config include=initiative_forms), which asks for its " +
+        "fields and sends it to the form's groups. Its submitter owns it; its status (from the form's default on) changes with Initiatives: " +
+        "Manage only. No status reports and no milestones.", [], HasStatus: true, OwnCreate: true);
 
-    /// <summary>The types whose items have sections and field values (docs/01 §6).</summary>
-    public static bool HasSections(ItemType type) => type is ItemType.Idea or ItemType.Project;
+    /// <summary>Every kind the tools know.</summary>
+    public static readonly IReadOnlyList<ItemKind> All = [Note, Idea, Lead, Project, Initiative];
+
+    /// <summary>The types whose items have sections and field values (docs/01 §6, doc 20 §6.2).</summary>
+    public static bool HasSections(ItemType type) => Config.SectionTypes.Has(type);
 
     public static IReadOnlyList<string> Names => [.. All.Select(k => k.Name)];
 
@@ -130,7 +138,7 @@ public static partial class ItemKinds
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex ColorPattern();
 
-    /// <summary>"N-12" → (Note, 12).</summary>
-    [GeneratedRegex("^([A-Za-z])-([0-9]{1,9})$")]
+    /// <summary>"N-12" → (Note, 12), "IN-3" → (Initiative, 3): a prefix of one or two letters, matched whole.</summary>
+    [GeneratedRegex("^([A-Za-z]{1,2})-([0-9]{1,9})$")]
     public static partial Regex KeyPattern();
 }

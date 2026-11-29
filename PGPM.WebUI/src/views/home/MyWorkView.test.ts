@@ -145,6 +145,20 @@ describe('My work (doc 15 §2.4)', () => {
     expect(groups[0]!.items[0]!.level).toBeNull()
   })
 
+  it('lists a Submitter’s initiatives first, as the menu does, then what they became (doc 20 §6.3)', () => {
+    const items = new Map(
+      [item('p6', 'project', 'Invoice robot'), item('in7', 'initiative', 'Invoice recognition')].map((i) => [i.id, i]),
+    )
+    const roles = new Map([['r-sub', role('r-sub', 'Submitter', 10, 'report')]])
+    const groups = myItemGroups(
+      [assignment('a1', 'p6', 'Submitter', 'r-sub'), assignment('a2', 'in7', 'Submitter', 'r-sub')],
+      items,
+      roles,
+      new Map(),
+    )
+    expect(groups.map((g) => [g.role, g.items.map((i) => i.key)])).toEqual([['Submitter', ['IN-7', 'P-0006']]])
+  })
+
   it('shows its blocks in their order: the requests for me, My items, the recent reports, the requests I sent', () => {
     expect(orderedBlocks().map((b) => b.key)).toEqual([
       'requests-for-me',

@@ -5,7 +5,7 @@ import { fillDefaults, itemSectionsOf } from './fields'
 import { createItem, defaultStatus, statusesOf, today } from './items'
 import { addMilestone } from './milestones'
 import { inTransaction, type RepoTransaction } from './repo'
-import type { ItemRow, ItemSectionRow, SectionRow, StatusRow, Stored } from './rows'
+import { hasSections, type ItemRow, type ItemSectionRow, type SectionRow, type StatusRow, type Stored } from './rows'
 
 /**
  * Project templates and default sections when an item is created (docs/01 §6.2, §10.2; data model §7.7), on the device
@@ -59,7 +59,15 @@ export interface ItemSetup {
   template?: TemplateParts | null
   /** Projects: the start date the template's milestones count from (default today). */
   startDate?: string | null
-  /** Conversion: the source's sections that apply to the new item, and the values and comments to carry (by field id). */
+  /**
+   * Initiatives (doc 20 §6.3): the sections of the form's fields, in the form's order – before the sections default for
+   * initiatives.
+   */
+  formSectionIds?: readonly string[]
+  /**
+   * Conversion: the source's sections that apply to the new item, and the values and comments to carry (by field id); a
+   * submitted initiative's values the same way (doc 20 §6.3).
+   */
   carried?: {
     sectionIds: readonly string[]
     values: ReadonlyMap<string, unknown>
@@ -74,8 +82,8 @@ export interface SetupResult {
 }
 
 /**
- * Gives a new idea or project (inside the creating transaction) its sections, their field values (carried ones first,
- * then the template's defaults, then the fields' own) and – from a template – its milestones and gates.
+ * Gives a new idea, project or initiative (inside the creating transaction) its sections, their field values (carried
+ * ones first, then the template's defaults, then the fields' own) and – from a template – its milestones and gates.
  */
 export function setUpItem(
   tx: RepoTransaction,
@@ -93,7 +101,7 @@ async function setUp(
   setup: ItemSetup,
 ): Promise<SetupResult> {
   const result: SetupResult = { sections: 0, values: 0, milestones: 0 }
-  if (item.type !== 'idea' && item.type !== 'project') return result
+  if (!hasSections(item.type)) return result
   const type = item.type
   const template = type === 'project' ? (setup.template ?? null) : null
   const fits = (s: SectionRow | undefined): s is SectionRow => !!s && !s.isArchived && s.appliesTo.includes(type)
@@ -101,6 +109,10 @@ async function setUp(
   const wanted: SectionRow[] = template
     ? template.sections.map((t) => catalogue.sectionById.get(t.sectionId)).filter(fits)
     : defaultSections(catalogue, type)
+  const first = (setup.formSectionIds ?? [])
+    .map((id) => catalogue.sectionById.get(id))
+    .filter((s, i, list): s is SectionRow => fits(s) && list.indexOf(s) === i)
+  if (first.length) wanted.splice(0, wanted.length, ...first, ...wanted.filter((s) => !first.includes(s)))
   for (const id of setup.carried?.sectionIds ?? []) {
     const section = catalogue.sectionById.get(id)
     if (fits(section) && !wanted.some((s) => s.id === id)) wanted.push(section)

@@ -1,7 +1,12 @@
 import type { FieldConfig, FieldType } from '@/domain/score'
 import type { PgpmDb } from '@/local/db'
 import type {
+  AssignmentRoleRow,
   FieldDefinitionRow,
+  InitiativeFormFieldRow,
+  InitiativeFormGroupRow,
+  InitiativeFormRow,
+  InitiativeFormShareRow,
   ProjectTemplateRow,
   SectionRow,
   StatusRow,
@@ -16,7 +21,8 @@ import type {
  * statuses, the sections *Feasibility* (the 12 ratings, the time to proof of value with points, the feasibility index),
  * *Value* (a multiselect, a number), *Review board decision* (ideas, editable by the review board only – `canEdit` false
  * for the test user), *Charter* (projects, a timebox date) and *Data & platform* (projects, a person), and the template
- * *AI use case* with its statuses, sections, defaults, shares and gates.
+ * *AI use case* with its statuses, sections, defaults, shares and gates. Initiatives (doc 20) apart, in
+ * {@link seedInitiatives}.
  */
 
 const synced = { seq: 1, rev: 1, deleted: false, deleteBatchId: null, createdBy: null, updatedBy: null }
@@ -286,4 +292,134 @@ export async function seedConfig(db: PgpmDb, extra: { sections?: SectionRow[] } 
     { ...base, id: G_TEAM, name: 'Innovation team', description: null },
     { ...base, id: G_BOARD, name: 'Review board', description: null },
   ])
+}
+
+// --- initiatives (doc 20 §6) ----------------------------------------------------------------------------------------
+
+export const initiativeStatuses: StatusRow[] = [
+  status('s-initiative-submitted', 'initiative', 'Submitted', { isDefault: true, sortOrder: 10, maxDays: 14 }),
+  status('s-initiative-review', 'initiative', 'In review', { sortOrder: 20 }),
+  status('s-initiative-accepted', 'initiative', 'Accepted', { sortOrder: 30, category: 'closed' }),
+  status('s-initiative-declined', 'initiative', 'Declined', { sortOrder: 40, category: 'closed' }),
+]
+
+/**
+ * *Proposal* (initiatives only: the form's fields, and one the form leaves out with a default) and *Triage* (default for
+ * initiatives, editable by the innovation team only – `canEdit` false for the test user).
+ */
+export const initiativeSections: SectionRow[] = [
+  section('sec-proposal', 'Proposal', 15, { appliesTo: ['initiative'], defaultFor: [] }),
+  section('sec-triage', 'Triage', 95, { appliesTo: ['initiative'], defaultFor: ['initiative'], canEdit: false }),
+]
+
+export const initiativeFields: FieldDefinitionRow[] = [
+  field('sec-proposal', 'problem', 'Which problem does it solve?', 'textarea'),
+  field('sec-proposal', 'expected_output', 'Expected output', 'text', {}, { defaultValue: 'A report' }),
+  field('sec-proposal', 'idea_source', 'Source', 'select', {
+    options: [
+      { id: 'workshop', label: 'Workshop' },
+      { id: 'initiative_form', label: 'Initiative form' },
+    ],
+  }),
+  field('sec-proposal', 'proposal_notes', 'Notes', 'markdown'),
+  field('sec-proposal', 'business_unit', 'Business unit', 'text'),
+  field('sec-proposal', 'proposal_stage', 'Stage', 'text', {}, { defaultValue: 'Raw idea' }),
+  field('sec-triage', 'triage_outcome', 'Outcome', 'select', {
+    options: [
+      { id: 'idea', label: 'Becomes an idea' },
+      { id: 'declined', label: 'Declined' },
+    ],
+  }),
+  field('sec-triage', 'triage_feedback', 'Feedback', 'textarea', {}, { defaultValue: 'Thank you!' }),
+]
+
+function form(id: string, name: string, sortOrder: number, extra: Partial<InitiativeFormRow> = {}): InitiativeFormRow {
+  return {
+    ...base,
+    id,
+    name,
+    intro: null,
+    titleLabel: null,
+    descriptionLabel: null,
+    descriptionRequired: false,
+    allowFiles: false,
+    defaultStatusId: 's-initiative-submitted',
+    sortOrder,
+    isArchived: false,
+    ...extra,
+  }
+}
+
+/**
+ * *AI use case proposal* (its labels, the description required, files allowed; every user's), *General initiative*
+ * (title and description; available to the review board only) and an archived form.
+ */
+export const initiativeForms: InitiativeFormRow[] = [
+  form('form-ai', 'AI use case proposal', 10, {
+    intro: 'Describe a task where AI could help.',
+    titleLabel: 'Name of the use case',
+    descriptionLabel: 'What should AI do?',
+    descriptionRequired: true,
+    allowFiles: true,
+  }),
+  form('form-general', 'General initiative', 20),
+  form('form-old', 'Old form', 5, { isArchived: true }),
+]
+
+const formField = (
+  id: string,
+  fieldId: string,
+  mode: InitiativeFormFieldRow['mode'],
+  sortOrder: number,
+  presetValue: unknown = null,
+): InitiativeFormFieldRow => ({ ...base, id, formId: 'form-ai', fieldId, mode, presetValue, sortOrder })
+
+/** The AI form asks for the problem (required), the expected output and notes, the business unit; presets the source. */
+export const initiativeFormFields: InitiativeFormFieldRow[] = [
+  formField('ff-problem', 'f-problem', 'require', 10),
+  formField('ff-output', 'f-expected_output', 'ask', 20),
+  formField('ff-source', 'f-idea_source', 'preset', 30, 'initiative_form'),
+  formField('ff-notes', 'f-proposal_notes', 'ask', 40),
+  formField('ff-unit', 'f-business_unit', 'ask', 50),
+]
+
+/** Where the forms go: the AI form to the innovation team (edit) and the review board (read), the general one to the team. */
+export const initiativeFormShares: InitiativeFormShareRow[] = [
+  { ...base, id: 'fs-ai-team', formId: 'form-ai', groupId: G_TEAM, access: 'edit' },
+  { ...base, id: 'fs-ai-board', formId: 'form-ai', groupId: G_BOARD, access: 'read' },
+  { ...base, id: 'fs-general-team', formId: 'form-general', groupId: G_TEAM, access: 'edit' },
+]
+
+export const initiativeFormGroups: InitiativeFormGroupRow[] = [
+  { ...base, id: 'fg-general-board', formId: 'form-general', groupId: G_BOARD },
+]
+
+/** The role a submission assigns (doc 20 §6.5): grants report, receives requests. */
+export const submitterRole: AssignmentRoleRow = {
+  ...base,
+  id: 'role-submitter',
+  name: 'Submitter',
+  description: 'Submitted the initiative.',
+  sortOrder: 10,
+  isArchived: false,
+  grants: 'report',
+  receivesRequests: true,
+}
+
+/**
+ * Puts the initiatives' configuration into a local database beside {@link seedConfig}'s: statuses, sections and fields,
+ * the forms with their fields, shares and groups, and – unless left out – the role *Submitter*.
+ */
+export async function seedInitiatives(db: PgpmDb, options: { submitter?: boolean } = {}) {
+  const local = { _local: { serverRev: 1, pending: false } }
+  const put = (table: string, rows: readonly object[]) =>
+    db.synced(table).bulkPut(rows.map((r) => ({ ...r, ...local })) as never[])
+  await put('statuses', initiativeStatuses)
+  await put('sections', initiativeSections)
+  await put('field_definitions', initiativeFields)
+  await put('initiative_forms', initiativeForms)
+  await put('initiative_form_fields', initiativeFormFields)
+  await put('initiative_form_shares', initiativeFormShares)
+  await put('initiative_form_groups', initiativeFormGroups)
+  if (options.submitter !== false) await put('assignment_roles', [submitterRole])
 }

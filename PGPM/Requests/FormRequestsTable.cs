@@ -68,9 +68,9 @@ public sealed class FormRequestsTable() : SyncTable<FormRequestEntity>("form_req
     protected override async Task AuthorizeInsertAsync(SyncWrite w, FormRequestEntity row, SyncMutationIn m, CancellationToken ct)
     {
         var item = await RequireParentItemAsync(w, row.ItemId, ItemAccess.Edit, ct);
-        if (item.Type is not (ItemType.Idea or ItemType.Project))
+        if (!Config.SectionTypes.Has(item.Type))
         {
-            throw Invalid("itemId", "Requests are for the sections of ideas and projects.");
+            throw Invalid("itemId", "Requests are for the sections of ideas, projects and initiatives.");
         }
         if (!await w.Access.VisibleSections(w.Db.Sections.AsNoTracking(), w.Viewer).AnyAsync(s => s.Id == row.SectionId && !s.Deleted, ct))
         {

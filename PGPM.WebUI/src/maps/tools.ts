@@ -58,7 +58,8 @@ export const MATRIX_TOOLS: readonly Tool[] = [
   'video',
 ]
 
-export function isItemTool(tool: Tool): tool is ItemType {
+/** A tool that places an item card (initiatives are submitted with a form, doc 20 §6.3: no tool). */
+export function isItemTool(tool: Tool): tool is Extract<Tool, ItemType> {
   return tool === 'note' || tool === 'idea' || tool === 'lead' || tool === 'project'
 }
 

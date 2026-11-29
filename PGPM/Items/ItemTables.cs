@@ -16,8 +16,10 @@ namespace PGPM.Items;
 /// <c>items</c> (docs/02 §6): visible with read access, patched with edit, deleted (to the Trash) with manage; created with
 /// the type's <i>Create</i> right. The server sets the number, the owner, <c>status_changed_at</c>,
 /// <c>status_line_changed_at/by</c> and the origin's <c>converted_to_item_id</c>; <c>access</c> is computed per user. Ideas,
-/// leads and projects need a status of their type (the server fills in the default when none is sent), a project's one
-/// allowed by its template. Only projects have a status line (doc 10).
+/// leads, projects and initiatives need a status of their type (the server fills in the default when none is sent), a
+/// project's one allowed by its template. Only projects have a status line (doc 10). An initiative (doc 20 §6.5) is submitted
+/// with a form available to the user (<see cref="Initiatives.InitiativeRules"/>): its status is the form's default, its shares
+/// the form's; its status changes with <i>Initiatives: Manage</i>.
 /// </summary>
 public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
 {
@@ -42,14 +44,18 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
         "statusLineChangedAt", "statusLineChangedBy",
     };
 
-    /// <summary>The History shows the key and the status's age instead (docs/11 §2.2); P1's server stamps of the status line.</summary>
+    /// <summary>
+    /// The History shows the key and the status's age instead (docs/11 §2.2); P1's server stamps of the status line; an
+    /// initiative's form, which never changes and its header shows (doc 20 §6.2).
+    /// </summary>
     public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "type", "number", "statusChangedAt", "statusLineChangedAt", "statusLineChangedBy",
+        "type", "number", "statusChangedAt", "statusLineChangedAt", "statusLineChangedBy", "initiativeFormId",
     };
 
     /// <summary>The types a client may create.</summary>
-    public static readonly IReadOnlySet<ItemType> Creatable = new HashSet<ItemType> { ItemType.Note, ItemType.Idea, ItemType.Lead, ItemType.Project };
+    public static readonly IReadOnlySet<ItemType> Creatable =
+        new HashSet<ItemType> { ItemType.Note, ItemType.Idea, ItemType.Lead, ItemType.Project, ItemType.Initiative };
 
     protected override ItemEntity Create() => new();
 
@@ -70,7 +76,7 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
         }
     }
 
-    protected override Task AuthorizeInsertAsync(SyncWrite w, ItemEntity row, SyncMutationIn m, CancellationToken ct)
+    protected override async Task AuthorizeInsertAsync(SyncWrite w, ItemEntity row, SyncMutationIn m, CancellationToken ct)
     {
         if (!Creatable.Contains(row.Type))
         {
@@ -81,21 +87,32 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
         {
             throw new SyncRejection(SyncCodes.MissingRight, $"You need {RightsCatalog.Of(area).Label}: Create.");
         }
-        return Task.CompletedTask;
+        if (row.Type == ItemType.Initiative)
+        {
+            await Initiatives.InitiativeRules.AuthorizeInsertAsync(w, row, ct);
+        }
     }
 
+    /// <summary>The rights area whose <i>Create</i> creates items of the type.</summary>
     public static Area AreaOf(ItemType type) => type switch
     {
         ItemType.Note => Area.Notes,
         ItemType.Idea => Area.Ideas,
         ItemType.Lead => Area.Leads,
-        _ => Area.Projects,
+        ItemType.Project => Area.Projects,
+        ItemType.Initiative => Area.Initiatives,
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "No such item type."),
     };
 
     protected override async Task PrepareInsertAsync(SyncWrite w, ItemEntity row, CancellationToken ct)
     {
         row.OwnerUserId = w.Viewer.UserId;
         row.Number = await NextNumberAsync(w.Db, row.Type, ct);
+        if (row.Type == ItemType.Initiative)
+        {
+            // doc 20 §6.5: the form decides the status, not the submitter.
+            row.StatusId = await Initiatives.InitiativeRules.StatusAsync(w.Db, row.InitiativeFormId!.Value, ct);
+        }
         if (row.StatusId is null && row.Type != ItemType.Note)
         {
             row.StatusId = await DefaultStatusAsync(w.Db, row.Type, row.ProjectTemplateId, ct);
@@ -131,6 +148,10 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
     /// </summary>
     protected override async Task AfterInsertAsync(SyncWrite w, ItemEntity row, CancellationToken ct)
     {
+        if (row.Type == ItemType.Initiative)
+        {
+            await Initiatives.InitiativeRules.AddSharesAsync(w, row, ct);
+        }
         if (row.OriginItemId is { } originId && await w.Access.ItemAccessAsync(w.Viewer, originId, ct) >= ItemAccess.Edit
             && await w.Db.Items.FirstOrDefaultAsync(i => i.Id == originId && !i.Deleted, ct) is { } origin)
         {
@@ -190,8 +211,14 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
             """).ToListAsync(ct)).Single();
     }
 
-    protected override Task AuthorizePatchAsync(SyncWrite w, ItemEntity row, IReadOnlyCollection<string> keys, CancellationToken ct) =>
-        RequireItemAccessAsync(w, row, row.Id, ItemAccess.Edit, ct);
+    protected override async Task AuthorizePatchAsync(SyncWrite w, ItemEntity row, IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        await RequireItemAccessAsync(w, row, row.Id, ItemAccess.Edit, ct);
+        if (row.Type == ItemType.Initiative && keys.Contains("statusId"))
+        {
+            Initiatives.InitiativeRules.AuthorizeStatusChange(w);
+        }
+    }
 
     protected override Task AfterPatchAsync(SyncWrite w, ItemEntity row, IReadOnlyCollection<string> applied, CancellationToken ct)
     {
@@ -243,6 +270,8 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
             .Check(row.ProjectStartDate is null || row.ProjectEndDate is null || row.ProjectEndDate >= row.ProjectStartDate, "projectEndDate",
                 "Not before the start.")
             .Check(isProject || row.StatusLine is null, "statusLine", "Only projects have a status line.")
+            .Check((row.Type == ItemType.Initiative) == (row.InitiativeFormId is not null), "initiativeFormId",
+                row.Type == ItemType.Initiative ? "An initiative is submitted with a form." : "Only initiatives have a form.")
             .Check(row.StatusLine is null || IsStatusLine(row.StatusLine), "statusLine", "1 to 200 characters on one line.");
         foreach (var (key, text) in new[] { ("leadOrganisation", row.LeadOrganisation), ("leadNextAction", row.LeadNextAction), ("leadSource", row.LeadSource) })
         {
@@ -289,6 +318,7 @@ public sealed class ItemSharesTable() : SyncTable<ItemShareEntity>("item_shares"
         {
             throw new SyncRejection(SyncCodes.ParentMissing, "The group doesn't exist.");
         }
+        await Initiatives.InitiativeRules.AuthorizeShareAsync(w, row, ct);
     }
 
     protected override Task AfterInsertAsync(SyncWrite w, ItemShareEntity row, CancellationToken ct)

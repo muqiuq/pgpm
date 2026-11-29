@@ -384,4 +384,66 @@ describe('item lists (docs/01 §4.3): filters, columns, sorting', () => {
     expect(sorted('last_report')).toEqual([fresh.id, poc.id, closed.id])
     expect(sorted('attention_reports')).toEqual([poc.id, fresh.id, closed.id])
   })
+
+  it('lists initiatives with their form, who submitted them when, days in status and what they became (doc 20 §6.2)', () => {
+    const submitted = status('submitted', 'initiative', { sortOrder: 10, maxDays: 14 })
+    const declined = status('declined', 'initiative', { sortOrder: 40, category: 'closed' })
+    const waiting = item('initiative', {
+      statusId: submitted.id,
+      statusChangedAt: days(20),
+      initiativeFormId: 'form-ai',
+      ownerUserId: 'u-ben',
+      createdAt: days(20),
+    })
+    const mine = item('initiative', { statusId: submitted.id, statusChangedAt: days(2), initiativeFormId: 'form-old' })
+    const gone = item('initiative', { statusId: declined.id, convertedToItemId: idea.id, initiativeFormId: 'form-ai' })
+    const elsewhere = item('initiative', { statusId: declined.id, convertedToItemId: 'not-here' })
+    const initiatives = [waiting, mine, gone, elsewhere]
+    const withForms: ListContext = {
+      ...ctx,
+      statuses: new Map([...ctx.statuses, [submitted.id, submitted], [declined.id, declined]]),
+      forms: new Map([['form-ai', 'AI use case proposal']]),
+      keys: new Map([[idea.id, 'I-1']]),
+    }
+    // The columns: no reports (decision #11); the owner and the creation are who submitted it when.
+    expect(columnsFor('initiative').map((c) => [c.id, c.label])).toEqual([
+      ['key', 'Key'],
+      ['title', 'Title'],
+      ['status', 'Status'],
+      ['form', 'Form'],
+      ['owner', 'Submitted by'],
+      ['created_at', 'Submitted on'],
+      ['days_in_status', 'Days in status'],
+      ['converted_to', 'Converted to'],
+      ['persons', 'Persons'],
+      ['links', 'Links'],
+      ['color', 'Colour'],
+      ['updated_at', 'Modified'],
+    ])
+    expect(defaultColumns('initiative')).toEqual([
+      'key',
+      'title',
+      'status',
+      'form',
+      'owner',
+      'created_at',
+      'days_in_status',
+      'converted_to',
+    ])
+    expect(sortValue(waiting, 'form', withForms)).toBe('AI use case proposal')
+    expect(sortValue(mine, 'form', withForms)).toBeNull()
+    expect(sortValue(waiting, 'owner', withForms)).toBe('Ben Beispiel')
+    expect(sortValue(waiting, 'created_at', withForms)).toBe(days(20))
+    expect(sortValue(waiting, 'days_in_status', withForms)).toBe(20)
+    expect(sortValue(gone, 'converted_to', withForms)).toBe('I-1')
+    expect(sortValue(elsewhere, 'converted_to', withForms)).toBe('Restricted')
+    expect(sortValue(waiting, 'converted_to', withForms)).toBeNull()
+    // The quick filters: Submitted by me (owned by me) and Open (not closed); overdue past the two weeks promised.
+    const of = (f: ItemFilters) => initiatives.filter((i) => matchItem(i, f, withForms)).map((i) => i.id)
+    expect(of({ mine: true })).toEqual([mine.id, gone.id, elsewhere.id])
+    expect(of({ hideClosed: true })).toEqual([waiting.id, mine.id])
+    expect(of({ mine: true, hideClosed: true })).toEqual([mine.id])
+    expect(of({ overdue: true })).toEqual([waiting.id])
+    expect(itemText(waiting)).toContain(`IN-${waiting.number}`)
+  })
 })

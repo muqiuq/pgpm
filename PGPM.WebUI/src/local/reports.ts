@@ -5,6 +5,7 @@ import type { OutboxEntry } from './outbox'
 import type { Repo } from './repo'
 import {
   allowsAccess,
+  hasReports,
   type Access,
   type AssignmentRow,
   type DodItemRow,
@@ -124,9 +125,12 @@ export async function reportFiles(db: PgpmDb, reportId: string): Promise<FileRow
 
 // --- who may -------------------------------------------------------------------------------------------------------
 
-/** Writes reports on the item: ideas, leads and projects, with *report* access or more (doc 15 §2.1). */
+/**
+ * Writes reports on the item: ideas, leads and projects (not notes, nor initiatives – doc 20 decision #11), with *report*
+ * access or more (doc 15 §2.1).
+ */
 export function mayWriteReports(item: { type: ItemType; access?: Access | null } | null | undefined): boolean {
-  return !!item && item.type !== 'note' && allowsAccess(item.access, 'report')
+  return !!item && hasReports(item.type) && allowsAccess(item.access, 'report')
 }
 
 /** Changes the report: its author while they have *report* access, or a manager of the item. */

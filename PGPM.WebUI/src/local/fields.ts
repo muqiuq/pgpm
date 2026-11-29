@@ -6,6 +6,7 @@ import { inTransaction, type RepoTransaction } from './repo'
 import { requestedOf } from './requests'
 import {
   allowsAccess,
+  hasSections,
   type FieldDefinitionRow,
   type FieldValueRow,
   type ItemRow,
@@ -16,10 +17,10 @@ import {
 } from './rows'
 
 /**
- * Sections and field values on ideas and projects (docs/01 §6.2, data model §7.5–§7.6), on the local data: which
- * sections an item shows (`item_sections`, in order), adding and removing them (values stay – hidden until the section
- * is back), one value per field (`field_values`: inserted once, then patched, so that a collision is a conflict of that
- * one field), and the scores computed from the values (never stored, docs/03 §16).
+ * Sections and field values on ideas, projects and initiatives (docs/01 §6.2, data model §7.5–§7.6), on the local data:
+ * which sections an item shows (`item_sections`, in order), adding and removing them (values stay – hidden until the
+ * section is back), one value per field (`field_values`: inserted once, then patched, so that a collision is a conflict
+ * of that one field), and the scores computed from the values (never stored, docs/03 §16).
  */
 
 const byOrder = (a: ItemSectionRow, b: ItemSectionRow) =>
@@ -113,7 +114,7 @@ export function fieldValue(catalogue: Catalogue, field: FieldDefinitionRow, valu
 
 /** Whether a section can be on an item of the type: it applies to the type and isn't archived. */
 export function sectionFits(section: SectionRow, type: ItemRow['type']): type is SectionItemType {
-  return (type === 'idea' || type === 'project') && !section.isArchived && section.appliesTo.includes(type)
+  return hasSections(type) && !section.isArchived && section.appliesTo.includes(type)
 }
 
 function requireEdit(item: ItemRow | undefined, requested = false): asserts item is ItemRow {

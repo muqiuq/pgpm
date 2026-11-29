@@ -47,6 +47,10 @@ describe('the table registry (data model §14)', () => {
         'form_requests',
         'report_types',
         'status_reports',
+        'initiative_forms',
+        'initiative_form_fields',
+        'initiative_form_shares',
+        'initiative_form_groups',
       ].sort(),
     )
     for (const table of tables) {
@@ -70,6 +74,11 @@ describe('the table registry (data model §14)', () => {
     ])
     expect(childrenOf('milestones').map((c) => c.table)).toEqual(['assignments', 'dod_items'])
     expect(childrenOf('status_reports').map((c) => c.table)).toEqual(['files'])
+    expect(childrenOf('initiative_forms').map((c) => c.table)).toEqual([
+      'initiative_form_fields',
+      'initiative_form_shares',
+      'initiative_form_groups',
+    ])
     expect(rootTable('item')?.name).toBe('items')
     expect(rootTable('map')?.name).toBe('maps')
     expect(rootTable('report')?.name).toBe('status_reports')
@@ -81,6 +90,10 @@ describe('the table registry (data model §14)', () => {
       'project_templates',
       'assignment_roles',
       'report_types',
+      'initiative_forms',
+      'initiative_form_fields',
+      'initiative_form_shares',
+      'initiative_form_groups',
     ]) {
       expect(tableDef(ro)?.writes, ro).toBe('none')
     }
@@ -110,6 +123,13 @@ describe('the table registry (data model §14)', () => {
       files: 'id, itemId, mapId, reportId',
       report_types: 'id',
       status_reports: 'id, itemId, typeId',
+    })
+    // 6 (doc 20 §6.9): the initiative forms, their fields, shares and groups by form.
+    expect(versions[5]!.stores).toEqual({
+      initiative_forms: 'id',
+      initiative_form_fields: 'id, formId',
+      initiative_form_shares: 'id, formId',
+      initiative_form_groups: 'id, formId',
     })
     const declared = new Set(versions.flatMap((v) => Object.keys(v.stores)))
     for (const table of tables) expect(declared).toContain(table.name)
@@ -192,6 +212,23 @@ describe('the local database', () => {
     expect(await db.synced('files').where('reportId').equals('r1').primaryKeys()).toEqual(['f1'])
     await db.synced('status_reports').put({ id: 'r1', itemId: 'p1', typeId: 't1' })
     expect(await db.synced('status_reports').where('itemId').equals('p1').primaryKeys()).toEqual(['r1'])
+  })
+
+  it('upgrades a version 5 database: the reports stay, the initiative forms are there, found by form', async () => {
+    const name = `upgrade-${uuidv7()}`
+    const { indexedDB, IDBKeyRange } = await import('fake-indexeddb')
+    const old = new Dexie(name, { indexedDB, IDBKeyRange })
+    for (const v of schemaVersions().slice(0, 5)) old.version(v.version).stores(v.stores)
+    await old.table('status_reports').put({ id: 'r1', itemId: 'p1', typeId: 't1' })
+    old.close()
+    const db = memoryDb(name)
+    dbs.push(db)
+    expect(await db.synced('status_reports').where('itemId').equals('p1').primaryKeys()).toEqual(['r1'])
+    await db.synced('initiative_forms').put({ id: 'f1', name: 'AI use case proposal' })
+    for (const table of ['initiative_form_fields', 'initiative_form_shares', 'initiative_form_groups']) {
+      await db.synced(table).put({ id: `${table}-1`, formId: 'f1' })
+      expect(await db.synced(table).where('formId').equals('f1').primaryKeys(), table).toEqual([`${table}-1`])
+    }
   })
 
   it('strips the bookkeeping from a row', () => {

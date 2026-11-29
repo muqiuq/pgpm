@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import type { LocationQuery } from 'vue-router'
-import { typeOfList } from '@/domain/itemTypes'
+import { itemTypes, typeOfList } from '@/domain/itemTypes'
 import type { ItemType } from '@/local/rows'
 
 /**
@@ -10,7 +10,10 @@ import type { ItemType } from '@/local/rows'
  */
 export const createRequested = ref<ItemType | null>(null)
 
-/** A list route with `?new=1`: the same route without it, the request noted. Null for any other route. */
+/**
+ * A list route with `?new=1`: the same route without it, the request noted. Null for any other route – and for a list
+ * without the create dialog (initiatives are submitted with a form, doc 20 §6.3).
+ */
 export function takeCreateRequest(to: {
   name?: unknown
   path: string
@@ -19,7 +22,7 @@ export function takeCreateRequest(to: {
 }): { path: string; query: LocationQuery; hash: string; replace: true } | null {
   if (to.query.new !== '1' || typeof to.name !== 'string') return null
   const type = typeOfList(to.name)
-  if (!type) return null
+  if (!type || !itemTypes[type].createDialog) return null
   createRequested.value = type
   const query = { ...to.query }
   delete query.new

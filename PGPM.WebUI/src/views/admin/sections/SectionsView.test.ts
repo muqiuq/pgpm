@@ -177,14 +177,18 @@ describe('Administration → Sections & Fields (docs/01 §6)', () => {
     buttonIn(dialog()!, 'Create section')!.click()
     await until(() => dialog()!.textContent!.includes('A name is needed.'), 'the validation')
     type(dialog()!.querySelector<HTMLInputElement>('#sc-name')!, ' Charter ')
+    // Initiatives have sections too (doc 20 §6.2): applies to, default for.
+    dialog()!.querySelector<HTMLInputElement>('#sc-applies-initiative')!.click()
+    await flushPromises()
+    dialog()!.querySelector<HTMLInputElement>('#sc-default-initiative')!.click()
     await flushPromises()
     buttonIn(dialog()!, 'Create section')!.click()
     await until(() => api.sections.create.mock.calls.length === 1, 'the call')
     expect(api.sections.create.mock.calls[0]![0]).toEqual({
       name: 'Charter',
       description: null,
-      appliesTo: ['idea', 'project'],
-      defaultFor: [],
+      appliesTo: ['idea', 'project', 'initiative'],
+      defaultFor: ['initiative'],
       collapsedByDefault: false,
       access: [],
       level: 1,

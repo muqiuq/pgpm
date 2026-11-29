@@ -22,6 +22,7 @@ describe('the menu (docs/01 §3)', () => {
     ])
     expect(navigation[0]!.items.map((i) => i.label)).toEqual([
       'My work',
+      'Initiatives',
       'Maps',
       'Projects',
       'Leads',
@@ -155,6 +156,29 @@ describe('the menu (docs/01 §3)', () => {
     expect(nothingShared('no-such-page', allows, presence)).toBe(false)
   })
 
+  it('shows Initiatives right after My work to those who may submit them (doc 20 §6.2), and opens its list to all', () => {
+    const entry = navigation[0]!.items.find((i) => i.name === 'initiatives')
+    expect(entry).toEqual({
+      label: 'Initiatives',
+      icon: 'pi pi-send',
+      to: '/initiatives',
+      name: 'initiatives',
+      right: ['Initiatives', 'Create'],
+    })
+    expect(names(visibleNavigation(holding({ Initiatives: 'Create' }))).slice(0, 3)).toEqual([
+      'my-work',
+      'initiatives',
+      'maps',
+    ])
+    expect(names(visibleNavigation(holding({ Initiatives: 'Manage' })))).toContain('initiatives')
+    expect(names(visibleNavigation(holding({ Ideas: 'Create' })))).not.toContain('initiatives')
+    // The list is every reader's, as the other item lists (doc 20 §5.1: the routes stay reachable).
+    const route = routes.find((r) => r.name === 'initiatives')
+    expect(route?.path).toBe('/initiatives')
+    expect(route?.meta?.right).toBeUndefined()
+    expect(route?.props).toEqual({ type: 'initiative' })
+  })
+
   it('opens the configuration pages with Configuration: Manage, and users and groups to admins only', () => {
     const configurator = names(visibleNavigation(holding({ Configuration: 'Manage' })))
     expect(configurator).toEqual(expect.arrayContaining(['statuses', 'sections', 'templates', 'packages']))
@@ -172,6 +196,7 @@ describe('the menu (docs/01 §3)', () => {
   it('has a route for every entry, with its name, path and right – a page, or the placeholder of its phase', () => {
     const built = [
       'my-work',
+      'initiatives',
       'users',
       'groups',
       'audit-log',
@@ -194,7 +219,8 @@ describe('the menu (docs/01 §3)', () => {
     for (const item of navigation.flatMap((g) => g.items)) {
       const route = routes.find((r) => r.name === item.name)
       expect(route?.path, item.name).toBe(item.to)
-      expect(route?.meta?.right, item.name).toEqual(item.right)
+      // An item list is every reader's, whatever its entry needs.
+      expect(route?.meta?.right, item.name).toEqual(item.name === 'initiatives' ? undefined : item.right)
       if (built.includes(item.name)) expect(route?.meta?.phase, item.name).toBeUndefined()
       else expect(route?.meta?.phase, item.name).toBeGreaterThan(1)
     }

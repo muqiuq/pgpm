@@ -27,6 +27,7 @@ import { allowsAccess, type FieldDefinitionRow, type ItemRow, type SectionRow, t
 import { allowedStatuses } from '@/local/templates'
 import { useLive } from '@/local/useLive'
 import { badgeText, type FieldDefinition } from '@/maps/cards'
+import { useSession } from '@/stores/session'
 import { keyFields, type FieldDefinitionRecord } from './mapList'
 
 /**
@@ -99,6 +100,11 @@ const canEdit = computed(() => !!current.value && allowsAccess(current.value.acc
 const mayReport = computed(() => mayWriteReports(current.value))
 const reportOn = () => current.value && router.push(reportOnRoute(current.value, route.fullPath))
 const info = computed(() => (current.value ? itemTypes[current.value.type] : null))
+// An initiative's status needs Initiatives: Manage besides edit (doc 20 §6.5), as on its page.
+const session = useSession()
+const canChangeStatus = computed(
+  () => canEdit.value && (!info.value?.statusRight || session.allows(info.value.statusRight)),
+)
 const status = computed(() => (current.value?.statusId ? statuses.byId.value.get(current.value.statusId) : undefined))
 const { templates } = useTemplates()
 /** A project's statuses are its template's (as on its page). */
@@ -218,7 +224,7 @@ const optionsOf = (def: FieldDefinition) =>
       <div v-if="info.hasStatus" class="row">
         <span class="label">Status</span>
         <Select
-          v-if="canEdit"
+          v-if="canChangeStatus"
           :model-value="current.statusId"
           :options="statusOptions"
           option-label="name"

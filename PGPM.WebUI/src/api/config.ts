@@ -1,4 +1,4 @@
-import type { StatusCategory } from '@/local/rows'
+import type { SectionItemType, StatusCategory } from '@/local/rows'
 import { call, client, fetchApi, type Schemas } from './client'
 
 /**
@@ -11,7 +11,7 @@ import { call, client, fetchApi, type Schemas } from './client'
  * `status_archived` (on update) and `default_status` (archiving the default) with a `detail` for the person.
  */
 export interface StatusInput {
-  itemType: 'idea' | 'lead' | 'project'
+  itemType: 'idea' | 'lead' | 'project' | 'initiative'
   name: string
   color: string
   /** A PrimeIcons name as stored: `pi-eye`. */
@@ -57,8 +57,8 @@ export type SectionLevel = 'view' | 'edit'
 export interface SectionInput {
   name: string
   description: string | null
-  appliesTo: ('idea' | 'project')[]
-  defaultFor: ('idea' | 'project')[]
+  appliesTo: SectionItemType[]
+  defaultFor: SectionItemType[]
   collapsedByDefault: boolean
   access: { groupId: string; level: SectionLevel }[] | null
   level?: number

@@ -55,6 +55,8 @@ public sealed class McpServerTests
             "list_requests", "create_request", "submit_request",
             // doc 16 §6: status reports.
             "list_reports", "create_report",
+            // doc 20 §6.10: initiatives.
+            "create_initiative",
         }, all.Select(t => t.Name).ToList());
         Assert.AreEqual(Area.Notes, ToolCatalog.Find("create_note")!.Area, "creating needs the type's right");
         Assert.AreEqual(Area.Projects, ToolCatalog.Find("create_project")!.Area);

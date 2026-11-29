@@ -58,7 +58,11 @@ const pages: Record<string, { phase: number; summary: string }> = {}
 const configuration: Right = ['Configuration', 'Manage']
 const adminCrumbs = [{ label: 'Administration' }]
 
-/** The menu's entries as routes: path, name, title, icon and right from navigation.ts, the phase from pages. */
+/**
+ * The menu's entries as routes: path, name, title, icon and right from navigation.ts, the phase from pages. An item
+ * list is every reader's, whatever its entry needs (*Initiatives*: the right to submit, doc 20 §5.1: the routes stay
+ * reachable).
+ */
 const menuRoutes: RouteRecordRaw[] = navigation.flatMap((group) =>
   group.items.map((item) => ({
     path: item.to,
@@ -69,7 +73,7 @@ const menuRoutes: RouteRecordRaw[] = navigation.flatMap((group) =>
     meta: {
       title: item.label,
       icon: item.icon,
-      right: item.right,
+      right: typeOfList(item.name) ? undefined : item.right,
       crumbs: group.label === 'Administration' ? [{ label: group.label }] : undefined,
       ...pages[item.name],
     },
@@ -80,8 +84,9 @@ export const routes: RouteRecordRaw[] = [
   // Where a user lands (doc 15 decision #5): the guard sends `home` to My work or the maps (guard.ts homeRoute).
   { path: '/', name: 'home', component: () => import('@/views/home/MyWorkView.vue') },
   ...menuRoutes,
-  // Per item type: the description's editing page (docs/03 §18.2) before the page with its tabs (§12.2); ideas and
-  // projects also a Markdown field's (`<type>-field-edit`), projects a milestone description's.
+  // Per item type: the description's editing page (docs/03 §18.2) before the page with its tabs (§12.2); the types with
+  // sections (ideas, projects, initiatives) also a Markdown field's (`<type>-field-edit`), projects a milestone
+  // description's.
   ...itemTypeList.flatMap((type): RouteRecordRaw[] => {
     const info = itemTypes[type]
     return [
@@ -92,7 +97,7 @@ export const routes: RouteRecordRaw[] = [
         props: (route) => ({ type, id: route.params.id }),
         meta: { title: `Edit ${info.label}`, icon: info.icon },
       },
-      ...(type === 'idea' || type === 'project'
+      ...(info.hasSections
         ? [
             {
               path: `/${info.list}/:id/fields/:key/edit`,
@@ -105,7 +110,7 @@ export const routes: RouteRecordRaw[] = [
         : []),
       // Status reports (doc 16 §2.1–§2.2): writing a new one and editing one on pages of their own, and a deep link
       // that opens one in the Reports tab.
-      ...(type !== 'note'
+      ...(info.hasReports
         ? ([
             {
               path: `/${info.list}/:id/reports/new`,

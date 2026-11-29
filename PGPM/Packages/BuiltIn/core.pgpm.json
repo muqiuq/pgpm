@@ -4,17 +4,30 @@
   "formatVersion": 1,
   "name": "core",
   "title": "Core",
-  "description": "Base configuration of every PGPM installation: the status lists of ideas, leads and general projects, the groups Members and Viewers, the template General project, the base assignment roles, the status report types and the shared view Learnings (docs/01 §4.7, §5, §10.2; docs/03 §6.2).",
+  "description": "Base configuration of every PGPM installation: the status lists of ideas, leads, general projects and initiatives, the groups Members and Viewers, the template General project, the base assignment roles, the status report types and the shared view Learnings (docs/01 §4.7, §5, §10.2; docs/03 §6.2; doc 20 §6.6).",
   "version": "1.4.0",
   "requires": [],
   "groups": {
     "group:members": {
       "name": "Members",
-      "description": "Everybody who works with PGPM: creates notes, ideas, leads, projects and maps, sees their History and may use MCP. What a member sees is decided by sharing.",
+      "description": "Everybody who works with PGPM: creates notes, ideas, leads, projects and maps, submits and triages initiatives, sees their History and may use MCP. What a member sees is decided by sharing.",
       "preselectForNewItems": true,
-      "rights": { "Notes": "Create", "Ideas": "Create", "Leads": "Create", "Projects": "Create", "Maps": "Create", "History": "View", "Mcp": "Use" }
+      "rights": {
+        "Notes": "Create",
+        "Ideas": "Create",
+        "Leads": "Create",
+        "Projects": "Create",
+        "Initiatives": "Manage",
+        "Maps": "Create",
+        "History": "View",
+        "Mcp": "Use"
+      }
     },
-    "group:viewers": { "name": "Viewers", "description": "No rights: viewers see what is shared with them.", "rights": {} }
+    "group:viewers": {
+      "name": "Viewers",
+      "description": "Viewers submit initiatives; otherwise they see what is shared with them.",
+      "rights": { "Initiatives": "Create" }
+    }
   },
   "statuses": {
     "status:idea.new": {
@@ -134,6 +147,48 @@
       "icon": "pi-ban",
       "category": "closed",
       "sortOrder": 50
+    },
+    "status:initiative.submitted": {
+      "itemType": "initiative",
+      "name": "Submitted",
+      "color": "#64748b",
+      "icon": "pi-send",
+      "category": "open",
+      "sortOrder": 10,
+      "isDefault": true,
+      "maxDays": 14
+    },
+    "status:initiative.in_review": {
+      "itemType": "initiative",
+      "name": "In review",
+      "color": "#0ea5e9",
+      "icon": "pi-search",
+      "category": "open",
+      "sortOrder": 20
+    },
+    "status:initiative.accepted": {
+      "itemType": "initiative",
+      "name": "Accepted",
+      "color": "#16a34a",
+      "icon": "pi-check-circle",
+      "category": "closed",
+      "sortOrder": 30
+    },
+    "status:initiative.declined": {
+      "itemType": "initiative",
+      "name": "Declined",
+      "color": "#dc2626",
+      "icon": "pi-times-circle",
+      "category": "closed",
+      "sortOrder": 40
+    },
+    "status:initiative.duplicate": {
+      "itemType": "initiative",
+      "name": "Duplicate",
+      "color": "#94a3b8",
+      "icon": "pi-clone",
+      "category": "closed",
+      "sortOrder": 50
     }
   },
   "templates": {
@@ -165,6 +220,13 @@
       "name": "Project owner",
       "description": "Owns the project for the business: reads it and reports on it (status reports, requested sections).",
       "sortOrder": 40,
+      "grants": "report",
+      "receivesRequests": true
+    },
+    "role:submitter": {
+      "name": "Submitter",
+      "description": "Submitted the initiative: follows it and answers requests for more information.",
+      "sortOrder": 50,
       "grants": "report",
       "receivesRequests": true
     }

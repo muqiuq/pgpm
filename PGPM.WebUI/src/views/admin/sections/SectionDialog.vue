@@ -38,6 +38,7 @@ const session = useSession()
 const types: { value: SectionItemType; label: string }[] = [
   { value: 'idea', label: 'Ideas' },
   { value: 'project', label: 'Projects' },
+  { value: 'initiative', label: 'Initiatives' },
 ]
 const levels: { value: SectionLevel; label: string }[] = [
   { value: 'view', label: 'View' },
@@ -129,7 +130,7 @@ function validate(): boolean {
   const text = name.value.trim()
   if (!text) next.name = 'A name is needed.'
   else if (text.length > 100) next.name = 'At most 100 characters.'
-  if (!appliesTo.value.length) next.appliesTo = 'Ideas, projects or both.'
+  if (!appliesTo.value.length) next.appliesTo = 'Ideas, projects, initiatives – at least one of them.'
   errors.value = next
   return !Object.values(next).some(Boolean)
 }

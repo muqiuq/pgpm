@@ -193,6 +193,8 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
             share.Deleted = true;
             share.DeleteBatchId = batch.Id;
         }
+        // Initiative forms (doc 20 §6.9) no longer go to it, nor are they available to it.
+        await Initiatives.InitiativeForms.GroupDeletedAsync(db, id, batch.Id, ct);
         // Its section access goes too: who sees a section it restricted may change for everybody.
         var sectionRows = await db.SectionGroups.Where(g => g.GroupId == id).ToListAsync(ct);
         db.SectionGroups.RemoveRange(sectionRows);

@@ -180,6 +180,10 @@ export const tableNames = [
   'template_field_defaults',
   'template_milestones',
   'assignment_roles',
+  'initiative_forms',
+  'initiative_form_fields',
+  'initiative_form_shares',
+  'initiative_form_groups',
   'items',
   'item_shares',
   'assignments',
@@ -209,6 +213,10 @@ const readOnly = new Set([
   'template_field_defaults',
   'template_milestones',
   'assignment_roles',
+  'initiative_forms',
+  'initiative_form_fields',
+  'initiative_form_shares',
+  'initiative_form_groups',
 ])
 
 /** Tables whose rows hang below an item by `itemId` (access, delete cascade). */
@@ -611,6 +619,13 @@ export class FakeSyncServer {
       if (parent.ownerUserId !== user.id || !this.created.get(m.batch)?.has(parent.id)) {
         return this.rejected(m, 'missing_access')
       }
+      // An initiative's shares are its form's (doc 20 §6.5): one of them, at its access – merged into the server's.
+      if (m.table === 'item_shares' && parent.type === 'initiative') {
+        const fits = this.formShares(parent.initiativeFormId).some(
+          (s) => s.groupId === row.groupId && s.access === row.access,
+        )
+        if (!fits) return this.rejected(m, 'missing_access')
+      }
       return this.insertPair(user, m, row)
     }
     if (m.table === 'maps') {
@@ -727,16 +742,34 @@ export class FakeSyncServer {
     return null
   }
 
+  /** A form's live shares (doc 20 §6.5, *Goes to*). */
+  private formShares(formId: unknown): ServerRow[] {
+    return [...this.table('initiative_form_shares').values()].filter((s) => !s.deleted && s.formId === formId)
+  }
+
   /**
    * A new item of any type (phase 3): a title, a status of its type for ideas, leads and projects (none sent: the
    * default), the per-type number, the owner; an origin (conversion) is an idea or lead the user reads – with edit on it,
-   * its `convertedToItemId` is set in the same transaction (docs/03 §11.4; the client never patches it).
+   * its `convertedToItemId` is set in the same transaction (docs/03 §11.4; the client never patches it). An initiative
+   * (doc 20 §6.5) is submitted with a live form not archived: its status is the form's default, its shares the form's.
    */
   private insertItem(user: User, m: WireMutation, row: Row & { id: string }): Stored {
     const type = row.type as string
-    if (!['note', 'idea', 'lead', 'project'].includes(type)) return this.rejected(m, 'not_supported')
+    if (!['note', 'idea', 'lead', 'project', 'initiative'].includes(type)) return this.rejected(m, 'not_supported')
     if (typeof row.title !== 'string' || !row.title.trim() || row.title.length > 300)
       return this.rejected(m, 'validation_failed', null, { title: ['1 to 300 characters.'] })
+    if ((type === 'initiative') !== !!row.initiativeFormId)
+      return this.rejected(m, 'validation_failed', null, {
+        initiativeFormId: [
+          type === 'initiative' ? 'An initiative is submitted with a form.' : 'Only initiatives have a form.',
+        ],
+      })
+    const form = type === 'initiative' ? this.table('initiative_forms').get(row.initiativeFormId as string) : undefined
+    if (type === 'initiative') {
+      if (!form || form.deleted || form.isArchived)
+        return this.rejected(m, 'validation_failed', null, { initiativeFormId: ['No such form.'] })
+      row.statusId = form.defaultStatusId
+    }
     if (type !== 'note' && !row.statusId) row.statusId = this.defaultStatusOf(type, row.projectTemplateId)
     if (type === 'note' ? !!row.statusId : !row.statusId)
       return this.rejected(m, 'validation_failed', null, {
@@ -778,6 +811,8 @@ export class FakeSyncServer {
     const originAccess = origin ? this.itemAccess(user, origin) : null
     if (origin && originAccess && accessRank[originAccess] >= accessRank.edit)
       this.write('items', { ...origin, convertedToItemId: row.id }, user.id)
+    for (const share of form ? this.formShares(form.id) : [])
+      this.write('item_shares', { id: uuidv7(), itemId: row.id, groupId: share.groupId, access: share.access }, user.id)
     this.remember(m.batch, m.id)
     return this.accepted(m, stored)
   }
@@ -1297,8 +1332,11 @@ export class FakeSyncServer {
   /** `POST /api/v1/config/statuses`: the first of a type, or `isDefault`, is the default; sort order last + 10. */
   createStatus(userId: string, body: Row): Row {
     this.configUser(userId)
-    if (!['idea', 'lead', 'project'].includes(body.itemType as string))
-      throw new ApiError(400, { code: 'validation_failed', errors: { itemType: ['idea, lead or project.'] } })
+    if (!['idea', 'lead', 'project', 'initiative'].includes(body.itemType as string))
+      throw new ApiError(400, {
+        code: 'validation_failed',
+        errors: { itemType: ['idea, lead, project or initiative.'] },
+      })
     const input = this.statusInput(body)
     this.uniqueStatusName(body.itemType, input.name as string, null)
     const same = this.statusesOf(body.itemType)

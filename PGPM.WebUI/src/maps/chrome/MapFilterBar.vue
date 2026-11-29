@@ -38,6 +38,7 @@ const TYPE_LABELS: Record<FilterType, string> = {
   idea: 'Ideas',
   lead: 'Leads',
   project: 'Projects',
+  initiative: 'Initiatives',
   milestone: 'Milestones',
   person: 'Persons',
   drawing: 'Drawings',

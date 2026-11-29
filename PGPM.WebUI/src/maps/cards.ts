@@ -26,6 +26,7 @@ export const TYPE_ICONS: Readonly<Record<ItemType, string>> = {
   idea: 'pi pi-lightbulb',
   lead: 'pi pi-flag',
   project: 'pi pi-briefcase',
+  initiative: 'pi pi-send',
 }
 
 export const TYPE_LABELS: Readonly<Record<ItemType, string>> = {
@@ -33,11 +34,18 @@ export const TYPE_LABELS: Readonly<Record<ItemType, string>> = {
   idea: 'Idea',
   lead: 'Lead',
   project: 'Project',
+  initiative: 'Initiative',
 }
 
-const KEY_PREFIX: Readonly<Record<ItemType, string>> = { note: 'N', idea: 'I', lead: 'L', project: 'P' }
+const KEY_PREFIX: Readonly<Record<ItemType, string>> = {
+  note: 'N',
+  idea: 'I',
+  lead: 'L',
+  project: 'P',
+  initiative: 'IN',
+}
 
-/** The display key (data model §6): `I-42`; `I-…` until the server assigned the number. */
+/** The display key (data model §6): `I-42`, an initiative's `IN-12`; `I-…` until the server assigned the number. */
 export function itemKey(item: Pick<ItemRow, 'type' | 'number'>): string {
   return `${KEY_PREFIX[item.type]}-${item.number ?? '…'}`
 }
@@ -50,6 +58,7 @@ export const TYPE_COLORS: Readonly<Record<ItemType, string>> = {
   idea: 'purple',
   lead: 'green',
   project: 'blue',
+  initiative: 'pink',
 }
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -325,7 +334,7 @@ export function cardModel(item: ItemRow, ctx: CardContext): CardModel {
       continue
     }
     const def = ctx.defsByKey[key]
-    if (!def || (item.type !== 'idea' && item.type !== 'project')) continue
+    if (!def || (item.type !== 'idea' && item.type !== 'project' && item.type !== 'initiative')) continue
     badges.push({ key, label: def.label, text: badgeText(def, ctx.defsByKey, values) })
   }
   return {

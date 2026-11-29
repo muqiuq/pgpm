@@ -655,15 +655,22 @@ export class FilePipeline {
 
   /**
    * Inside the submit's repository transaction, after the report's insert: the `files` rows of its held files (one
-   * outbox entry each, so they follow the report), their bytes no longer held.
+   * outbox entry each, so they follow the report), their bytes no longer held. Without a report they are the item's
+   * own – a submitted initiative's (doc 20 §6.3), an embedded image of a field with its section.
    */
   async releaseHeld(
     tx: RepoTransaction,
-    owner: { itemId: string; reportId: string },
+    owner: { itemId: string; reportId?: string | null; sectionId?: string | null },
     files: readonly HeldFile[],
   ): Promise<void> {
     for (const file of files) {
-      await tx.create<FileRow>('files', { ...file, itemId: owner.itemId, mapId: null, reportId: owner.reportId })
+      await tx.create<FileRow>('files', {
+        ...file,
+        itemId: owner.itemId,
+        mapId: null,
+        ...(owner.reportId ? { reportId: owner.reportId } : {}),
+        ...(owner.sectionId && file.purpose === 'embedded' ? { sectionId: owner.sectionId } : {}),
+      })
       const blob = await tx.db.blobs.get(file.id)
       if (blob) {
         const released = { ...blob }

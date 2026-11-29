@@ -109,7 +109,7 @@ function pickField(draft: AxisDraft, key: string | null) {
   }
 }
 
-const typeOptions = (['note', 'idea', 'lead', 'project'] as ItemType[]).map((t) => ({
+const typeOptions = (['note', 'idea', 'lead', 'project', 'initiative'] as ItemType[]).map((t) => ({
   value: t,
   label: itemTypes[t].plural,
 }))

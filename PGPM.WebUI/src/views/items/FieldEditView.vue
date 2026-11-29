@@ -17,7 +17,7 @@ import { useMarkdownFiles } from '@/local/files'
 import { useUserPersons } from '@/local/lookups'
 import { repo } from '@/local/repo'
 import { requestedOf } from '@/local/requests'
-import { itemKey, type ItemRow } from '@/local/rows'
+import { itemKey, type ItemRow, type SectionItemType } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
 import { useItem } from './useItem'
@@ -33,7 +33,7 @@ import { useItemFields } from './useItemFields'
  * edit access – or report, while a form request names the user's person for the field's section (doc 17 §4), as the
  * section's *Edit* offers it.
  */
-const props = defineProps<{ type: 'idea' | 'project'; id: string; fieldKey: string }>()
+const props = defineProps<{ type: SectionItemType; id: string; fieldKey: string }>()
 const route = useRoute()
 const router = useRouter()
 const notify = useNotify()

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import ItemSections from '@/components/items/ItemSections.vue'
 import { localDb } from '@/local/db'
 import { useMarkdownFiles } from '@/local/files'
-import type { ItemRow, Stored } from '@/local/rows'
+import { hasSections, type ItemRow, type Stored } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 
 /**
@@ -21,7 +21,7 @@ const row = useLive(
 )
 const item = computed(() => {
   const it = row.value.value
-  return it && !it.deleted && (it.type === 'idea' || it.type === 'project') ? it : null
+  return it && !it.deleted && hasSections(it.type) ? it : null
 })
 </script>
 

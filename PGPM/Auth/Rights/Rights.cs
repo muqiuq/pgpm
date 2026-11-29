@@ -5,9 +5,10 @@ namespace PGPM.Auth.Rights;
 /// <summary>
 /// What a group gives rights in (docs/03 §6.2): capabilities only – what a user may <i>do</i>; what they may <i>see</i>
 /// is decided by sharing. <i>History: View</i> (docs/11 §2.5) shows the History of the items sharing lets one read, never
-/// more. Users, groups and rights themselves are no area: only the admin flag manages them.
+/// more. Users, groups and rights themselves are no area: only the admin flag manages them. <i>Initiatives</i> (doc 20 §6.5):
+/// submitting them (<i>Create</i>, every group's by default) and triaging them (<i>Manage</i>: their status, their conversion).
 /// </summary>
-public enum Area { Notes, Ideas, Leads, Projects, Maps, History, Persons, Configuration, Directory, Mcp, AuditLog, System }
+public enum Area { Notes, Ideas, Leads, Projects, Initiatives, Maps, History, Persons, Configuration, Directory, Mcp, AuditLog, System }
 
 /// <summary>
 /// The levels, by name. Each area has its own ordered list of them (<see cref="RightsCatalog"/>); a level includes the
@@ -31,6 +32,9 @@ public static class RightsCatalog
         new(Area.Ideas, "Ideas", [(Level.Create, "Create ideas (and become their owner).")]),
         new(Area.Leads, "Leads", [(Level.Create, "Create leads (and become their owner).")]),
         new(Area.Projects, "Projects", [(Level.Create, "Create projects (and become their owner); converting an idea or a lead into a project.")]),
+        new(Area.Initiatives, "Initiatives", [
+            (Level.Create, "Submit initiatives with the forms available to one (and become their owner)."),
+            (Level.Manage, "Create, plus triage: set the status of the initiatives one may edit, and convert them.")]),
         new(Area.Maps, "Maps", [(Level.Create, "Create maps (and become their owner).")]),
         new(Area.History, "History", [(Level.View, "The History of the items one can read: who changed what, when.")]),
         new(Area.Persons, "Persons", [(Level.Edit, "Create and edit manual persons, and notes on persons. Everybody reads the directory.")]),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { itemTabs } from './itemTypes'
+import { itemKey } from '@/local/rows'
+import { itemTabs, itemTypeList, itemTypes, typeOfList } from './itemTypes'
 
 describe('an item page’s tabs (docs/01 §4.4)', () => {
   it('has Reports but on notes, Milestones for projects, the History only with its right, and the same tabs for every level (doc 15 §2.3)', () => {
@@ -17,5 +18,46 @@ describe('an item page’s tabs (docs/01 §4.4)', () => {
         'maps',
       ])
     expect(itemTabs('project', { access: 'report' })).toContain('history')
+  })
+})
+
+describe('initiatives, the fifth item type (doc 20 §6.2)', () => {
+  it('is registered with its names, route, icon, right and what it has – sections and a status, no reports', () => {
+    expect(itemTypeList).toEqual(['note', 'idea', 'lead', 'project', 'initiative'])
+    expect(itemTypes.initiative).toMatchObject({
+      type: 'initiative',
+      label: 'initiative',
+      title: 'Initiative',
+      plural: 'Initiatives',
+      list: 'initiatives',
+      page: 'initiative',
+      edit: 'initiative-edit',
+      icon: 'pi pi-send',
+      create: ['Initiatives', 'Create'],
+      createDialog: false,
+      hasStatus: true,
+      statusRight: ['Initiatives', 'Manage'],
+      hasSections: true,
+      hasReports: false,
+      descriptionLabel: 'Description',
+      convertible: false,
+    })
+    expect(typeOfList('initiatives')).toBe('initiative')
+    // The others: sections on ideas and projects, reports but on notes, a status right of their own on none.
+    expect(itemTypeList.filter((t) => itemTypes[t].hasSections)).toEqual(['idea', 'project', 'initiative'])
+    expect(itemTypeList.filter((t) => itemTypes[t].hasReports)).toEqual(['idea', 'lead', 'project'])
+    expect(itemTypeList.filter((t) => itemTypes[t].createDialog)).toEqual(['note', 'idea', 'lead', 'project'])
+    expect(itemTypeList.filter((t) => itemTypes[t].statusRight)).toEqual(['initiative'])
+  })
+
+  it('has no Reports and no Milestones tab (decision #11)', () => {
+    expect(itemTabs('initiative')).toEqual(['overview', 'links', 'maps', 'history'])
+    expect(itemTabs('initiative', { history: false, access: 'report' })).toEqual(['overview', 'links', 'maps'])
+  })
+
+  it('has the key IN-12: two letters, I stays the ideas’ (decision #12)', () => {
+    expect(itemKey({ type: 'initiative', number: 12 })).toBe('IN-12')
+    expect(itemKey({ type: 'initiative', number: null })).toBe('IN-…')
+    expect(itemKey({ type: 'idea', number: 12 })).toBe('I-12')
   })
 })

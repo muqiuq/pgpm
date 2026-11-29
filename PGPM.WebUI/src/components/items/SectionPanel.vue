@@ -16,7 +16,14 @@ import { scoreMax } from '@/domain/score'
 import type { Catalogue } from '@/local/catalogue'
 import { allowsComment, fieldReadOnly, fieldValue } from '@/local/fields'
 import { isOverdue, mayChange, openRequest, progress, recentlySubmitted } from '@/local/requests'
-import { allowsAccess, type FieldDefinitionRow, type FormRequestRow, type ItemRow, type SectionRow } from '@/local/rows'
+import {
+  allowsAccess,
+  hasSections,
+  type FieldDefinitionRow,
+  type FormRequestRow,
+  type ItemRow,
+  type SectionRow,
+} from '@/local/rows'
 
 /**
  * One section of an idea or project (docs/01 §6.1–§6.2): its fields in order (archived ones hidden, sub-headings where a
@@ -274,7 +281,7 @@ const menu = computed<MenuItem[]>(() => {
               :readonly="readOnly(f)"
               :context="context"
               :overdue="overdue(f)"
-              :item-type="item.type === 'idea' || item.type === 'project' ? item.type : undefined"
+              :item-type="hasSections(item.type) ? item.type : undefined"
               :item-id="item.id"
               :files="files"
             />

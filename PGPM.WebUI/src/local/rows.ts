@@ -48,9 +48,9 @@ export type LocalMeta = {
 /** The member a stored row keeps its {@link LocalMeta} in. */
 export const localKey = '_local'
 
-export type ItemType = 'note' | 'idea' | 'lead' | 'project'
+export type ItemType = 'note' | 'idea' | 'lead' | 'project' | 'initiative'
 
-/** `items` (data model §6): notes, ideas, leads and projects in one table. */
+/** `items` (data model §6): notes, ideas, leads, projects and initiatives (doc 20 §6.2) in one table. */
 export type ItemRow = SyncedColumns & {
   type: ItemType
   /** Per-type running number from the server; null until the first sync (key shown as pending). */
@@ -82,6 +82,11 @@ export type ItemRow = SyncedColumns & {
   /** Who wrote the status line when: set by the server, null without a line. */
   statusLineChangedAt: string | null
   statusLineChangedBy: string | null
+  /**
+   * An initiative's form (doc 20 §6.4): set exactly for initiatives, at the insert, never changed. Missing on rows a
+   * device got before.
+   */
+  initiativeFormId?: string | null
   /** Computed for the receiving user (data model §1.2). */
   access: Access
 }
@@ -239,8 +244,16 @@ export type ProjectTemplateRow = SyncedColumns & {
   isArchived: boolean
 }
 
-/** The item types sections apply to (data model §7.2). */
-export type SectionItemType = 'idea' | 'project'
+/** The item types sections apply to (data model §7.2): the types with sections – initiatives too (doc 20 §6.2). */
+export type SectionItemType = 'idea' | 'project' | 'initiative'
+
+/** The types with sections, in the admin's order. */
+export const sectionItemTypes: readonly SectionItemType[] = ['idea', 'project', 'initiative']
+
+/** Whether items of the type have sections and field values: ideas, projects, initiatives (leads and notes have none). */
+export function hasSections(type: ItemType): type is SectionItemType {
+  return (sectionItemTypes as readonly ItemType[]).includes(type)
+}
 
 /** `sections` (data model §7.2): read-only configuration; only the sections the user may view arrive. */
 export type SectionRow = SyncedColumns & {
@@ -273,7 +286,7 @@ export type FieldDefinitionRow = SyncedColumns & {
   isArchived: boolean
 }
 
-/** `field_values` (data model §7.5): a field's value on an idea or project (never a score's). */
+/** `field_values` (data model §7.5): a field's value on an idea, project or initiative (never a score's). */
 export type FieldValueRow = SyncedColumns & {
   itemId: string
   fieldId: string
@@ -282,7 +295,7 @@ export type FieldValueRow = SyncedColumns & {
   comment?: string | null
 }
 
-/** `item_sections` (data model §7.6): the sections an idea or project shows, in order. */
+/** `item_sections` (data model §7.6): the sections an idea, project or initiative shows, in order. */
 export type ItemSectionRow = SyncedColumns & {
   itemId: string
   sectionId: string
@@ -373,9 +386,9 @@ export type FormRequestState = 'open' | 'submitted' | 'cancelled'
 export type FormRequestEnding = 'cancelled' | 'access_lost' | 'section_removed' | 'section_hidden'
 
 /**
- * `form_requests` (doc 17 §3): a request to fill out one section of an idea or project, for one person on it;
- * `createdBy` is the requester. The server sets the state's stamps, the revision (1, 2, … per item and section) and keeps
- * the snapshot of the values for the History.
+ * `form_requests` (doc 17 §3): a request to fill out one section of an idea, project or initiative, for one person on
+ * it; `createdBy` is the requester. The server sets the state's stamps, the revision (1, 2, … per item and section) and
+ * keeps the snapshot of the values for the History.
  */
 export type FormRequestRow = SyncedColumns & {
   itemId: string
@@ -391,8 +404,16 @@ export type FormRequestRow = SyncedColumns & {
   revision: number | null
 }
 
-/** The item types a report type applies to (doc 16 §3): notes have no reports. */
-export type ReportItemType = Exclude<ItemType, 'note'>
+/** The item types a report type applies to (doc 16 §3): notes and initiatives (doc 20 decision #11) have no reports. */
+export type ReportItemType = Exclude<ItemType, 'note' | 'initiative'>
+
+/** The types with status reports, in the admin's order. */
+export const reportItemTypes: readonly ReportItemType[] = ['idea', 'lead', 'project']
+
+/** Whether items of the type have status reports: ideas, leads and projects. */
+export function hasReports(type: ItemType): type is ReportItemType {
+  return (reportItemTypes as readonly ItemType[]).includes(type)
+}
 
 /** `report_types` (doc 16 §3): read-only configuration, every user's. `icon`: a PrimeIcons name (`pi-clock`). */
 export type ReportTypeRow = SyncedColumns & {
@@ -442,12 +463,64 @@ export type StatusReportRow = SyncedColumns & {
   meetsCriteria?: string[]
 }
 
+/**
+ * `initiative_forms` (doc 20 §6.4, §6.9): read-only configuration, every user's – what a submitter fills in. The device
+ * offers those available to its user (`initiative_form_groups`); the server forces the default status and the shares.
+ */
+export type InitiativeFormRow = SyncedColumns & {
+  name: string
+  /** Short Markdown at the top of the form (at most 2,000 characters); null: none. */
+  intro: string | null
+  /** The title's label (*Name of the use case*); null: *Title*. */
+  titleLabel: string | null
+  /** The description's label (*What should AI do?*); null: *Description*. */
+  descriptionLabel: string | null
+  descriptionRequired: boolean
+  /** Attachments may come with a submission. */
+  allowFiles: boolean
+  /** An initiative status: every initiative of the form starts with it. */
+  defaultStatusId: string
+  sortOrder: number
+  isArchived: boolean
+}
+
+/** How a form uses a field (doc 20 §6.4): asked, required, or set to a value without asking. */
+export type InitiativeFieldMode = 'ask' | 'require' | 'preset'
+
+/**
+ * `initiative_form_fields`: a form's fields in order – fields of Normal, unrestricted sections that apply to initiatives,
+ * never a score. `presetValue` is in the shape of `field_values.value`, set exactly for presets.
+ */
+export type InitiativeFormFieldRow = SyncedColumns & {
+  formId: string
+  fieldId: string
+  mode: InitiativeFieldMode
+  presetValue: unknown
+  sortOrder: number
+}
+
+/** `initiative_form_shares`: where a form's initiatives go (*Goes to*) – each initiative gets exactly these shares. */
+export type InitiativeFormShareRow = SyncedColumns & {
+  formId: string
+  groupId: string
+  access: Access
+}
+
+/** `initiative_form_groups`: who may submit with a form (*Available to*); none: everyone with *Initiatives: Create*. */
+export type InitiativeFormGroupRow = SyncedColumns & {
+  formId: string
+  groupId: string
+}
+
 /** A row as stored locally: the row and its bookkeeping. */
 export type Stored<T> = T & { _local?: LocalMeta }
 
-/** The display key of an item (`N-12`), or the prefix with an ellipsis while the server hasn't numbered it. */
+/**
+ * The display key of an item (`N-12`; initiatives `IN-12`, doc 20 decision #12), or the prefix with an ellipsis while
+ * the server hasn't numbered it.
+ */
 export function itemKey(item: Pick<ItemRow, 'type' | 'number'>): string {
-  const prefix = { note: 'N', idea: 'I', lead: 'L', project: 'P' }[item.type]
+  const prefix = { note: 'N', idea: 'I', lead: 'L', project: 'P', initiative: 'IN' }[item.type]
   if (item.number === null || item.number === undefined) return `${prefix}-…`
   return item.type === 'project' ? `${prefix}-${String(item.number).padStart(4, '0')}` : `${prefix}-${item.number}`
 }

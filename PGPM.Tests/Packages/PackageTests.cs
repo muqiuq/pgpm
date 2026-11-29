@@ -227,13 +227,18 @@ public sealed class PackageImportTests
         Assert.AreEqual(Count("mapTemplates") + Count("matrixPresets"), await db.Maps.CountAsync(m => m.IsTemplate && !m.Deleted));
         Assert.AreEqual(1, await db.Maps.CountAsync(m => m.IsTemplate && m.Kind == MapKind.Matrix));
         // One default status per type; the seeded groups taken over (by their fixed ids), with core's description.
-        foreach (var type in new[] { ItemType.Idea, ItemType.Lead, ItemType.Project })
+        foreach (var type in new[] { ItemType.Idea, ItemType.Lead, ItemType.Project, ItemType.Initiative })
         {
             Assert.AreEqual(1, await db.Statuses.CountAsync(s => s.ItemType == type && s.IsDefault));
         }
         var members = await db.Groups.Include(g => g.Rights).SingleAsync(g => g.Id == GroupEntity.MembersId);
         Assert.AreEqual(core["groups"]!["group:members"]!["description"]!.GetValue<string>(), members.Description);
-        Assert.AreEqual(7, members.Rights.Count);
+        Assert.AreEqual(8, members.Rights.Count);
+        Assert.IsTrue(members.Rights.Any(r => r.Area == Area.Initiatives && r.Level == Level.Manage), "core: Members triage initiatives (doc 20 §6.5)");
+        // The migration's initiative statuses and role Submitter, adopted by name: no second of them.
+        Assert.AreEqual(5, await db.Statuses.CountAsync(s => s.ItemType == ItemType.Initiative && !s.Deleted));
+        Assert.AreEqual(1, await db.AssignmentRoles.CountAsync(r => r.Name == "Submitter" && !r.Deleted));
+        Assert.IsTrue(await db.ConfigKeys.AnyAsync(k => k.Key == "role:submitter" && k.Package == "core"));
         Assert.IsTrue(members.Rights.Any(r => r.Area == Area.History && r.Level == Level.View), "core seeds History: View for Members");
         Assert.AreEqual(5, await db.Groups.CountAsync(), "Members, Viewers, Innovation team, Review board, Compliance");
         // New items of their members are shared with Members and the Innovation team (docs/12 §3.3), not the others.

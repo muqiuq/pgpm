@@ -74,7 +74,7 @@ public partial class PgpmDbContext
         {
             e.ToTable("statuses", t =>
             {
-                EnumCheck(t, "statuses", "item_type", [ItemType.Idea, ItemType.Lead, ItemType.Project]);
+                EnumCheck(t, "statuses", "item_type", [ItemType.Idea, ItemType.Lead, ItemType.Project, ItemType.Initiative]);
                 EnumCheck<StatusCategory>(t, "statuses", "category");
                 t.HasCheckConstraint("ck_statuses_name", "char_length(name) BETWEEN 1 AND 100");
                 t.HasCheckConstraint("ck_statuses_max_days", "max_days IS NULL OR max_days > 0");
@@ -88,7 +88,7 @@ public partial class PgpmDbContext
             e.ToTable("sections", t =>
             {
                 t.HasCheckConstraint("ck_sections_applies_to",
-                    "cardinality(applies_to) > 0 AND applies_to <@ ARRAY['idea', 'project']::text[] AND default_for <@ applies_to");
+                    "cardinality(applies_to) > 0 AND applies_to <@ ARRAY['idea', 'project', 'initiative']::text[] AND default_for <@ applies_to");
                 t.HasCheckConstraint("ck_sections_name", "char_length(name) BETWEEN 1 AND 100");
                 t.HasCheckConstraint("ck_sections_level", "level BETWEEN 1 AND 3");
             });

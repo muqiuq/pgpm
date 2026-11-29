@@ -8,7 +8,8 @@ namespace PGPM.Config;
 
 /// <summary>
 /// Phases 3–5's services (docs/03 §3.1): the configuration's admin endpoints and packages, map sharing, the file pipeline
-/// (Files:*) and its background tasks, the video sites of maps (Maps:VideoSites).
+/// (Files:*) and its background tasks, the video sites of maps (Maps:VideoSites), the initiative forms and their daily limit
+/// (Initiatives:*, doc 20).
 /// </summary>
 public static class ContentSetup
 {
@@ -17,12 +18,14 @@ public static class ContentSetup
         services.Configure<FilesOptions>(configuration.GetSection("Files"));
         services.Configure<PackageOptions>(configuration.GetSection("Packages"));
         services.Configure<MapsOptions>(configuration.GetSection(MapsOptions.Section));
+        services.Configure<Initiatives.InitiativesOptions>(configuration.GetSection(Initiatives.InitiativesOptions.Section));
         services.AddSingleton(sp => VideoSiteList.Parse(sp.GetRequiredService<IOptions<MapsOptions>>().Value.VideoSites));
         services.AddSingleton<FileStore>();
         services.AddSingleton<UploadGuard>();
         services.AddScoped<FileService>();
         services.AddScoped<ConfigService>();
         services.AddScoped<Reports.ReportTypeService>();
+        services.AddScoped<Initiatives.InitiativeFormService>();
         services.AddScoped<MapSharingService>();
         services.AddScoped<PackageImporter>();
         return services;

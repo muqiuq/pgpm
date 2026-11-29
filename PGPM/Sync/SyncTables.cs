@@ -61,6 +61,11 @@ public static class SyncTables
         new TemplateMilestonesTable(),
         new AssignmentRolesTable(),
         new ReportTypesTable(),
+        // Initiative forms (doc 20 §6.9): before the items that name them.
+        new Initiatives.InitiativeFormsTable(),
+        new Initiatives.InitiativeFormFieldsTable(),
+        new Initiatives.InitiativeFormSharesTable(),
+        new Initiatives.InitiativeFormGroupsTable(),
         new SavedViewsTable(),
         // Items and what hangs below them (docs/02 §6–§8).
         new ItemsTable(),

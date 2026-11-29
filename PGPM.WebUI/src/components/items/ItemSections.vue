@@ -19,10 +19,12 @@ import { repo } from '@/local/repo'
 import { cancelRequest, itemPersons, requestsOf, RequestError, submitRequest } from '@/local/requests'
 import {
   allowsAccess,
+  hasSections,
   type AssignmentRow,
   type FieldDefinitionRow,
   type FormRequestRow,
   type ItemRow,
+  type SectionItemType,
   type SectionRow,
   type Stored,
 } from '@/local/rows'
@@ -33,7 +35,7 @@ import { useItemFields } from '@/views/items/useItemFields'
 import SectionPanel from './SectionPanel.vue'
 
 /**
- * The sections of an idea or project on its Overview (docs/01 §6.2, docs/03 §12.7): in `item_sections` order, each
+ * The sections of an idea, project or initiative on its Overview (docs/01 §6.2, docs/03 §12.7): in `item_sections` order, each
  * collapsed or open (its `collapsedByDefault` until toggled), read-only where the user may not edit; values saved to the
  * local data at once (offline too) and scores recomputed live, the comments beside them likewise (docs/08, with *… is
  * editing* on them while online). With *edit* access: *Add section* (the sections that apply to the type and aren't
@@ -53,7 +55,7 @@ const route = useRoute()
 const roles = useRoles()
 const users = useUserPersons()
 
-const type = computed(() => (props.item.type === 'project' ? 'project' : 'idea'))
+const type = computed<SectionItemType>(() => (hasSections(props.item.type) ? props.item.type : 'idea'))
 const shown = computed(() =>
   itemSections.value
     .map((row) => ({ row, section: catalogue.value.sectionById.get(row.sectionId) }))

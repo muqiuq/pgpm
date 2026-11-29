@@ -489,7 +489,8 @@ public sealed partial class HistoryTests
         var viewers = await Group("Viewers 1.0");
         var auditors = await Group("Auditors", ("auditlog", "view"), ("configuration", "manage"));
 
-        await db.GetService<IMigrator>().MigrateAsync();
+        // Up to this upgrade's own migration: later ones grant more (doc 20's Initiatives: Create for every group).
+        await db.GetService<IMigrator>().MigrateAsync("20261128143143_ReadableHistory");
         var history = await db.GroupRights.AsNoTracking().Where(r => r.Area == Area.History).ToDictionaryAsync(r => r.GroupId, r => r.Level);
         Assert.AreEqual(Level.View, history.GetValueOrDefault(creators));
         Assert.AreEqual(Level.View, history.GetValueOrDefault(projects));

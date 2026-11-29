@@ -37,6 +37,7 @@ import {
 } from '@/local/rows'
 import { allowedStatuses } from '@/local/templates'
 import { useLive } from '@/local/useLive'
+import { useSession } from '@/stores/session'
 import { formatDay, formatValue } from './itemList'
 
 /**
@@ -48,7 +49,9 @@ import { formatDay, formatValue } from './itemList'
  * sections of ideas and projects (`ItemSections`, the `#sections` slot's default), the attachments; beside it the fixed
  * fields of the type edited inline (title, status – a project's among those its template allows –, colour, pinned, the
  * lead's and the project's fields), the cover image, the assigned persons and the
- * facts. Every change is a patch of the local data (offline too); with *read* access it is all read-only.
+ * facts – an initiative's owner and creation as *Submitted by* and *Submitted on* (doc 20 §6.2), its status changed only
+ * with *Initiatives: Manage* (§6.5). Every change is a patch of the local data (offline too); with *read* access it is
+ * all read-only.
  */
 const props = defineProps<{
   item: Stored<ItemRow>
@@ -68,12 +71,19 @@ const groups = useGroups()
 const people = useUserPersons()
 const files = useMarkdownFiles(() => props.item.id)
 const { templates } = useTemplates()
+const session = useSession()
 const info = computed(() => itemTypes[props.item.type])
 /** *Report on this …* (doc 20 §4.1): everyone who may report; the primary button for those who may only report. */
 const mayReport = computed(() => mayWriteReports(props.item) && !props.item.deleted)
 const reportOnly = computed(() => mayReport.value && !allowsAccess(props.item.access, 'edit'))
 const boxOffersReport = computed(() => props.item.type === 'project' && reportOnly.value && !props.item.statusLine)
 const reportOn = () => router.push(reportOnRoute(props.item, route.fullPath))
+// An initiative's status needs Initiatives: Manage besides edit (doc 20 §6.5): its submitter sees it read-only.
+const canChangeStatus = computed(
+  () => props.canEdit && (!info.value.statusRight || session.allows(info.value.statusRight)),
+)
+// doc 20 §6.2: who submitted an initiative when – its owner and its creation.
+const submitted = computed(() => props.item.type === 'initiative')
 
 const template = useLive(
   async () =>
@@ -284,12 +294,7 @@ const fixed = computed<Fixed[]>(() => {
         </div>
       </section>
       <slot name="sections" :item="item" :can-edit="canEdit">
-        <ItemSections
-          v-if="item.type === 'idea' || item.type === 'project'"
-          :item="item"
-          :can-edit="canEdit"
-          :files="files"
-        />
+        <ItemSections v-if="info.hasSections" :item="item" :can-edit="canEdit" :files="files" />
       </slot>
       <AttachmentsPanel :item-id="item.id" :can-edit="canEdit" />
     </div>
@@ -306,7 +311,7 @@ const fixed = computed<Fixed[]>(() => {
               <dt>Status</dt>
               <dd class="status-row">
                 <Select
-                  v-if="canEdit"
+                  v-if="canChangeStatus"
                   :model-value="item.statusId"
                   :options="options"
                   option-label="name"
@@ -380,7 +385,7 @@ const fixed = computed<Fixed[]>(() => {
             </template>
             <dt>Key</dt>
             <dd class="mono">{{ item.number === null ? 'Assigned at the first sync' : itemKey(item) }}</dd>
-            <dt>Owner</dt>
+            <dt>{{ submitted ? 'Submitted by' : 'Owner' }}</dt>
             <dd>{{ people.nameOf(item.ownerUserId, '–') }}</dd>
             <dt>Shared with</dt>
             <dd>
@@ -389,8 +394,14 @@ const fixed = computed<Fixed[]>(() => {
                 >{{ s.name }} <small class="muted">{{ s.access }}</small></span
               >
             </dd>
-            <dt>Created</dt>
-            <dd><RelativeTime :value="item.createdAt" /> · {{ people.nameOf(item.createdBy, '–') }}</dd>
+            <template v-if="submitted">
+              <dt>Submitted on</dt>
+              <dd><RelativeTime :value="item.createdAt" /></dd>
+            </template>
+            <template v-else>
+              <dt>Created</dt>
+              <dd><RelativeTime :value="item.createdAt" /> · {{ people.nameOf(item.createdBy, '–') }}</dd>
+            </template>
             <dt>Modified</dt>
             <dd><RelativeTime :value="item.updatedAt" /> · {{ people.nameOf(item.updatedBy, '–') }}</dd>
           </dl>

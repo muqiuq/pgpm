@@ -43,6 +43,7 @@ const icons: Record<string, string> = {
   idea: 'pi pi-lightbulb',
   lead: 'pi pi-flag',
   project: 'pi pi-briefcase',
+  initiative: 'pi pi-send',
   map: 'pi pi-map',
 }
 const iconOf = (entry: TrashEntry) => icons[entry.rootType] ?? icons[entry.rootKind] ?? 'pi pi-file'

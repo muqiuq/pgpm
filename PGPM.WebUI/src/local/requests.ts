@@ -4,6 +4,7 @@ import type { PgpmDb } from './db'
 import { inTransaction, metaOf, type RepoTransaction } from './repo'
 import {
   allowsAccess,
+  hasSections,
   type AssignmentRoleRow,
   type AssignmentRow,
   type FieldDefinitionRow,
@@ -15,11 +16,11 @@ import {
 } from './rows'
 
 /**
- * Form requests (doc 17) on the local data: an editor asks a person on an idea or project to fill out one of its
- * sections; while the request is open, that person may write the section's values (local/fields.ts, the server's
- * field-value rule) and *Submit* it once its required fields have values. Everything goes through the outbox, so it
- * works offline; the server checks what the device can't – whether the person's account has *report* access and sees
- * the section – at the push, and a refused request is rolled back with the usual notice.
+ * Form requests (doc 17) on the local data: an editor asks a person on an idea, project or initiative (doc 20 §6.2) to
+ * fill out one of its sections; while the request is open, that person may write the section's values (local/fields.ts,
+ * the server's field-value rule) and *Submit* it once its required fields have values. Everything goes through the
+ * outbox, so it works offline; the server checks what the device can't – whether the person's account has *report*
+ * access and sees the section – at the push, and a refused request is rolled back with the usual notice.
  */
 
 /** A message's longest text (the server's `FormRequestsTable.MaxMessage`). */
@@ -199,7 +200,7 @@ export function eligibility(
 
 function requireRequester(item: ItemRow | undefined, section: SectionRow): asserts item is ItemRow {
   if (!item || item.deleted) throw new RequestError('The item is not on this device (any more).')
-  if (item.type !== 'idea' && item.type !== 'project') throw new RequestError('Only ideas and projects have sections.')
+  if (!hasSections(item.type)) throw new RequestError('Only ideas, projects and initiatives have sections.')
   if (!allowsAccess(item.access, 'edit')) throw new RequestError('You need edit access to ask for a section.')
   if (!section.canEdit)
     throw new RequestError(`You may not edit ${section.name}: you can only ask for what you could fill out.`)

@@ -10,7 +10,7 @@ using PGPM.Sync;
 namespace PGPM.Items;
 
 /// <summary>
-/// What a device can't do for a new idea or project (docs/14 §2.6, gap 1): it applies the template, the default sections and
+/// What a device can't do for a new idea, project or initiative – the types with sections (docs/14 §2.6, gap 1): it applies the template, the default sections and
 /// a conversion's values with the sections it knows, so the sections its user can't see – by their groups or their
 /// confidentiality level – would never come. After the item's insert the server adds them, as the system (one operation of
 /// the History, source <c>system</c>), as the device would: the template's sections (or the type's default sections), the
@@ -22,12 +22,12 @@ public static partial class ItemCompletion
 {
     public static async Task CompleteAsync(SyncWrite w, ItemEntity item, CancellationToken ct)
     {
-        if (item.Type is not (ItemType.Idea or ItemType.Project) || w.Viewer.IsAdmin)
+        if (!SectionTypes.Has(item.Type) || w.Viewer.IsAdmin)
         {
             return;
         }
         var db = w.Db;
-        var type = item.Type == ItemType.Idea ? "idea" : "project";
+        var type = Data.EnumText.Of(item.Type);
         var visible = (await w.Access.VisibleSections(db.Sections.AsNoTracking(), w.Viewer).Select(s => s.Id).ToListAsync(ct)).ToHashSet();
         var sections = (await db.Sections.AsNoTracking().Where(s => !s.Deleted && !s.IsArchived).ToListAsync(ct))
             .Where(s => s.AppliesTo.Contains(type)).ToDictionary(s => s.Id);

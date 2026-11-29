@@ -49,7 +49,8 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
     public async Task<StatusItem> CreateStatusAsync(Viewer viewer, StatusRequest r, CancellationToken ct)
     {
         var type = r.ItemType;
-        new ApiValidator().Check(type is ItemType.Idea or ItemType.Lead or ItemType.Project, "itemType", "idea, lead or project.").ThrowIfInvalid();
+        new ApiValidator().Check(type is ItemType.Idea or ItemType.Lead or ItemType.Project or ItemType.Initiative, "itemType",
+            "idea, lead, project or initiative.").ThrowIfInvalid();
         ValidateStatus(r, requireAll: true);
         await using var write = await BeginAsync(viewer, ct);
         using var _ = ChangeContext.Use(write.Context());
@@ -130,7 +131,8 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
 
     public async Task<IReadOnlyList<StatusItem>> OrderStatusesAsync(Viewer viewer, OrderRequest r, CancellationToken ct)
     {
-        new ApiValidator().Check(r.ItemType is ItemType.Idea or ItemType.Lead or ItemType.Project, "itemType", "idea, lead or project.").ThrowIfInvalid();
+        new ApiValidator().Check(r.ItemType is ItemType.Idea or ItemType.Lead or ItemType.Project or ItemType.Initiative, "itemType",
+            "idea, lead, project or initiative.").ThrowIfInvalid();
         await using var write = await BeginAsync(viewer, ct);
         using var _ = ChangeContext.Use(write.Context());
         var statuses = await db.Statuses.Where(s => s.ItemType == r.ItemType && !s.Deleted).ToListAsync(ct);
@@ -218,6 +220,8 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         {
             throw ApiException.Conflict("section_in_template", "Templates use the section on projects: remove it from them first.");
         }
+        await Initiatives.InitiativeForms.RequireSectionFitsAsync(db, id, appliesTo, r.Level ?? section.Level,
+            access is null ? await db.SectionGroups.AnyAsync(g => g.SectionId == id, ct) : access.Count > 0, ct);
         section.Name = r.Name!.Trim();
         section.Description = Text(r.Description);
         section.AppliesTo = appliesTo;
@@ -276,8 +280,8 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         var v = new ApiValidator()
             .Check(r.Name is { } n && n.Trim().Length is >= 1 and <= 100, "name", "1 to 100 characters.")
             .Check(r.Description is null || r.Description.Length <= 4000, "description", "At most 4,000 characters.")
-            .Check(appliesTo.Count > 0 && appliesTo.All(a => a is "idea" or "project") && appliesTo.Distinct().Count() == appliesTo.Count, "appliesTo",
-                "idea and/or project.")
+            .Check(appliesTo.Count > 0 && appliesTo.All(SectionTypes.Names.Contains) && appliesTo.Distinct().Count() == appliesTo.Count, "appliesTo",
+                "idea, project and/or initiative.")
             .Check(defaultFor.All(appliesTo.Contains) && defaultFor.Distinct().Count() == defaultFor.Count, "defaultFor", "⊆ appliesTo.")
             .Check(r.Access is null || r.Access.All(a => a.GroupId is { } g && g != Guid.Empty && a.Level is not null), "access", "A group and view or edit each.")
             .Check(r.Level is null || Confidentiality.IsLevel(r.Level), "level", "1 (Normal), 2 (Confidential) or 3 (Strictly confidential).")
@@ -297,6 +301,8 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
     /// </summary>
     internal async Task SetSectionAccessAsync(SectionEntity section, IReadOnlyCollection<(Guid Group, SectionAccess Level)> access, CancellationToken ct)
     {
+        // Initiative forms ask for fields of unrestricted sections only (doc 20 §6.4); a package import's new item types too.
+        await Initiatives.InitiativeForms.RequireSectionFitsAsync(db, section.Id, section.AppliesTo, section.Level, access.Count > 0, ct);
         var current = await db.SectionGroups.Where(g => g.SectionId == section.Id).ToListAsync(ct);
         var before = current.Select(g => (g.GroupId, g.Access)).ToHashSet();
         var after = access.ToHashSet();
@@ -321,7 +327,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
 
     /// <summary>
     /// The section's confidentiality level (docs/14 §2.5). Raised, no score of a lower section may use its fields and no matrix
-    /// map any (409 <c>score_inputs_above_level</c>, <c>used_by_matrix</c>, listing them); lowered, its own scores may not use
+    /// map or initiative form any (409 <c>score_inputs_above_level</c>, <c>used_by_matrix</c>, <c>used_by_initiative_form</c>, listing them); lowered, its own scores may not use
     /// fields of a higher section. A change resets the devices of the users whose view of it changes: those cleared for one of
     /// the two levels only (and let in by its groups); the section row is stamped anew. Audited (<c>section.level_changed</c>).
     /// </summary>
@@ -333,6 +339,8 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
             return;
         }
         await RequireLevelRulesAsync(new Dictionary<Guid, short> { [section.Id] = level }, null, ct);
+        await Initiatives.InitiativeForms.RequireSectionFitsAsync(db, section.Id, section.AppliesTo, level,
+            await db.SectionGroups.AnyAsync(g => g.SectionId == section.Id, ct), ct);
         section.Level = level;
         db.Entry(section).Property(s => s.UpdatedAt).IsModified = true;
         AuditLog.Record(db, AuditEvents.SectionLevelChanged,
@@ -528,6 +536,10 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
             v.Add("defaultValue", error);
         }
         v.ThrowIfInvalid();
+        if (field.SectionId != r.SectionId!.Value && await db.Sections.AsNoTracking().FirstAsync(x => x.Id == r.SectionId.Value, ct) is { } moved)
+        {
+            await Initiatives.InitiativeForms.RequireFieldFitsAsync(db, field, moved, ct);
+        }
         field.SectionId = r.SectionId!.Value;
         field.Label = r.Label!.Trim();
         field.HelpText = Text(r.HelpText);

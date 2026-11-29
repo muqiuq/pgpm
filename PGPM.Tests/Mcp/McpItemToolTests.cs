@@ -80,7 +80,10 @@ public sealed class McpItemToolTests
         var config = await OkAsync(reader, "list_config", new { include = new[] { "statuses", "itemTypes" } });
         Assert.IsTrue(config.GetProperty("statuses").GetProperty("lead").EnumerateArray().Any(s => s.S("id") == leadWon.ToString()));
         Assert.IsFalse(config.TryGetProperty("sections", out _), "only what include names");
-        Assert.AreEqual(4, config.GetProperty("itemTypes").GetArrayLength());
+        Assert.AreEqual(5, config.GetProperty("itemTypes").GetArrayLength());
+        var initiative = config.GetProperty("itemTypes").EnumerateArray().Single(t => t.S("type") == "initiative");
+        Assert.AreEqual(("IN", true, true), (initiative.S("keyPrefix"), initiative.GetProperty("hasStatus").GetBoolean(),
+            initiative.GetProperty("hasSections").GetBoolean()));
         Assert.AreEqual("invalid_argument", (await ErrorAsync(reader, "list_config", new { include = new[] { "secrets" } })).Code());
 
         Assert.IsTrue(await db.ChangeLog.AnyAsync(c => c.ItemId == leadId && c.Source == ChangeSource.Mcp && c.Action == "update" && c.UserId == user));

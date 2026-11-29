@@ -3,13 +3,14 @@ using PGPM.Sync;
 
 namespace PGPM.Items;
 
-/// <summary>The four kinds of item (docs/02 §6).</summary>
+/// <summary>The kinds of item (docs/02 §6): notes, ideas, leads, projects, and initiatives (doc 20 §6.2).</summary>
 public enum ItemType
 {
     [JsonStringEnumMemberName("note")] Note,
     [JsonStringEnumMemberName("idea")] Idea,
     [JsonStringEnumMemberName("lead")] Lead,
     [JsonStringEnumMemberName("project")] Project,
+    [JsonStringEnumMemberName("initiative")] Initiative,
 }
 
 /// <summary>
@@ -52,7 +53,7 @@ public sealed class ItemEntity : SyncedEntity
     /// <summary>The creator; transferable (online, manage). No foreign key: an item outlives its owner's account.</summary>
     public Guid OwnerUserId { get; set; }
 
-    /// <summary>Required for ideas, leads and projects (statuses, phase 3).</summary>
+    /// <summary>Required for ideas, leads, projects and initiatives (statuses, phase 3).</summary>
     public Guid? StatusId { get; set; }
 
     /// <summary>Set by the server on every status change (aging).</summary>
@@ -105,13 +106,18 @@ public sealed class ItemEntity : SyncedEntity
     /// <summary>Who wrote the status line, set with <see cref="StatusLineChangedAt"/>. No foreign key (as the owner).</summary>
     public Guid? StatusLineChangedBy { get; set; }
 
-    /// <summary>The display key's prefix: N, I, L, P.</summary>
+    /// <summary>An initiative's form (doc 20 §6.4): set exactly for initiatives, at the insert; never changes.</summary>
+    public Guid? InitiativeFormId { get; set; }
+
+    /// <summary>The display key's prefix: N, I, L, P, IN (doc 20 decision #12: keys get up to two letters).</summary>
     public static string Prefix(ItemType type) => type switch
     {
         ItemType.Note => "N",
         ItemType.Idea => "I",
         ItemType.Lead => "L",
-        _ => "P",
+        ItemType.Project => "P",
+        ItemType.Initiative => "IN",
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "No such item type."),
     };
 }
 

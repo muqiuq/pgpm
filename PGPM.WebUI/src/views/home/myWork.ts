@@ -129,7 +129,7 @@ export async function readMyItems(
 /**
  * *My items* from the local rows (pure): the items my person is assigned to (item assignments, live items on the
  * device), grouped by role – configured roles in their order, then free-text ones by name, then those without a role –
- * each group's items by type (as the menu lists them: projects first) and title.
+ * each group's items by type (as the menu lists them: initiatives, then projects) and title.
  */
 export function myItemGroups(
   assignments: readonly AssignmentRow[],
@@ -138,7 +138,7 @@ export function myItemGroups(
   statuses: ReadonlyMap<string, StatusRow>,
   extras: Readonly<Record<string, ReadonlyMap<string, string>>> = {},
 ): MyItemGroup[] {
-  const typeOrder = ['project', 'lead', 'idea', 'note']
+  const typeOrder = ['initiative', 'project', 'lead', 'idea', 'note']
   const groups = new Map<string, { order: number; items: MyItem[] }>()
   for (const a of assignments) {
     const item = a.itemId ? items.get(a.itemId) : undefined

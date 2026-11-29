@@ -74,6 +74,20 @@ describe('the global search (docs/01 §3): items and persons, locally', () => {
     expect(await searchLocal(db, '')).toEqual([])
   })
 
+  it('finds an initiative by its key IN-12, not as the idea I-12, and opens its page (doc 20 §6.2)', async () => {
+    const initiative = { type: 'initiative' as const, number: 12, title: 'Translation bot', description: null }
+    expect(itemRank(initiative, 'IN-12')).toBe(0)
+    expect(itemRank(initiative, 'I-12')).toBeNull()
+    await db.synced('items').put({ ...initiative, id: 'in7', deleted: false, updatedAt: '2026-11-07T00:00:00Z' })
+    const [found] = await searchLocal(db, 'in-12')
+    expect(found).toMatchObject({
+      kind: 'item',
+      key: 'IN-12',
+      icon: 'pi pi-send',
+      to: { name: 'initiative', params: { id: 'in7' } },
+    })
+  })
+
   it('finds a project by its status line, which is the subtitle then', async () => {
     expect(
       itemRank(

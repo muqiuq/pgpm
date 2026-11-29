@@ -75,6 +75,8 @@ COLUMNS = {
                                                    "status_line", "status_line_updated"},
     "gate": {"project", "title", "status", "due_date", "decision", "decided_at", "decided_by", "dod_progress",
              "persons"},
+    # doc 20 §6.2: no reports (decision #11); the owner is who submitted it, the creation when.
+    "initiative": COLUMNS_COMMON | {"days_in_status", "links", "form", "converted_to"},
 }
 
 NUMERIC_FIELD_TYPES = {"number", "rating", "select", "multiselect", "score"}
@@ -434,7 +436,7 @@ class Checker:
 
     def check_statuses(self):
         self.check_unique_names("statuses", "status name", lambda s: s["itemType"])
-        defaults = {"idea": [], "lead": [], "project": []}
+        defaults = {"idea": [], "lead": [], "project": [], "initiative": []}
         for key, s, path in self.each("statuses"):
             if key.split(":", 1)[1].split(".", 1)[0] != s["itemType"]:
                 self.err(path, "the key's item type differs from itemType %r" % s["itemType"])
@@ -697,7 +699,7 @@ class Checker:
             suggested = suggested or key
 
     def check_view_field(self, view_type, ref, path):
-        if view_type not in ("idea", "project"):
+        if view_type not in ("idea", "project", "initiative"):
             self.err(path, "%s views have no fields" % view_type)
             return None
         f = self.get("fields", ref, path)
@@ -726,13 +728,13 @@ class Checker:
             filters = d.get("filters", {})
             for i, s in enumerate(filters.get("statuses", [])):
                 sp = "%s.statuses[%d]" % (fp, i)
-                if vt not in ("idea", "lead", "project"):
+                if vt not in ("idea", "lead", "project", "initiative"):
                     self.err(sp, "%s views have no item statuses" % vt)
                     break
                 st = self.get("statuses", s, sp)
                 if st is not None and st["itemType"] != vt:
                     self.err(sp, "%r is a status of %ss, the view lists %ss" % (s, st["itemType"], vt))
-            if "categories" in filters and vt not in ("idea", "lead", "project"):
+            if "categories" in filters and vt not in ("idea", "lead", "project", "initiative"):
                 self.err(fp + ".categories", "%s views have no status categories" % vt)
             for i, t in enumerate(filters.get("templates", [])):
                 if vt not in ("project", "gate"):

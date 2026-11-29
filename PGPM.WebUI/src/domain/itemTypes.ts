@@ -1,10 +1,10 @@
 import type { Area, Level } from '@/api/rights'
-import { allowsAccess, type Access, type ItemType } from '@/local/rows'
+import { allowsAccess, hasReports, hasSections, type Access, type ItemType } from '@/local/rows'
 
 /**
- * What the views need to know of each item type (docs/01 §7–§10): names, routes, icons, the right that creates one and
- * whether it has a status. The routes are named `<plural>` (list), `<type>` (page with tabs) and `<type>-edit` (the
- * description's editing page): `notes`, `note`, `note-edit`, …
+ * What the views need to know of each item type (docs/01 §7–§10, doc 20 §6.2): names, routes, icons, the right that
+ * creates one and whether it has a status, sections and reports. The routes are named `<plural>` (list), `<type>` (page
+ * with tabs) and `<type>-edit` (the description's editing page): `notes`, `note`, `note-edit`, …
  */
 export interface ItemTypeInfo {
   type: ItemType
@@ -23,8 +23,19 @@ export interface ItemTypeInfo {
   icon: string
   /** The right that creates one (docs/03 §6.2). */
   create: readonly [Area, Level]
-  /** Ideas, leads and projects have statuses (docs/01 §5). */
+  /**
+   * Created with the list's *New …* dialog (ItemCreateDialog). Initiatives are submitted with a form instead (doc 20
+   * §6.3), so their list has no *New* button.
+   */
+  createDialog: boolean
+  /** Ideas, leads, projects and initiatives have statuses (docs/01 §5). */
   hasStatus: boolean
+  /** What changes the status beyond *edit* on the item: an initiative's takes *Initiatives: Manage* (doc 20 §6.5). */
+  statusRight?: readonly [Area, Level]
+  /** Ideas, projects and initiatives have sections and field values (data model §7.2). */
+  hasSections: boolean
+  /** Ideas, leads and projects have status reports (doc 16; not initiatives, doc 20 decision #11). */
+  hasReports: boolean
   /** What the description is called: *Content* for notes. */
   descriptionLabel: string
   /** Converted into a project (docs/01 §8, §9). */
@@ -50,7 +61,10 @@ function info(
     edit: `${type}-edit`,
     icon,
     create: [area, 'Create'],
+    createDialog: true,
     hasStatus: type !== 'note',
+    hasSections: hasSections(type),
+    hasReports: hasReports(type),
     descriptionLabel: 'Description',
     convertible: false,
     ...extra,
@@ -62,15 +76,22 @@ export const itemTypes: Record<ItemType, ItemTypeInfo> = {
   idea: info('idea', 'Idea', 'Ideas', 'pi pi-lightbulb', 'Ideas', { convertible: true }),
   lead: info('lead', 'Lead', 'Leads', 'pi pi-flag', 'Leads', { convertible: true }),
   project: info('project', 'Project', 'Projects', 'pi pi-briefcase', 'Projects'),
+  // doc 20 §6.2: submitted with a form (§6.3), triaged with Initiatives: Manage (§6.5). Its conversion into an idea, a
+  // project or a note (§6.7) is not built yet: then it becomes `convertible`.
+  initiative: info('initiative', 'Initiative', 'Initiatives', 'pi pi-send', 'Initiatives', {
+    createDialog: false,
+    statusRight: ['Initiatives', 'Manage'],
+  }),
 }
 
-export const itemTypeList: readonly ItemType[] = ['note', 'idea', 'lead', 'project']
+export const itemTypeList: readonly ItemType[] = ['note', 'idea', 'lead', 'project', 'initiative']
 
 export type ItemTab = 'overview' | 'reports' | 'milestones' | 'links' | 'maps' | 'history'
 
 /**
  * Which tab an item page has, in their order: for some types only, only with *History: View*, only from an access level
- * up. *Reports* (doc 16 §2.1) on ideas, leads and projects, for every reader: those who may report write them there.
+ * up. *Reports* (doc 16 §2.1) on ideas, leads and projects, for every reader: those who may report write them there –
+ * not on notes and initiatives (doc 20 decision #11).
  */
 const tabRules: readonly { tab: ItemTab; types?: readonly ItemType[]; history?: true; access?: Access }[] = [
   { tab: 'overview' },

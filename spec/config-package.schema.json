@@ -83,8 +83,8 @@
     "fieldKey": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,62}$", "description": "A bare field key, as stored inside field and map configurations." },
     "fieldRef": { "type": "string", "pattern": "^field:[a-z][a-z0-9_]{1,62}$" },
     "groupKey": { "type": "string", "pattern": "^group:[a-z0-9][a-z0-9_.-]*$" },
-    "statusKey": { "type": "string", "pattern": "^status:(idea|lead|project)\\.[a-z0-9][a-z0-9_.-]*$", "description": "status:<itemType>.<slug>; the item type must match the entry's itemType." },
-    "optionalStatusKey": { "type": ["string", "null"], "pattern": "^status:(idea|lead|project)\\.[a-z0-9][a-z0-9_.-]*$" },
+    "statusKey": { "type": "string", "pattern": "^status:(idea|lead|project|initiative)\\.[a-z0-9][a-z0-9_.-]*$", "description": "status:<itemType>.<slug>; the item type must match the entry's itemType." },
+    "optionalStatusKey": { "type": ["string", "null"], "pattern": "^status:(idea|lead|project|initiative)\\.[a-z0-9][a-z0-9_.-]*$" },
     "sectionKey": { "type": "string", "pattern": "^section:[a-z0-9][a-z0-9_.-]*$" },
     "templateKey": { "type": "string", "pattern": "^template:[a-z0-9][a-z0-9_.-]*$" },
     "roleKey": { "type": "string", "pattern": "^role:[a-z0-9][a-z0-9_.-]*$" },
@@ -92,9 +92,9 @@
     "viewKey": { "type": "string", "pattern": "^view:[a-z0-9][a-z0-9_.-]*$" },
     "mapTemplateKey": { "type": "string", "pattern": "^maptemplate:[a-z0-9][a-z0-9_.-]*$" },
     "matrixPresetKey": { "type": "string", "pattern": "^matrixpreset:[a-z0-9][a-z0-9_.-]*$" },
-    "itemType": { "enum": ["note", "idea", "lead", "project"] },
-    "sectionItemType": { "enum": ["idea", "project"] },
-    "statusItemType": { "enum": ["idea", "lead", "project"] },
+    "itemType": { "enum": ["note", "idea", "lead", "project", "initiative"] },
+    "sectionItemType": { "enum": ["idea", "project", "initiative"] },
+    "statusItemType": { "enum": ["idea", "lead", "project", "initiative"] },
     "access": { "enum": ["read", "report", "edit", "manage"] },
     "grants": { "enum": ["none", "read", "report", "edit", "manage"] },
 
@@ -127,6 +127,7 @@
         "Ideas": { "enum": ["Create"] },
         "Leads": { "enum": ["Create"] },
         "Projects": { "enum": ["Create"] },
+        "Initiatives": { "enum": ["Create", "Manage"] },
         "Maps": { "enum": ["Create"] },
         "History": { "enum": ["View"] },
         "Persons": { "enum": ["Edit"] },
@@ -476,7 +477,7 @@
       "required": ["itemType", "name", "definition"],
       "additionalProperties": false,
       "properties": {
-        "itemType": { "enum": ["note", "idea", "lead", "project", "gate"] },
+        "itemType": { "enum": ["note", "idea", "lead", "project", "gate", "initiative"] },
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "description": { "type": "string", "maxLength": 500 },
         "definition": { "$ref": "#/$defs/viewDefinition" },
@@ -505,7 +506,7 @@
       "description": "All given filters must match (AND); values inside one filter are alternatives (OR).",
       "additionalProperties": false,
       "properties": {
-        "statuses": { "type": "array", "items": { "$ref": "#/$defs/statusKey" }, "minItems": 1, "uniqueItems": true, "description": "Item status (idea, lead, project views)." },
+        "statuses": { "type": "array", "items": { "$ref": "#/$defs/statusKey" }, "minItems": 1, "uniqueItems": true, "description": "Item status (idea, lead, project, initiative views)." },
         "categories": { "type": "array", "items": { "enum": ["open", "active", "closed"] }, "minItems": 1, "uniqueItems": true, "description": "Status category." },
         "templates": { "type": "array", "items": { "$ref": "#/$defs/templateKey" }, "minItems": 1, "uniqueItems": true, "description": "Project template (project and gate views)." },
         "sharedWith": { "type": "array", "items": { "$ref": "#/$defs/groupKey" }, "minItems": 1, "uniqueItems": true },
@@ -523,7 +524,7 @@
             "targetTypes": { "type": "array", "items": { "$ref": "#/$defs/itemType" }, "minItems": 1, "uniqueItems": true }
           }
         },
-        "fields": { "type": "array", "items": { "$ref": "#/$defs/fieldFilter" }, "minItems": 1, "description": "Idea and project views only." }
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/fieldFilter" }, "minItems": 1, "description": "Idea, project and initiative views only." }
       }
     },
     "fieldFilter": {

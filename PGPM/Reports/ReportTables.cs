@@ -110,9 +110,10 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
     protected override async Task AuthorizeInsertAsync(SyncWrite w, StatusReportEntity row, SyncMutationIn m, CancellationToken ct)
     {
         var item = await RequireParentItemAsync(w, row.ItemId, ItemAccess.Report, ct);
-        if (item.Type == ItemType.Note)
+        if (item.Type is ItemType.Note or ItemType.Initiative)
         {
-            throw Invalid("itemId", "Notes have no reports.");
+            // doc 20 decision #11: reporting starts once an initiative has become an idea or a project.
+            throw Invalid("itemId", "Notes and initiatives have no reports.");
         }
     }
 

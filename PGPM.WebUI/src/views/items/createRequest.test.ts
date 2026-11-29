@@ -24,6 +24,8 @@ describe('New note / New idea from a link (the installed app’s shortcuts)', ()
     expect(takeCreateRequest({ name: 'notes', path: '/notes', query: {}, hash: '' })).toBeNull()
     expect(takeCreateRequest({ name: 'maps', path: '/maps', query: { new: '1' }, hash: '' })).toBeNull()
     expect(takeCreateRequest({ name: undefined, path: '/x', query: { new: '1' }, hash: '' })).toBeNull()
+    // Initiatives are submitted with a form (doc 20 §6.3): their list has no create dialog.
+    expect(takeCreateRequest({ name: 'initiatives', path: '/initiatives', query: { new: '1' }, hash: '' })).toBeNull()
     expect(createRequested.value).toBeNull()
   })
 })

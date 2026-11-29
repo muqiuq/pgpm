@@ -35,6 +35,7 @@ import {
   type AssignmentRow,
   type FieldDefinitionRow,
   type FieldValueRow,
+  type InitiativeFormRow,
   type ItemLinkRow,
   type ItemRow,
   type ItemShareRow,
@@ -55,6 +56,7 @@ import ItemCreateDialog from './ItemCreateDialog.vue'
 import {
   cleanFilters,
   columnsFor,
+  convertedKey,
   countFilters,
   defaultColumns,
   formatDay,
@@ -79,7 +81,9 @@ import {
  * An item type's list (docs/01 §4.3): every item of the type on this device – searched (key, title, description),
  * filtered, sorted by one or more columns (Ctrl/⌘-click adds one), with the columns chosen, saved views, bulk actions;
  * all in memory, offline. The state (filters, sort, columns, view) is remembered per user (`user_settings`
- * `list:<type>`) and the quick filters, sort, search and view are in the URL. Pinned notes first.
+ * `list:<type>`) and the quick filters, sort, search and view are in the URL. Pinned notes first. Initiatives (doc 20
+ * §6.2) have their form as a column and the quick filters *Submitted by me* and *Open*; they are submitted with a form,
+ * so their list has no *New* button.
  */
 type Item = Stored<ItemRow>
 
@@ -117,8 +121,25 @@ const templates = useLive(
   async () => new Map((await all<ProjectTemplateRow>('project_templates')()).map((t) => [t.id, t.name])),
   new Map<string, string>(),
 )
+// Initiatives (doc 20 §6.2): their forms' names, and the keys of what they were converted to.
+const isInitiative = props.type === 'initiative'
+const forms = useLive(
+  async () =>
+    isInitiative
+      ? new Map((await all<InitiativeFormRow>('initiative_forms')()).map((f) => [f.id, f.name]))
+      : new Map<string, string>(),
+  new Map<string, string>(),
+)
+const keys = useLive(async () => {
+  if (!isInitiative) return new Map<string, string>()
+  const db = localDb()
+  const sources = (await db.synced('items').where('type').equals('initiative').toArray()) as unknown as ItemRow[]
+  const ids = [...new Set(sources.flatMap((i) => (i.convertedToItemId ? [i.convertedToItemId] : [])))]
+  const targets = (await db.synced('items').bulkGet(ids)) as unknown as (ItemRow | undefined)[]
+  return new Map(targets.flatMap((t) => (t && !t.deleted ? [[t.id, itemKey(t)] as const] : [])))
+}, new Map<string, string>())
 const { catalogue } = useCatalogue()
-const hasFields = props.type === 'idea' || props.type === 'project'
+const hasFields = info.hasSections
 const fieldValueRows = useLive(
   async () => (hasFields ? oneValuePerField(await all<FieldValueRow>('field_values')()) : []),
   [] as FieldValueRow[],
@@ -148,7 +169,7 @@ const fieldComments = computed(() => {
 })
 
 // The status reports (doc 16 §2.6): an item's last one and its reports needing attention, as columns.
-const hasReports = props.type !== 'note'
+const hasReports = info.hasReports
 const reportRows = useLive(
   async () => (hasReports ? await all<StatusReportRow>('status_reports')() : []),
   [] as StatusReportRow[],
@@ -173,6 +194,8 @@ const context = computed<ListContext>(() => ({
   persons: persons.byId.value,
   userName: (id) => users.nameOf(id, ''),
   templates: templates.value.value,
+  forms: forms.value.value,
+  keys: keys.value.value,
   me: { userId: session.user?.id ?? null, personId: session.personId },
   now: now.value,
   catalogue: catalogue.value,
@@ -197,6 +220,7 @@ const filters = ref<ItemFilters>(
     overdue: query.overdue === '1',
     pinned: query.pinned === '1',
     mine: query.mine === '1',
+    hideClosed: isInitiative && query.open === '1',
   }),
 )
 const cleaned = computed(() => cleanFilters(filters.value))
@@ -208,6 +232,7 @@ const urlQuery = computed(() => ({
   overdue: cleaned.value.overdue ? '1' : undefined,
   pinned: cleaned.value.pinned ? '1' : undefined,
   mine: cleaned.value.mine ? '1' : undefined,
+  open: isInitiative && cleaned.value.hideClosed ? '1' : undefined,
   view: viewId.value ?? undefined,
 }))
 
@@ -263,7 +288,14 @@ const allColumns = computed(() => columnsFor(props.type, context.value, quadrant
 const statusOptions = computed(() =>
   info.hasStatus ? selectableStatuses(statuses.all.value, props.type, null).filter((s) => !s.isArchived) : [],
 )
-const quick: (keyof ItemFilters)[] = ['statusIds', 'assignedToMe', 'overdue', 'pinned', 'mine']
+const quick: (keyof ItemFilters)[] = [
+  'statusIds',
+  'assignedToMe',
+  'overdue',
+  'pinned',
+  'mine',
+  ...(isInitiative ? (['hideClosed'] as const) : []),
+]
 const furtherCount = computed(() => countFilters(filters.value, quick))
 const activeCount = computed(() => countFilters(filters.value))
 const filtersPanel = ref<InstanceType<typeof Popover> | null>(null)
@@ -277,7 +309,7 @@ function clearFilters() {
 }
 
 const conflicted = computed(() => new Set(sync.conflicts.filter((c) => c.table === 'items').map((c) => c.rowId)))
-const canCreate = computed(() => session.allows(info.create))
+const canCreate = computed(() => info.createDialog && session.allows(info.create))
 const creating = ref(false)
 // *New note* / *New idea* from a link (`?new=1`, once the installed app's shortcuts).
 const notify = useNotify()
@@ -405,10 +437,18 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
       />
       <ToggleButton
         :model-value="!!filters.mine"
-        on-label="Mine"
-        off-label="Mine"
+        :on-label="isInitiative ? 'Submitted by me' : 'Mine'"
+        :off-label="isInitiative ? 'Submitted by me' : 'Mine'"
         size="small"
         @update:model-value="(v: boolean) => setFilter('mine', v || undefined)"
+      />
+      <ToggleButton
+        v-if="isInitiative"
+        :model-value="!!filters.hideClosed"
+        on-label="Open"
+        off-label="Open"
+        size="small"
+        @update:model-value="(v: boolean) => setFilter('hideClosed', v || undefined)"
       />
       <Button
         :label="furtherCount ? `Filters (${furtherCount})` : 'Filters'"
@@ -537,6 +577,13 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
             </RouterLink>
           </span>
           <span v-else-if="col.id === 'days_in_status'">{{ sortValue(data, 'days_in_status', context) ?? '' }}</span>
+          <RouterLink
+            v-else-if="col.id === 'converted_to' && data.convertedToItemId && context.types.get(data.convertedToItemId)"
+            :to="itemRoute({ type: context.types.get(data.convertedToItemId)!, id: data.convertedToItemId })"
+            class="mono"
+            @click.stop
+            >{{ convertedKey(data, context) }}</RouterLink
+          >
           <span v-else-if="col.id === 'value'">{{ formatValue(data.leadValue, data.leadCurrency) }}</span>
           <span v-else-if="col.id === 'probability'">{{
             data.leadProbability === null || data.leadProbability === undefined ? '' : `${data.leadProbability} %`
@@ -573,7 +620,7 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
         </RouterLink>
       </template>
     </ListTable>
-    <ItemCreateDialog v-model:visible="creating" :type="type" />
+    <ItemCreateDialog v-if="info.createDialog" v-model:visible="creating" :type="type" />
   </div>
 </template>
 

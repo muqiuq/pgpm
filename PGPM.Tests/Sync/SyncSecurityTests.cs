@@ -143,6 +143,8 @@ public sealed class SyncSecurityTests
                  {
                      "statuses", "sections", "field_definitions", "project_templates", "template_statuses", "template_sections", "template_field_defaults",
                      "template_milestones", "assignment_roles", "report_types",
+                     // doc 20 §6.9: the initiative forms.
+                     "initiative_forms", "initiative_form_fields", "initiative_form_shares", "initiative_form_groups",
                  })
         {
             var configId = table switch

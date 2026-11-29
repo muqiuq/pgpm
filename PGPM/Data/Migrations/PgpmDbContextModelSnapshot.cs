@@ -210,7 +210,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("group_rights", null, t =>
                         {
-                            t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'maps', 'history', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system')");
+                            t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'initiatives', 'maps', 'history', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system')");
 
                             t.HasCheckConstraint("ck_group_rights_level", "level IN ('create', 'edit', 'use', 'view', 'manage')");
                         });
@@ -773,7 +773,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("saved_views", null, t =>
                         {
-                            t.HasCheckConstraint("ck_saved_views_item_type", "item_type IN ('note', 'idea', 'lead', 'project', 'gate')");
+                            t.HasCheckConstraint("ck_saved_views_item_type", "item_type IN ('note', 'idea', 'lead', 'project', 'gate', 'initiative')");
                         });
                 });
 
@@ -866,7 +866,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("sections", null, t =>
                         {
-                            t.HasCheckConstraint("ck_sections_applies_to", "cardinality(applies_to) > 0 AND applies_to <@ ARRAY['idea', 'project']::text[] AND default_for <@ applies_to");
+                            t.HasCheckConstraint("ck_sections_applies_to", "cardinality(applies_to) > 0 AND applies_to <@ ARRAY['idea', 'project', 'initiative']::text[] AND default_for <@ applies_to");
 
                             t.HasCheckConstraint("ck_sections_level", "level BETWEEN 1 AND 3");
 
@@ -1005,7 +1005,7 @@ namespace PGPM.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_statuses_category", "category IN ('open', 'active', 'closed')");
 
-                            t.HasCheckConstraint("ck_statuses_item_type", "item_type IN ('idea', 'lead', 'project')");
+                            t.HasCheckConstraint("ck_statuses_item_type", "item_type IN ('idea', 'lead', 'project', 'initiative')");
 
                             t.HasCheckConstraint("ck_statuses_max_days", "max_days IS NULL OR max_days > 0");
 
@@ -1535,6 +1535,346 @@ namespace PGPM.Data.Migrations
                     b.ToTable("file_uploads", (string)null);
                 });
 
+            modelBuilder.Entity("PGPM.Initiatives.InitiativeFormEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AllowFiles")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allow_files");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DefaultStatusId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("default_status_id");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("DescriptionLabel")
+                        .HasColumnType("text")
+                        .HasColumnName("description_label");
+
+                    b.Property<bool>("DescriptionRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("description_required");
+
+                    b.Property<string>("Intro")
+                        .HasColumnType("text")
+                        .HasColumnName("intro");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_archived");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("TitleLabel")
+                        .HasColumnType("text")
+                        .HasColumnName("title_label");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_initiative_forms");
+
+                    b.HasIndex("DefaultStatusId")
+                        .HasDatabaseName("ix_initiative_forms_default_status_id");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_initiative_forms_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_initiative_forms_name")
+                        .HasFilter("NOT is_archived AND NOT deleted");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_initiative_forms_seq");
+
+                    b.ToTable("initiative_forms", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_initiative_forms_description_label", "description_label IS NULL OR char_length(description_label) BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("ck_initiative_forms_intro", "intro IS NULL OR char_length(intro) <= 2000");
+
+                            t.HasCheckConstraint("ck_initiative_forms_name", "char_length(name) BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("ck_initiative_forms_title_label", "title_label IS NULL OR char_length(title_label) BETWEEN 1 AND 100");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Initiatives.InitiativeFormFieldEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<Guid>("FieldId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_id");
+
+                    b.Property<Guid>("FormId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_id");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("mode");
+
+                    b.Property<string>("PresetValue")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("preset_value");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_initiative_form_fields");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_initiative_form_fields_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("FieldId")
+                        .HasDatabaseName("ix_initiative_form_fields_field_id");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_initiative_form_fields_seq");
+
+                    b.HasIndex("FormId", "FieldId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_initiative_form_fields_form_id_field_id")
+                        .HasFilter("NOT deleted");
+
+                    b.ToTable("initiative_form_fields", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_initiative_form_fields_mode", "mode IN ('ask', 'require', 'preset')");
+
+                            t.HasCheckConstraint("ck_initiative_form_fields_preset", "(mode = 'preset') = (preset_value IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Initiatives.InitiativeFormGroupEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<Guid>("FormId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_id");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_initiative_form_groups");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_initiative_form_groups_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("GroupId")
+                        .HasDatabaseName("ix_initiative_form_groups_group_id");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_initiative_form_groups_seq");
+
+                    b.HasIndex("FormId", "GroupId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_initiative_form_groups_form_id_group_id")
+                        .HasFilter("NOT deleted");
+
+                    b.ToTable("initiative_form_groups", (string)null);
+                });
+
+            modelBuilder.Entity("PGPM.Initiatives.InitiativeFormShareEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("access");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<Guid>("FormId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("form_id");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_initiative_form_shares");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_initiative_form_shares_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("GroupId")
+                        .HasDatabaseName("ix_initiative_form_shares_group_id");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_initiative_form_shares_seq");
+
+                    b.HasIndex("FormId", "GroupId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_initiative_form_shares_form_id_group_id")
+                        .HasFilter("NOT deleted");
+
+                    b.ToTable("initiative_form_shares", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_initiative_form_shares_access", "access IN ('read', 'report', 'edit', 'manage')");
+                        });
+                });
+
             modelBuilder.Entity("PGPM.Items.AssignmentEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1843,6 +2183,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("image_file_id");
 
+                    b.Property<Guid?>("InitiativeFormId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("initiative_form_id");
+
                     b.Property<string>("LeadCurrency")
                         .HasColumnType("text")
                         .HasColumnName("lead_currency");
@@ -1962,6 +2306,9 @@ namespace PGPM.Data.Migrations
                         .HasDatabaseName("ix_items_delete_batch_id")
                         .HasFilter("delete_batch_id IS NOT NULL");
 
+                    b.HasIndex("InitiativeFormId")
+                        .HasDatabaseName("ix_items_initiative_form_id");
+
                     b.HasIndex("OwnerUserId")
                         .HasDatabaseName("ix_items_owner_user_id");
 
@@ -1988,6 +2335,8 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("items", null, t =>
                         {
+                            t.HasCheckConstraint("ck_items_initiative_form", "(type = 'initiative') = (initiative_form_id IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_items_lead_probability", "lead_probability IS NULL OR lead_probability BETWEEN 0 AND 100");
 
                             t.HasCheckConstraint("ck_items_status", "type = 'note' OR status_id IS NOT NULL");
@@ -1996,7 +2345,7 @@ namespace PGPM.Data.Migrations
 
                             t.HasCheckConstraint("ck_items_title", "char_length(title) BETWEEN 1 AND 300");
 
-                            t.HasCheckConstraint("ck_items_type", "type IN ('note', 'idea', 'lead', 'project')");
+                            t.HasCheckConstraint("ck_items_type", "type IN ('note', 'idea', 'lead', 'project', 'initiative')");
                         });
                 });
 
@@ -4227,6 +4576,67 @@ namespace PGPM.Data.Migrations
                         .HasConstraintName("fk_file_uploads_files_file_id");
                 });
 
+            modelBuilder.Entity("PGPM.Initiatives.InitiativeFormEntity", b =>
+                {
+                    b.HasOne("PGPM.Config.StatusEntity", null)
+                        .WithMany()
+                        .HasForeignKey("DefaultStatusId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_initiative_forms_statuses_default_status_id");
+                });
+
+            modelBuilder.Entity("PGPM.Initiatives.InitiativeFormFieldEntity", b =>
+                {
+                    b.HasOne("PGPM.Config.FieldDefinitionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("FieldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_initiative_form_fields_field_definitions_field_id");
+
+                    b.HasOne("PGPM.Initiatives.InitiativeFormEntity", null)
+                        .WithMany()
+                        .HasForeignKey("FormId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_initiative_form_fields_initiative_forms_form_id");
+                });
+
+            modelBuilder.Entity("PGPM.Initiatives.InitiativeFormGroupEntity", b =>
+                {
+                    b.HasOne("PGPM.Initiatives.InitiativeFormEntity", null)
+                        .WithMany()
+                        .HasForeignKey("FormId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_initiative_form_groups_initiative_forms_form_id");
+
+                    b.HasOne("PGPM.Auth.GroupEntity", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_initiative_form_groups_groups_group_id");
+                });
+
+            modelBuilder.Entity("PGPM.Initiatives.InitiativeFormShareEntity", b =>
+                {
+                    b.HasOne("PGPM.Initiatives.InitiativeFormEntity", null)
+                        .WithMany()
+                        .HasForeignKey("FormId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_initiative_form_shares_initiative_forms_form_id");
+
+                    b.HasOne("PGPM.Auth.GroupEntity", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_initiative_form_shares_groups_group_id");
+                });
+
             modelBuilder.Entity("PGPM.Items.AssignmentEntity", b =>
                 {
                     b.HasOne("PGPM.Items.ItemEntity", null)
@@ -4280,6 +4690,15 @@ namespace PGPM.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_field_values_items_item_id");
+                });
+
+            modelBuilder.Entity("PGPM.Items.ItemEntity", b =>
+                {
+                    b.HasOne("PGPM.Initiatives.InitiativeFormEntity", null)
+                        .WithMany()
+                        .HasForeignKey("InitiativeFormId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_items_initiative_forms_initiative_form_id");
                 });
 
             modelBuilder.Entity("PGPM.Items.ItemLinkEntity", b =>

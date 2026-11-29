@@ -27,7 +27,12 @@ const categories: { label: string; value: StatusCategory }[] = [
   { label: 'Active', value: 'active' },
   { label: 'Closed', value: 'closed' },
 ]
-const typeNames: Record<StatusInput['itemType'], string> = { idea: 'idea', lead: 'lead', project: 'project' }
+const typeNames: Record<StatusInput['itemType'], string> = {
+  idea: 'idea',
+  lead: 'lead',
+  project: 'project',
+  initiative: 'initiative',
+}
 
 const name = ref('')
 const color = ref('#64748b')

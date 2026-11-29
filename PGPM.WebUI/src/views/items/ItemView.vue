@@ -24,7 +24,7 @@ import { repo } from '@/local/repo'
 import { reportsOf } from '@/local/reports'
 import { localDb } from '@/local/db'
 import { useLive } from '@/local/useLive'
-import { itemKey, type ItemType } from '@/local/rows'
+import { itemKey, type InitiativeFormRow, type ItemType } from '@/local/rows'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 import ItemMapsTab from '@/views/maps/ItemMapsTab.vue'
@@ -40,9 +40,9 @@ import { useItemFields } from './useItemFields'
  * An item's page (docs/01 §4.4): the header line with type icon, key, title, status (with *overdue*), *Share* (with
  * manage, doc 20 §5.2) and the ⋯ menu (delete); the tabs Overview · Reports (ideas, leads, projects: ItemReports, with their number; doc 16) ·
  * Milestones (projects: ItemMilestones) · Links · Maps · History (with *History: View*), each with its own route
- * (`/<list>/:id/<tab>`; a report's `…/reports/<id>`). Ideas and leads offer *Convert to project*. Everything is written to the local data
- * and synced; with *read* access the page is read-only, with *report* too (doc 15 §2.1: the header says the user may
- * read it and report on it).
+ * (`/<list>/:id/<tab>`; a report's `…/reports/<id>`). Ideas and leads offer *Convert to project*. An initiative's header
+ * names the form it was submitted with (doc 20 §6.2). Everything is written to the local data and synced; with *read*
+ * access the page is read-only, with *report* too (doc 15 §2.1: the header says the user may read it and report on it).
  */
 const props = defineProps<{ type: ItemType; id: string; tab?: string; reportId?: string }>()
 const router = useRouter()
@@ -80,10 +80,21 @@ const activeTab = computed<ItemTab>(() => {
 })
 // The Reports tab shows how many there are (doc 16 §2.1).
 const reportCount = useLive(
-  async () => (props.type === 'note' ? 0 : (await reportsOf(localDb(), props.id)).length),
+  async () => (!itemTypes[props.type].hasReports ? 0 : (await reportsOf(localDb(), props.id)).length),
   0,
   () => props.id,
 )
+// An initiative's form (doc 20 §6.2): its name as a tag on the header.
+const formRow = useLive(
+  async () => {
+    const id = item.value?.initiativeFormId
+    const row = id ? ((await localDb().synced('initiative_forms').get(id)) as InitiativeFormRow | undefined) : undefined
+    return row && !row.deleted ? row : null
+  },
+  null as InitiativeFormRow | null,
+  () => item.value?.initiativeFormId ?? '',
+)
+const form = computed(() => formRow.value.value)
 const tabs = computed(() =>
   itemTabs(props.type, tabOptions.value).map((key) => ({
     key,
@@ -95,12 +106,12 @@ const tabs = computed(() =>
 
 const key = computed(() => (item.value ? itemKey(item.value) : ''))
 const status = computed(() => (item.value?.statusId ? statuses.byId.value.get(item.value.statusId) : undefined))
-// Status aging, a lead's next action – and a passed timebox date field of an idea or project (docs/01 §6.1).
+// Status aging, a lead's next action – and a passed timebox date field of an item with sections (docs/01 §6.1).
 const fields = useItemFields(() => props.id)
 const overdue = computed(() => {
   if (!item.value) return null
   const aging = overdueReason(item.value, status.value, now.value)
-  if (aging || (props.type !== 'idea' && props.type !== 'project')) return aging
+  if (aging || !info.value.hasSections) return aging
   const timeboxes = fields.catalogue.value.fields.filter((f) => f.config?.timebox === true)
   return timeboxReason(timeboxes, fields.byKey.value, today(now.value), status.value?.category === 'closed')
 })
@@ -173,6 +184,13 @@ const more = computed<MenuItem[]>(() =>
           <i :class="info.icon" class="muted" aria-hidden="true" />
           <span class="mono muted">{{ key }}</span>
           <StatusBadge v-if="info.hasStatus" :status="status" :overdue="overdue" />
+          <Tag
+            v-if="form"
+            v-tooltip.bottom="'Submitted with this form'"
+            :value="form.name"
+            severity="info"
+            data-testid="initiative-form"
+          />
           <Tag v-if="item.pinned" icon="pi pi-thumbtack" value="Pinned" severity="secondary" />
           <RouterLink v-if="converted" :to="itemRoute(converted)" class="converted">
             <Tag icon="pi pi-arrow-right" :value="`Converted to ${itemKey(converted)}`" severity="success" />

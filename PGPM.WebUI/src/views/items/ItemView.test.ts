@@ -257,4 +257,40 @@ describe('an item’s page (docs/01 §4.4)', () => {
     await flushPromises()
     expect(wrapper.exists()).toBe(true)
   })
+
+  it('shows an initiative with its form, who submitted it when, no Reports and Milestones, its status by Manage only', async () => {
+    await db.synced('statuses').put(status('s-sub', 'initiative', 'Submitted', { isDefault: true, maxDays: 14 }))
+    await db
+      .synced('persons')
+      .put({ ...synced, id: 'p-ana', displayName: 'Ana Muster', userId: 'u-ana', isActive: true })
+    await db
+      .synced('initiative_forms')
+      .put({ ...synced, id: 'form-ai', name: 'AI use case proposal', isArchived: false })
+    await db.synced('items').put(
+      item('in4', 'initiative', 'Invoice recognition', {
+        number: 4,
+        statusId: 's-sub',
+        initiativeFormId: 'form-ai',
+        access: 'manage',
+      }),
+    )
+    const tabs = (w: ReturnType<typeof open>) => w.findAll('.tab-nav a').map((a) => a.text())
+    const submitter = open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Create', History: 'View' })
+    await until(() => submitter.find('[data-testid="initiative-form"]').exists(), 'the form tag')
+    expect(submitter.find('[data-testid="initiative-form"]').text()).toBe('AI use case proposal')
+    const text = submitter.text()
+    expect(text).toContain('IN-4')
+    expect(text).toContain('Submitted by')
+    expect(text).toContain('Submitted on')
+    expect(text).not.toContain('Owner')
+    await until(() => submitter.text().includes('Ana Muster'), 'the submitter')
+    expect(tabs(submitter)).toEqual(['Overview', 'Links', 'Maps', 'History'])
+    expect(button('Convert to project')).toBeUndefined()
+    // The submitter edits it as its owner, but the status takes Initiatives: Manage (doc 20 §6.5).
+    expect(button('Edit description')).toBeDefined()
+    expect(submitter.find('.status-select').exists()).toBe(false)
+    const triage = open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Manage' })
+    await until(() => triage.find('[data-testid="initiative-form"]').exists(), 'the form tag')
+    expect(triage.find('.status-select').exists()).toBe(true)
+  })
 })

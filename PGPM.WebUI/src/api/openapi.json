@@ -2257,6 +2257,269 @@
         }
       }
     },
+    "/api/v1/config/initiative-forms": {
+      "get": {
+        "tags": [
+          "InitiativeForms"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InitiativeFormItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "InitiativeForms"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiativeFormRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiativeFormRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiativeFormRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitiativeFormItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config/initiative-forms/{id}": {
+      "get": {
+        "tags": [
+          "InitiativeForms"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitiativeFormItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "InitiativeForms"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiativeFormRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiativeFormRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiativeFormRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitiativeFormItem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "InitiativeForms"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": { }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config/initiative-forms/{id}/archive": {
+      "post": {
+        "tags": [
+          "InitiativeForms"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitiativeFormItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config/initiative-forms/{id}/unarchive": {
+      "post": {
+        "tags": [
+          "InitiativeForms"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitiativeFormItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config/initiative-forms/order": {
+      "put": {
+        "tags": [
+          "InitiativeForms"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiativeFormOrderRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiativeFormOrderRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiativeFormOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InitiativeFormItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/items/{id}/sections/{sectionId}/requestable": {
       "get": {
         "tags": [
@@ -4259,6 +4522,7 @@
           "Ideas",
           "Leads",
           "Projects",
+          "Initiatives",
           "Maps",
           "History",
           "Persons",
@@ -5837,6 +6101,311 @@
           }
         }
       },
+      "InitiativeFieldMode": {
+        "enum": [
+          "ask",
+          "require",
+          "preset"
+        ]
+      },
+      "InitiativeFormFieldItem": {
+        "required": [
+          "fieldId",
+          "mode",
+          "presetValue"
+        ],
+        "type": "object",
+        "properties": {
+          "fieldId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/InitiativeFieldMode"
+          },
+          "presetValue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonNode"
+              }
+            ]
+          }
+        }
+      },
+      "InitiativeFormFieldRequest": {
+        "type": "object",
+        "properties": {
+          "fieldId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InitiativeFieldMode"
+              }
+            ]
+          },
+          "presetValue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonNode"
+              }
+            ]
+          }
+        }
+      },
+      "InitiativeFormGroupItem": {
+        "required": [
+          "groupId",
+          "groupName"
+        ],
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "groupName": {
+            "type": "string"
+          }
+        }
+      },
+      "InitiativeFormItem": {
+        "required": [
+          "id",
+          "name",
+          "intro",
+          "titleLabel",
+          "descriptionLabel",
+          "descriptionRequired",
+          "allowFiles",
+          "defaultStatusId",
+          "fields",
+          "goesTo",
+          "availableTo",
+          "sortOrder",
+          "isArchived",
+          "rev",
+          "initiatives"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "intro": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "titleLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descriptionLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descriptionRequired": {
+            "type": "boolean"
+          },
+          "allowFiles": {
+            "type": "boolean"
+          },
+          "defaultStatusId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InitiativeFormFieldItem"
+            }
+          },
+          "goesTo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InitiativeFormShareItem"
+            }
+          },
+          "availableTo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InitiativeFormGroupItem"
+            }
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isArchived": {
+            "type": "boolean"
+          },
+          "rev": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "initiatives": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "InitiativeFormOrderRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "InitiativeFormRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "intro": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "titleLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descriptionLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descriptionRequired": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "allowFiles": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "defaultStatusId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fields": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/InitiativeFormFieldRequest"
+            }
+          },
+          "goesTo": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/InitiativeFormShareRequest"
+            }
+          },
+          "availableTo": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "InitiativeFormShareItem": {
+        "required": [
+          "groupId",
+          "groupName",
+          "access"
+        ],
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "groupName": {
+            "type": "string"
+          },
+          "access": {
+            "$ref": "#/components/schemas/ItemAccess"
+          }
+        }
+      },
+      "InitiativeFormShareRequest": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "access": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemAccess"
+              }
+            ]
+          }
+        }
+      },
       "ItemAccess": {
         "enum": [
           "none",
@@ -5910,7 +6479,8 @@
           "note",
           "idea",
           "lead",
-          "project"
+          "project",
+          "initiative"
         ]
       },
       "JsonNode": { },
@@ -9628,6 +10198,9 @@
     },
     {
       "name": "Info"
+    },
+    {
+      "name": "InitiativeForms"
     },
     {
       "name": "Items"

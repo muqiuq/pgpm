@@ -8,12 +8,12 @@ import type { MatrixConfig, Quadrant } from './matrixLayout'
  * columns), which the map keeps as they are.
  */
 
-export type ItemType = 'note' | 'idea' | 'lead' | 'project'
+export type ItemType = 'note' | 'idea' | 'lead' | 'project' | 'initiative'
 export type Access = 'read' | 'edit' | 'manage'
 export type ElementKind =
   'item' | 'milestone' | 'timeline' | 'rect' | 'ellipse' | 'line' | 'text' | 'image' | 'person' | 'video'
 
-export const ITEM_TYPES: readonly ItemType[] = ['note', 'idea', 'lead', 'project']
+export const ITEM_TYPES: readonly ItemType[] = ['note', 'idea', 'lead', 'project', 'initiative']
 
 /** `maps.settings`. */
 export interface MapSettings {
@@ -277,7 +277,16 @@ export interface StatusReportRow {
  * drawings (videos too).
  */
 export type FilterType = ItemType | 'milestone' | 'person' | 'drawing'
-export const FILTER_TYPES: readonly FilterType[] = ['note', 'idea', 'lead', 'project', 'milestone', 'person', 'drawing']
+export const FILTER_TYPES: readonly FilterType[] = [
+  'note',
+  'idea',
+  'lead',
+  'project',
+  'initiative',
+  'milestone',
+  'person',
+  'drawing',
+]
 
 /** A score (or number, rating) range: items without a value in it are hidden. */
 export interface ScoreRange {

@@ -28,6 +28,9 @@ public static class SyncCodes
     /// <summary>An MCP token changing who has access: an assignment with a role that grants access (doc 15 §4).</summary>
     public const string AccessChangeNotAllowed = "access_change_not_allowed";
 
+    /// <summary>A user's next initiative beyond <c>Initiatives:MaxPerUserPerDay</c> within 24 hours (doc 20 §6.5).</summary>
+    public const string DailyLimit = "daily_limit";
+
     /// <summary>Conflict kinds: a field changed by someone else, a patch of a deleted row, a delete of a changed row.</summary>
     public const string Field = "field";
     public const string DeletedByOther = "deleted_by_other";

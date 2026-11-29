@@ -22,7 +22,7 @@ import {
   valueError,
 } from '@/domain/fields/fieldWidget'
 import { optionPart, optionText, renderValue, type RenderContext } from '@/domain/fields/renderValue'
-import type { FieldDefinitionRow } from '@/local/rows'
+import type { FieldDefinitionRow, SectionItemType } from '@/local/rows'
 import FieldValue from './FieldValue.vue'
 import RatingInput from './RatingInput.vue'
 
@@ -44,7 +44,7 @@ const props = withDefaults(
     context?: RenderContext
     overdue?: string | null
     /** For a Markdown field's *Edit*: the item's page route base and id. */
-    itemType?: 'idea' | 'project'
+    itemType?: SectionItemType
     itemId?: string
     files?: readonly MarkdownFile[] | null
   }>(),

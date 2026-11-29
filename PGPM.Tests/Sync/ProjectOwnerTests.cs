@@ -171,7 +171,7 @@ public sealed class ProjectOwnerTests
         [
             "groups", "persons", "statuses", "sections", "field_definitions", "project_templates", "template_statuses", "template_sections",
             "template_field_defaults", "template_milestones", "assignment_roles", "saved_views", "maps", "map_shares", "map_layers", "map_elements",
-            "user_settings", "report_types",
+            "user_settings", "report_types", "initiative_forms", "initiative_form_fields", "initiative_form_shares", "initiative_form_groups",
         ];
         var reporters = await GroupAsync(app, "po-reporters");
         var owner = await UserAsync(app, "po-wowner");
@@ -654,7 +654,8 @@ public sealed class ProjectOwnerTests
         }
         await db.Database.ExecuteSqlAsync($"UPDATE sync_counter SET value = 200 WHERE id = 1");
 
-        await db.GetService<IMigrator>().MigrateAsync();
+        // Up to this upgrade's own migration: later ones seed rows (doc 20's initiative statuses and the role Submitter).
+        await db.GetService<IMigrator>().MigrateAsync("20261128163653_ProjectOwners");
         var rows = await db.Assignments.AsNoTracking().ToDictionaryAsync(a => a.Id, a => (a.RoleId, a.Seq, a.Rev));
         Assert.AreEqual((responsible, responsible, null, null, null), (rows[matched].RoleId, rows[spaced].RoleId, rows[free].RoleId, rows[ofDeleted].RoleId,
             rows[none].RoleId));

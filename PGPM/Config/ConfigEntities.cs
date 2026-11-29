@@ -46,7 +46,7 @@ public enum MilestoneKind
     [JsonStringEnumMemberName("gate")] Gate,
 }
 
-/// <summary>The lists a saved view belongs to (docs/02 §7.8): the four item types and the gate-decision list.</summary>
+/// <summary>The lists a saved view belongs to (docs/02 §7.8): the item types and the gate-decision list.</summary>
 public enum ViewItemType
 {
     [JsonStringEnumMemberName("note")] Note,
@@ -54,10 +54,11 @@ public enum ViewItemType
     [JsonStringEnumMemberName("lead")] Lead,
     [JsonStringEnumMemberName("project")] Project,
     [JsonStringEnumMemberName("gate")] Gate,
+    [JsonStringEnumMemberName("initiative")] Initiative,
 }
 
 /// <summary>
-/// A status of ideas, leads or projects (docs/02 §7.1) [S, ro]: written by <c>/api/v1/config/statuses</c>, archived instead of
+/// A status of ideas, leads, projects or initiatives (docs/02 §7.1) [S, ro]: written by <c>/api/v1/config/statuses</c>, archived instead of
 /// deleted. One default per item type; names unique per type among the non-archived.
 /// </summary>
 [Audited]
@@ -95,7 +96,7 @@ public sealed class SectionEntity : SyncedEntity
 
     public string? Description { get; set; }
 
-    /// <summary>⊆ {idea, project}, not empty.</summary>
+    /// <summary>⊆ the types with sections ({idea, project, initiative}, <see cref="SectionTypes"/>), not empty.</summary>
     public List<string> AppliesTo { get; set; } = [];
 
     /// <summary>⊆ <see cref="AppliesTo"/>: added to new items of the type (projects: without template).</summary>
@@ -112,6 +113,20 @@ public sealed class SectionEntity : SyncedEntity
     /// only users cleared for it see the section, in addition to its groups.
     /// </summary>
     public short Level { get; set; } = Sharing.Confidentiality.Normal;
+}
+
+/// <summary>
+/// The item types whose items have sections and field values (docs/01 §6, doc 20 §6.2): ideas, projects and initiatives –
+/// what a section's <c>applies_to</c> may name.
+/// </summary>
+public static class SectionTypes
+{
+    public static readonly IReadOnlyList<ItemType> All = [ItemType.Idea, ItemType.Project, ItemType.Initiative];
+
+    /// <summary>The wire names (<c>idea</c>, <c>project</c>, <c>initiative</c>).</summary>
+    public static readonly IReadOnlyList<string> Names = [.. All.Select(Data.EnumText.Of)];
+
+    public static bool Has(ItemType type) => All.Contains(type);
 }
 
 /// <summary>

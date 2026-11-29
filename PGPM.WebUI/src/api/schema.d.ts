@@ -2313,6 +2313,266 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config/initiative-forms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InitiativeFormItem"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InitiativeFormRequest"];
+                    "text/json": components["schemas"]["InitiativeFormRequest"];
+                    "application/*+json": components["schemas"]["InitiativeFormRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InitiativeFormItem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/initiative-forms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InitiativeFormItem"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InitiativeFormRequest"];
+                    "text/json": components["schemas"]["InitiativeFormRequest"];
+                    "application/*+json": components["schemas"]["InitiativeFormRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InitiativeFormItem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/initiative-forms/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InitiativeFormItem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/initiative-forms/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InitiativeFormItem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/initiative-forms/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InitiativeFormOrderRequest"];
+                    "text/json": components["schemas"]["InitiativeFormOrderRequest"];
+                    "application/*+json": components["schemas"]["InitiativeFormOrderRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InitiativeFormItem"][];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{id}/sections/{sectionId}/requestable": {
         parameters: {
             query?: never;
@@ -4275,7 +4535,7 @@ export interface components {
             maps: components["schemas"]["MapMediaInfo"];
         };
         /** @enum {unknown} */
-        Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Maps" | "History" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System";
+        Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Initiatives" | "Maps" | "History" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System";
         /** @enum {unknown} */
         AuditActor: "User" | "Mcp" | "System" | "Entra";
         AuditChange: {
@@ -4664,6 +4924,74 @@ export interface components {
             name: string;
         };
         /** @enum {unknown} */
+        InitiativeFieldMode: "ask" | "require" | "preset";
+        InitiativeFormFieldItem: {
+            /** Format: uuid */
+            fieldId: string;
+            mode: components["schemas"]["InitiativeFieldMode"];
+            presetValue: null | components["schemas"]["JsonNode"];
+        };
+        InitiativeFormFieldRequest: {
+            /** Format: uuid */
+            fieldId?: null | string;
+            mode?: null | components["schemas"]["InitiativeFieldMode"];
+            presetValue?: null | components["schemas"]["JsonNode"];
+        };
+        InitiativeFormGroupItem: {
+            /** Format: uuid */
+            groupId: string;
+            groupName: string;
+        };
+        InitiativeFormItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            intro: null | string;
+            titleLabel: null | string;
+            descriptionLabel: null | string;
+            descriptionRequired: boolean;
+            allowFiles: boolean;
+            /** Format: uuid */
+            defaultStatusId: string;
+            fields: components["schemas"]["InitiativeFormFieldItem"][];
+            goesTo: components["schemas"]["InitiativeFormShareItem"][];
+            availableTo: components["schemas"]["InitiativeFormGroupItem"][];
+            /** Format: int32 */
+            sortOrder: number;
+            isArchived: boolean;
+            /** Format: int32 */
+            rev: number;
+            /** Format: int32 */
+            initiatives: number;
+        };
+        InitiativeFormOrderRequest: {
+            ids?: null | string[];
+        };
+        InitiativeFormRequest: {
+            name?: null | string;
+            intro?: null | string;
+            titleLabel?: null | string;
+            descriptionLabel?: null | string;
+            descriptionRequired?: null | boolean;
+            allowFiles?: null | boolean;
+            /** Format: uuid */
+            defaultStatusId?: null | string;
+            fields?: null | components["schemas"]["InitiativeFormFieldRequest"][];
+            goesTo?: null | components["schemas"]["InitiativeFormShareRequest"][];
+            availableTo?: null | string[];
+        };
+        InitiativeFormShareItem: {
+            /** Format: uuid */
+            groupId: string;
+            groupName: string;
+            access: components["schemas"]["ItemAccess"];
+        };
+        InitiativeFormShareRequest: {
+            /** Format: uuid */
+            groupId?: null | string;
+            access?: null | components["schemas"]["ItemAccess"];
+        };
+        /** @enum {unknown} */
         ItemAccess: "none" | "read" | "report" | "edit" | "manage";
         ItemOwnerRequest: {
             /** Format: uuid */
@@ -4683,7 +5011,7 @@ export interface components {
             access?: null | components["schemas"]["ItemAccess"];
         };
         /** @enum {unknown} */
-        ItemType: "note" | "idea" | "lead" | "project";
+        ItemType: "note" | "idea" | "lead" | "project" | "initiative";
         JsonNode: unknown;
         JsonObject: {
             [key: string]: unknown;

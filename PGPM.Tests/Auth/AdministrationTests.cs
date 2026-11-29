@@ -171,12 +171,14 @@ public sealed class AdministrationTests
         var members = groups.Single(g => g.Id == GroupEntity.MembersId);
         var viewers = groups.Single(g => g.Id == GroupEntity.ViewersId);
         Assert.AreEqual(("Members", "Viewers"), (members.Name, viewers.Name));
-        CollectionAssert.AreEquivalent(new[] { Area.Notes, Area.Ideas, Area.Leads, Area.Projects, Area.Maps, Area.History, Area.Mcp },
+        CollectionAssert.AreEquivalent(new[] { Area.Notes, Area.Ideas, Area.Leads, Area.Projects, Area.Initiatives, Area.Maps, Area.History, Area.Mcp },
             members.Rights.Keys.ToArray());
-        Assert.IsTrue(members.Rights.Where(r => r.Key is not (Area.Mcp or Area.History)).All(r => r.Value == Level.Create));
+        Assert.IsTrue(members.Rights.Where(r => r.Key is not (Area.Mcp or Area.History or Area.Initiatives)).All(r => r.Value == Level.Create));
         Assert.AreEqual(Level.View, members.Rights[Area.History]);
         Assert.AreEqual(Level.Use, members.Rights[Area.Mcp]);
-        Assert.AreEqual(0, viewers.Rights.Count);
+        // doc 20 §6.5: everyone submits initiatives, Members triage them.
+        Assert.AreEqual(Level.Manage, members.Rights[Area.Initiatives]);
+        CollectionAssert.AreEquivalent(new[] { KeyValuePair.Create(Area.Initiatives, Level.Create) }, viewers.Rights.ToArray());
     }
 
     /// <summary>The catalogue of docs/03 §6.2, exactly: every signed-in user reads it.</summary>
@@ -187,7 +189,8 @@ public sealed class AdministrationTests
         var shown = catalogue.Select(a => $"{a.Area}:{string.Join("<", a.Levels.Select(l => l.Level))}").ToList();
         CollectionAssert.AreEqual(new[]
         {
-            "Notes:Create", "Ideas:Create", "Leads:Create", "Projects:Create", "Maps:Create", "History:View", "Persons:Edit", "Configuration:Manage",
+            "Notes:Create", "Ideas:Create", "Leads:Create", "Projects:Create", "Initiatives:Create<Manage", "Maps:Create", "History:View", "Persons:Edit",
+            "Configuration:Manage",
             "Directory:Manage", "Mcp:Use<View<Manage", "AuditLog:View", "System:View",
         }, shown);
     }

@@ -134,6 +134,46 @@ describe('Administration → Statuses (docs/01 §5)', () => {
     wrapper.unmount()
   })
 
+  it('has a tab Initiatives with the initiatives’ statuses, and creates one there (doc 20 §6.6)', async () => {
+    const submitted = server.seed('statuses', {
+      id: '01970000-0000-7000-8000-000000005101',
+      itemType: 'initiative',
+      name: 'Submitted',
+      color: '#64748b',
+      icon: null,
+      category: 'open',
+      sortOrder: 10,
+      isDefault: true,
+      maxDays: 14,
+      isArchived: false,
+    })
+    await db.synced('statuses').put({ ...submitted })
+    const wrapper = view()
+    await until(() => names(wrapper).length === 3, 'the idea statuses')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Initiatives')!
+      .trigger('click')
+    await until(() => names(wrapper).join() === 'Submitted', 'the initiative statuses')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'New status')!
+      .trigger('click')
+    const dialog = () => document.body.querySelector('[role="dialog"]') as HTMLElement
+    await until(() => !!dialog(), 'the dialog')
+    expect(dialog().textContent).toContain('New initiative status')
+    const name = dialog().querySelector<HTMLInputElement>('#st-name')!
+    name.value = 'In review'
+    name.dispatchEvent(new Event('input'))
+    ;[...dialog().querySelectorAll('button')].find((b) => b.textContent?.includes('Create status'))!.click()
+    await until(() => [...server.table('statuses').values()].some((s) => s.name === 'In review'), 'the new status')
+    expect([...server.table('statuses').values()].find((s) => s.name === 'In review')).toMatchObject({
+      itemType: 'initiative',
+      isDefault: false,
+    })
+    wrapper.unmount()
+  })
+
   it('is read-only offline: the actions are disabled and say why', async () => {
     status.connection = 'offline'
     const wrapper = view()
