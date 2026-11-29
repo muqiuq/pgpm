@@ -1,6 +1,6 @@
 # PGPM 1.1 – Release Notes
 
-> Release 1.1.0 · image `uisach/pgpm:v1.1.0` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
+> Release 1.1.1 · image `uisach/pgpm:v1.1.1` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
@@ -12,6 +12,13 @@ into ideas, projects or notes, and editors that save without closing. The packag
 ship together (P13 of doc 20 was not built: its §2 explains assignment roles as they are); each has its plan with what
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
+
+**1.1.1** is the first published 1.1 image: 1.1.0 was tagged, but its image wasn't published (the release's checks
+failed on GitHub's runners). Against 1.1.0 it changes:
+- The sync indicator's name contains what it shows while changes are pending (*Live*, the count read out as
+  *2 pending*), so voice control finds it by its visible label (WCAG 2.5.3).
+- A video on a map is clipped only with rounded corners, as an image – less to draw on maps with many videos.
+- Tests that depended on the order of the others in a shared database.
 
 ## For users
 
@@ -239,7 +246,7 @@ was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-s
 
 ## Upgrading from 1.0
 
-`deploy/update.sh --tag v1.1.0` takes a backup, pulls the image and starts it; the database is **migrated
+`deploy/update.sh --tag v1.1.1` takes a backup, pulls the image and starts it; the database is **migrated
 automatically** at the start, and the browsers upgrade their local database by themselves
 ([admin guide §9](admin-guide.md#9-backup-restore-update) lists what each migration does). No new first sync: devices
 receive the rows the migrations changed (one reset for some users, below). What changes for whom:
