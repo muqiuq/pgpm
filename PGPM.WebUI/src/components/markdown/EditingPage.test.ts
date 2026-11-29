@@ -16,12 +16,28 @@ import EditingPage from './EditingPage.vue'
 // untouched), Ctrl/⌘ S, and leaving with unsaved changes asks.
 
 const dirty = ref(false)
+const submits = ref(false)
 const saves = vi.fn()
+const keeps = vi.fn()
 
 const Editing = defineComponent({
   setup: () => () =>
-    h(EditingPage, { backLabel: 'P-0042', dirty: dirty.value, onSave: saves }, { default: () => h('p', 'the editor') }),
+    h(
+      EditingPage,
+      {
+        backLabel: 'P-0042',
+        dirty: dirty.value,
+        submits: submits.value,
+        saveLabel: submits.value ? 'Submit' : 'Save',
+        onSave: saves,
+        onKeepDraft: keeps,
+      },
+      { default: () => h('p', 'the editor') },
+    ),
 })
+
+const button = (label: string) =>
+  Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)
 
 async function setup() {
   const router = createRouter({
@@ -46,7 +62,9 @@ async function setup() {
 beforeEach(() => {
   setActivePinia(createPinia())
   dirty.value = false
+  submits.value = false
   saves.mockReset()
+  keeps.mockReset()
 })
 
 describe('EditingPage', () => {
@@ -62,11 +80,38 @@ describe('EditingPage', () => {
     app.unmount()
   })
 
-  it('saves with Ctrl/⌘ S', async () => {
+  it('saves and stays with Ctrl/⌘ S and Save, saves and closes with Save & close (doc 21 §6.2)', async () => {
     const { app } = await setup()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true }))
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'S', metaKey: true, cancelable: true }))
-    expect(saves).toHaveBeenCalledTimes(2)
+    expect(saves.mock.calls).toEqual([[false], [false]])
+    button('Save')!.click()
+    button('Save & close')!.click()
+    expect(saves.mock.calls.slice(2)).toEqual([[false], [true]])
+    expect(keeps).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  it('says Close with nothing unsaved, Cancel with changes', async () => {
+    const { app } = await setup()
+    expect(button('Close')).toBeDefined()
+    dirty.value = true
+    await flushPromises()
+    expect(button('Close')).toBeUndefined()
+    expect(button('Cancel')).toBeDefined()
+    app.unmount()
+  })
+
+  it('never submits with Ctrl/⌘ S on a page that submits: it keeps the draft', async () => {
+    submits.value = true
+    const { app } = await setup()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true }))
+    expect(saves).not.toHaveBeenCalled()
+    expect(keeps).toHaveBeenCalledTimes(1)
+    expect(button('Save & close')).toBeUndefined()
+    expect(button('Cancel')).toBeDefined()
+    button('Submit')!.click()
+    expect(saves.mock.calls).toEqual([[true]])
     app.unmount()
   })
 

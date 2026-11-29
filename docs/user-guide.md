@@ -329,7 +329,10 @@ takes the whole window once you scroll to it or click into it.
 - **Switching** never changes your text by itself. If the visual editor would rewrite lines (e.g. `*` lists become
   `-`), PGPM asks: **Show** the difference, **Stay**, or **Switch anyway**.
 - On phones, the Markdown mode is a plain text area with **Preview**.
-- **Saving:** **Save** or **Ctrl+S** / **⌘S**. **Cancel** or back leaves; with unsaved changes PGPM asks first.
+- **Saving:** **Save** or **Ctrl+S** / **⌘S** saves and keeps the page open (*Saved 10:42* in the header);
+  **Save & close** saves and goes back. **Cancel** (or **Close** once everything is saved) or back leaves; with unsaved
+  changes PGPM asks first. On pages that submit something new – a new report, *Submit an initiative* – Ctrl+S / ⌘S
+  never submits: it keeps your draft on this device.
 - **Images and files:** paste or drop an image and it appears at the cursor. Paste or drop any other file and it
   becomes an attachment of the item with a chip in the text. Large images are shrunk (see section 8);
   **Attach the original instead** keeps the original as an attachment. Offline, the file shows at once and uploads

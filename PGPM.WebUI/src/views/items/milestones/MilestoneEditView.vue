@@ -142,7 +142,9 @@ async function save(change: MarkdownSave) {
       await repo.patch('milestones', props.milestoneId, { description: markdown }, { old: { description: old } })
     }
     editor.value?.saved()
-    await back()
+    // Save & close goes back; Save and Ctrl/⌘ S stay (doc 21 §6): the next save starts from what was saved now.
+    if (change.close) await back()
+    else opened = markdown
   } catch (e) {
     notify.error(e, 'Not saved')
   } finally {

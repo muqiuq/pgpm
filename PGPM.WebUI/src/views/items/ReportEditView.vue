@@ -451,12 +451,24 @@ async function save(change: MarkdownSave) {
       await router.replace(reportRoute(item.value, reportId.value))
     } else {
       const changed = await saveReport(repo, reportId.value, next, base.value ?? {})
-      done = true
       await appDrafts.remove(draftKey.value)
       markSaved()
       editor.value?.saved()
-      if (changed) notify.saved('Report saved')
-      await back()
+      if (change.close) {
+        done = true
+        if (changed) notify.saved('Report saved')
+        await back()
+      } else {
+        // Saved in place (doc 21 §6): the next save's `old` is what was saved now.
+        base.value = {
+          typeId: next.typeId ?? undefined,
+          title: next.title.trim(),
+          summary: next.summary.trim(),
+          body: next.body.trim() ? next.body : null,
+          occurredOn: next.occurredOn,
+          level: next.level,
+        }
+      }
     }
   } catch (e) {
     notify.error(e, isNew.value ? 'Not submitted' : 'Not saved')
@@ -493,12 +505,14 @@ async function save(change: MarkdownSave) {
       :back-label="itemKey(item)"
       :saving="saving"
       :save-label="isNew ? 'Submit report' : 'Save'"
+      :submits="isNew"
       :files="files"
       :pick-item="pickItem"
       :details-summary="detailsSummary"
       :details-dirty="detailsDirty"
       placeholder="What happened, in detail (optional)…"
       @save="save"
+      @keep-draft="writeDraft"
       @cancel="back"
       @discarded="dropDraft"
     >

@@ -41,6 +41,8 @@ export interface MarkdownSave {
   revision: Revision | null
   /** *Save mine anyway* after a conflict: on top of theirs. */
   overwrite: boolean
+  /** *Save & close* (doc 21 §6.2): go back once saved; Save and Ctrl/⌘ S stay. */
+  close: boolean
 }
 
 /**

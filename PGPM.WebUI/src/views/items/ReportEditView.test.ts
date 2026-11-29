@@ -49,7 +49,8 @@ const EditorStub = defineComponent({
           'button',
           {
             'data-testid': 'save',
-            onClick: () => emit('save', { markdown: props.modelValue, base: '', revision: null, overwrite: false }),
+            onClick: () =>
+              emit('save', { markdown: props.modelValue, base: '', revision: null, overwrite: false, close: true }),
           },
           props.saveLabel,
         ),

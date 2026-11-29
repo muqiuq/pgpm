@@ -173,6 +173,13 @@ function writeDraft() {
     savedAt: new Date().toISOString(),
   })
 }
+/** Ctrl/⌘ S never submits here (doc 21 §6.2): it writes the draft now and says so. */
+const draftNote = ref<string | null>(null)
+function keepDraft() {
+  writeDraft()
+  if (worthKeeping())
+    draftNote.value = `Draft saved on this device ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+}
 watch(
   [title, description, values, held],
   () => {
@@ -330,7 +337,10 @@ async function submit() {
     :saving="saving"
     :dirty="dirty"
     save-label="Submit"
+    submits
+    :saved-note="draftNote"
     @save="submit"
+    @keep-draft="keepDraft"
     @cancel="leave"
     @discard="dropDraft"
   >

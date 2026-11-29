@@ -438,7 +438,12 @@ renderer:
     *Preview* button takes over, keeping files, drafts and Ctrl/⌘S.
 - **Editing page**: editing happens on a full-window page (the sidebar folds to
   its rail): header with back, key, title, status, the mode switch, *Preview*,
-  who else is editing, *Cancel* and *Save* (Ctrl/⌘S). Under the header the page
+  who else is editing, *Cancel* (*Close* with nothing unsaved), *Save* (Ctrl/⌘S)
+  and *Save & close* (doc 21 §6). *Save* and Ctrl/⌘S save and keep the page
+  open – the header says *Saved 10:42* –, *Save & close* saves and goes back.
+  Pages that submit something new (a new report, *Submit an initiative*) have
+  *Cancel* and their submit button; there Ctrl/⌘S never submits, it keeps the
+  draft on the device (*Draft saved on this device*). Under the header the page
   scrolls as one: the details, then the editor – the visual one grows with the
   text (its toolbar stays at the top), the Markdown one has the window once
   scrolled to or clicked into. From a map's side panel, *Edit* opens this page

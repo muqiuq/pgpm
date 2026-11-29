@@ -2054,7 +2054,10 @@ dialogs (inline edits commit immediately):
   boot; existing-object drafts restored automatically, new-object drafts offered;
   drafts older than 30 days swept; one `stopEditing()` removes all listeners.
 - PNMTD `EditingPage.vue`: `dirty` prop, `onBeforeRouteLeave` + `beforeunload`
-  confirm, Ctrl/⌘S saves, drawer folds to the rail.
+  confirm, Ctrl/⌘S saves, drawer folds to the rail. Since doc 21 §6: Ctrl/⌘S
+  and *Save* save and stay (`save(false)`), *Save & close* saves and goes back
+  (`save(true)`, `MarkdownSave.close`); a page that `submits` has one submit
+  button and its Ctrl/⌘S emits `keepDraft` instead.
 - The draft stores its base `rev`; if the row changed meanwhile (visible live),
   the editor shows "changed by X since you started" before saving.
 
@@ -2766,7 +2769,7 @@ The not-synced warning is in §12.6, field comments in §12.7, maps in §13.9.
   `compact` below 600 px, the icon named for assistive technology), in *My work*'s header and as the Initiatives list's
   *New*, where `request` answers `?new=1`. One form opens its page, several a dialog of links (name, the intro's first
   line as plain text). `views/initiatives/SubmitInitiativeView.vue` (`/initiatives/new/:formId`) on `EditingPage` (the
-  whole window, *Back* / *Cancel* / *Submit* with Ctrl/⌘ S, leaving with changes asks): the intro, the title, the
+  whole window, *Back* / *Cancel* / *Submit*, Ctrl/⌘ S keeping the draft – never submitting (doc 21 §6) –, leaving with changes asks): the intro, the title, the
   description in the inline `MarkdownEditor` (which exposes `current()`, the visual editor's last keystrokes), the
   fields under their sections' names through `FieldEditor`'s `form` mode (plain inputs for texts, numbers and dates,
   yes/no as two buttons, choices, ratings and persons as on the item; a Markdown field in the inline editor; required
@@ -3521,7 +3524,7 @@ whole, renamed `pnmt` → `pgpm`, adapted as listed.
 | `MarkdownView.vue`, `MarkdownContent.ts`, `renderMarkdown.ts` | Rendering to a sanitised hast tree → Vue nodes (no HTML strings): remark-parse + remark-gfm → raw HTML as text (bare `<br>` excepted) → `rehype-sanitize` (GitHub schema, narrowed; http(s), mailto, tel) → `rehype-highlight` → own steps: links (external in new tab, internal via router), images only from `/api/v1/files/…`, attachment chips, heading ids with `user-content-` prefix, copy buttons, `mermaid` blocks, scrolling tables; print style | internal routes (`/projects/…`, `/ideas/…`, `/leads/…`, `/notes/…`, `/maps/…`); file URLs resolved through the local blob store (§18.4); `compact` variant for map cards |
 | `MermaidDiagram.vue`, `mermaid.ts` | Lazy Mermaid 12: `securityLevel: 'strict'`, `htmlLabels: false`, extended `secure` keys, DOMPurify SVG pass, nothing fetched, `maxTextSize` 50,000, `maxEdges` 500, drawn when scrolled into view (≤ 50 per page), cached per source and theme, menu *Show source / Copy source / Download SVG* | – |
 | `MarkdownImage.vue`, `AttachmentChip.vue`, `CodeBlock.vue`, `files.ts`, `types.ts` | Image (lazy, click → full size), attachment chip (icon, name, size, *File removed*), code block with copy | sources from the local blob store; *pending upload* state |
-| `EditingPage.vue` | Full-window editing layout: header slots, drawer folded to the rail, Ctrl/⌘S, leave guards; under the header one scroll (`.editing-scroll`, a size container): the details at their length, the notices, the editor at least `100cqh` – Crepe grows (its sticky top bar sticks to the page), Monaco and the textarea are `100cqh` and scroll inside (a downward wheel over them scrolls the page first; focusing them scrolls them into view; Monaco `alwaysConsumeMouseWheel: false`) | 1.1: no more `max-height: 40vh` details scrolling apart from the editor |
+| `EditingPage.vue` | Full-window editing layout: header slots, drawer folded to the rail, *Save* and Ctrl/⌘S that save and stay, *Save & close*, `submits` (one submit button, Ctrl/⌘S → `keepDraft`), `savedNote` (*Saved 10:42*), leave guards (doc 21 §6); under the header one scroll (`.editing-scroll`, a size container): the details at their length, the notices, the editor at least `100cqh` – Crepe grows (its sticky top bar sticks to the page), Monaco and the textarea are `100cqh` and scroll inside (a downward wheel over them scrolls the page first; focusing them scrolls them into view; Monaco `alwaysConsumeMouseWheel: false`) | 1.1: no more `max-height: 40vh` details scrolling apart from the editor |
 | `useUpload.ts` (416) | Browser side of uploads | transport replaced (§18.4) |
 | Tests: `MarkdownEditor.test.ts`, `MarkdownEditor.fallback.test.ts`, `VisualEditor.test.ts`, `crepeSetup.test.ts`, `renderMarkdown.test.ts`, `mermaid.test.ts`, `useUpload.test.ts`, `lineDiff.test.ts`, `EditingPage.test.ts`, `roundTrip.fixture.ts` (Markdown that must survive Crepe unchanged) | | copied with the components |
 

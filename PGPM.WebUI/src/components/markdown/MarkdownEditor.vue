@@ -40,6 +40,8 @@
  * - `mode`: 'page' or 'field'. The last mode is remembered per browser, apart for the two.
  * - `layout`: 'page' (EditingPage: the whole window, the header, the drawer as a rail, Ctrl/⌘ S, and
  *   leaving with changes asks) or 'inline' (a framed box of `height`, for a create dialog).
+ * - `submits` (page layout): the page submits something new (a report): one submit button, and Ctrl/⌘ S keeps the
+ *   draft (`keepDraft`) instead of submitting (doc 21 §6.2).
  * - `baseRevision`, `draftKey`: a draft is kept per key while editing; one from a crash is offered on
  *   opening (*Restore*, *Discard*). Restoring a draft made on another revision makes the save carry
  *   that revision and its base text, so that the sync sees the conflict rather than overwriting.
@@ -49,8 +51,10 @@
  *
  * ## Events
  *
- * - `save` (MarkdownSave): from Save, Ctrl/⌘ S or *Save mine anyway*. Save it as one patch
- *   `{ field: { old: base, new: markdown } }`; `overwrite` says it came from *Save mine anyway*.
+ * - `save` (MarkdownSave): from Save, Ctrl/⌘ S, *Save & close* or *Save mine anyway*. Save it as one patch
+ *   `{ field: { old: base, new: markdown } }`; `overwrite` says it came from *Save mine anyway*; `close` that the
+ *   person wants to go back once it is saved (*Save & close*, a submit) – otherwise the page stays open (doc 21 §6).
+ * - `keepDraft`: Ctrl/⌘ S on a page that `submits`: a view keeping drafts of its own writes its draft now.
  * - `cancel`: Cancel or back, after the person agreed to drop their changes. Navigate away.
  * - `dirty` (boolean): unsaved changes, in the text or (`detailsDirty`) the details.
  * - `take-theirs` (string): the conflict's *Take theirs*. The editor already shows theirs, with nothing unsaved.
@@ -61,7 +65,7 @@
  * ## Methods (template ref)
  *
  * - `saved()`: call once the save is accepted (in the local repo), before navigating: the draft is
- *   cleared and the text counts as saved, so leaving doesn't ask.
+ *   cleared and the text counts as saved, so leaving doesn't ask; staying, the header says *Saved 10:42*.
  * - `current()`: the text as the active editor holds it now, the visual editor's last keystrokes too (v-model follows
  *   them after a pause): for a form that saves the text itself (the inline layout, doc 20 §6.3).
  * - `focus()`, `insertMarkdown(text)`.
@@ -82,6 +86,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { useMedia } from '@/composables/useMedia'
 import { useNotify } from '@/composables/useNotify'
 import { usePreferences, type EditorMode } from '@/stores/preferences'
+import { useSyncStore } from '@/stores/sync'
 import EditingPage from './EditingPage.vue'
 import { fileMarkdown, linkText } from './files'
 import { rewriteSummary } from './lineDiff'
@@ -107,6 +112,7 @@ const props = withDefaults(
     saving?: boolean
     canSave?: boolean
     saveLabel?: string
+    submits?: boolean
     detailsSummary?: string
     detailsDirty?: boolean
     uploads?: boolean
@@ -124,6 +130,7 @@ const props = withDefaults(
     saving: false,
     canSave: true,
     saveLabel: 'Save',
+    submits: false,
     detailsSummary: undefined,
     detailsDirty: false,
     uploads: true,
@@ -138,6 +145,7 @@ const conflict = defineModel<EditConflict | null>('conflict', { default: null })
 const detailsOpen = defineModel<boolean>('detailsOpen', { default: false })
 const emit = defineEmits<{
   save: [save: MarkdownSave]
+  keepDraft: []
   cancel: []
   dirty: [dirty: boolean]
   takeTheirs: [theirs: string]
@@ -147,6 +155,7 @@ const emit = defineEmits<{
 
 const preferences = usePreferences()
 const notify = useNotify()
+const sync = useSyncStore()
 // Monaco isn't for phones (§5.3): narrow and touch, or very narrow.
 const phone = useMedia('(max-width: 599px), (pointer: coarse) and (max-width: 959px)')
 const wide = useMedia('(min-width: 960px)')
@@ -391,10 +400,15 @@ const draftTime = computed(() => {
     : at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 })
 
-// A new base revision (the view saved, or took theirs): the text counts as saved.
+// A new base revision (the view took theirs): a restored draft's own revision and base are done with. What counts as
+// saved stays as it is – the editor's take-theirs and `saved()` set it –, so that text typed after a save in place
+// (doc 21 §6.3) is never taken for saved.
 watch(
   () => props.baseRevision,
-  () => saved(),
+  () => {
+    draftRevision.value = undefined
+    draftBase.value = undefined
+  },
 )
 
 function revision(): Revision | null {
@@ -411,6 +425,7 @@ function saved() {
   // What was saved; anything typed while the save was on its way stays unsaved.
   pristine.value = lastSave?.markdown ?? current()
   lastSave = null
+  savedNote.value = savedText(sync.stuck ? 'Saved on this device' : 'Saved')
   draftRevision.value = undefined
   draftBase.value = undefined
   draftOffer.value = null
@@ -452,9 +467,26 @@ function save(flags: Partial<MarkdownSave> = {}) {
     base: base(),
     revision: revision(),
     overwrite: false,
+    close: false,
     ...flags,
   }
   emit('save', lastSave)
+}
+
+// --- saving in place (doc 21 §6) ------------------------------------------------------------------
+
+/** What the last save did, in the header: *Saved 10:42*, *Saved on this device 10:42*, *Draft saved on this device*. */
+const savedNote = ref<string | null>(null)
+
+function savedText(what: string): string {
+  return `${what} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+}
+
+/** Ctrl/⌘ S on a page that submits: the draft now, never the submit. */
+function keepDraft() {
+  flushDraft()
+  savedNote.value = savedText('Draft saved on this device')
+  emit('keepDraft')
 }
 
 const conflictView = ref<'theirs' | 'mine'>('theirs')
@@ -735,11 +767,12 @@ defineExpose({
     :is="layout === 'page' ? EditingPage : 'section'"
     v-bind="
       layout === 'page'
-        ? { backLabel, saving, canSave, dirty, detailsSummary, saveLabel, detailsOpen }
+        ? { backLabel, saving, canSave, dirty, detailsSummary, saveLabel, detailsOpen, submits, savedNote }
         : { class: 'md-inline', style: { '--md-inline-height': height }, 'aria-label': 'Markdown editor' }
     "
     @update:details-open="(open: boolean) => (detailsOpen = open)"
-    @save="save()"
+    @save="(close: boolean) => save({ close })"
+    @keep-draft="keepDraft"
     @cancel="emit('cancel')"
     @discard="discard"
     @keydown="layout === 'inline' ? onInlineKey($event) : undefined"

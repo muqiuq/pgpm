@@ -195,7 +195,31 @@ describe('MarkdownEditor', () => {
     await flushPromises()
     await editor.setProps({ modelValue: 'text, edited' })
     await editor.find('section').trigger('keydown', { key: 's', ctrlKey: true })
-    expect(save).toHaveBeenCalledWith({ markdown: 'text, edited', base: 'text', revision: 7, overwrite: false })
+    expect(save).toHaveBeenCalledWith({
+      markdown: 'text, edited',
+      base: 'text',
+      revision: 7,
+      overwrite: false,
+      close: false,
+    })
+  })
+
+  it('saves in place: text typed after the save stays unsaved, a new revision too (doc 21 §6.3)', async () => {
+    const save = vi.fn<(s: MarkdownSave) => void>()
+    const dirty = vi.fn<(d: boolean) => void>()
+    const editor = mountEditor({ modelValue: 'text', baseRevision: 7, onSave: save, onDirty: dirty })
+    await flushPromises()
+    await editor.setProps({ modelValue: 'text, edited' })
+    await editor.find('section').trigger('keydown', { key: 's', ctrlKey: true })
+    await editor.setProps({ modelValue: 'text, edited, more' })
+    ;(editor.vm as unknown as { saved: () => void }).saved()
+    await flushPromises()
+    expect(dirty).toHaveBeenLastCalledWith(true)
+    await editor.setProps({ baseRevision: 8 })
+    await flushPromises()
+    expect(dirty).toHaveBeenLastCalledWith(true)
+    await editor.find('section').trigger('keydown', { key: 's', ctrlKey: true })
+    expect(save.mock.calls[1]![0]).toMatchObject({ markdown: 'text, edited, more', base: 'text, edited' })
   })
 
   it('offers a draft from a crash, and a restored draft from an older revision saves against that one', async () => {
@@ -260,7 +284,13 @@ describe('MarkdownEditor', () => {
     button('Save mine anyway')!.click()
     await nextTick()
     expect(conflict).toHaveBeenCalledWith(null)
-    expect(save.mock.calls[0]![0]).toEqual({ markdown: 'mine', base: 'theirs', revision: 4, overwrite: true })
+    expect(save.mock.calls[0]![0]).toEqual({
+      markdown: 'mine',
+      base: 'theirs',
+      revision: 4,
+      overwrite: true,
+      close: false,
+    })
   })
 
   it('carries their revision with Save mine anyway, when the conflict has one', async () => {

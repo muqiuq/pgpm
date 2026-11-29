@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 import { useConfirm } from 'primevue/useconfirm'
-import { onBeforeUnmount, onMounted, useId } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { usePreferences } from '@/stores/preferences'
 
@@ -12,7 +12,10 @@ import { usePreferences } from '@/stores/preferences'
  * - The drawer folds to its rail while the page is open, and comes back as it was: a hold on the
  *   preferences store, not a change of the preference.
  * - The header stays at the top: back (which cancels), the title, the status, the editor's switch and
- *   Preview (slot `mode`), who else is editing (slot `others`), Cancel and Save (Ctrl/⌘ S).
+ *   Preview (slot `mode`), who else is editing (slot `others`), Cancel (*Close* with nothing unsaved), *Save* (Ctrl/⌘ S)
+ *   that saves and stays, and *Save & close* (doc 21 §6). A page that submits (`submits`: a new report, an initiative)
+ *   has *Cancel* and its submit button only, and Ctrl/⌘ S never submits there: it asks the view to keep its draft
+ *   (`keepDraft`). `savedNote` (*Saved 10:42*) shows what the last save did.
  * - The details are a row under it, folded to one line (`detailsSummary`), opened with a click.
  * - Under the header the page scrolls as one: the details as long as they are, the notices, then the editor (the
  *   default slot), at least the height of the window under the header (`100cqh` of `.editing-scroll`). An editor
@@ -32,12 +35,28 @@ const props = withDefaults(
     /** The folded details row's line (*summary · 2 tags · 1 link · note*); no row without it. */
     detailsSummary?: string
     saveLabel?: string
+    /** A page that submits (doc 21 §6.2): one submit button, and Ctrl/⌘ S keeps the draft instead. */
+    submits?: boolean
+    /** What the last save did, beside the buttons: *Saved 10:42*, *Draft saved on this device*. */
+    savedNote?: string | null
   }>(),
-  { backLabel: 'Back', saving: false, canSave: true, dirty: false, detailsSummary: undefined, saveLabel: 'Save' },
+  {
+    backLabel: 'Back',
+    saving: false,
+    canSave: true,
+    dirty: false,
+    detailsSummary: undefined,
+    saveLabel: 'Save',
+    submits: false,
+    savedNote: null,
+  },
 )
 const detailsOpen = defineModel<boolean>('detailsOpen', { default: false })
 const emit = defineEmits<{
-  save: []
+  /** Save (`close`: and go back – *Save & close*, a submit). */
+  save: [close: boolean]
+  /** Ctrl/⌘ S on a page that submits: keep the draft on this device now. */
+  keepDraft: []
   /** Cancel or back, after the person agreed to drop their changes. The view navigates away. */
   cancel: []
   /** The changes are dropped (Cancel, or leaving, confirmed): the editor clears its draft. */
@@ -76,9 +95,13 @@ async function cancel() {
   emit('cancel')
 }
 
-function save() {
+/** Which button's save is under way, for its spinner. */
+const closing = ref(false)
+
+function save(close: boolean) {
   if (props.canSave && !props.saving) {
-    emit('save')
+    closing.value = close
+    emit('save', close)
   }
 }
 
@@ -97,7 +120,8 @@ onBeforeRouteLeave(async () => {
 function onKey(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 's') {
     event.preventDefault()
-    save()
+    if (props.submits) emit('keepDraft')
+    else save(false)
   }
 }
 
@@ -133,7 +157,7 @@ defineExpose({ cancel })
           :label="backLabel"
           text
           severity="secondary"
-          :aria-label="`Back to ${backLabel}, without saving`"
+          :aria-label="dirty ? `Back to ${backLabel}, without saving` : `Back to ${backLabel}`"
           @click="cancel"
         />
         <div class="title"><slot name="title" /></div>
@@ -143,15 +167,37 @@ defineExpose({ cancel })
         <div v-if="$slots.mode" class="mode"><slot name="mode" /></div>
         <div v-if="$slots.others" class="others"><slot name="others" /></div>
         <slot name="actions" />
-        <Button label="Cancel" severity="secondary" text @click="cancel" />
+        <span v-if="savedNote" class="saved-note" role="status" data-testid="saved-note">{{ savedNote }}</span>
+        <Button :label="dirty || submits ? 'Cancel' : 'Close'" severity="secondary" text @click="cancel" />
         <Button
-          v-tooltip.bottom="'Ctrl/⌘ S'"
+          v-if="submits"
           :label="saveLabel"
           icon="pi pi-check"
           :loading="saving"
           :disabled="!canSave"
-          @click="save"
+          @click="save(true)"
         />
+        <template v-else>
+          <Button
+            v-tooltip.bottom="'Ctrl/⌘ S'"
+            :label="saveLabel"
+            icon="pi pi-save"
+            severity="secondary"
+            outlined
+            :loading="saving && !closing"
+            :disabled="!canSave"
+            data-testid="save-stay"
+            @click="save(false)"
+          />
+          <Button
+            label="Save & close"
+            icon="pi pi-check"
+            :loading="saving && closing"
+            :disabled="!canSave"
+            data-testid="save-close"
+            @click="save(true)"
+          />
+        </template>
       </div>
     </header>
     <div class="editing-scroll">
@@ -233,6 +279,12 @@ defineExpose({ cancel })
 .others {
   color: var(--pgpm-muted);
   font-size: 0.9286rem;
+}
+
+.saved-note {
+  color: var(--pgpm-muted);
+  font-size: 0.9286rem;
+  white-space: nowrap;
 }
 
 .details {
