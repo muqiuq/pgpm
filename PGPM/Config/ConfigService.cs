@@ -695,7 +695,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         AuditLog.Summary("Fields reordered");
         await db.SaveChangesAsync(ct);
         await write.CommitAsync(ct);
-        return fields.OrderBy(f => f.SortOrder).Select(ToItem).ToList();
+        return fields.OrderBy(f => f.SortOrder).ThenBy(f => f.Id.ToString(), StringComparer.Ordinal).Select(ToItem).ToList();
     }
 
     public static FieldItem ToItem(FieldDefinitionEntity f) =>

@@ -116,7 +116,7 @@ public static class FormRequests
     /// <summary>The section's fields a submission checks: required, live, not archived, not computed – in their order.</summary>
     public static Task<List<FieldDefinitionEntity>> RequiredFieldsAsync(PgpmDbContext db, Guid sectionId, CancellationToken ct) =>
         db.FieldDefinitions.AsNoTracking().Where(f => f.SectionId == sectionId && f.Required && !f.Deleted && !f.IsArchived && f.Type != FieldType.Score)
-            .OrderBy(f => f.SortOrder).ToListAsync(ct);
+            .OrderBy(f => f.SortOrder).ThenBy(f => f.Id).ToListAsync(ct);
 
     /// <summary>The live values of the item's fields of the section, by field id (values of deleted fields too: they are gone).</summary>
     public static async Task<Dictionary<Guid, JsonNode?>> SectionValuesAsync(PgpmDbContext db, Guid itemId, Guid sectionId, CancellationToken ct)

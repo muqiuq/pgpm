@@ -206,7 +206,9 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         var values = both.ToDictionary(r => r.Id, r => JsonNode.Parse(r.SubmittedValues ?? "{}") as JsonObject ?? []);
         var used = values.Values.SelectMany(v => v.Select(m => m.Key)).ToHashSet(StringComparer.Ordinal);
         var fields = (await db.FieldDefinitions.AsNoTracking().Where(f => f.SectionId == section.Id && f.Type != FieldType.Score).ToListAsync(ct))
-            .Where(f => !f.Deleted || used.Contains(f.Id.ToString())).OrderBy(f => f.SortOrder).ToList();
+            .Where(f => !f.Deleted || used.Contains(f.Id.ToString())).OrderBy(f => f.SortOrder)
+            // Fields of the same sort order by their id, as the client orders them (local/fields.ts).
+            .ThenBy(f => f.Id.ToString(), StringComparer.Ordinal).ToList();
         var personFields = fields.Where(f => f.Type == FieldType.Person).Select(f => f.Id.ToString()).ToHashSet(StringComparer.Ordinal);
         var personIds = values.Values.SelectMany(v => v.Where(m => personFields.Contains(m.Key)).SelectMany(m => IdsIn(m.Value))).Distinct().ToList();
         personIds.AddRange(both.Select(r => r.PersonId));
