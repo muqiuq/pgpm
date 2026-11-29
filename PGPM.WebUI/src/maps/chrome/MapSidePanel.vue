@@ -270,12 +270,13 @@ function remove() {
   emit('select', [])
 }
 
-// The text of a single shape, line or text, saved when the field is left.
+// The text of a single shape, line, text or icon, saved when the field is left. Taken again for another element or a
+// new stored text only: another change of the element (an icon picked, a move) keeps what is being typed.
 const text = ref('')
 watch(
-  single,
-  (el) => {
-    text.value = el?.text ?? ''
+  [() => single.value?.id, () => single.value?.text],
+  ([, stored]) => {
+    text.value = stored ?? ''
   },
   { immediate: true },
 )
@@ -297,12 +298,12 @@ function toggleCardSize() {
   props.editor.setConfig([el.id], { size: next })
 }
 
-// A video's title, saved when the field is left.
+// A video's title, saved when the field is left; taken again for another video or a new stored title only (as the text).
 const videoTitle = ref('')
 watch(
-  video,
-  (el) => {
-    videoTitle.value = el?.config?.title ?? ''
+  [() => video.value?.id, () => video.value?.config?.title],
+  ([, stored]) => {
+    videoTitle.value = stored ?? ''
   },
   { immediate: true },
 )

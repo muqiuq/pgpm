@@ -8,7 +8,7 @@ import type { MapEditor } from './editor'
 import MapCanvas from './MapCanvas.vue'
 import { createMemorySource, type MemorySeed, type MemorySource } from './memorySource'
 import type { View } from './panZoom'
-import { C1, C2, E1, fire, IDEA, L1, P1, R1, seed, uid } from './testFixtures'
+import { C1, C2, E1, element, fire, IDEA, L1, P1, R1, seed, uid } from './testFixtures'
 import type { ItemRequest } from './tools'
 import type { ElementRow } from './types'
 
@@ -322,5 +322,31 @@ describe('MapCanvas with read access', () => {
     await w.find('[data-testid="map-canvas"]').trigger('keydown', { key: 'Delete' })
     expect(row(source, P1)).toBeDefined()
     expect(source.log.value).toHaveLength(0)
+  })
+})
+
+describe('MapCanvas side panel', () => {
+  it('keeps a caption being typed when the icon changes before the field is left, and saves it then', async () => {
+    const icon = uid('i1')
+    const { source, wrapper: w } = await mountCanvas({
+      elements: [
+        ...seed().elements!,
+        element(icon, { kind: 'icon', x: 600, y: 300, width: 48, height: 48, config: { icon: 'accepted' } }),
+      ],
+    })
+    await click(w, icon, 620, 320)
+    await flushPromises()
+    const caption = document.body.querySelector<HTMLTextAreaElement>('textarea[aria-label="Caption"]')!
+    caption.value = 'Not this quarter'
+    caption.dispatchEvent(new Event('input'))
+    await nextTick()
+    // Another icon picked while typing: the element's row changes, what is typed stays.
+    document.body.querySelector<HTMLButtonElement>('[data-testid="icon-section"] button[data-icon="declined"]')!.click()
+    await flushPromises()
+    expect(row(source, icon)?.config).toMatchObject({ icon: 'declined' })
+    expect(caption.value).toBe('Not this quarter')
+    caption.dispatchEvent(new Event('blur'))
+    await flushPromises()
+    expect(row(source, icon)?.text).toBe('Not this quarter')
   })
 })
