@@ -7,8 +7,8 @@
 
 PGPM is one container (ASP.NET Core with the web app) and one PostgreSQL database. Browsers keep a local copy of
 everything their user may see (IndexedDB) and stay in sync over a WebSocket; attachments live in a folder on the host.
-This guide covers installing and running it, Microsoft Entra, users and rights, sharing, confidentiality and project
-owners, configuration, upgrades, MCP, monitoring and troubleshooting.
+This guide covers installing and running it, Microsoft Entra, users and rights, sharing, confidentiality, project
+owners and initiatives, configuration, upgrades, MCP, monitoring and troubleshooting.
 
 ## Contents
 
@@ -92,15 +92,18 @@ Uploads, videos included, come in chunks of 4 MiB, so the body limit of 32 MB st
 2. Set up two-factor authentication (user menu → **Security**). `./info.sh` warns about admins without it;
    `Auth__TotpPolicy=RequiredForAdmins` enforces it.
 3. The first start imported the built-in **configuration packages**:
-   - `core` 1.3.0: statuses for ideas, leads and general projects; the groups **Members** (create notes, ideas, leads,
-     projects and maps; *History: View*; use MCP; *Preselect for new items*) and **Viewers** (no rights); the template
-     *General project*; assignment roles (*Responsible*, *Contact*, *Contributor*, and *Project owner*, which grants
-     *report* access and receives requests); 15 status report types; the view *Learnings*.
-   - `innovation-ai` 1.2.0 (the digitalswitzerland AI playbook, [doc 04](04-innovation-methodology.md)): assessment
+   - `core` 1.4.0: statuses for ideas, leads, general projects and initiatives; the groups **Members** (create notes,
+     ideas, leads, projects and maps; submit and triage initiatives, *Initiatives: Manage*; *History: View*; use MCP;
+     *Preselect for new items*) and **Viewers** (*Initiatives: Create* only); the template *General project*;
+     assignment roles (*Responsible*, *Contact*, *Contributor*, and *Project owner* and *Submitter*, which grant
+     *report* access and receive requests); 15 status report types (*Milestone reached* suggested for milestone
+     reports); the view *Learnings*; the initiative form *General initiative*.
+   - `innovation-ai` 1.3.0 (the digitalswitzerland AI playbook, [doc 04](04-innovation-methodology.md)): assessment
      sections, ratings and scores (feasibility index), statuses, the templates *AI use case* and *AI ambition* with
-     gates and checklists, the groups **Innovation team** (*History: View*, *Preselect for new items*), **Review board**
-     and **Compliance**, more assignment roles, the report type *Experiment result*, saved views, map templates and the
-     matrix preset *Prioritization matrix*.
+     gates and checklists, the groups **Innovation team** (*History: View*, *Preselect for new items*, *Initiatives:
+     Manage*), **Review board** and **Compliance** (*Initiatives: Create*), more assignment roles, the report type
+     *Experiment result*, saved views, map templates, the matrix preset *Prioritization matrix*, and for initiatives
+     the form *AI use case proposal*, the section *Triage* and the view *Initiatives to triage*.
 
    Every section and group of both is *Normal*, and no field has comments switched on. `Packages__SeedOnFirstStart`
    chooses them (empty: none); they are imported once per database. An existing installation imports newer versions
@@ -267,6 +270,12 @@ panel, never while a map opens. It sends PGPM's origin as referrer (`strict-orig
 YouTube's player refuses to play without one; everything else keeps `Referrer-Policy: no-referrer`. `GET /api/v1/info`
 tells the browsers the sites and `Files:MaxVideoBytes`, so they check links and sizes before storing anything.
 
+**Initiatives**
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Initiatives:MaxPerUserPerDay` | 20 | initiatives a user may submit within 24 hours (deleted ones count); the next is refused with `daily_limit` and comes back to the user as a draft |
+
 **MCP**
 
 | Key | Default | Meaning |
@@ -290,11 +299,12 @@ their groups:
 
 | Area | Levels | Allows |
 |---|---|---|
-| Notes, Ideas, Leads, Projects | Create | creating items of the type (the creator owns them); converting needs Projects: Create |
+| Notes, Ideas, Leads, Projects | Create | creating items of the type (the creator owns them); converting needs the target's *Create* (an idea or a lead: *Projects*) |
+| Initiatives | Create < Manage | submitting initiatives with the forms available to one (the submitter owns them) · also triage: the status of the initiatives one may edit, and converting them |
 | Maps | Create | creating maps |
 | Persons | Edit | manual persons |
 | History | View | the History tab of the items one can read (and MCP's `get_history`) |
-| Configuration | Manage | statuses, assignment roles, report types, sections and fields, templates, map templates, shared saved views, configuration packages |
+| Configuration | Manage | statuses, assignment roles, report types, sections and fields, templates, initiative forms, map templates, shared saved views, configuration packages |
 | Directory | Manage | the Microsoft integration page, running the directory sync |
 | Mcp | Use < View < Manage | own tokens · the MCP log of everyone · switching off others' tokens |
 | AuditLog | View | the audit log |
@@ -306,6 +316,14 @@ lines. A fresh installation seeds it for *Members* and *Innovation team*. The up
 existing group with any *Create* right (Notes, Ideas, Leads, Projects or Maps), and to no other group: members of
 *Viewers* or of groups without rights no longer see the History. Admins have it, as every right. Grant or take it away
 per group under *Administration → Groups & Rights*.
+
+**Who has *Initiatives*.** Everyone may submit: a fresh installation seeds *Initiatives: Create* for *Viewers* and
+*Manage* for *Members*; `innovation-ai` gives *Innovation team* *Manage* and *Review board* and *Compliance* *Create*.
+The upgrade to 1.1 granted *Create* to every existing group and *Manage* to *Members* and *Innovation team* (by their
+package keys). A group you create later starts without it: grant *Create* where its members should submit, and take
+it away from groups that shouldn't. *Manage* includes *Create*; it sets the status of the initiatives the user may
+edit and converts them, so give it to the triage teams. *Initiatives: Create* doesn't change where a user lands after
+signing in: without another *Create* right it is *My work*.
 
 **Managing users.** *Administration → Users* (admins): add local users (a temporary password is shown once, valid for
 7 days, changed at the first sign-in), deactivate, reset passwords and 2FA, set the admin flag, link a Microsoft
@@ -341,24 +359,30 @@ to 60). Every change to users, groups, rights and clearances is in the audit log
 
 ## 7. Sharing model
 
-- Every **item** (note, idea, lead, project) and every **map** has an owner and is shared with **groups** at *read*,
-  *report* (items only), *edit* or *manage*. Not shared means private to its owner (and admins, and persons with an
-  access-granting role, below).
+- Every **item** (note, idea, lead, project, initiative) and every **map** has an owner and is shared with **groups**
+  at *read*, *report* (items only), *edit* or *manage*. Not shared means private to its owner (and admins, and persons
+  with an access-granting role, below).
 - **Owner** and **admins** always have *manage*. *Manage* may change sharing, transfer the owner, delete and restore.
-  *Edit* changes content; *report* reads, writes status reports and fills out sections requested from the user; *read*
-  only reads. A user's access is the highest of: admin or owner, their groups' shares, and the roles of their person's
-  assignments on the item. MCP tokens are capped as before.
+  *Edit* changes content; *report* reads, writes status reports (which may complete a project's milestones and meet
+  their criteria, applied by the server) and fills out sections requested from the user; *read* only reads. A user's
+  access is the highest of: admin or owner, their groups' shares, and the roles of their person's assignments on the
+  item. MCP tokens are capped as before.
 - Milestones, attachments, assignments, links, field values, status reports and form requests follow their item; map
   layers and elements follow their map. Placing an item on a map needs *read* on the item; the card shows only what
   the viewer may see. A person card makes that person visible to the map's readers.
-- **Sections** of ideas and projects may be limited to groups (*Sections & Fields → access*: *View* or *Edit* per
-  group, e.g. the review-board decision) and have a **confidentiality level** (below). Both must let a user in.
-  Enforced on the server, in the History and in MCP; what a user may not see never reaches their device.
+- **Sections** of ideas, projects and initiatives may be limited to groups (*Sections & Fields → access*: *View* or
+  *Edit* per group, e.g. the review-board decision) and have a **confidentiality level** (below). Both must let a user
+  in. Enforced on the server, in the History and in MCP; what a user may not see never reaches their device.
 - **Default sharing of new items**, in this order: a project template's default shares; else the creator's personal
   default (*Account → Default sharing*); else the creator's groups flagged **Preselect for new items**, at *Edit*; else
   none – the item is private. The create dialog shows the preselection, and the creator may change it. The upgrade to
-  1.1 sets no flag: until you set one (or import `core` 1.3.0, which preselects *Members*), new items are private unless
+  1.1 sets no flag: until you set one (or import `core` 1.4.0, which preselects *Members*), new items are private unless
   the creator has a default sharing.
+- **Initiatives** are shared as their form's *Goes to* says, whatever the device sends: the server adds the form's
+  shares and forces the form's default status at submission. The submitter owns the initiative (*manage*): they edit
+  it, may share it further afterwards and delete it. Its status and its conversion need *Initiatives: Manage* besides
+  *edit*. A conversion carries the initiative's shares and persons with their roles to the new item – the *Submitter*
+  too, so the submitter keeps *report* access to what their initiative became.
 - The *Share* dialog shows how many people have access now and the *Access through roles*.
 - Losing access removes the data from that user's devices live (evictions); gaining access delivers it.
 - Admins see everything. Rights never widen visibility by themselves: *History: View* shows the History of readable
@@ -429,17 +453,60 @@ parts of them, edit nothing, report on them and fill out what is asked of them.
 3. **Sections.** Set the sections only staff should see to *Confidential* (*Sections & Fields*), and those for the
    board to *Strictly confidential*. Mind the score and matrix rules above.
 4. **Role.** *Statuses → Assignment roles → Project owner*: *Grants access* = *Report*, *Receives requests* on. `core`
-   1.3.0 brings it so; import it on an existing installation (section 8).
+   1.4.0 brings it so; import it on an existing installation (section 8).
 5. **Assignment.** On each project: *Persons → Assign person* → the owner (the picker finds the whole directory online)
    → role *Project owner* → *Assign*. It needs *edit* on the project. A person without an account gets the access at
    their first sign-in.
 6. **Check.** The project's *Share* dialog lists them under *Access through roles*. Signed in, they land on *My work*,
    see the project read-only with *Read and report* in its header, its sections up to *Normal*, the *Reports* tab with
-   *New report*, and the sections requested from them.
+   *New report*, and the sections requested from them. *Report on this project* on the Overview and *Report on this
+   milestone* on the Milestones tab let them complete milestones and tick criteria through a report (user guide
+   section 14); their sidebar shows *My work, Projects, Reports, Persons* (and *Initiatives* if their group may
+   submit).
+
+**Setting up initiatives, step by step.** Users submit initiatives with a form; the groups the form goes to triage them,
+set their status and convert them into an idea, a project or a note (user guide section 16).
+1. **Rights.** Check *Initiatives* per group (section 6): *Create* for those who submit, *Manage* for the triage team.
+2. **Statuses.** *Statuses* → *Initiatives*: `core` brings *Submitted* (default, max. 14 days: lists mark initiatives
+   waiting longer), *In review*, *Accepted* (*Set on conversion*), *Declined* and *Duplicate*.
+3. **Sections.** A form can only ask fields of sections that apply to initiatives (*Sections & Fields → \<section\> →
+   Edit → Applies to: Initiatives*), are *Normal* and have no groups for viewing or editing – so a form never asks for,
+   or shows, more than every submitter may see. A section *Default for new* initiatives is added to each of them, as
+   `innovation-ai`'s *Triage*, which only *Innovation team* edits.
+4. **The form.** *Administration → Initiative forms* (*Configuration: Manage*, online) → **New form**, or click a form:
+   - *Form*: **Name**; **Intro** (Markdown, up to 2,000 characters, shown at the top of the form with a preview; the
+     chooser shows its first line); **Title label** and **Description label** (empty: *Title*, *Description*); **The
+     description is required**; **Attachments allowed**; **Status of new initiatives**.
+   - **Available to**: no group – everyone with *Initiatives: Create* may use it; or chosen groups – only their members
+     with the right see it. Admins may use every form.
+   - **Goes to**: the groups every initiative of the form is shared with, each at *Read*, *Report*, *Edit* or *Manage*;
+     at least one with *Edit* or *Manage* (*someone triages*). The submitter sees them as *Goes to:* and can't change
+     them at submission.
+   - **Fields**: **Add a field…** offers only the fields that fit (step 3; no scores, nothing your own clearance hides).
+     Each is **Asked**, **Required** or **Preset** – set to its *Preset value* without asking (not for person fields),
+     e.g. *Source of the idea* = *Initiative form*. The arrows order them; the form shows them under their sections'
+     names, with the fields' own labels and help texts. Without fields it asks for the title and the description only.
+   - **Create form** or **Save**. Changes apply to new initiatives; the editor says how many were submitted with it.
+5. **Order and retire.** The list orders the forms (arrows) and counts their initiatives. **⋯** → **Archive** takes a
+   form out of use – its initiatives keep it – and **Unarchive** offers it again after checking it once more (its fields
+   still fit, its default status is live; else 409 `initiative_form_unfit`). Only a form without initiatives can be
+   deleted (**Delete…**). **Show archived** lists the archived ones.
+6. **Check.** As a submitter: **Submit an initiative** in the top bar opens the form (with several, the chooser),
+   *Goes to:* names the right groups. The triage team finds the initiative under *Initiatives* – with `innovation-ai`
+   in the view *Initiatives to triage* – sets its status and converts it with **Convert…**.
+
+A change that would break a form is refused, naming the forms (409 `used_by_initiative_form`): raising the level of a
+section a form asks from, giving it groups (view or edit), taking *Initiatives* out of its *Applies to*, or moving a
+field a form asks to a section that doesn't fit. The section and field dialogs of *Sections & Fields* show it
+(*Initiative forms ask for its fields: AI use case proposal. …*); take the fields out of those forms first. Archived
+forms count too. A deleted group leaves the forms' *Goes to* and *Available to*; a form whose last *Available to* group
+went is archived rather than opened to everyone. Against floods, `Initiatives:MaxPerUserPerDay` caps the initiatives a
+user submits within 24 hours (section 5).
 
 ## 8. Configuration packages
 
-**Configured in the UI** (*Configuration: Manage*, online), besides statuses, sections, templates and map templates:
+**Configured in the UI** (*Configuration: Manage*, online), besides statuses, sections, templates, initiative forms
+(section 7) and map templates:
 - **Report types** – *Administration → Statuses → Report types*: **New type** with *Name*, *Description* (the help in
   the type picker), *Colour*, *Icon* (a PrimeIcons name), the item types it applies to (*Ideas*, *Leads*,
   *Projects*), **Needs attention** (highlighted, counted and filterable: delays, risks, blockers) and a *Template for
@@ -448,7 +515,13 @@ parts of them, edit nothing, report on them and fill out what is asked of them.
   (*Progress update*, *Milestone reached*, *Delay*, *Risk identified*, *Blocker – help needed*, *Scope change*,
   *Budget or cost change*, *Staffing change*, *Decision needed*, *External change*, *Quality problem or incident*,
   *Stakeholder feedback*, *Customer contact*, *Lessons learned*, *Closing report*), `innovation-ai` *Experiment
-  result*. Without types nobody can write a report.
+  result*. Without types nobody can write a report. **Suggested for milestone reports** (a type for projects, one type
+  at most; ticking it on another takes it over): a new report on a project gets this type when the reporter ticks a
+  milestone, or opens *Report on this milestone*. `core` sets it on *Milestone reached*; the list tags it *For milestone
+  reports*.
+- **Set on conversion** – *Statuses* → a status of ideas, leads or initiatives (one per type; switching it on for
+  another takes it over; not on an archived one): a converted item moves to it. `core` sets it on *Selected*, *Won* and
+  *Accepted*; the list tags it. It replaces 1.0's lookup by name: without one, a converted idea keeps its status.
 - **Assignment roles** – *Statuses → Assignment roles*, with *Grants access* and *Receives requests* (section 7).
 - **Field comments** – *Sections & Fields → <field> → Edit → Allow a comment* (any type but scores), with an optional
   *Comment placeholder* (up to 100 characters, e.g. *Why this rating?*). The field list tags such fields *Comment*.
@@ -461,8 +534,11 @@ templates and matrix presets travel as **configuration packages** (JSON, format 
 [doc 03 §17](03-implementation-reference.md), schema `spec/config-package.schema.json`). Since 1.1 they also carry a
 field's `allowComment` and `commentPlaceholder`, a section's `level`, a group's `clearance` and
 `preselectForNewItems`, a role's `grants` and `receivesRequests`, `reportTypes`, template default shares at *report*,
-and saved views with the new list columns (status line, comments, last report). *Administration → Configuration
-packages* (*Configuration: Manage*; a package that creates or changes groups needs an admin):
+saved views with the new list columns (status line, comments, last report), a report type's `forMilestones`, a
+status's `onConvert`, initiative statuses and sections, and `initiativeForms` (name, intro, labels, attachments,
+default status, fields with their mode and preset value, `goesTo`, `availableTo`; both checkers apply the server's
+rules for a form's fields). *Administration → Configuration packages* (*Configuration: Manage*; a package that creates
+or changes groups needs an admin):
 
 1. **Upload package…** (a `.pgpm.json` file) or pick a built-in package, then **Dry run**: every entity as *create*,
    *update*, *unchanged* or *conflict* (changed here since its import), with the differences.
@@ -475,17 +551,29 @@ packages* (*Configuration: Manage*; a package that creates or changes groups nee
 Re-importing an unchanged package changes nothing. Entities keep their key (`status:idea.assessed`) when edited in the
 UI, so a later import updates instead of duplicating. `tools/check-packages.py` validates a package file offline.
 
-**The built-in packages of 1.1** are `core` 1.3.0 and `innovation-ai` 1.2.0 (section 2). A new installation imports
-them at its first start. An existing one doesn't: the list shows *1.3.0 available* next to a package imported in an
+**The built-in packages of 1.1** are `core` 1.4.0 and `innovation-ai` 1.3.0 (section 2). A new installation imports
+them at its first start. An existing one doesn't: the list shows *1.4.0 available* next to a package imported in an
 older version. To take them over, as an admin (both change groups): **Dry run** of *Core*, check the differences,
 **Apply**; then the same for *Innovation – AI use cases*. They bring:
-- `core`: *Members* with *History: View* and *Preselect for new items* (so members' new items are shared with Members
-  at *Edit* again); the role *Project owner* (*report*, receives requests); the 15 report types.
-- `innovation-ai`: *Innovation team* with *History: View* and *Preselect for new items*; the report type *Experiment
-  result*.
+- `core`: *Members* with *History: View*, *Initiatives: Manage* and *Preselect for new items* (so members' new items
+  are shared with Members at *Edit* again); *Viewers* with *Initiatives: Create*; the roles *Project owner* and
+  *Submitter* (*report*, receive requests); the 15 report types, *Milestone reached* suggested for milestone reports;
+  the initiative statuses, *Set on conversion* on *Selected*, *Won* and *Accepted*; the form *General initiative*
+  (title, description and attachments, going to *Members* at *Edit*). The statuses, the role and the form the upgrade
+  created are adopted by name and show as *unchanged*.
+- `innovation-ai`: *Innovation team* with *History: View*, *Preselect for new items* and *Initiatives: Manage*,
+  *Review board* and *Compliance* with *Initiatives: Create*; the report type *Experiment result*; *Initiatives* in
+  the *Applies to* of *Use case profile*, *Value* and *Risk & responsibility*; the option *Initiative form* of *Source
+  of the idea*; the section *Triage* (*Triage outcome*, *Triage feedback*; default for initiatives, editable by
+  *Innovation team* only); the form *AI use case proposal* (after [doc 04](04-innovation-methodology.md): eleven
+  fields of the three sections, *Addressed problem* required, *Source of the idea* preset to *Initiative form*; going
+  to *Innovation team* at *Edit* and *Review board* at *Read*); the shared view *Initiatives to triage*.
 
 Entities you changed since their import are *conflicts*: keep your version unless you want the package's. If you
-don't want *Members* preselected, leave the flag off afterwards.
+don't want *Members* preselected, leave the flag off afterwards. A form's fields must fit when the import writes it:
+if you keep your own version of *Use case profile*, *Value* or *Risk & responsibility*, which then doesn't apply to
+initiatives, the import of `innovation-ai` fails with 400 `invalid_package` naming the field and section (the dry run
+can't tell beforehand). Overwrite those sections, or add *Initiatives* to their *Applies to* first.
 
 ## 9. Backup, restore, update
 
@@ -512,11 +600,22 @@ attachments, so they grow it – and every backup archive – quickly. Plan the 
 the database at its start. The migrations:
 - add field comments, the status line, person and video map elements, the group flag *Preselect for new items* (off
   everywhere), `change_log.batch_id`, `person_refs`, levels and clearances (all *Normal*), the *report* level,
-  `assignment_roles.grants` (*None*) and `receives_requests` (off), form requests, report types and status reports;
+  `assignment_roles.grants` (*None*) and `receives_requests` (off), form requests, report types and status reports
+  (with the milestones and criteria a report completes, and a report type's *Suggested for milestone reports*, off),
+  initiatives (the item type, its statuses, *Initiatives* in sections' *Applies to*, the initiative forms) and a
+  status's *Set on conversion*;
 - grant **History: View** to every group with any *Create* right (no audit entry; deleted groups included), and to no
   other (section 6);
 - link existing **assignments to the configured role** of the same name (`role_id`, ignoring case and surrounding
   spaces); every role grants *None*, so nobody's access changes;
+- grant **Initiatives: Create** to every group, and **Initiatives: Manage** to *Members* and *Innovation team* (by
+  their package keys), so everyone may submit (section 6);
+- seed what initiatives need, as `core` 1.4.0 has it: the five initiative statuses (unless there are some), the role
+  *Submitter* (unless a role of that name exists; free-text assignments named so stay text) and, when *Members*
+  exists and there is no form yet, the form **General initiative** going to *Members* at *Edit* – without *Members*,
+  make a form yourself (section 7);
+- set **Set on conversion** on the idea status *Selected*, the lead status *Won* and the initiative status *Accepted*
+  (by `core`'s key, else by name), which 1.0 looked up by name;
 - **backfill `files.section_id`**: an image pasted into Markdown fields of one section only, and shown neither in the
   item's description nor in a milestone, now belongs to that section; the users who can't see such a section (by its
   groups) get a sync reset, because their devices hold the image's row;
@@ -527,14 +626,21 @@ the database at its start. The migrations:
   devices receive them with the new columns.
 
 The browsers upgrade their local database by themselves. After the update, as an admin:
-1. Import `core` 1.3.0 and `innovation-ai` 1.2.0 (section 8), or set *Preselect for new items* on the groups you want –
-   until then, new items are private unless their creator set a default sharing.
-2. Check who has *History: View* (section 6).
-3. If you use levels: clearances for the groups, levels for the sections, then the project owners (section 7).
-4. For video links from Stream/SharePoint, `Maps:VideoSites`; for nginx, `proxy_buffering off` on `/api/v1/files/`
+1. Import `core` 1.4.0 and `innovation-ai` 1.3.0 (section 8), or set *Preselect for new items* on the groups you want –
+   until then, new items are private unless their creator set a default sharing. `core` flags *Milestone reached* as
+   suggested for milestone reports; `innovation-ai` brings the form *AI use case proposal* and *Triage*.
+2. Check who has *History: View* and *Initiatives* (section 6): every group may submit now; take it away where that
+   isn't wanted.
+3. Look at the form *General initiative* under *Administration → Initiative forms*: its intro, where it goes, who may
+   use it (section 7).
+4. If you use levels: clearances for the groups, levels for the sections, then the project owners (section 7).
+5. For video links from Stream/SharePoint, `Maps:VideoSites`; for nginx, `proxy_buffering off` on `/api/v1/files/`
    (section 1); room on the disk for videos.
-5. Tell the users: the red "not synced" note, the History right, the new default sharing, and that offline they can
-   only assign persons already on their device.
+6. Tell the users: the red "not synced" note, the History right, the new default sharing, that offline they can only
+   assign persons already on their device, and what changes on their screens: the sidebar shows only the entries that
+   hold something for them, the item's *Share* button only shows with *manage*, *Report on* buttons let project owners
+   complete milestones, **Submit an initiative** is in the top bar, and the installed app's shortcuts are *My work*,
+   *Submit an initiative* and *Maps* (instead of *New note* and *New idea*).
 
 Going back to 1.0 needs the update's archive, as above: 1.0 refuses the migrated database.
 
@@ -596,15 +702,21 @@ bridge with `mcp-remote` (needs Node.js on that computer):
 item history it caused), *Tools* (the catalogue). Changes through MCP go through the same validation and access checks
 as the browser's, appear live, and carry the source *mcp* in History and the audit log.
 
-**What 1.1 changes for MCP.** 28 tools (21 in 1.0). New: `get_history` (needs *History: View*; both tokens' caps
-include it), `add_person_to_map`, `list_reports` and `create_report` (a level up to the user's clearance),
-`list_requests` (read token too), `create_request` and `submit_request`. `get_item`, `search_items`, `update_item` and
-the create tools know the status line (`statusLine`) and field comments (`field_comments`); `get_item` also lists the
-latest reports and a section's open requests; `list_config include=groups` returns at most 100 groups, searched with
-`groupQuery`, and says `groupsTruncated` when there are more. A token reads with its user's clearance, every level
-included. Write tokens may assign roles that grant nothing; adding, changing or removing an assignment whose role
-grants access is refused (`access_change_not_allowed`), like sharing. In the log, a call made with a higher clearance
-than the viewer's shows without its arguments, result and changes.
+**What 1.1 changes for MCP.** 30 tools (21 in 1.0). New: `get_history` (needs *History: View*; both tokens' caps include
+it), `add_person_to_map`, `list_reports` and `create_report` (a level up to the user's clearance; on a project it also
+completes milestones and meets criteria by title, as the report editor does), `list_requests` (read token too),
+`create_request` and `submit_request`, `create_initiative` (needs *Initiatives: Create* and a form available to the
+user; the form's fields only, its required ones given; it assigns no *Submitter*, the user owns the initiative anyway)
+and `convert_item` (an idea or a lead into a project, an initiative into an idea, a project or a note, with the target's
+*Create* right and, for an initiative, *Initiatives: Manage*; `convert_to_project` stays as its alias). The write
+token's ceiling includes *Initiatives: Manage*, so an assistant can triage with `update_item` (an initiative's status).
+`get_item`, `search_items`, `update_item` and the create tools know the status line (`statusLine`) and field comments
+(`field_comments`); `get_item` also lists the latest reports and a section's open requests; `list_config include=groups`
+returns at most 100 groups, searched with `groupQuery`, and says `groupsTruncated` when there are more;
+`include=initiativeForms` lists the forms available to the user, and statuses show `onConvert`. A token reads with its
+user's clearance, every level included. Write tokens may assign roles that grant nothing; adding, changing or removing
+an assignment whose role grants access is refused (`access_change_not_allowed`), like sharing. In the log, a call made
+with a higher clearance than the viewer's shows without its arguments, result and changes.
 
 ## 11. Monitoring
 
@@ -673,7 +785,23 @@ sign-in). Free-text roles (*Other: …*) grant nothing. Sections above their cle
 *Preselect for new items* (section 7).
 
 **A section's level can't be raised.** The 409 names the scores (`score_inputs_above_level`) or matrix maps
-(`used_by_matrix`) that would give the section away; change them first (section 7).
+(`used_by_matrix`) that would give the section away; change them first (section 7). The same for initiative forms
+(`used_by_initiative_form`), also when giving the section groups or taking *Initiatives* out of its *Applies to*: take
+the fields out of the forms named first.
+
+**A user can't submit an initiative.** *Submit an initiative* shows with *Initiatives: Create* and at least one live
+form available to the user (a form with *Available to* groups only for their members). A group created after the
+upgrade has no *Initiatives* right until you grant it (section 6). A submission the server refused – the form archived
+or no longer available, or `daily_limit` (`Initiatives:MaxPerUserPerDay`) – went back to the user's device as a draft
+with the reason.
+
+**A triage member can't set an initiative's status or convert it.** It needs *Initiatives: Manage* and *edit* on the
+initiative (a share through the form's *Goes to*), and for converting the target type's *Create* right (section 7).
+The submitter owns the initiative but can't do either.
+
+**The sidebar lacks an entry.** Entries show by access (user guide section 3): a list when the user may create there
+or has at least one item of its kind on the device, *Maps* likewise, *Reports* with a readable idea, lead or project,
+*Trash* with a *Create* right (*Initiatives* aside) or *manage* somewhere. The page itself stays reachable by its link.
 
 **A video link is refused, or its player stays blank.** The link must be `https` and come from a site of
 `Maps:VideoSites` (section 5); otherwise the dialog says *Not a video of a site PGPM plays.* (or *Video links are

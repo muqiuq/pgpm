@@ -4,10 +4,13 @@
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: project owners who see only their projects and report on
-them, confidentiality levels, status reports, form requests, a History that reads like a diary, many groups, persons and
-videos on maps, and a warning nobody can miss when changes don't get through. The packages P0–P9 and field comments
-ship together; each has its plan with what was built differently in its *Deviations* ([08](08-field-comments.md),
-[10](10-status-line.md)–[19](19-offline-warning.md)).
+them – their milestones too –, confidentiality levels, status reports, form requests, a History that reads like a
+diary, many groups, persons and videos on maps, a warning nobody can miss when changes don't get through, menus that
+show only what holds something for the user, and initiatives anyone can submit and a triage team turns into ideas,
+projects or notes. The packages P0–P12 and field comments ship together (P13 of doc 20 was not built: its §2 explains
+assignment roles as they are); each has its plan with what was built differently in its *Deviations*
+([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
+[20](20-initiatives-reporting-roles.md)).
 
 ## For users
 
@@ -36,6 +39,43 @@ ship together; each has its plan with what was built differently in its *Deviati
   a manager edits; the author deletes within 24 hours, a manager any time.
 - Reports everywhere: *Work → Reports* across all items, the latest report on the Overview, a *Last report* badge on map
   cards, list columns *Last report* and *Attention reports (30 days)*, the global search, the History.
+
+**Report on** (P10)
+- **Report on this project** (*idea*, *lead*) on the Overview – the main button for users who may only report, a text
+  button for editors –, in the status line box of a project without a line, and in the map's side panel; **Report on
+  milestones** and **Report on this milestone** on the Milestones tab.
+- The report editor's new block **Milestones** (new reports on projects): tick plain milestones *completed* and the
+  criteria met of any open milestone or gate, with the override warning when criteria stay open; a gate takes criteria
+  only, its decision stays with its deciders. The type *Suggested for milestone reports* (*Milestone reached*) and the
+  title *… reached* fill in.
+- The server applies it with the report, also for users with only *report* access: milestones done on the report's
+  *occurred on* date, criteria stamped with the reporter; what a colleague did meanwhile is skipped. The report says
+  *Completed: … · Criteria met: …*, the milestone card and the History *by report*; a pending one *Reported done – not
+  synced yet*.
+
+**Menus by access** (P11)
+- The sidebar shows an entry when the user may create there or when it holds something for them, live and offline: a
+  project owner sees *My work, Projects, Reports, Persons*. A list opened by a link says *Nothing of this kind is shared
+  with you.*
+- Controls that would be refused are gone: *Share* below *manage* (the Overview's *Shared with* stays), *Add to map…*
+  without a canvas to edit, the maps' *Templates* tab without *Maps: Create*, the list selection without an item to
+  edit.
+- The installed app's shortcuts are *My work*, *Submit an initiative* and *Maps*.
+
+**Initiatives** (P12)
+- Anyone may **Submit an initiative** – in the top bar, at the top of *My work*, on the new *Initiatives* list, from
+  the app's shortcut – with a form an administrator configured: its intro and labels, the fields asked under their
+  sections, required ones marked, attachments, *Goes to:*. A crash-safe draft per form; offline too, with the red
+  note; a submission the server refuses comes back as a draft with the reason.
+- Initiatives (`IN-12`) have a status (*Submitted*, *In review*, *Accepted*, *Declined*, *Duplicate*), sections, links,
+  persons, History, search, saved views and maps – no status reports, no milestones. The submitter owns theirs, finds it
+  in *My work* under *Submitter* and answers *Request from submitter…*; the status is the triage team's.
+- Triage teams (*Initiatives: Manage*) set the status and **Convert…** an initiative into an idea, a project or a note:
+  an idea or a project takes the sections and values that apply to it, a note the description and the submitted values
+  as text; shares, persons (the *Submitter* too), links and attachments come along. The initiative says *Converted to
+  I-43* and moves to *Accepted*; the new item's *Origin* shows the chain.
+- The innovation package adds the form *AI use case proposal* (after the playbook's idea description), the section
+  *Triage* with the outcome and feedback for the submitter, and the view *Initiatives to triage*.
 
 **Project owners and *My work*** (P6)
 - A new access level **report** between *read* and *edit*: read the item, write status reports, fill out requested
@@ -88,9 +128,11 @@ ship together; each has its plan with what was built differently in its *Deviati
   pickers offer the persons on the device and say so.
 
 **MCP**
-- 28 tools (21 in 1.0): `get_history`, `add_person_to_map`, `list_reports`, `create_report`, `list_requests`,
-  `create_request`, `submit_request`; the item tools read and write the status line and field comments; group lists
-  are searched and capped at 100. Write tokens never assign a role that grants access.
+- 30 tools (21 in 1.0): `get_history`, `add_person_to_map`, `list_reports`, `create_report` (on a project also
+  completing milestones and meeting criteria), `list_requests`, `create_request`, `submit_request`,
+  `create_initiative`, `convert_item` (an initiative into an idea, a project or a note; `convert_to_project` is its
+  alias); the item tools read and write the status line and field comments; group lists are searched and capped at 100.
+  Write tokens never assign a role that grants access.
 
 **Fixes**
 - Searches take `_` and `%` literally everywhere (the groups list, the MCP log, MCP's item, map and person searches):
@@ -98,10 +140,23 @@ ship together; each has its plan with what was built differently in its *Deviati
 - Hidden sections leave no trace and no data where 1.0 let some through: images pasted into a restricted section
   reached every reader of the item, *… is editing* named a hidden field to everyone, and a project from a template
   lacked the sections its creator couldn't see ([security review](06-security-review.md) S-23 to S-25).
+- A section requested from a user with only *report* access offered *Edit* on its Markdown fields, whose page then
+  refused it: the editor now opens while the request is open.
+- The installed app's shortcuts *New note* and *New idea* led most users to *You can't create…*.
 
 ## For administrators
 
 - **New right *History: View*** (*Groups & Rights*). Seeded for *Members* and *Innovation team*.
+- **New rights area *Initiatives*:** *Create* (submit) < *Manage* (also set the status and convert). Seeded *Create*
+  for *Viewers*, *Review board* and *Compliance*, *Manage* for *Members* and *Innovation team*.
+- **Initiative forms** (*Administration → Initiative forms*): name, Markdown intro, title and description labels, the
+  description required or not, attachments, the status of new initiatives, *Available to* (groups, or everyone who may
+  submit), *Goes to* (the groups each initiative is shared with, at least one with *Edit*), the fields *Asked*,
+  *Required* or *Preset*. Only fields of sections for initiatives at *Normal* without groups, no scores; *Sections &
+  Fields* refuses a change that would break a form and names it. A form in use is archived, not deleted.
+  `Initiatives:MaxPerUserPerDay` (20) caps submissions.
+- **Statuses:** *Set on conversion* (ideas, leads, initiatives; one per type) – where a converted item moves; it
+  replaces the lookup of *Selected* and *Won* by name.
 - **Groups at scale:** the groups list is searched, sorted and paged on the server; a group's members are searched and
   paged, added several at once or pasted as a list of usernames or e-mail addresses (*Paste a list…*). New group flag
   **Preselect for new items**. Tested with 2,000 groups and 10,000 users.
@@ -111,12 +166,16 @@ ship together; each has its plan with what was built differently in its *Deviati
 - **Assignment roles:** *Grants access* (*None* … *Manage*) and *Receives requests* (*Statuses → Assignment roles*).
   Setting up project owners step by step: [admin guide §7](admin-guide.md#7-sharing-model).
 - **Report types** (*Statuses → Report types*): name, description, colour, icon, the item types, *Needs attention*, a
-  template for the long description; archived once used.
+  template for the long description, *Suggested for milestone reports* (one type, for projects); archived once used.
 - **Field comments:** *Allow a comment* and a *Comment placeholder* per field (*Sections & Fields*), off by default.
 - **Configuration packages** carry all of it (comments, levels, clearances, the preselect flag, role grants and
-  requests, report types). Built in: `core` 1.3.0 and `innovation-ai` 1.2.0.
+  requests, report types and their milestone flag, *Set on conversion*, initiative statuses, sections and forms). Built
+  in: `core` 1.4.0 (with the initiative statuses, the role *Submitter* and the form *General initiative*) and
+  `innovation-ai` 1.3.0 (with the form *AI use case proposal*, the section *Triage* and the view *Initiatives to
+  triage*).
 - **New configuration keys:** `Maps:VideoSites` (the video players links may play in; the content security policy's
-  `frame-src`) and `Files:MaxVideoBytes` (500 MiB). The policy adds `media-src 'self' blob:`.
+  `frame-src`), `Files:MaxVideoBytes` (500 MiB) and `Initiatives:MaxPerUserPerDay` (20). The policy adds `media-src
+  'self' blob:`.
 - **System page:** a new background task, *form request endings* (every ten minutes).
 - **MCP log:** a call made with a higher clearance than the viewer's shows without arguments, result and changes.
 
@@ -136,8 +195,20 @@ receive the rows the migrations changed (one reset for some users, below). What 
   `innovation-ai` 1.2.0 (*Innovation team*), or set the flags yourself, and tell users about *Account → Default
   sharing*.
 - **Import the built-in packages.** An existing installation doesn't import them by itself: *Administration →
-  Configuration packages* shows *1.3.0 available*; as an admin, **Dry run**, then **Apply**, `core` first. Without them
-  there are no report types (nobody can write reports) and no *Project owner* role.
+  Configuration packages* shows *1.4.0 available*; as an admin, **Dry run**, then **Apply**, `core` first. Without them
+  there are no report types (nobody can write reports), no *Project owner* role and no type suggested for milestone
+  reports; `innovation-ai` 1.3.0 brings the *AI use case proposal*, *Triage* and *Initiatives to triage*. If you keep
+  your own version of *Use case profile*, *Value* or *Risk & responsibility*, the `innovation-ai` import fails naming
+  the field (`invalid_package`): overwrite them, or let them apply to initiatives first.
+- **Everyone may submit initiatives.** The upgrade grants *Initiatives: Create* to every group and *Manage* to *Members*
+  and *Innovation team*, and seeds the initiative statuses, the role *Submitter* and – where *Members* exists – the form
+  *General initiative* going to *Members* at *Edit*. Groups created later get no *Initiatives* right; take it away
+  where submitting isn't wanted.
+- **The sidebar and the pages follow access.** Users see only the entries that hold something for them or let them
+  create; *Share* shows only with *manage*. The installed app's shortcuts become *My work*, *Submit an initiative* and
+  *Maps* instead of *New note* and *New idea* (links with `?new=1` still open a list's create dialog).
+- ***Set on conversion*** replaces the lookup by name: the upgrade sets it on *Selected*, *Won* and *Accepted* (by
+  `core`'s key, else by name), so converted ideas and leads move as before.
 - **Roles:** existing assignments are linked to the configured role of the same name. Every role grants *None* until
   you change it, so nobody's access changes.
 - **Persons on devices:** at its first sync online, each device drops the persons its user doesn't work with. Offline,
@@ -152,6 +223,9 @@ receive the rows the migrations changed (one reset for some users, below). What 
   most 100 groups (`groupQuery`, `groupsTruncated`).
 - **Videos:** for Microsoft Stream / SharePoint links, add the SharePoint origin to `Maps:VideoSites`. Behind nginx,
   turn `proxy_buffering off` for `/api/v1/files/`, and plan disk and backup space for videos.
+- **API (doc 20):** `/api/v1/config/initiative-forms` (*Configuration: Manage*); statuses have `onConvert`, report types
+  `forMilestones`, status reports `completesMilestones` and `meetsCriteria`, items `initiativeFormId`; MCP's
+  `list_config include=initiativeForms`. Devices upgrade their local database to version 6 by themselves.
 - **Dark theme:** the text of error messages (e.g. the sync dialog's red block) is red 300 instead of red 500, for
   contrast.
 - **Going back** to 1.0 needs the update's backup archive: 1.0 refuses the migrated database.
@@ -168,7 +242,13 @@ receive the rows the migrations changed (one reset for some users, below). What 
 - **The browser's HTTP cache** may keep a file downloaded before its user lost access to it, for example an image
   before a clearance was lowered. PGPM no longer shows it ([security review](06-security-review.md) S-27).
 - **Roles** grant access on items only: not through milestone assignments, not on maps. What a role grants is
-  configuration (*Configuration: Manage*); an AI assistant can't assign a granting role.
+  configuration (*Configuration: Manage*); an AI assistant can't assign a granting role. Roles stay one global list,
+  can't be archived and have no slots on templates (doc 20's P13 was not built).
+- **Initiatives** have no status reports or milestones and are converted once; a form asks only fields of *Normal*
+  sections without groups and shows the fields' own labels; submitters get no notification but what *My work* and the
+  initiative show.
+- **Report on:** a report never completes a gate; editing or deleting a report doesn't change the milestones it
+  completed.
 - **Videos** play online only and are never stored on devices; MP4 (H.264/AAC) or WebM, no transcoding; links only
   from `Maps:VideoSites`; no playback on the canvas itself; no videos in Markdown texts or as attachments with a player.
 - **Persons:** offline, only the persons on the device can be picked; the map library's *Persons* tab lists those only;
@@ -180,7 +260,7 @@ receive the rows the migrations changed (one reset for some users, below). What 
 - **A sync reset reloads everything**, now also after a change of a level, a clearance, a role's access or a person's
   link to a user (for the users concerned).
 - Still as in 1.0: one server instance per database; no presence on maps; no export or import of data (configuration
-  packages aside); no bulk *Add to map*; the map side panel edits the main fields only; no template filter on the canvas;
+  packages aside); the map side panel edits the main fields only; no template filter on the canvas;
   the Trash purges one entry at a time; no global search field on phones; local data unencrypted; iOS may evict the
   storage of websites that aren't installed; signing out of PGPM doesn't sign out of Microsoft; proxies must pass
   WebSockets with an idle timeout of 60 s or more; one time zone per installation.

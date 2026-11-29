@@ -1,8 +1,10 @@
 # PGPM – Security Review (releases 1.0 and 1.1)
 
-> Status: v1.0 (2026-11-27) · phase 7 hardening, track H1 · v1.1 (2026-11-28) · the access paths of the 1.x roadmap (§5)
+> Status: v1.0 (2026-11-27) · phase 7 hardening, track H1 · v1.1 (2026-11-28) · the access paths of the 1.x roadmap
+> (§5) · v1.1 update (2026-11-29) · report on, menus by access and initiatives (§5.10–§5.14)
 > Spec: [03 Implementation](03-implementation-reference.md) §3–§7, §10, §11 · [05 Build plan](05-build-plan.md) §3 phase 7 ·
-> [09 Roadmap 1.x](09-roadmap-1.x.md) and its plans [11](11-readable-history.md)–[18](18-persons-on-device.md)
+> [09 Roadmap 1.x](09-roadmap-1.x.md) and its plans [11](11-readable-history.md)–[18](18-persons-on-device.md) ·
+> [20 Initiatives, reporting](20-initiatives-reporting-roles.md) §9
 
 ## 1. Method
 
@@ -57,7 +59,8 @@ Info 9 (accepted). Nothing Critical.
 
 S-23 to S-25 are gaps of 1.0 that the roadmap's analysis found (docs/09 §2, docs/14 §2.6) and P5 fixed; the others were
 found reviewing the new access paths of §5 and are accepted or by design. The residual risks the packages' Deviations
-name are among them.
+name are among them. S-36 to S-43 come from the packages of doc 20 that ship in 1.1 too (P10 report on, P11 menus by
+access, P12 initiatives; §5.10–§5.14).
 
 | ID | Area | Finding | Severity | Fix | Test |
 |---|---|---|---|---|---|
@@ -74,9 +77,18 @@ name are among them.
 | S-33 | Persons | A person leaves a device only at a reconcile (online, after a sync that removed rows, and daily): until then, and offline, a person no longer referred to stays. After the upgrade a device holds the whole directory until its first reconcile; one that never comes online keeps 1.0's copy. `author` refs keep whoever changed an item on its readers' devices | Info | accepted (docs/18 §3.4, §7): no reset; signing out wipes it | `PersonRefsTests.ADeletedItemsPersonsLeaveAndComeBackWithTheRestore`, `SyncSecurityTests.APullHoldsNoPersonOutsideTheUsersData` |
 | S-34 | Videos | Playing a linked video frames the site's player: the site sees the viewer's address and, through `referrerpolicy="strict-origin-when-cross-origin"` on the frame, PGPM's origin. The allow-list is by host: any page of a listed host can be framed | Info | accepted: only on *Play* in the side panel, never when a map opens; https only; the frame is sandboxed (scripts, same-origin of the site, popups, presentation, forms); the list is the admin's (`Maps:VideoSites`); everything else keeps `no-referrer` | `HostingTests.TheVideoSitesAreThePlayersThePolicyFramesAndWhatTheInfoSays`, `MapTests.AVideoIsAnUploadOfTheMapOrALinkFromAnAllowedSite`, `maps/personsVideos.test.ts` |
 | S-35 | History | Without *History: View* a user still sees the item's *Created* / *Modified* lines, a request's *Submitted by …* and a report's *edited* mark | Info | by design (docs/11 decision #8): states of the object, not its History | `SyncAccessTests.TheHistoryNamesWhoChangedWhat` (403 `missing_right`) |
+| S-36 | Reports | A user with *report* only completes plain milestones and meets Definition-of-Done criteria through a status report (`completesMilestones`, `meetsCriteria`) – also a milestone whose criteria stay open, the override editors are asked about – though *report* writes nothing below an item directly | Info | by design (doc 20 decisions #2, #3): applied by the server in the report's insert only, on the report's own project (other ids `validation_failed`), only towards *done*, never a gate's completion; stale entries skipped and trimmed from the report; the arrays not patchable; direct writes to milestones and criteria still need *edit*; the History marks the lines *by report*; through MCP with a write token only (§5.10) | `ReportMilestoneTests.ForeignIdsAreRefusedTheArraysAreInsertOnlyAndMilestonesStayEditorsToWrite`, `StaleEntriesAreSkippedAndTheReportKeepsWhatWasApplied`, `ProjectOwnerTests.ReportWritesNothingBelowAnItemYet` |
+| S-37 | Reports | A report above *Normal* that completes milestones changes them for every reader of the project; a reader not cleared for the report sees the milestone done without the *by report* mark | Info | by design, as S-30: the editor says *Everyone who reads the project sees its milestones, whatever the report's confidentiality.*; the History's mark follows the report's level | `ReportMilestoneTests.AReportCompletesAMilestoneAndMeetsCriteriaInItsOperationAndTheColleaguesSeeItLive` |
+| S-38 | Initiatives | Everyone may create items now: *Initiatives: Create* is every group's (*Viewers* included; every group at the upgrade), so a user without any other right stores items, field values and files on the server | Low | accepted (doc 20 decision #8): a live form available to the user; the status and the shares forced to the form's (a share the batch carries must be one of them, else `missing_access`); `Initiatives:MaxPerUserPerDay` (20 in a rolling 24 hours, deleted ones counted: `daily_limit`); files under `Files:UploadsPerHour` and the disk reserve (S-06); admins take the right away per group (§5.11) | `InitiativeTests.ASubmitterWithOnlyTheRightSubmitsToTheFormsGroups`, `WithoutTheRightOrAnAvailableFormNothingIsSubmitted`, `TheSharesInTheBatchAreExactlyTheForms`, `TheDailyLimitStopsAFlood` |
+| S-39 | Initiatives | Initiative forms are configuration and reach every device, also those not available to its user: name, intro, labels, default status, the groups a form goes to (with their access) and is available to, and the ids of the fields it asks | Info | accepted: a form's fields are of sections that apply to initiatives, at *Normal*, without group rows, no scores – checked at every save, unarchive and package import (also by both package checkers) and at every change of a section or field (409 `used_by_initiative_form`, archived forms included); `initiative_form_fields` follow the field's visibility; group names reach every device anyway | `InitiativeFormTests.AFormAsksOnlyWhatEverySubmitterMaySee`, `ChangesThatWouldBreakAFormAreRefused`, `OnlyNormalUnrestrictedInitiativeSectionsFit`, `InitiativeFormPackageTests.AFormAskingFromASectionKeptAsALocalEditIsRefusedNamingIt` |
+| S-40 | Initiatives | The submitter owns their initiative and holds *manage*: after the submission they may share it further, take it away from the groups it went to, transfer it, delete it, assign roles on it, and – as any editor of an item – remove a section from it (*Triage* too; its values are kept) | Info | by design (doc 20 decision #9): its status and its conversion need *Initiatives: Manage* (`missing_right`), through MCP too; the *Triage* section's values stay editable by its group only; every change is in the History; a triage editor adds a removed section back (§5.12) | `InitiativeTests.OnlyInitiativesManageChangesTheStatus`, `ConversionTests.ConvertingAnInitiativeTakesInitiativesManage` |
+| S-41 | Conversion | A conversion carries the initiative's shares and its persons with their roles: the *Submitter* role (grants *report*) gives the submitter *report* on the new idea or project – its sections up to their clearance, its reports, requests to them – though nobody shared it with them | Info | by design (doc 20 decision #10): the converter needs *edit* on the initiative, *Initiatives: Manage* and the target's *Create*, and owns the new item; its editors remove the role; through MCP a granting role comes as text only (doc 15 §4) and the shares at most at *edit* (S-08) (§5.13) | `ConversionTests.AnInitiativeBecomesAnIdeaAProjectOrANote`, `McpConvertToolTests.AnInitiativeBecomesAnIdeaOrANote` |
+| S-42 | Conversion | A note made of an initiative holds the submitted values as text: a copy that no longer follows its fields' sections | Info | accepted: only the values of the initiative's form fields are listed – by the form rules of sections at *Normal* no group restricts, never *Triage*'s or another section's –, so the note, shared as the initiative, shows nothing its readers couldn't see there | `local/conversion.test.ts` (*into a note: … the submitted values as text*) |
+| S-43 | Navigation | Menus by access hide sidebar entries and controls a user can't use; the pages stay reachable by their links | Info | by design (doc 20 §5): presentation only – every check stays on the server, which never relied on hidden entries; the entries are decided from data the device already holds; a list with nothing says *Nothing of this kind is shared with you.* (§5.14) | `e2e/no-dead-controls.spec.ts`, `layouts/navigation.test.ts` |
 
-**Counts (1.1):** Medium 1 (fixed) · Low 4 (S-24, S-25 fixed; S-26, S-27 accepted) · Info 8 (accepted or by design).
-**Overall:** High 1 · Medium 4 · Low 13 (10 fixed) · Info 17. Nothing Critical, nothing open but the decision on S-26.
+**Counts (1.1):** Medium 1 (fixed) · Low 5 (S-24, S-25 fixed; S-26, S-27, S-38 accepted) · Info 15 (accepted or by
+design). **Overall:** High 1 · Medium 4 · Low 14 (10 fixed) · Info 24. Nothing Critical, nothing open but the decision
+on S-26.
 
 ## 3. Areas (release 1.0)
 
@@ -201,13 +213,18 @@ written to the log, once and by design.
   (`AccessService`: `Readable`, `ItemAccessAsync`, `VisibleSections` / `VisibleFields` / `EditableSectionsAsync`, the
   users with access, the reach), the synced tables new or changed (§5.2), `PersonRefsInterceptor` and the persons'
   endpoints, the History presenter, the files' rules for sections and reports, the live channel's presence, the MCP
-  tools and the log, the content security policy and the video sites, the upgrade migrations.
+  tools and the log, the content security policy and the video sites, the upgrade migrations. For doc 20: the writes a
+  report applies (`StatusReportsTable`), the initiative rules (`ItemsTable`, `InitiativeRules`, `InitiativeFormService`
+  and the section checks of `ConfigService`), the four form tables, the conversion's origin rules, the rights area
+  *Initiatives* and `McpRights`, `create_initiative` and `convert_item`, the menus by access.
 - **Threat model**, in addition to §1's: a *report-only* user (a project owner without a group share), a user cleared
   below a section's level, a requested person after losing access or visibility, a configuration manager, an MCP token
   of each, a device that holds data from before a change of access (offline, or not yet reconciled), a third-party
-  video site.
+  video site; with doc 20 also a report-only user writing milestones through a report, a user whose only right is
+  *Initiatives: Create* (a submitter, possibly flooding), a submitter as the owner of their initiative, a triage member
+  converting.
 - **Tests:** every package came with adversarial tests (named per area below and in the findings); the standing ones
-  were extended: `SyncSecurityTests` (persons, one test per channel of a level), the stranger test over all 29 tables,
+  were extended: `SyncSecurityTests` (persons, one test per channel of a level), the stranger test over all 33 tables,
   the endpoint audit matrix (every new endpoint with its right), and `ProjectOwnerTests.ReportWritesNothingBelowAnItemYet`,
   which enumerates `SyncTables.All` for what *report* may write. Plus the end-to-end browser-storage check (§5.3).
 
@@ -220,9 +237,12 @@ written to the log, once and by design.
 | `sections` | visible ones, now also by `level` ≤ the viewer's clearance | – (ro) | – | – | `field_definitions`, `template_field_defaults` follow; `template_sections` don't (S-28) |
 | `assignment_roles` | all | – (ro) | – | – | `grants`, `receivesRequests`; set by *Configuration: Manage* (S-26) |
 | `report_types` | all | – (ro, *Configuration: Manage* endpoints) | – | – | new |
-| `items` | owner, shares, **granting roles of the viewer's person**, admins | type's *Create* | edit; `statusLine` edit | manage | `statusLineChangedAt/By` server-owned |
+| `items` | owner, shares, **granting roles of the viewer's person**, admins | type's *Create*; an initiative with a live form available to the user, under the daily limit (§5.11); an origin of the types that convert to it, from an initiative with *Initiatives: Manage* (§5.13) | edit; `statusLine` edit; an initiative's `statusId` also *Initiatives: Manage* | manage | `statusLineChangedAt/By` server-owned; an initiative's status and shares forced to its form's; `initiativeFormId` set once, for initiatives only |
 | `item_shares` | with the item | as before | – | – | `access` may be `report`; `map_shares` not |
-| `status_reports` | readable item and `level` ≤ clearance | *report* on the item, a live type of the item's type, level ≤ clearance | the author with *report*, or *manage*; `statusLine` not patchable | the author within 24 h, or *manage* | new; a raised level evicts (kind `report`) |
+| `status_reports` | readable item and `level` ≤ clearance | *report* on the item, a live type of the item's type, level ≤ clearance; `completesMilestones` / `meetsCriteria` of its own project only (§5.10) | the author with *report*, or *manage*; `statusLine`, `completesMilestones`, `meetsCriteria` not patchable | the author within 24 h, or *manage* | new; a raised level evicts (kind `report`) |
+| `initiative_forms`, `initiative_form_shares`, `initiative_form_groups` | all | – (ro, *Configuration: Manage* endpoints) | – | – | new (§5.11) |
+| `initiative_form_fields` | where the field is visible | – (ro) | – | – | new; by the form rules every user's |
+| `statuses`, `report_types` | all | – (ro) | – | – | `onConvert`, `forMilestones`: configuration, one per type / one type |
 | `files` | the item's readers; with `section_id` only with the section visible; with `report_id` only with the report | edit on the owner; a section's images by who may edit the section (a requested person too); a report's by who may change it | 〃 | 〃 | `map_video` checked by its first bytes; byte sharing within visible sources and purposes |
 | `field_values` | readable item and visible field | edit and the section editable – **or *report* with an open request** for the section (§5.5) | 〃 | 〃 | `comment` patchable on its own; `comment_not_allowed` |
 | `form_requests` | readable item and visible section | *edit* and the section editable; the person assigned, with ≥ *report*, seeing the section | message and due date by the requester or *manage*; `state → submitted` by the requested user only; `cancelled` by the requester or *manage* | – (`not_supported`) | new; `submitted_values` server-only |
@@ -232,7 +252,8 @@ written to the log, once and by design.
 
 What *report* may write is exactly `status_reports`, `form_requests` (submitting its own) and, with an open request,
 the requested section's `field_values` and images: `ProjectOwnerTests.ReportWritesNothingBelowAnItemYet` enumerates
-every table below an item.
+every table below an item. A report's insert may complete milestones and meet criteria of its project, which the server
+applies itself (§5.10); the user's own writes to `milestones` and `dod_items` still need *edit*.
 
 ### 5.3 Confidentiality levels (P5, docs/14)
 
@@ -387,7 +408,108 @@ every table below an item.
 - **History:** report entries follow the report's level; after `Sync:TombstoneDays` a deleted report's entries go with
   its tombstone, since nothing tells their level any more.
 
-### 5.10 Tests added for 1.1
+### 5.10 Writes through a report (P10, doc 20 §4)
+
+- **The path.** `status_reports` gains `completesMilestones` and `meetsCriteria` (at most 50 and 200 ids), insert-only
+  like `statusLine`. `StatusReportsTable.ValidateAsync` refuses an id that is no milestone of the report's project or
+  criterion of one (`validation_failed`); reports on other types carry none. `AfterInsertAsync` applies them in the
+  report's operation: a plain milestone becomes *done* (completed at noon of the report's *occurred on* in `TZ`, never
+  after now), a criterion *done*, stamped with the reporter and the time. A gate is never completed; its criteria may be
+  met. What is no longer open – a milestone done, cancelled or deleted, a criterion done, *n/a* or of a milestone no
+  longer open – is skipped and trimmed from the report (`StaleEntriesAreSkippedAndTheReportKeepsWhatWasApplied`).
+- **Nothing else opens.** Direct writes to `milestones` and `dod_items` still need *edit*
+  (`ForeignIdsAreRefusedTheArraysAreInsertOnlyAndMilestonesStayEditorsToWrite`;
+  `ProjectOwnerTests.ReportWritesNothingBelowAnItemYet` unchanged). Editing the report later changes no milestone,
+  deleting it reopens none. An editor's concurrent offline change of the milestone becomes a sync conflict
+  (`AnEditorsOfflineChangeOfTheMilestoneBecomesAConflict`).
+- **Traceable.** The milestone's and the criteria's History entries in the report's operation carry `byReport`
+  (*(by report)*), shown only to a viewer who sees the report; the report's own entry hides the arrays. MCP's
+  `create_report` takes `completes` and `meets` (titles or ids, ambiguous ones refused) with the same rules, with a
+  write token only.
+- **The type flag** `forMilestones` (at most one type, a type for projects) is configuration and only a suggestion in
+  the editor (`OneReportTypeAtMostIsSuggestedForMilestoneReports`).
+- **Residual:** S-36, S-37.
+
+### 5.11 Everyone creates items: initiatives (P12, doc 20 §6)
+
+- **The right.** A new area *Initiatives*, *Create* < *Manage*. The upgrade grants *Create* to every group and
+  *Manage* to *Members* and *Innovation team*; a new database seeds *Create* for *Viewers*, *Manage* for *Members*. An
+  initiative's insert needs *Initiatives: Create* and a live, not archived form available to the user (its *available
+  to* groups, or none; admins every form): `InitiativeRules.AuthorizeInsertAsync` (`missing_right`, `missing_access`,
+  `validation_failed`; `WithoutTheRightOrAnAvailableFormNothingIsSubmitted`).
+- **Forced at creation.** The status is the form's default whatever the device sends (the type's default while that one
+  is archived). The server adds the form's *goes to* shares in the insert's operation; a share the batch carries must
+  be one of them, group and access, and merges into it; any other is refused (`missing_access`) – a submitter can't
+  route an initiative elsewhere at creation (`TheSharesInTheBatchAreExactlyTheForms`). `initiativeFormId` is set
+  exactly for initiatives (CHECK) and not patchable.
+- **Triage needs *Manage*.** A status patch on an initiative needs *Initiatives: Manage* besides *edit*
+  (`OnlyInitiativesManageChangesTheStatus`); the client hides the status picker and the bulk *Status…* without it. The
+  write token's ceiling includes *Initiatives: Manage* (triage through `update_item`); its access stays capped at
+  *edit*.
+- **Floods.** `Initiatives:MaxPerUserPerDay` (20): a rolling 24 hours of what the user created, deleted initiatives
+  included, then `daily_limit` naming the limit (`TheDailyLimitStopsAFlood`); the device keeps a refused submission
+  as a draft. Files count against `Files:UploadsPerHour` and the disk reserve as any.
+- **Forms as configuration.** The four form tables are read-only for everyone (endpoints under *Configuration: Manage*,
+  in the endpoint audit matrix); `initiative_form_fields` only where the field is visible. A form asks only fields of
+  sections that apply to initiatives, at *Normal*, without group rows for viewing or editing; no scores, no archived
+  fields or sections, no person presets. That is checked at saving and unarchiving (409 `initiative_form_unfit`), at the
+  package import (the same service) and by both package checkers; a change of a section's level, groups or *applies
+  to*, or a field moved to another section, that a form couldn't follow is refused naming the forms (409
+  `used_by_initiative_form`; `ChangesThatWouldBreakAFormAreRefused`). So a form never asks for, or shows, more than
+  every submitter may see. A deleted group leaves the forms; a form whose last *available to* group goes is archived,
+  not opened to everyone (`ADeletedGroupLeavesTheForms`).
+- **What a submitter receives:** their own initiatives, not others' (`ASubmittersPullHoldsTheirOwnInitiativesOnly`).
+  MCP's `create_initiative` takes only the form's fields (required ones given, presets refused) and assigns no
+  *Submitter*, as MCP never assigns a granting role (`McpInitiativeToolTests`).
+- **Residual:** S-38, S-39.
+
+### 5.12 The submitter as owner (P12)
+
+- The submitter owns the initiative (decision #9): *manage* – edit, share further (`PUT /api/v1/items/{id}/shares`),
+  transfer, delete, assign. The submission also assigns their person as *Submitter* (grants *report*, receives
+  requests); it adds nothing to ownership but makes *Request from submitter…* work
+  (`SectionsValuesAndFormRequestsWorkOnInitiatives`).
+- What they can't: the status and the conversion (*Initiatives: Manage*), and sections other groups edit –
+  `innovation-ai`'s *Triage* is editable by *Innovation team* only, so the feedback they read stays read-only for them.
+  Initiatives have no status reports and no milestones (`InitiativesHaveNoReportsAndNoMilestones`).
+- **Residual:** S-40.
+
+### 5.13 Conversions (P12, doc 20 §6.7)
+
+- **Origins.** `ItemsTable.ConvertsTo`: ideas and leads become projects, initiatives ideas, projects or notes; any
+  other origin is refused (`OnlyTheTypesThatConvertAreOrigins`). The origin must be readable and is marked converted
+  only with *edit*; an insert with an initiative as origin also needs *Initiatives: Manage* (`missing_right`) – checked
+  only for an origin the user can read, so an unreadable one stays `validation_failed` and tells nothing about it
+  (`ConvertingAnInitiativeTakesInitiativesManage`). The target's *Create* right is the insert's. One conversion per
+  initiative on the device and in MCP (`already_converted`); two devices converting offline at the same time both get
+  through, as for ideas and leads.
+- **What comes along:** title, description, colour, cover and attachments, the shares, links, and the persons with
+  their roles – the *Submitter* too, which gives the submitter *report* on the new item (decision #10). An idea or a
+  project gets the values of the sections that apply to it; the server carries the sections the converter can't see,
+  as for idea → project (S-25; `TheIdeaGetsTheSectionsTheConverterCantSee`). Through MCP the shares are capped at
+  *edit* (S-08) and a granting role comes as text only.
+- **A note** gets the description and, as text, the values of the form's fields only (sections at *Normal* without
+  groups), not *Triage*'s or another section's; embedded images are copied without a section.
+- **Set on conversion** (`statuses.on_convert`, one per type, not on projects) is configuration and replaced the
+  lookup by name: a renamed status no longer changes what a conversion does.
+- **Residual:** S-41, S-42.
+
+### 5.14 Menus by access (P11, doc 20 §5)
+
+- The sidebar shows an entry when the user may create there or the device holds something for them (`entryShown`,
+  `useNavPresence`, from the local data). Controls whose action would be refused are hidden: *Share* below *manage*
+  (items, maps, the map's side panel), *Add to map…* without *Maps: Create* or an editable canvas, the maps'
+  *Templates* tab without *Maps: Create*, the list selection and bulk actions without an editable item, a saved view's
+  *Shared with everybody* without *Configuration: Manage*, a requested section's banner and fields once the access fell
+  below *report*.
+- Presentation only: no server change, every check stays where it was, the routes stay reachable. Nothing new is
+  revealed: the decision uses rows the device already holds.
+- `e2e/no-dead-controls.spec.ts` walks the app as a reader and as a project owner and fails on any visible, enabled
+  edit control their device or the server would refuse; a third test finds the controls on the owner's pages, so a
+  renamed label fails instead of passing.
+- **Residual:** S-43.
+
+### 5.15 Tests added for 1.1
 
 - `PGPM.Tests/Sync/SyncSecurityTests.cs`: `APullHoldsNoPersonOutsideTheUsersData`, and `ALevelNeverReachesTheUncleared`
   `ByPull`, `ByHistory`, `ByMcp`, `ByFiles`, `ByPresence`, `ByTheMcpLog`; the stranger test covers the three new tables.
@@ -401,3 +523,11 @@ every table below an item.
   status line, field comments and the directory lookups.
 - End to end: `e2e/confidentiality.spec.ts` (the browser-storage check), `project-owners.spec.ts`,
   `form-requests.spec.ts`, `reports.spec.ts`, `persons-on-device.spec.ts`, `map-media.spec.ts`, `history.spec.ts`.
+- Doc 20: `PGPM.Tests/Sync/ReportMilestoneTests.cs` (writes through a report), `InitiativeTests.cs` (the insert and
+  status rules, the daily limit, the submitter's pull), `ConversionTests.cs` (origins, *Initiatives: Manage*, hidden
+  sections), `PGPM.Tests/Config/InitiativeFormTests.cs` (the form rules and the refusals naming forms),
+  `PGPM.Tests/Packages/InitiativeFormPackageTests.cs`, `PGPM.Tests/Data/InitiativeUpgradeTests.cs` and
+  `OnConvertUpgradeTests.cs` (the upgrade's rights and seeds); MCP: `McpInitiativeToolTests`, and in
+  `McpConvertToolTests` and `McpReportToolTests` the new paths; client: `layouts/navigation.test.ts`,
+  `local/conversion.test.ts`; end to end: `no-dead-controls.spec.ts`, `report-milestones.spec.ts`,
+  `initiatives.spec.ts`, `initiative-forms.spec.ts`, `initiative-submit.spec.ts`, `initiative-convert.spec.ts`.
