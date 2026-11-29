@@ -54,6 +54,7 @@ const report = (id: string, title: string, extra: Record<string, unknown> = {}) 
   createdBy: 'u-ben',
   updatedAt: at,
   updatedBy: 'u-ben',
+  reviewState: 'pending',
   ...extra,
 })
 
@@ -72,6 +73,15 @@ describe('the Reports tab (doc 16 §2.1)', () => {
       addEventListener: () => {},
       removeEventListener: () => {},
     }))
+    // The review's note grows with its text.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
     await db.synced('items').put(project as never)
     await db
       .synced('report_types')
@@ -213,5 +223,57 @@ describe('the Reports tab (doc 16 §2.1)', () => {
       .find((b) => b.text() === 'Continue')!
       .trigger('click')
     expect(push).toHaveBeenCalledWith({ name: 'project-report-new', params: { id: 'p1' }, query: { draft: 'r-new' } })
+  })
+
+  it('shows the reports to review first, then the reviewed ones; an editor reviews one with a note (doc 21 §4.3)', async () => {
+    await db.synced('status_reports').put(
+      report('r-done', 'Sprint 3 done', {
+        occurredOn: '2026-11-28',
+        reviewState: 'reviewed',
+        reviewedBy: 'u-ana',
+        reviewedAt: '2026-11-28T09:00:00Z',
+        reviewNote: 'Thanks.',
+      }) as never,
+    )
+    const editor = { ...project, access: 'edit' } as ItemRow
+    const wrapper = await view({}, editor)
+    const ids = (group: string) =>
+      wrapper
+        .find(`[data-testid="reports-${group}"]`)
+        .findAll('[data-testid^="report-r-"]')
+        .map((c) => c.attributes('data-testid'))
+    await until(() => wrapper.find('[data-testid="reports-reviewed"]').exists(), 'the groups')
+    // The newest is reviewed: it comes after those to review.
+    expect(ids('pending')).toEqual(['report-r-delay', 'report-r-old'])
+    expect(ids('reviewed')).toEqual(['report-r-done'])
+    expect(wrapper.find('[data-testid="reports-pending"] h2').text()).toBe('To review (2)')
+    const done = wrapper.find('[data-testid="report-r-done"]')
+    expect(done.find('[data-testid="report-reviewed"]').text()).toContain('Reviewed by Ana Muster')
+    expect(done.find('[data-testid="report-to-review"]').exists()).toBe(false)
+
+    // Review the old one: no milestones (an idea's, a project's without claims), a note.
+    const old = () => wrapper.find('[data-testid="report-r-old"]')
+    expect(old().find('[data-testid="report-to-review"]').text()).toContain('To review')
+    await old().find('[data-testid="report-review-button"]').trigger('click')
+    await until(() => old().find('[data-testid="report-review"]').exists(), 'the panel')
+    await old().find('[data-testid="review-note"]').setValue('Good progress.')
+    expect(old().find('[data-testid="review-submit"]').text()).toBe('Mark reviewed')
+    await old().find('form').trigger('submit')
+    await until(async () => (await db.outbox.count()) > 0, 'the review')
+    const [entry] = await db.outbox.toArray()
+    expect(entry).toMatchObject({ table: 'status_reports', id: 'r-old', op: 'patch' })
+    // Nothing accepted: the lists stay as they are, only the review's state and note go.
+    expect(entry!.changes).toEqual({
+      reviewState: { old: 'pending', new: 'reviewed' },
+      reviewNote: { old: null, new: 'Good progress.' },
+    })
+    await until(() => ids('reviewed').includes('report-r-old'), 'reviewed')
+  })
+
+  it('lets a report-only user see what waits for review, without reviewing', async () => {
+    const wrapper = await view()
+    await until(() => wrapper.find('[data-testid="reports-pending"]').exists(), 'the group')
+    expect(wrapper.find('[data-testid="report-review-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="report-r-old"]').text()).toContain('Waiting for review')
   })
 })

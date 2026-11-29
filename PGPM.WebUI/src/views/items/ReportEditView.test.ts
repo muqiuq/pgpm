@@ -280,6 +280,7 @@ describe('writing a report (doc 16 §2.2)', () => {
       createdBy: 'u-ana',
       updatedAt: at,
       updatedBy: 'u-ana',
+      reviewState: 'pending',
     } as never)
     const wrapper = await view({ reportId: 'r1' })
     expect(wrapper.find('.title').text()).toContain('Edit report')
@@ -471,6 +472,7 @@ describe('writing a report (doc 16 §2.2)', () => {
         statusLine: null,
         completesMilestones: ['proto'],
         meetsCriteria: ['data'],
+        reviewState: 'pending',
         createdAt: at,
         createdBy: 'u-ana',
         updatedAt: at,
@@ -483,7 +485,7 @@ describe('writing a report (doc 16 §2.2)', () => {
         return edit.find('[data-testid="report-outcome"]').exists()
       }, 'the outcome')
       expect(edit.find('[data-testid="report-milestones-done"]').text().replace(/\s+/g, ' ')).toContain(
-        'Completed: Prototype built · Criteria met: Test data',
+        'Reports done: Prototype built · Reports met: Test data – awaiting review',
       )
     })
   })

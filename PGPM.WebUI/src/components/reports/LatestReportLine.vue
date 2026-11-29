@@ -2,14 +2,15 @@
 import { computed } from 'vue'
 import { reportRoute } from '@/domain/itemTypes'
 import { localDb } from '@/local/db'
-import { lastReports, reportTypes } from '@/local/reports'
+import { lastReports, reportTypes, reviewStateOf } from '@/local/reports'
 import type { ItemRow, ReportTypeRow, StatusReportRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { formatDay } from '@/views/items/itemList'
 
 /**
  * The latest status report in one line (doc 16 §2.1), on the Overview below a project's status line: its type (icon,
- * colour, name), title and date, linking to it in the Reports tab. Nothing without a report; live.
+ * colour, name), title and date – *To review* while it waits for its review (doc 21 §4.6) –, linking to it in the Reports
+ * tab. Nothing without a report; live.
  */
 const props = defineProps<{ item: Pick<ItemRow, 'id' | 'type'> }>()
 
@@ -38,6 +39,9 @@ const type = computed(() => types.value.value.find((t) => t.id === last.value.va
     />
     <span class="type">{{ type?.name ?? 'Report' }}</span>
     <span class="title ellipsis">{{ last.value.value.title }}</span>
+    <span v-if="reviewStateOf(last.value.value) === 'pending'" class="to-review" data-testid="latest-report-to-review"
+      ><i class="pi pi-eye" aria-hidden="true" /> To review</span
+    >
     <span class="muted date">{{ formatDay(last.value.value.occurredOn) }}</span>
   </RouterLink>
 </template>
@@ -81,6 +85,15 @@ const type = computed(() => types.value.value.find((t) => t.id === last.value.va
 }
 
 .date {
+  white-space: nowrap;
+}
+
+.to-review {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--p-primary-color);
+  font-size: 0.857rem;
   white-space: nowrap;
 }
 </style>

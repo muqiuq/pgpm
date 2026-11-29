@@ -183,13 +183,22 @@ public sealed class SyncRegistryTests
             [("form_requests", "state")] = "cancelled",
             [("status_reports", "typeId")] = f.ReportType2.ToString(),
             [("status_reports", "level")] = 2,
+            // doc 21 §4.8: the review marks it reviewed; then its note changes alone (the owner manages the project).
+            [("status_reports", "reviewState")] = "reviewed",
+            [("status_reports", "reviewNote")] = "Looks good.",
         };
+        // What a review accepts changes only together with marking the report reviewed (ReportReviewTests).
+        var together = new HashSet<(string, string)> { ("status_reports", "acceptedMilestones"), ("status_reports", "acceptedCriteria") };
         await using var model = app.NewDb();
         var failures = new List<string>();
         foreach (var table in SyncTables.All)
         {
             foreach (var pattern in table.Patchable)
             {
+                if (together.Contains((table.Name, pattern)))
+                {
+                    continue;
+                }
                 Assert.IsTrue(rows.ContainsKey(table.Name), $"No row to patch in {table.Name}");
                 var key = pattern.EndsWith(".*", StringComparison.Ordinal) ? pattern[..^2] + ".member" : pattern;
                 var id = rows[table.Name](key);

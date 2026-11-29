@@ -780,6 +780,7 @@ defineExpose({
     <template v-if="layout === 'page'" #title><slot name="title" /></template>
     <template v-if="layout === 'page' && $slots.status" #status><slot name="status" /></template>
     <template v-if="layout === 'page' && $slots.others" #others><slot name="others" /></template>
+    <template v-if="layout === 'page' && $slots.actions" #actions><slot name="actions" /></template>
     <template v-if="layout === 'page'" #details><slot name="details" /></template>
     <template v-if="layout === 'page'" #mode>
       <div class="md-mode">

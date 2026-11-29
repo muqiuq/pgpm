@@ -554,21 +554,33 @@ A status report on an idea, lead or project (docs/01 §4.11); notes and initiati
 | `occurred_on` | date | when it happened |
 | `level` | smallint default 1 | CHECK 1–3 (§7.2); at most the author's clearance when set or changed |
 | `status_line` | text null | 1–200 characters; projects only. On insert the server copies it to the item's `status_line` (with the author and now) in the same transaction; not patchable |
-| `completes_milestones` | uuid[] not null default `{}` | projects only, at most 50 (CHECK): the plain milestones the report completes. On insert the server sets each one still `planned` or `in_progress` to `done`, `completed_at` = noon of `occurred_on` in the server's zone (`TZ`), never after now; then it keeps only those it changed. Insert-only (not patchable) |
-| `meets_criteria` | uuid[] not null default `{}` | projects only, at most 200 (CHECK): DoD criteria of the project's milestones. On insert each one still `open`, of a milestone still open, becomes `done` with `state_changed_by/at` = the reporter, now; trimmed likewise. Insert-only |
+| `completes_milestones` | uuid[] not null default `{}` | projects only, at most 50 (CHECK): the plain milestones the author **reports** completed – their claim, insert-only (not patchable), applied by the review (doc 21 §4.5) |
+| `meets_criteria` | uuid[] not null default `{}` | projects only, at most 200 (CHECK): DoD criteria of the project's milestones the author reports met; insert-only |
+| `review_state` | text not null default `pending` | `pending` \| `reviewed` (CHECK, doc 21 §4.7); patched by a reviewer (*edit* on the item); `reviewed → pending` (reopening) by a manager only |
+| `review_note` | text null | 1–2,000 characters of plain text (CHECK): the reviewer's note to the author |
+| `reviewed_at`, `reviewed_by` | timestamptz null, uuid null | server-owned: set when the state becomes `reviewed`, cleared on reopening |
+| `accepted_milestones` | uuid[] not null default `{}` | at most 50 (CHECK): the plain milestones the review accepted. With the review the server sets each one still `planned` or `in_progress` to `done`, `completed_at` = noon of `occurred_on` in the server's zone (`TZ`), never after now; then it keeps only those it changed |
+| `accepted_criteria` | uuid[] not null default `{}` | at most 200 (CHECK): the criteria the review accepted; each one still `open`, of a milestone still open, becomes `done` with `state_changed_by/at` = the reviewer, now; trimmed likewise |
 | + synced-row columns | | `created_by` is the author |
 
-Index (`item_id`, `occurred_on` desc), `type_id`. The milestones and criteria
-(doc 20 §4.4): an id that is no milestone of the report's project, or no criterion
-of one, is refused (`validation_failed`); one deleted, done or cancelled meanwhile,
-a gate, a criterion already done or `na` is skipped, not refused, so a report
-written offline doesn't bounce. The changes are in the report's operation; the
-History hides the two arrays and marks the milestone's and criteria's lines *by
-report* (for viewers who see the report). **Written** with *report*
-access: an insert by anyone with *report* on the item; a patch (`type_id`,
-`title`, `summary`, `body`, `occurred_on`, `level`) by the author while they have
-*report*, or with *manage*; a delete by the author within 24 hours, or with
-*manage*. **Visible** with the item (readable) and `level` ≤ the user's clearance;
+Index (`item_id`, `occurred_on` desc), `type_id`, `item_id` where `review_state =
+'pending'` and not deleted (`ix_status_reports_to_review`). The milestones and
+criteria (doc 20 §4.4, doc 21 §4.5): an id that is no milestone of the report's
+project, or no criterion of one, is refused (`validation_failed`) – in the claims
+and in what a review accepts; one deleted, done or cancelled meanwhile, a gate, a
+criterion already done or `na` is skipped, not refused, so a review made offline
+doesn't bounce. The changes are in the review's operation (in the insert's when a
+reviewer submits the report already `reviewed`); the History hides the four arrays
+and the stamps and marks the milestone's and criteria's lines *by report* (for
+viewers who see the report). Migration `ReportReviews`: every existing report
+became `reviewed` (`reviewed_at` = its last change, `reviewed_by` null) with
+`accepted_*` = its `completes_*` / `meets_*`, which had been applied. **Written**
+with *report* access: an insert by anyone with *report* on the item (already
+`reviewed` only with *edit*); a patch (`type_id`, `title`, `summary`, `body`,
+`occurred_on`, `level`) by the author while they have *report* and it is
+`pending`, or with *manage*; a review patch – only `review_state`, `review_note`,
+`accepted_*` – with *edit*; a delete by the author within 24 hours and while
+`pending`, or with *manage*. **Visible** with the item (readable) and `level` ≤ the user's clearance;
 a patch that raises the level evicts the report (and its files) from the readers
 no longer cleared (`sync_evictions.root_kind = 'report'`, §11.4). In the History;
 part of the item's delete batch. Its History entries are shown while its row
@@ -1338,7 +1350,7 @@ No row: the defaults.
 ## 14. Client database (IndexedDB, Dexie)
 
 Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
-`dbVersion` 7).
+`dbVersion` 8).
 
 | Store | Key | Indexes | Content |
 |---|---|---|---|
@@ -1359,6 +1371,7 @@ Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
 | 5 | `report_types`; `status_reports` (indexes `itemId`, `typeId`); the index `files.reportId`; `blobs` by `held` |
 | 6 | `initiative_forms`; `initiative_form_fields`, `initiative_form_shares`, `initiative_form_groups` (index `formId`, below their form) |
 | 7 | `app_settings` (doc 21 §2.8) |
+| 8 | the index `status_reports.reviewState` (doc 21 §4.7: the reports to review) |
 
 Rows are stored whole, so new columns without an index need no version:
 `field_values.comment`, `items.statusLine…`, `sections.level`,

@@ -712,11 +712,24 @@ sections hidden from you, and *a restricted item* for a link to an item you can'
 Ideas, leads and projects have **status reports**: whoever runs an item tells the others what happened – progress, a
 milestone reached, a delay, a blocker, a decision needed. Notes and initiatives have none.
 
-**Read them** on the item's **Reports** tab, newest first by the day it happened. Each shows its type (icon, colour,
-name), the date, the author, its level tag (*Confidential*, *Strictly confidential*) above *Normal*, the title and short
-description, the number of attachments and *edited* after a change. Click one to unfold the long description and its
-attachments (preview and download). Filter by type (*All types*) or tick **Needs attention only**; a report has a link
-of its own (`…/reports/<id>`). The Overview shows the *Latest report* in one line.
+**Read them** on the item's **Reports** tab: first those **To review**, then those **Reviewed**, each newest first by
+the day it happened. Each shows its type (icon, colour, name), the date, the author, its level tag (*Confidential*,
+*Strictly confidential*) above *Normal*, the title and short description, the number of attachments and *edited* after
+a change. A report to review has the tag *To review* and a tinted background; a reviewed one says *Reviewed by …*.
+Click one to unfold the long description, its attachments (preview and download) and the reviewer's note. Filter by
+type (*All types*), tick **Needs attention only**, or choose *To review* / *Reviewed*; a report has a link of its own
+(`…/reports/<id>`). The Overview shows the *Latest report* in one line.
+
+**Every report is reviewed** by someone who may edit the item. If you may, the Reports tab shows a number with the
+reports waiting for you, the Dashboard lists them under **Reports to review**, and each has **Review**:
+1. On a project, the milestones and criteria the report says are done are ticked. Untick what you don't accept, tick
+   more if the report describes them without ticking. What was done or deleted meanwhile is said so.
+2. Optionally write a **note** to the author.
+3. **Accept and mark reviewed** (or **Mark reviewed** with nothing ticked).
+
+Reviewed, the report is **done**: its author can no longer change or delete it. A manager can, and only a manager can
+**Reopen review** (the milestones stay as the review left them). If you may review and write a report yourself,
+**Submit and mark reviewed** does both at once.
 
 **Write one** (needs *report* access – editors and managers have it too): **New report** on the Reports tab, or
 **Report on this project** (*idea*, *lead*) on the Overview – also in the status line box while a project has none,
@@ -750,28 +763,28 @@ you came from, and a submitted report opens on the Reports tab:
      confidentiality.*
 8. **Submit report**.
 
-**What a report does to milestones.** When the report arrives, the server marks the ticked milestones *Done*,
-completed on the report's *Occurred on* date, and the ticked criteria done, with you as who ticked them – also if you
-have only *report* access. What a colleague did meanwhile (a milestone done or cancelled, a criterion done or *n/a*) is
-skipped, and the report keeps only what it applied. The report then shows *Completed: Prototype built · Criteria met:
-Test data, Evaluation criteria*, each a link to the milestone; the milestone card says *by report*, and so does the
-History. Editing the report later doesn't change milestones (the edit page shows what it completed, read-only), and
-deleting it reopens nothing; editors can.
+**What a report does to milestones – at its review.** Until then the report says *Reports done: Prototype built ·
+Reports met: Test data – awaiting review*, and the milestone card *Reported done – awaiting review*. The review marks
+the accepted milestones *Done*, completed on the report's *Occurred on* date, and the accepted criteria done, with the
+reviewer as who ticked them. What a colleague did meanwhile (a milestone done or cancelled, a criterion done or *n/a*)
+is skipped. The report then shows *Completed: Prototype built · Criteria met: Test data · Declined: MVP live*, each a
+link to the milestone; the milestone card says *by report*, and so does the History. Editing the report later doesn't
+change milestones (the edit page shows them, read-only), and deleting it reopens nothing; editors can.
 
 Reports are written and submitted offline too: *Report submitted* with *It is sent when the connection is back.* A
 draft survives reloads (*Your draft from … is back.*, **Start over**); unfinished drafts are listed on the Reports tab
 under *Drafts on this device* (**Continue**, **Discard**). If the server refuses a report you submitted offline (for
 example because your access went meanwhile), it becomes a draft again and says why.
 
-**Change or delete:** unfold the report, then **Edit** (the author, as long as they have *report* access, or anyone
-with *manage*; the status line isn't changed afterwards) or **Delete** (the author within 24 hours, or anyone with
-*manage*). A deleted report leaves the tab; the History keeps it. Deleting the item takes its reports to the Trash,
+**Change or delete:** unfold the report, then **Edit** (the author, as long as they have *report* access and it isn't
+reviewed, or anyone with *manage*; the status line isn't changed afterwards) or **Delete** (the author within 24 hours
+and before the review, or anyone with *manage*). A deleted report leaves the tab; the History keeps it. Deleting the item takes its reports to the Trash,
 and restoring brings them back.
 
 **Reports elsewhere**
 - **Work → Reports:** the reports on every item you can read, searchable, with filters by type, **Needs attention
-  only**, item type, period (*Last 7 days* … *Last 12 months*) and author, and columns item, type, title, date, author
-  and level. A row opens the report.
+  only**, item type, period (*Last 7 days* … *Last 12 months*), author and review, and columns item, type, title,
+  review, date, author and level. A row opens the report.
 - the **Dashboard** (section 12), list columns *Last report* and *Attention reports (30 days)* (section 4), the *Last report*
   badge on map cards (section 10), the global search (titles and short descriptions) and the History.
 

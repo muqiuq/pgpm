@@ -12,12 +12,13 @@ using static PGPM.Tests.Sync.SyncKit;
 namespace PGPM.Tests.Sync;
 
 /// <summary>
-/// Report on milestones (doc 20 §4.7, server): a report completes a project's plain milestones and meets their criteria in its
-/// own operation – done, completed on its <i>occurred on</i>, stamped with the reporter –, the History marks them <i>by report</i>,
-/// a colleague's device gets them live; what was done meanwhile is skipped and trimmed from the report, a gate never completed,
-/// another project's ids refused, the arrays insert-only; a report-only user still can't write milestones directly
-/// (<see cref="ProjectOwnerTests"/> has every table); the one type suggested for milestone reports. MCP's are
-/// <c>McpReportToolTests</c>'.
+/// Report on milestones (doc 20 §4.7, doc 21 §4.5, server): a report claims a project's plain milestones completed and their
+/// criteria met; nothing changes until its review, which applies what it accepts in its own operation – done, completed on the
+/// report's <i>occurred on</i>, stamped with the reviewer –, the History marks them <i>by report</i>, a colleague's device gets
+/// them live; what was done meanwhile is skipped and trimmed from what the review accepted, a gate never completed, another
+/// project's ids refused, the claims insert-only; a report-only user still can't plan milestones (<see cref="ProjectOwnerTests"/>
+/// has every table); the one type suggested for milestone reports. The review's own rules are <see cref="ReportReviewTests"/>',
+/// MCP's <c>McpReportToolTests</c>'.
 /// </summary>
 [TestClass]
 public sealed class ReportMilestoneTests
@@ -100,24 +101,54 @@ public sealed class ReportMilestoneTests
 
     private static string Outcome(JsonNode result) => result.Str("code") ?? result.Str("status")!;
 
+    /// <summary>The review (doc 21 §4.4): the report marked reviewed, accepting these milestones and criteria.</summary>
+    internal static JsonObject Review(Guid report, int rev, IEnumerable<Guid> milestones, IEnumerable<Guid> criteria, string? note = null)
+    {
+        var changes = new List<(string, JsonNode?, JsonNode?)>
+        {
+            ("reviewState", "pending", "reviewed"),
+            ("acceptedMilestones", new JsonArray(), new JsonArray([.. milestones.Select(i => (JsonNode)i.ToString())])),
+            ("acceptedCriteria", new JsonArray(), new JsonArray([.. criteria.Select(i => (JsonNode)i.ToString())])),
+        };
+        if (note is not null)
+        {
+            changes.Add(("reviewNote", null, note));
+        }
+        return Patch("status_reports", report, rev, [.. changes]);
+    }
+
     private static List<string> IdsOf(JsonObject? row, string key) => [.. row.Arr(key).Select(i => i!.GetValue<string>())];
 
     [TestMethod]
-    public async Task AReportCompletesAMilestoneAndMeetsCriteriaInItsOperationAndTheColleaguesSeeItLive()
+    public async Task TheReviewCompletesAMilestoneAndMeetsCriteriaInItsOperationAndTheColleaguesSeeItLive()
     {
         var s = await SetupAsync("rm-apply");
         var type = await TypeAsync(app, ["project"], name: $"Milestone reached {Tag()}");
-        await using var live = await LiveSocket.WelcomedAsync(app, s.EditorId, s.Editor, "History:View");
+        await using var live = await LiveSocket.WelcomedAsync(app, s.OwnerId, s.Owner, Creates);
         var report = Ids.New();
+        var claims = new[] { s.Criteria[0], s.Criteria[1], s.Criteria[2], s.GateCriteria[1] };
         var result = await OneAsync(s.Reporter, Insert("status_reports", report, Report(s.Project, type, "Prototype built reached", new JsonObject
         {
             ["occurredOn"] = "2026-11-20",
             ["completesMilestones"] = IdList(s.Prototype),
-            ["meetsCriteria"] = IdList(s.Criteria[0], s.Criteria[1], s.Criteria[2], s.GateCriteria[1]),
+            ["meetsCriteria"] = IdList(claims),
         })));
         Assert.AreEqual("accepted", Outcome(result), result.ToJsonString());
+        // doc 21 §4.5: submitted, nothing changes yet – the report waits for its review.
+        await using (var db = app.NewDb())
+        {
+            Assert.AreEqual(MilestoneStatus.InProgress, await db.Milestones.Where(m => m.Id == s.Prototype).Select(m => m.Status).SingleAsync());
+            Assert.AreEqual(DodState.Open, await db.DodItems.Where(d => d.Id == s.Criteria[0]).Select(d => d.State).SingleAsync());
+            var pending = await db.StatusReports.SingleAsync(r => r.Id == report);
+            Assert.AreEqual((ReviewState.Pending, 0), (pending.ReviewState, pending.AcceptedMilestones.Count));
+        }
 
-        // The editor's device gets the milestone done at once, without a pull.
+        // The editor reviews it, accepting what it claims.
+        await s.Editor.SyncAllAsync();
+        var reviewed = await OneAsync(s.Editor, Review(report, s.Editor.Row("status_reports", report)!.Int("rev"), [s.Prototype], claims));
+        Assert.AreEqual("accepted", Outcome(reviewed), reviewed.ToJsonString());
+
+        // The owner's device gets the milestone done at once, without a pull.
         var changes = await live.WaitForAsync(m => m.Str("type") == "changes" && m["changes"]?["milestones"] is JsonArray rows
             && rows.Any(r => r.Str("id") == s.Prototype.ToString() && r.Str("status") == "done"), Wait);
         Assert.IsNotNull(changes, "the milestone done, live");
@@ -130,9 +161,9 @@ public sealed class ReportMilestoneTests
             Assert.AreEqual(ReportRules.CompletedOn(new DateOnly(2026, 11, 20), Clock.UtcNow), milestone.CompletedAt);
             Assert.AreEqual(new DateOnly(2026, 11, 20), DateOnly.FromDateTime(Clock.ToLocal(milestone.CompletedAt!.Value)));
             var criteria = await db.DodItems.Where(d => s.Criteria.Contains(d.Id) || s.GateCriteria.Contains(d.Id)).ToDictionaryAsync(d => d.Id);
-            foreach (var id in new[] { s.Criteria[0], s.Criteria[1], s.Criteria[2], s.GateCriteria[1] })
+            foreach (var id in claims)
             {
-                Assert.AreEqual((DodState.Done, (Guid?)s.ReporterId), (criteria[id].State, criteria[id].StateChangedBy), "met, by the reporter");
+                Assert.AreEqual((DodState.Done, (Guid?)s.EditorId), (criteria[id].State, criteria[id].StateChangedBy), "met, by the reviewer");
                 Assert.IsTrue(criteria[id].StateChangedAt > Clock.UtcNow.AddMinutes(-1));
             }
             Assert.AreEqual(DodState.Open, criteria[s.Criteria[3]].State, "a criterion left open: the milestone done anyway");
@@ -140,23 +171,23 @@ public sealed class ReportMilestoneTests
             var gate = await db.Milestones.SingleAsync(m => m.Id == s.Gate);
             Assert.AreEqual((MilestoneStatus.Planned, (GateDecision?)GateDecision.Pending), (gate.Status, gate.Decision), "the gate's criteria only");
             var stored = await db.StatusReports.SingleAsync(r => r.Id == report);
-            CollectionAssert.AreEqual(new[] { s.Prototype }, stored.CompletesMilestones);
-            Assert.HasCount(4, stored.MeetsCriteria);
+            CollectionAssert.AreEqual(new[] { s.Prototype }, stored.AcceptedMilestones);
+            Assert.HasCount(4, stored.AcceptedCriteria);
+            Assert.AreEqual((ReviewState.Reviewed, (Guid?)s.EditorId), (stored.ReviewState, stored.ReviewedBy));
         }
 
-        // The History: one operation – the report, the milestone and the criteria, the latter by report.
+        // The History: one operation – the review, the milestone and the criteria, the latter by report.
         var history = await (await s.Editor.Http.GetAsync($"/api/v1/history?itemId={s.Project}&pageSize=50")).JsonAsync();
-        var op = history.Arr("items").Single(o => o!.Arr("entries").Any(e => e.Str("entity") == "status_reports"))!;
+        var op = history.Arr("items").Single(o => o!.Arr("entries").Any(e => e.Str("entity") == "milestones" && e.Str("action") == "update"))!;
         var entries = op.Arr("entries");
         var done = entries.Single(e => e.Str("entity") == "milestones")!;
         Assert.AreEqual(("Prototype built", true), (done.Str("subject"), done.Bool("byReport")));
         Assert.IsTrue(done.Arr("changes").Any(c => c.Str("field") == "status" && c.Str("old") == "in_progress" && c.Str("new") == "done"));
         Assert.AreEqual(4, entries.Count(e => e.Str("entity") == "dod_items" && e.Bool("byReport")));
-        Assert.IsFalse(entries.Single(e => e.Str("entity") == "status_reports")!.Arr("changes").Any(c => c.Str("field") is "completesMilestones" or "meetsCriteria"),
+        Assert.IsFalse(entries.Single(e => e.Str("entity") == "status_reports")!.Arr("changes")
+                .Any(c => c.Str("field") is "completesMilestones" or "meetsCriteria" or "acceptedMilestones" or "acceptedCriteria"),
             "the report's own entry doesn't list ids");
-        var headline = op.Str("headline")!;
-        StringAssert.Contains(headline, "Report: ");
-        StringAssert.Contains(headline, "Milestone Prototype built status: In progress → Done (by report)");
+        StringAssert.Contains(op.Str("headline")!, "Milestone Prototype built status: In progress → Done (by report)");
         var overview = await (await s.Editor.Http.GetAsync($"/api/v1/history/overview?itemId={s.Project}")).JsonAsync();
         Assert.IsTrue(overview.Arr("timeline").Any(t => t.Str("kind") == "done" && t.Str("label") == "Prototype built done"), "the timeline's point");
         // A report the viewer can't see marks nothing: the milestone's change stays, without by report.
@@ -170,7 +201,7 @@ public sealed class ReportMilestoneTests
     }
 
     [TestMethod]
-    public async Task StaleEntriesAreSkippedAndTheReportKeepsWhatWasApplied()
+    public async Task StaleEntriesAreSkippedAndTheReviewKeepsWhatWasApplied()
     {
         var s = await SetupAsync("rm-stale");
         var type = await ReportTypeAsync(app, "project");
@@ -190,15 +221,20 @@ public sealed class ReportMilestoneTests
         Assert.IsTrue(setup.Arr("results").All(r => r.Str("status") == "accepted"), setup["results"]!.ToJsonString());
         await s.Owner.SyncAllAsync([Delete("milestones", deleted, null), Delete("dod_items", deletedCriterion, null)]);
         var report = Ids.New();
+        Guid[] milestones = [finished, cancelled, deleted, s.Gate, s.Mvp, s.Mvp];
+        Guid[] criteria = [finishedCriterion, naCriterion, deletedCriterion, ofFinished, s.Criteria[3]];
         var result = await OneAsync(s.Reporter, Insert("status_reports", report, Report(s.Project, type, "Written offline", new JsonObject
         {
-            ["completesMilestones"] = IdList(finished, cancelled, deleted, s.Gate, s.Mvp, s.Mvp),
-            ["meetsCriteria"] = IdList(finishedCriterion, naCriterion, deletedCriterion, ofFinished, s.Criteria[3]),
+            ["completesMilestones"] = IdList(milestones),
+            ["meetsCriteria"] = IdList(criteria),
         })));
-        Assert.AreEqual("accepted", Outcome(result), "skipped, not refused: " + result.ToJsonString());
-        CollectionAssert.AreEqual(new[] { s.Mvp.ToString() }, IdsOf(s.Reporter.Row("status_reports", report), "completesMilestones"),
-            "the device has the report as the server kept it");
-        CollectionAssert.AreEqual(new[] { s.Criteria[3].ToString() }, IdsOf(s.Reporter.Row("status_reports", report), "meetsCriteria"));
+        Assert.AreEqual("accepted", Outcome(result), "stale claims are kept, not refused: " + result.ToJsonString());
+        await s.Editor.SyncAllAsync();
+        var reviewed = await OneAsync(s.Editor, Review(report, s.Editor.Row("status_reports", report)!.Int("rev"), milestones, criteria));
+        Assert.AreEqual("accepted", Outcome(reviewed), "skipped, not refused: " + reviewed.ToJsonString());
+        CollectionAssert.AreEqual(new[] { s.Mvp.ToString() }, IdsOf(s.Editor.Row("status_reports", report), "acceptedMilestones"),
+            "the device has the review as the server kept it");
+        CollectionAssert.AreEqual(new[] { s.Criteria[3].ToString() }, IdsOf(s.Editor.Row("status_reports", report), "acceptedCriteria"));
         await using var db = app.NewDb();
         var states = await db.Milestones.Where(m => m.ItemId == s.Project).ToDictionaryAsync(m => m.Id, m => (m.Status, m.Deleted));
         Assert.AreEqual((MilestoneStatus.Cancelled, false), states[cancelled]);
@@ -244,11 +280,15 @@ public sealed class ReportMilestoneTests
             Assert.AreEqual(MilestoneStatus.InProgress, await db.Milestones.Where(m => m.Id == other.Prototype).Select(m => m.Status).SingleAsync());
         }
 
-        // Insert-only: a later edit doesn't touch milestones (doc 20 §4.4).
+        // Insert-only: a later edit doesn't change what the author claimed (doc 20 §4.4); a review accepts only the project's own.
         var report = Ids.New();
         Assert.AreEqual("accepted", Outcome(await OneAsync(s.Reporter, Insert("status_reports", report, With(s.Project, "meetsCriteria", s.Criteria[0])))));
         var patch = await OneAsync(s.Reporter, Patch("status_reports", report, 1, ("meetsCriteria", IdList(s.Criteria[0]), IdList(s.Criteria[0], s.Criteria[1]))));
         Assert.AreEqual("not_patchable", Outcome(patch));
+        var foreign = await OneAsync(s.Editor, Review(report, 1, [other.Prototype], [s.Criteria[0]]));
+        Assert.AreEqual("validation_failed", Outcome(foreign), foreign.ToJsonString());
+        Assert.IsNotNull(foreign["errors"]?["acceptedMilestones"], foreign.ToJsonString());
+        Assert.AreEqual("accepted", Outcome(await OneAsync(s.Editor, Review(report, 1, [], [s.Criteria[0]]))));
         // The reporter fills out the milestones (their status, the criteria's states and notes: ProjectOwnerTests), but doesn't plan
         // them: a milestone's title or a criterion's text stay the editors' (doc 20 §4.8).
         await s.Reporter.SyncAllAsync();
@@ -258,23 +298,26 @@ public sealed class ReportMilestoneTests
         var criterion = s.Reporter.Row("dod_items", s.Criteria[1])!;
         Assert.AreEqual("missing_access", Outcome(await OneAsync(s.Reporter, Patch("dod_items", s.Criteria[1], criterion.Int("rev"),
             ("text", criterion["text"]!.DeepClone(), "Mine")))));
-        // Deleting the report reopens nothing.
-        Assert.AreEqual("accepted", Outcome(await OneAsync(s.Reporter, Delete("status_reports", report, null))));
+        // Deleting the report – reviewed, a manager's – reopens nothing.
+        Assert.AreEqual("missing_access", Outcome(await OneAsync(s.Reporter, Delete("status_reports", report, null))), "reviewed: done");
+        Assert.AreEqual("accepted", Outcome(await OneAsync(s.Owner, Delete("status_reports", report, null))));
         await using (var db = app.NewDb())
         {
             Assert.AreEqual(DodState.Done, await db.DodItems.Where(d => d.Id == s.Criteria[0]).Select(d => d.State).SingleAsync());
         }
     }
 
-    /// <summary>An editor's offline change of a milestone a report completed meanwhile is a conflict, as any (doc 20 §4.4).</summary>
+    /// <summary>An editor's offline change of a milestone a review completed meanwhile is a conflict, as any (doc 20 §4.4).</summary>
     [TestMethod]
     public async Task AnEditorsOfflineChangeOfTheMilestoneBecomesAConflict()
     {
         var s = await SetupAsync("rm-conflict");
         var type = await ReportTypeAsync(app, "project");
         var seen = s.Editor.Row("milestones", s.Prototype)!;
-        Assert.AreEqual("accepted", Outcome(await OneAsync(s.Reporter, Insert("status_reports", Ids.New(), Report(s.Project, type, "Done",
+        var report = Ids.New();
+        Assert.AreEqual("accepted", Outcome(await OneAsync(s.Reporter, Insert("status_reports", report, Report(s.Project, type, "Done",
             new JsonObject { ["completesMilestones"] = IdList(s.Prototype) })))));
+        Assert.AreEqual("accepted", Outcome(await OneAsync(s.Owner, Review(report, 1, [s.Prototype], []))));
         var answer = await s.Editor.SyncAsync([Patch("milestones", s.Prototype, seen.Int("rev"), ("status", "in_progress", "cancelled"))]);
         var result = answer.Arr("results")[0]!;
         Assert.AreEqual(("conflict", "field"), (result.Str("status"), result.Str("kind")), result.ToJsonString());

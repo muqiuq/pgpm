@@ -144,7 +144,7 @@ describe('My work’s requests (doc 17 §2.2, §2.3)', () => {
     })
 
     it('counts the open requests for me on the badge, only those whose item and section are here', async () => {
-      expect(dashboardBadgeSources.map((s) => s.key)).toEqual(['requests-for-me'])
+      expect(dashboardBadgeSources.map((s) => s.key)).toEqual(['requests-for-me', 'reports-to-review'])
       expect(await openForMeCount(db, 'me')).toBe(1)
       expect(await openForMeCount(db, null)).toBe(0)
       await db.synced('form_requests').put(request('r3', { sectionId: 'hidden' }) as never)

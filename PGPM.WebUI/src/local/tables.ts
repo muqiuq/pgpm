@@ -34,7 +34,7 @@ export interface TableDef {
 }
 
 /** The Dexie version of the schema; raise it with every change of {@link tables} or the local stores. */
-export const dbVersion = 7
+export const dbVersion = 8
 
 /** Members every synced row has that only the server sets (data model §1.1). */
 export const syncedColumns = [
@@ -247,13 +247,30 @@ export const tables: readonly TableDef[] = [
   { name: 'report_types', indexes: [], parents: [], writes: 'none', since: 5 },
   {
     name: 'status_reports',
-    indexes: ['itemId', 'typeId'],
+    // `reviewState` (doc 21 §4.7): the reports to review – the Dashboard's block and badge.
+    indexes: ['itemId', 'typeId', 'reviewState'],
     parents: [belowItem],
     writes: 'all',
     // A report whose level was raised above the user's clearance is evicted, its files with it.
     root: 'report',
-    defaults: () => ({ body: null, level: 1, statusLine: null, completesMilestones: [], meetsCriteria: [] }),
+    // Who reviewed it when, the server sets (doc 21 §4.7).
+    serverOwned: ['reviewedAt', 'reviewedBy'],
+    defaults: () => ({
+      body: null,
+      level: 1,
+      statusLine: null,
+      completesMilestones: [],
+      meetsCriteria: [],
+      reviewState: 'pending',
+      reviewNote: null,
+      reviewedAt: null,
+      reviewedBy: null,
+      acceptedMilestones: [],
+      acceptedCriteria: [],
+    }),
     since: 5,
+    revised: 8,
+    before: ['itemId', 'typeId'],
   },
   // --- 6 (doc 20 §6.9): the initiative forms – their fields, where they go (shares), who may use them (groups) ---
   config('initiative_forms', [], [], 6),

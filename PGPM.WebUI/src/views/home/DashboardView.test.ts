@@ -27,6 +27,7 @@ import {
   myItemsExtras,
   noRole,
   recentReports,
+  reportsToReview,
 } from './dashboard'
 import DashboardView from './DashboardView.vue'
 
@@ -209,9 +210,10 @@ describe('the Dashboard (doc 15 §2.4, doc 21 §2)', () => {
     ])
   })
 
-  it('shows its blocks in their order and widths: requests for me, due soon, recent reports, My items, requests I sent', () => {
+  it('shows its blocks in their order and widths: requests for me, reports to review, due soon, recent reports, …', () => {
     expect(orderedBlocks().map((b) => [b.key, b.width])).toEqual([
       ['requests-for-me', 'half'],
+      ['reports-to-review', 'half'],
       ['due-soon', 'half'],
       ['recent-reports', 'half'],
       ['my-items', 'full'],
@@ -222,8 +224,39 @@ describe('the Dashboard (doc 15 §2.4, doc 21 §2)', () => {
       orderedBlocks([...dashboardBlocks, { key: 'later', order: 35, width: 'half', component: Stub }]).map(
         (b) => b.key,
       ),
-    ).toEqual(['requests-for-me', 'due-soon', 'recent-reports', 'my-items', 'later', 'requests-i-sent'])
+    ).toEqual([
+      'requests-for-me',
+      'reports-to-review',
+      'due-soon',
+      'recent-reports',
+      'my-items',
+      'later',
+      'requests-i-sent',
+    ])
     expect(myItemsExtras).toEqual([lastReportExtra])
+  })
+
+  it('lists the reports to review on items I may review, the one waiting longest first (doc 21 §4.6)', () => {
+    const items = new Map(
+      [
+        item('p1', 'project', 'Edited by me', { access: 'edit' }),
+        item('p2', 'project', 'Only reported on', { access: 'report' }),
+        item('i3', 'idea', 'Managed', { access: 'manage' }),
+      ].map((i) => [i.id, i]),
+    )
+    const types = new Map([delay, progress].map((t) => [t.id, t]))
+    const reports = [
+      report('r1', 'p1', 't-delay', '2026-11-20', { createdAt: '2026-11-21T08:00:00Z', reviewState: 'pending' }),
+      report('r2', 'i3', 't-progress', '2026-11-22', { createdAt: '2026-11-20T08:00:00Z', reviewState: 'pending' }),
+      report('r3', 'p2', 't-progress', '2026-11-22', { reviewState: 'pending' }),
+      report('r4', 'p1', 't-progress', '2026-11-22', { reviewState: 'reviewed' }),
+      report('r5', 'p1', 't-progress', '2026-11-22', { reviewState: 'pending', deleted: true }),
+      report('r6', 'p9', 't-progress', '2026-11-22', { reviewState: 'pending' }),
+      report('r7', 'p1', 't-progress', '2026-11-22'),
+    ]
+    const due = reportsToReview(reports, items, types)
+    expect(due.map((d) => d.report.id)).toEqual(['r2', 'r1'])
+    expect(due[1]).toMatchObject({ item: { id: 'p1' }, type: { name: 'Delay' } })
   })
 
   it('greets by the hour, with the first name', () => {

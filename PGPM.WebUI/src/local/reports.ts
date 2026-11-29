@@ -14,6 +14,7 @@ import {
   type MilestoneRow,
   type ReportItemType,
   type ReportTypeRow,
+  type ReviewState,
   type StatusReportRow,
   type Stored,
 } from './rows'
@@ -133,18 +134,24 @@ export function mayWriteReports(item: { type: ItemType; access?: Access | null }
   return !!item && hasReports(item.type) && allowsAccess(item.access, 'report')
 }
 
-/** Changes the report: its author while they have *report* access, or a manager of the item. */
+/**
+ * Changes the report: its author while they have *report* access and it isn't reviewed yet – reviewed, it is done (doc 21
+ * decision #15) –, or a manager of the item.
+ */
 export function mayChangeReport(
-  report: Pick<StatusReportRow, 'createdBy'>,
+  report: Pick<StatusReportRow, 'createdBy' | 'reviewState'>,
   access: Access | null | undefined,
   userId: string | null,
 ): boolean {
-  return allowsAccess(access, 'manage') || (allowsAccess(access, 'report') && !!userId && report.createdBy === userId)
+  return (
+    allowsAccess(access, 'manage') ||
+    (allowsAccess(access, 'report') && !!userId && report.createdBy === userId && reviewStateOf(report) === 'pending')
+  )
 }
 
-/** Deletes the report: its author within 24 hours of writing it, a manager at any time. */
+/** Deletes the report: its author within 24 hours of writing it and before its review, a manager at any time. */
 export function mayDeleteReport(
-  report: Pick<StatusReportRow, 'createdBy' | 'createdAt'>,
+  report: Pick<StatusReportRow, 'createdBy' | 'createdAt' | 'reviewState'>,
   access: Access | null | undefined,
   userId: string | null,
   now = Date.now(),
@@ -293,10 +300,16 @@ export async function newDrafts(
 
 // --- writing -------------------------------------------------------------------------------------------------------
 
-/** The row a new report is inserted with. */
-export function reportRow(draft: ReportDraft, itemType: ItemType): Partial<StatusReportRow> {
+/**
+ * The row a new report is inserted with; `reviewed`: a reviewer submits it reviewed (doc 21 decision #14) – what it reports
+ * of the milestones is accepted at once.
+ */
+export function reportRow(draft: ReportDraft, itemType: ItemType, reviewed = false): Partial<StatusReportRow> {
   const f = draft.form
+  const completes = itemType === 'project' ? [...new Set(f.completes)] : []
+  const meets = itemType === 'project' ? [...new Set(f.meets)] : []
   return {
+    ...(reviewed ? { reviewState: 'reviewed' as const, acceptedMilestones: completes, acceptedCriteria: meets } : {}),
     id: draft.id,
     itemId: draft.itemId,
     typeId: f.typeId!,
@@ -306,8 +319,8 @@ export function reportRow(draft: ReportDraft, itemType: ItemType): Partial<Statu
     occurredOn: f.occurredOn,
     level: f.level,
     statusLine: itemType === 'project' && f.updateStatusLine ? f.statusLine.trim() : null,
-    completesMilestones: itemType === 'project' ? [...new Set(f.completes)] : [],
-    meetsCriteria: itemType === 'project' ? [...new Set(f.meets)] : [],
+    completesMilestones: completes,
+    meetsCriteria: meets,
   }
 }
 
@@ -320,11 +333,12 @@ export async function submitReport(
   deps: { repo: Repo; files: FilePipeline; drafts: { remove(key: string): unknown } },
   draft: ReportDraft,
   itemType: ItemType,
+  reviewed = false,
 ): Promise<void> {
   const named = fileIdsIn(draft.form.body)
   const kept = draft.files.filter((f) => named.has(f.id))
   await deps.repo.transaction(async (tx) => {
-    await tx.create<StatusReportRow>('status_reports', reportRow(draft, itemType))
+    await tx.create<StatusReportRow>('status_reports', reportRow(draft, itemType, reviewed))
     await deps.files.releaseHeld(tx, { itemId: draft.itemId, reportId: draft.id }, kept)
   })
   const key = newDraftKey(draft.itemId, draft.id)
@@ -541,42 +555,195 @@ export function liveSelection(
   return { completes: form.completes.filter((id) => plain.has(id)), meets: form.meets.filter((id) => open.has(id)) }
 }
 
-/** A report's milestones (doc 20 §4.3, *Completed: … · Criteria met: …*), by name, as far as the device has them. */
+/**
+ * A report's milestones (doc 20 §4.3, doc 21 §4.6), by name, as far as the device has them: before its review what it
+ * reports (`awaiting`), after it what the review completed and met, and the milestones it reported that the review declined.
+ */
 export interface ReportOutcome {
+  awaiting: boolean
   completed: { id: string; title: string }[]
   met: { id: string; text: string; milestoneId: string }[]
+  declined: { id: string; title: string }[]
+}
+
+/** The milestones and criteria a report names, claimed or accepted: what the outcome needs from the device. */
+export function outcomeIds(
+  report: Pick<StatusReportRow, 'completesMilestones' | 'meetsCriteria' | 'acceptedMilestones' | 'acceptedCriteria'>,
+): {
+  milestones: string[]
+  criteria: string[]
+} {
+  return {
+    milestones: [...new Set([...(report.completesMilestones ?? []), ...(report.acceptedMilestones ?? [])])],
+    criteria: [...new Set([...(report.meetsCriteria ?? []), ...(report.acceptedCriteria ?? [])])],
+  }
 }
 
 export function reportOutcome(
-  report: Pick<StatusReportRow, 'completesMilestones' | 'meetsCriteria'>,
+  report: Pick<
+    StatusReportRow,
+    'reviewState' | 'completesMilestones' | 'meetsCriteria' | 'acceptedMilestones' | 'acceptedCriteria'
+  >,
   milestones: ReadonlyMap<string, Pick<MilestoneRow, 'id' | 'title'>>,
   dod: ReadonlyMap<string, Pick<DodItemRow, 'id' | 'text' | 'milestoneId'>>,
 ): ReportOutcome {
-  return {
-    completed: (report.completesMilestones ?? []).flatMap((id) => {
+  const awaiting = reviewStateOf(report) === 'pending'
+  const accepted = acceptedOf(report)
+  const titled = (ids: readonly string[]) =>
+    ids.flatMap((id) => {
       const m = milestones.get(id)
       return m ? [{ id, title: m.title }] : []
-    }),
-    met: (report.meetsCriteria ?? []).flatMap((id) => {
+    })
+  return {
+    awaiting,
+    completed: titled(awaiting ? (report.completesMilestones ?? []) : accepted.milestones),
+    met: (awaiting ? (report.meetsCriteria ?? []) : accepted.criteria).flatMap((id) => {
       const d = dod.get(id)
       return d ? [{ id, text: d.text, milestoneId: d.milestoneId }] : []
     }),
+    declined:
+      awaiting || report.reviewState === undefined
+        ? []
+        : titled((report.completesMilestones ?? []).filter((id) => !accepted.milestones.includes(id))),
   }
 }
 
+/** What a report says of one milestone (doc 20 §4.2, doc 21 §4.5). */
+export interface ReportedMilestone {
+  report: Stored<StatusReportRow>
+  /** `unsynced`: still on this device only; `awaiting`: reported done, to review; `accepted`: its review completed it. */
+  state: 'unsynced' | 'awaiting' | 'accepted'
+  /** = state `unsynced` (*Reported done – not synced yet*). */
+  pending: boolean
+}
+
 /**
- * What the item's reports say of its milestones (doc 20 §4.2), by milestone: the report that completed it, and whether
- * one completing it is still waiting for the sync (*Reported done – not synced yet*).
+ * What the item's reports say of its milestones, by milestone: the report whose review completed it (*by report*), or
+ * one reporting it done that waits for its review (*Reported done – awaiting review*) or for the sync (*not synced yet*).
+ * An accepted one wins over one awaiting, the newest of each.
  */
-export function reportedMilestones(
-  reports: readonly Stored<StatusReportRow>[],
-): Map<string, { report: Stored<StatusReportRow>; pending: boolean }> {
-  const out = new Map<string, { report: Stored<StatusReportRow>; pending: boolean }>()
+export function reportedMilestones(reports: readonly Stored<StatusReportRow>[]): Map<string, ReportedMilestone> {
+  const rank = { accepted: 2, unsynced: 1, awaiting: 0 } as const
+  const out = new Map<string, ReportedMilestone>()
+  const put = (id: string, entry: ReportedMilestone) => {
+    const was = out.get(id)
+    if (!was || rank[entry.state] >= rank[was.state]) out.set(id, entry)
+  }
   for (const report of sortReports(reports).reverse()) {
-    for (const id of report.completesMilestones ?? []) {
-      const pending = !!report._local?.pending && report._local.serverRev === null
-      if (!out.get(id)?.pending) out.set(id, { report, pending })
+    const unsynced = !!report._local?.pending && report._local.serverRev === null
+    if (reviewStateOf(report) === 'pending') {
+      for (const id of report.completesMilestones ?? [])
+        put(id, { report, state: unsynced ? 'unsynced' : 'awaiting', pending: unsynced })
+    } else {
+      for (const id of acceptedOf(report).milestones) put(id, { report, state: 'accepted', pending: false })
     }
   }
   return out
+}
+
+// --- the review (doc 21 §4) ------------------------------------------------------------------------------------------
+
+/** A report's review: rows from before the reviews (no `reviewState`) count as reviewed (doc 21 decision #12). */
+export function reviewStateOf(report: Pick<StatusReportRow, 'reviewState'>): ReviewState {
+  return report.reviewState ?? 'reviewed'
+}
+
+/** What the review applied: the accepted lists; a report from before the reviews applied its claims itself. */
+export function acceptedOf(
+  report: Pick<
+    StatusReportRow,
+    'reviewState' | 'completesMilestones' | 'meetsCriteria' | 'acceptedMilestones' | 'acceptedCriteria'
+  >,
+): {
+  milestones: string[]
+  criteria: string[]
+} {
+  if (report.reviewState === undefined)
+    return { milestones: report.completesMilestones ?? [], criteria: report.meetsCriteria ?? [] }
+  return { milestones: report.acceptedMilestones ?? [], criteria: report.acceptedCriteria ?? [] }
+}
+
+/** Reviews the item's reports (doc 21 decision #11): who may edit it. */
+export function mayReview(
+  item: { type: ItemType; access?: Access | null; deleted?: boolean } | null | undefined,
+): boolean {
+  return !!item && !item.deleted && hasReports(item.type) && allowsAccess(item.access, 'edit')
+}
+
+/** Reopens a review: a manager of the item (doc 21 decision #16). */
+export function mayReopenReview(access: Access | null | undefined): boolean {
+  return allowsAccess(access, 'manage')
+}
+
+/** The reports in their two groups (doc 21 §4.3): to review first, then reviewed – each in the order given. */
+export function reviewGroups<T extends Pick<StatusReportRow, 'reviewState'>>(
+  reports: readonly T[],
+): { toReview: T[]; reviewed: T[] } {
+  return {
+    toReview: reports.filter((r) => reviewStateOf(r) === 'pending'),
+    reviewed: reports.filter((r) => reviewStateOf(r) === 'reviewed'),
+  }
+}
+
+/** The review a reviewer makes (doc 21 §4.4). */
+export interface ReviewChoice {
+  note: string
+  milestones: string[]
+  criteria: string[]
+}
+
+export const maxReviewNote = 2000
+
+/**
+ * Marks the report reviewed (offline too): one patch of the review's keys – the server stamps it and applies what it accepts
+ * (doc 21 §4.5), skipping what was done meanwhile.
+ */
+export function reviewReport(
+  repo: Repo,
+  report: Pick<StatusReportRow, 'id' | 'reviewNote'>,
+  choice: ReviewChoice,
+): Promise<void> {
+  const note = choice.note.trim()
+  return repo.patch(
+    'status_reports',
+    report.id,
+    {
+      reviewState: 'reviewed',
+      reviewNote: note ? note : (report.reviewNote ?? null),
+      acceptedMilestones: [...new Set(choice.milestones)],
+      acceptedCriteria: [...new Set(choice.criteria)],
+    },
+    {
+      old: {
+        reviewState: 'pending',
+        reviewNote: report.reviewNote ?? null,
+        acceptedMilestones: [],
+        acceptedCriteria: [],
+      },
+    },
+  )
+}
+
+/** Reopens a review (a manager): what it applied stays (doc 21 decision #16). */
+export function reopenReview(repo: Repo, report: Pick<StatusReportRow, 'id'>): Promise<void> {
+  return repo.patch('status_reports', report.id, { reviewState: 'pending' }, { old: { reviewState: 'reviewed' } })
+}
+
+/**
+ * A review's starting point (doc 21 §4.4): the claims still open, pre-ticked; a stale claim – done, cancelled or deleted
+ * meanwhile, a gate – stays unticked and is said so.
+ */
+export function reviewPreset(
+  report: Pick<StatusReportRow, 'completesMilestones' | 'meetsCriteria'>,
+  choices: readonly MilestoneChoice[],
+): { milestones: string[]; criteria: string[]; stale: string[] } {
+  const live = liveSelection(
+    { completes: report.completesMilestones ?? [], meets: report.meetsCriteria ?? [] },
+    choices,
+  )
+  const stale = [
+    ...(report.completesMilestones ?? []).filter((id) => !live.completes.includes(id)),
+    ...(report.meetsCriteria ?? []).filter((id) => !live.meets.includes(id)),
+  ]
+  return { milestones: live.completes, criteria: live.meets, stale }
 }

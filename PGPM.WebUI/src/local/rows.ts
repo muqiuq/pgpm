@@ -479,12 +479,28 @@ export type StatusReportRow = SyncedColumns & {
   /** A project's status line set with the report: the server copies it to the project. */
   statusLine: string | null
   /**
-   * A project's plain milestones the report completes and the criteria it meets (doc 20 §4.4): the server sets them done
-   * when it accepts the report and keeps only those it did. Insert-only; missing on rows a device got before.
+   * A project's plain milestones the author reports completed and the criteria they report met (doc 20 §4.3): their claim,
+   * insert-only, applied by the review (doc 21 §4.5). Missing on rows a device got before.
    */
   completesMilestones?: string[]
   meetsCriteria?: string[]
+  /**
+   * The review (doc 21 §4.7): `pending` until someone who may edit the item marks it `reviewed`. Missing on rows a device got
+   * before the reviews: those count as reviewed (local/reports.ts `reviewStateOf`).
+   */
+  reviewState?: ReviewState
+  /** The reviewer's note to the author. */
+  reviewNote?: string | null
+  /** Set by the server with the review. */
+  reviewedAt?: string | null
+  reviewedBy?: string | null
+  /** What the review accepted and applied: plain milestones done, criteria met. */
+  acceptedMilestones?: string[]
+  acceptedCriteria?: string[]
 }
+
+/** A status report's review (doc 21 §4.2). */
+export type ReviewState = 'pending' | 'reviewed'
 
 /**
  * `initiative_forms` (doc 20 §6.4, §6.9): read-only configuration, every user's – what a submitter fills in. The device

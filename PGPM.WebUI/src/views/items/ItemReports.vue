@@ -17,25 +17,31 @@ import { appDrafts } from '@/local/drafts'
 import { useMarkdownFiles } from '@/local/files'
 import { useUserPersons } from '@/local/lookups'
 import { repo } from '@/local/repo'
+import ReportReview from '@/components/reports/ReportReview.vue'
 import {
   deleteReport,
   mayChangeReport,
   mayDeleteReport,
+  mayReopenReview,
+  mayReview,
   mayWriteReports,
   newDraftKey,
   newDrafts,
+  reopenReview,
   reportsOf,
   reportTypes,
+  reviewGroups,
 } from '@/local/reports'
 import type { FileRow, ItemRow, ReportTypeRow, StatusReportRow, Stored } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
 
 /**
- * An idea's, lead's or project's *Reports* tab (doc 16 §2.1): the reports newest first (by *occurred on*, then by
- * creation), filtered by type and *Needs attention only*; *New report* with *report* access (editors and managers too).
- * A deep link (`…/reports/<id>`) opens one. The drafts of new reports on this device are listed above – one the server
- * refused (its author lost access meanwhile) with the server's answer. Everything is local data, live.
+ * An idea's, lead's or project's *Reports* tab (doc 16 §2.1): the reports in two groups (doc 21 §4.3) – *To review* first,
+ * then *Reviewed* –, each newest first (by *occurred on*, then by creation), filtered by type, *Needs attention only* and
+ * the review; *New report* with *report* access (editors and managers too). Reviewers review a report in its card; managers
+ * reopen a review. A deep link (`…/reports/<id>`) opens one. The drafts of new reports on this device are listed above –
+ * one the server refused (its author lost access meanwhile) with the server's answer. Everything is local data, live.
  */
 const props = defineProps<{ item: Stored<ItemRow>; reportId?: string }>()
 const router = useRouter()
@@ -78,6 +84,12 @@ const drafts = useLive(
 
 const typeFilter = ref<string | null>(null)
 const attentionOnly = ref(false)
+/** doc 21 §4.3: both groups, or one. */
+const reviewFilter = ref<'pending' | 'reviewed' | null>(null)
+const reviewOptions = [
+  { label: 'To review', value: 'pending' },
+  { label: 'Reviewed', value: 'reviewed' },
+]
 const typeOptions = computed(() => {
   const used = new Set(reports.value.value.map((r) => r.typeId))
   return types.value.value.filter((t) => used.has(t.id)).map((t) => ({ label: t.name, value: t.id }))
@@ -89,7 +101,36 @@ const shown = computed(() =>
       (!attentionOnly.value || typesById.value.get(r.typeId)?.needsAttention === true),
   ),
 )
+const groups = computed(() => {
+  const both = reviewGroups(shown.value)
+  return [
+    { key: 'pending', label: 'To review', reports: reviewFilter.value === 'reviewed' ? [] : both.toReview },
+    { key: 'reviewed', label: 'Reviewed', reports: reviewFilter.value === 'pending' ? [] : both.reviewed },
+  ].filter((g) => g.reports.length)
+})
+const visible = computed(() => groups.value.reduce((n, g) => n + g.reports.length, 0))
 const canWrite = computed(() => mayWriteReports(props.item) && !props.item.deleted)
+const canReview = computed(() => mayReview(props.item))
+const canReopen = computed(() => !props.item.deleted && mayReopenReview(props.item.access))
+/** The report being reviewed in its card (one at a time). */
+const reviewing = ref<string | null>(null)
+
+async function reopen(report: StatusReportRow) {
+  if (
+    !(await ask(
+      `Reopen the review of ${report.title}?`,
+      'It is to review again; what its review applied stays.',
+      'Reopen',
+    ))
+  )
+    return
+  try {
+    await reopenReview(repo, report)
+    notify.saved('Review reopened')
+  } catch (e) {
+    notify.error(e, 'Not reopened')
+  }
+}
 const userId = computed(() => session.user?.id ?? null)
 const info = computed(() => itemTypes[props.item.type])
 
@@ -108,6 +149,7 @@ watch(
     if (!id || !here || open.value.has(id)) return
     typeFilter.value = null
     attentionOnly.value = false
+    reviewFilter.value = null
     open.value = new Set([...open.value, id])
     await nextTick()
     document.querySelector(`[data-testid="report-${id}"]`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
@@ -176,6 +218,18 @@ async function discardDraft(reportId: string) {
           />
           <span>Needs attention only</span>
         </label>
+        <Select
+          v-model="reviewFilter"
+          :options="reviewOptions"
+          option-label="label"
+          option-value="value"
+          placeholder="Review: all"
+          show-clear
+          size="small"
+          aria-label="Review"
+          data-testid="reports-review-filter"
+          :disabled="!reports.value.value.length"
+        />
       </span>
       <Button v-if="canWrite" label="New report" icon="pi pi-plus" size="small" @click="newReport()" />
     </div>
@@ -209,24 +263,51 @@ async function discardDraft(reportId: string) {
           : `Nobody reported on this ${info.label} yet.`
       "
     />
-    <p v-else-if="reports.value.value.length && !shown.length" class="muted">No report matches the filters.</p>
-    <section v-if="shown.length" class="panel list" aria-label="Reports">
-      <ReportCard
-        v-for="r in shown"
-        :key="r.id"
-        :report="r"
-        :type="typesById.get(r.typeId)"
-        :author="people.nameOf(r.createdBy, 'Someone')"
-        :attachments="attachments.value.value.get(r.id) ?? 0"
-        :files="files"
-        :open="open.has(r.id)"
-        :can-change="!item.deleted && mayChangeReport(r, item.access, userId)"
-        :can-delete="!item.deleted && mayDeleteReport(r, item.access, userId, now)"
-        :item-type="item.type"
-        @toggle="toggle(r.id)"
-        @edit="edit(r)"
-        @delete="remove(r)"
-      />
+    <p v-else-if="reports.value.value.length && !visible" class="muted">No report matches the filters.</p>
+    <section
+      v-for="group in groups"
+      :key="group.key"
+      class="group"
+      :aria-labelledby="`reports-${group.key}`"
+      :data-testid="`reports-${group.key}`"
+    >
+      <h2 :id="`reports-${group.key}`" class="group-title">
+        {{ group.label }} <span class="muted">({{ group.reports.length }})</span>
+      </h2>
+      <div class="panel list">
+        <ReportCard
+          v-for="r in group.reports"
+          :key="r.id"
+          :report="r"
+          :type="typesById.get(r.typeId)"
+          :author="people.nameOf(r.createdBy, 'Someone')"
+          :attachments="attachments.value.value.get(r.id) ?? 0"
+          :files="files"
+          :open="open.has(r.id)"
+          :can-change="!item.deleted && mayChangeReport(r, item.access, userId)"
+          :can-delete="!item.deleted && mayDeleteReport(r, item.access, userId, now)"
+          :item-type="item.type"
+          :can-review="canReview"
+          :can-reopen="canReopen"
+          :reviewer="r.reviewedBy ? people.nameOf(r.reviewedBy, 'Someone') : null"
+          :reviewing="reviewing === r.id"
+          @toggle="toggle(r.id)"
+          @edit="edit(r)"
+          @delete="remove(r)"
+          @review="reviewing = r.id"
+          @reopen="reopen(r)"
+        >
+          <template #review>
+            <ReportReview
+              :report="r"
+              :item-type="item.type"
+              :author="people.nameOf(r.createdBy, 'the author')"
+              @done="reviewing = null"
+              @cancel="reviewing = null"
+            />
+          </template>
+        </ReportCard>
+      </div>
     </section>
   </div>
 </template>
@@ -261,6 +342,18 @@ async function discardDraft(reportId: string) {
 
 .list > :deep(.report + .report) {
   border-top: 1px solid var(--pgpm-border);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pgpm-space-2);
+}
+
+.group-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
 }
 
 .draft-list {

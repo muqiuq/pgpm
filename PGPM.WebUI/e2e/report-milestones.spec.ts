@@ -17,9 +17,10 @@ import {
  * Report on milestones (doc 20 §4.7, end to end) against the e2e stack: a project owner who may only report (a *report*
  * share, doc 15) opens *Report on this milestone* on the Milestones tab – the editor with the milestone selected and
  * *Milestone reached* suggested –, ticks two criteria and *completed*, sees the override warning for the one left open,
- * and submits offline; the card says *Reported done – not synced yet*. Back online, the server applies it with the report,
- * and a colleague's Milestones tab shows the milestone done live, *by report*. axe-core's WCAG 2.1 A and AA rules (as
- * a11y.spec.ts) check the tab and the editor's block.
+ * and submits offline; the card says *Reported done – not synced yet*. Back online it waits for its review (doc 21 §4.5):
+ * *Reported done – awaiting review*, the milestone not done. Ana, an editor, finds it first under *To review*, reviews it
+ * and accepts what it reports; Olga's Milestones tab shows the milestone done live, *by report*. axe-core's WCAG 2.1 A and
+ * AA rules (as a11y.spec.ts) check the tab, the editor's block and the review.
  */
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
@@ -110,7 +111,7 @@ async function project(baseURL: string | undefined, ana: TestUser, title: string
   return { projectId, prototype, gate, criteria }
 }
 
-test('a project owner reports a milestone done offline; a colleague sees it done live, by report', async ({
+test('a project owner reports a milestone done offline; an editor accepts it in the review; it is done live, by report', async ({
   browser,
   baseURL,
 }) => {
@@ -162,18 +163,39 @@ test('a project owner reports a milestone done offline; a colleague sees it done
   const reportId = /reports\/([0-9a-f-]{36})$/.exec(page.url())![1]!
   const mine = page.getByTestId(`report-${reportId}`)
   await expect(mine).toContainText('Not synced yet')
-  await expect(mine.getByTestId('report-outcome')).toContainText('Completed: Prototype built')
-  await expect(mine.getByTestId('report-outcome')).toContainText('Criteria met: Test concept, Test data')
+  await expect(mine.getByTestId('report-outcome')).toContainText('Reports done: Prototype built')
+  await expect(mine.getByTestId('report-outcome')).toContainText('Reports met: Test concept, Test data')
+  await expect(mine.getByTestId('report-to-review')).toBeVisible()
   await page.getByRole('link', { name: 'Milestones', exact: true }).click()
   const card = page.getByTestId(`milestone-${prototype}`)
   await expect(card.getByTestId('reported-pending')).toHaveText('Reported done – not synced yet')
   await page.waitForTimeout(1000)
   await expect(theirs).not.toHaveClass(/\bdone\b/)
 
-  // Back online: the server applies it with the report; Ana's tab shows it done, by report, without reloading.
+  // Back online: it waits for its review (doc 21 §4.5) – on both tabs, the milestone not done.
   await page.context().setOffline(false)
-  await expect(card.getByTestId('by-report')).toContainText('Prototype built reached', { timeout: 20_000 })
+  await expect(card.getByTestId('reported-awaiting')).toHaveText('Reported done – awaiting review', { timeout: 20_000 })
   await expect(card.getByTestId('reported-pending')).toHaveCount(0)
+  await expect(theirs.getByTestId('reported-awaiting')).toBeVisible({ timeout: 20_000 })
+  await expect(theirs).not.toHaveClass(/\bdone\b/)
+
+  // Ana opens it from the card: first under To review, the claims ticked; she accepts them with a note.
+  await theirs.getByTestId('reported-awaiting').click()
+  await expect(colleague.getByTestId('reports-pending').getByTestId(`report-${reportId}`)).toBeVisible()
+  const report = colleague.getByTestId(`report-${reportId}`)
+  await report.getByTestId('report-review-button').click()
+  const review = report.getByTestId('report-review')
+  await expect(review.getByRole('checkbox', { name: /^Prototype built.*completed$/ })).toBeChecked()
+  await expect(review.getByLabel('Test concept')).toBeChecked()
+  await review.getByTestId('review-note').fill('Thanks – the evaluation next.')
+  await audit(colleague, 'the review')
+  await review.getByTestId('review-submit').click()
+  await expect(colleague.getByTestId('reports-reviewed').getByTestId(`report-${reportId}`)).toBeVisible()
+
+  // Olga's tab shows it done, by report, without reloading; and so does Ana's.
+  await expect(card.getByTestId('by-report')).toContainText('Prototype built reached', { timeout: 20_000 })
+  await expect(card.getByTestId('reported-awaiting')).toHaveCount(0)
+  await colleague.getByRole('link', { name: 'Milestones', exact: true }).click()
   await expect(theirs.getByTestId('by-report')).toContainText('Prototype built reached', { timeout: 20_000 })
   await expect(theirs).toHaveClass(/\bdone\b/)
   await expect(colleague.getByTestId('milestones-summary')).toHaveText('1 of 2 done')
@@ -191,12 +213,18 @@ test('a project owner reports a milestone done offline; a colleague sees it done
           [criteria.concept, criteria.data, criteria.evaluation].map(
             (id) => `${state(id)?.state} ${state(id)?.stateChangedBy ?? ''}`,
           ),
-          (rows.status_reports ?? []).filter((r) => r.id === reportId).map((r) => r.completesMilestones),
+          (rows.status_reports ?? [])
+            .filter((r) => r.id === reportId)
+            .map((r) => [r.reviewState, r.reviewedBy, r.reviewNote, r.acceptedMilestones]),
         ]
       },
       { timeout: 20_000 },
     )
-    .toEqual([['done'], [`done ${olga.id}`, `done ${olga.id}`, 'open '], [[prototype]]])
+    .toEqual([
+      ['done'],
+      [`done ${ana.id}`, `done ${ana.id}`, 'open '],
+      [['reviewed', ana.id, 'Thanks – the evaluation next.', [prototype]]],
+    ])
   // The History names it: by report.
   await colleague.getByRole('link', { name: 'History' }).click()
   await expect(colleague.getByText('by report').first()).toBeVisible({ timeout: 20_000 })

@@ -1,6 +1,6 @@
 import { computed, type ComputedRef } from 'vue'
 import { localDb, type PgpmDb } from '@/local/db'
-import { lastReports, reportTypes, sortReports } from '@/local/reports'
+import { lastReports, mayReview, reportTypes, reviewStateOf, sortReports } from '@/local/reports'
 import { assignmentGrants, grantsLabel } from '@/local/roles'
 import {
   itemKey,
@@ -48,9 +48,10 @@ export interface DashboardBadgeSource {
   count: (db: PgpmDb, me: DashboardUser) => Promise<number>
 }
 
-/** The badge's sources: P8's open requests for me (doc 17 §5). */
+/** The badge's sources: P8's open requests for me (doc 17 §5), the reports to review (doc 21 §4.6). */
 export const dashboardBadgeSources: DashboardBadgeSource[] = [
   { key: 'requests-for-me', count: (db, me) => openForMeCount(db, me.personId) },
+  { key: 'reports-to-review', count: async (db) => (await readReportsToReview(db)).length },
 ]
 
 /** A column of *My items* (P7: the date of the last report): a text per item, from the local data; missing → empty. */
@@ -305,7 +306,7 @@ export function myInitiatives(items: readonly ItemRow[], userId: string | null, 
     .slice(0, max)
 }
 
-/** The tiles: *Requests for me*, *Milestones due in 14 days*, *My items* (P16 adds *Reports to review*). */
+/** The tiles: *Requests for me*, *Reports to review* (doc 21 §4.6), *Milestones due in 14 days*, *My items*. */
 export const dashboardTiles: DashboardTile[] = [
   {
     key: 'requests-for-me',
@@ -313,6 +314,13 @@ export const dashboardTiles: DashboardTile[] = [
     icon: 'pi pi-inbox',
     block: 'requests-mine',
     count: (db, me) => openForMeCount(db, me.personId),
+  },
+  {
+    key: 'reports-to-review',
+    label: 'Reports to review',
+    icon: 'pi pi-eye',
+    block: 'reports-to-review',
+    count: async (db) => (await readReportsToReview(db)).length,
   },
   {
     key: 'due-soon',
@@ -331,3 +339,43 @@ export const dashboardTiles: DashboardTile[] = [
     count: async (db, me) => (me.personId ? (await readMyItems(db, me.personId)).items.length : 0),
   },
 ]
+
+// --- reports to review (doc 21 §4.6) --------------------------------------------------------------------------------
+
+/** A line of *Reports to review*: the report, its item and its type (null: not on the device). */
+export interface ReportToReview {
+  report: StatusReportRow
+  item: ItemRow
+  type: ReportTypeRow | null
+}
+
+/**
+ * *Reports to review* from the local rows (pure): the live reports to review on items the user may review (edit access, not
+ * deleted), oldest first – the one waiting longest on top.
+ */
+export function reportsToReview(
+  reports: readonly StatusReportRow[],
+  items: ReadonlyMap<string, ItemRow>,
+  types: ReadonlyMap<string, ReportTypeRow>,
+): ReportToReview[] {
+  return reports
+    .filter((r) => !r.deleted && reviewStateOf(r) === 'pending' && mayReview(items.get(r.itemId)))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+    .map((report) => ({ report, item: items.get(report.itemId)!, type: types.get(report.typeId) ?? null }))
+}
+
+/** The reports to review on this device (by the index `reviewState`). */
+export async function readReportsToReview(db: PgpmDb): Promise<ReportToReview[]> {
+  const pending = (await db
+    .synced('status_reports')
+    .where('reviewState')
+    .equals('pending')
+    .toArray()) as unknown as StatusReportRow[]
+  if (!pending.length) return []
+  const itemIds = [...new Set(pending.map((r) => r.itemId))]
+  const items = ((await db.synced('items').bulkGet(itemIds)) as (ItemRow | undefined)[]).filter(
+    (i): i is ItemRow => !!i && !i.deleted,
+  )
+  const types = new Map((await reportTypes(db)).map((t) => [t.id, t]))
+  return reportsToReview(pending, new Map(items.map((i) => [i.id, i])), types)
+}

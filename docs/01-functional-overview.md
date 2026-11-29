@@ -488,12 +488,26 @@ delay, a blocker, a scope change, a decision needed – and, on projects, which
 milestones were reached. Notes have no reports, and neither have initiatives:
 reporting starts once one has become an idea or a project (§19.1).
 
-- **Reports tab** (with the number of reports): newest first by *occurred on*.
-  Each report shows its type (icon, colour, name), date, author, the level tag
-  for cleared users (§6.3), title and short description, the number of files,
-  and *edited* when it was changed; expanding it shows the long description,
-  rendered, and its files. Filters: type, *Needs attention only*; a deep link
+- **Reports tab** (with the number of reports; for reviewers a badge with those
+  to review): two groups (doc 21 §4.3) – **To review** first, then **Reviewed** –,
+  each newest first by *occurred on*. Each report shows its type (icon, colour,
+  name), date, author, the level tag for cleared users (§6.3), title and short
+  description, the number of files, and *edited* when it was changed; expanding
+  it shows the long description, rendered, and its files. A report to review
+  has the tag *To review* (an eye and the word) and a tinted background; a
+  reviewed one says *✓ Reviewed by Marc Keller, 24 Nov* and, expanded, the
+  reviewer's note. Filters: type, *Needs attention only*, review; a deep link
   opens one report (`…/reports/<id>`).
+- **Every report is reviewed** (doc 21 §4): by someone who may *edit* the item
+  – a report-only user writes reports and sees *Waiting for review*. *Review* in
+  the card opens the review: on a project the milestones and criteria the
+  report says are done come ticked – untick what you don't accept, tick more –,
+  claims meanwhile done or deleted are said so, an optional note to the author;
+  *Accept and mark reviewed* (*Mark reviewed* with nothing ticked). Offline
+  too. **Reviewed, the report is done**: its author can no longer change or
+  delete it, a manager can, and only a manager **reopens** the review (what it
+  applied stays). A reviewer writing a report may **Submit and mark reviewed**
+  at once. Reports written before reviews existed count as reviewed.
 - **New report** needs *report* access (so editors and managers too) and opens a
   full-window page like the description's (§4.10):
 
@@ -534,20 +548,23 @@ reporting starts once one has become an idea or a project (§19.1).
     left to tick;
   - above *Normal* the editor warns that every reader of the project sees the
     milestones change.
-- **What the report does to milestones**: the server applies it while accepting
-  the report, as it does the status line (the reporter can also tick them on the
-  Milestones tab, §11). Each milestone completed becomes *done*, completed on the report's
-  *occurred on* date (a report dated ahead completes it now); each criterion met
-  becomes *done*, with the reporter as who checked it. What a colleague was
-  faster with is **skipped, not refused**, so a report written offline doesn't
-  bounce: a milestone meanwhile done, cancelled or deleted, a gate, a criterion
-  already done or *n/a*. The report keeps only what was applied and shows it:
-  *Completed: Prototype built · Criteria met: Test data, Evaluation criteria*,
-  each linking to its milestone. A milestone of another project is refused. In
-  the History the milestone's and the criteria's lines say *(by report)* to
-  those who see the report; the card says *by report*, and *Reported done – not
-  synced yet* while the report waits on the device. Changing the report later doesn't touch the milestones;
-  deleting it reopens nothing (editors can).
+- **What the report does to milestones** – at its **review**, not at its
+  submission (doc 21 §4.5): until then it only reports them (*Reports done:
+  Prototype built · Reports met: Test data – awaiting review*) and the card
+  says *Reported done – awaiting review* (*not synced yet* while it waits on
+  the device). The review applies what it accepts (the reporter can also tick
+  milestones on the Milestones tab, §11): each milestone becomes *done*,
+  completed on the report's *occurred on* date (a report dated ahead completes
+  it now); each criterion becomes *done*, with the reviewer as who checked it.
+  What a colleague was faster with is **skipped, not refused**, so a review
+  made offline doesn't bounce: a milestone meanwhile done, cancelled or
+  deleted, a gate, a criterion already done or *n/a*. The report keeps what was
+  applied and shows it: *Completed: Prototype built · Criteria met: Test data ·
+  Declined: MVP live*, each linking to its milestone. A milestone of another
+  project is refused. In the History the milestone's and the criteria's lines
+  say *(by report)* to those who see the report; the card says *by report*.
+  Changing the report later doesn't touch the milestones; deleting it reopens
+  nothing (editors can).
 
 - Unsubmitted reports are kept as crash-safe **drafts** on the device; a report
   exists for others once it is submitted, and then they see it live. It works
@@ -561,8 +578,9 @@ reporting starts once one has become an idea or a project (§19.1).
   Every reader of the project sees it, whatever the report's level; the editor
   says so.
 - **Changing and deleting**: the author edits their report (all but the status
-  line) as long as they have *report* access. The author deletes it within 24
-  hours, anyone with *manage* at any time. Deleting the item takes its reports
+  line) as long as they have *report* access and it isn't reviewed. The author
+  deletes it within 24 hours and before its review, anyone with *manage* at any
+  time. Deleting the item takes its reports
   to the Trash with it. The History keeps every change.
 - **Report types** (*Administration → Statuses → Report types*, *Configuration:
   Manage*): name, description (help in the picker), icon, colour, applies to

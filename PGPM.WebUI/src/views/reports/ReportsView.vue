@@ -18,12 +18,13 @@ import { itemRoute, itemTypes, reportRoute } from '@/domain/itemTypes'
 import { nothingShared } from '@/layouts/navigation'
 import { localDb } from '@/local/db'
 import { useNavPresence, useUserPersons } from '@/local/lookups'
-import { daysBefore, reportTypes } from '@/local/reports'
+import { daysBefore, reportTypes, reviewStateOf } from '@/local/reports'
 import {
   itemKey,
   type ItemRow,
   type ReportItemType,
   type ReportTypeRow,
+  type ReviewState,
   type StatusReportRow,
   type Stored,
 } from '@/local/rows'
@@ -49,6 +50,8 @@ interface ReportFilters {
   days?: number
   /** The author's user id. */
   authorId?: string
+  /** doc 21 §4.6: to review or reviewed. */
+  review?: ReviewState
 }
 
 const route = useRoute()
@@ -94,6 +97,10 @@ async function readReports(): Promise<Report[]> {
 
 // --- filters ---
 const itemTypeChoices = (['idea', 'lead', 'project'] as const).map((t) => ({ label: itemTypes[t].plural, value: t }))
+const reviewChoices: { label: string; value: ReviewState }[] = [
+  { label: 'To review', value: 'pending' },
+  { label: 'Reviewed', value: 'reviewed' },
+]
 const periods = [
   { label: 'Last 7 days', value: 7 },
   { label: 'Last 30 days', value: 30 },
@@ -108,6 +115,7 @@ const filters = ref<ReportFilters>({
   itemType: itemTypeChoices.find((c) => c.value === query.item)?.value,
   days: periods.find((p) => String(p.value) === query.period)?.value,
   authorId: text(query.author),
+  review: reviewChoices.find((c) => c.value === query.review)?.value,
 })
 /** The filters without empty members. */
 const cleaned = computed<ReportFilters>(() =>
@@ -122,6 +130,7 @@ const urlQuery = computed(() => ({
   item: cleaned.value.itemType,
   period: cleaned.value.days ? String(cleaned.value.days) : undefined,
   author: cleaned.value.authorId,
+  review: cleaned.value.review,
 }))
 
 function setFilter<K extends keyof ReportFilters>(key: K, value: ReportFilters[K] | null) {
@@ -139,6 +148,7 @@ function matchReport(r: Report, f: ReportFilters): boolean {
   if (f.itemType && r.item.type !== f.itemType) return false
   if (f.days && r.occurredOn < daysBefore(f.days, now.value)) return false
   if (f.authorId && r.createdBy !== f.authorId) return false
+  if (f.review && reviewStateOf(r) !== f.review) return false
   return true
 }
 
@@ -157,6 +167,8 @@ function reportSortValue(r: Report, field: string): unknown {
       return r.createdBy ? authorName(r) : null
     case 'level':
       return r.level
+    case 'review':
+      return reviewStateOf(r)
     default:
       return undefined
   }
@@ -252,6 +264,18 @@ const open = (r: Report) => router.push(reportRoute(r.item, r.id))
         aria-label="Author"
         @update:model-value="(v: string | null) => setFilter('authorId', v)"
       />
+      <Select
+        :model-value="filters.review ?? null"
+        :options="reviewChoices"
+        option-label="label"
+        option-value="value"
+        placeholder="Review: all"
+        show-clear
+        size="small"
+        aria-label="Review"
+        data-testid="reports-review"
+        @update:model-value="(v: ReviewState | null) => setFilter('review', v)"
+      />
       <Button v-if="activeCount" label="Clear" icon="pi pi-filter-slash" size="small" text @click="filters = {}" />
     </FilterBar>
     <ListTable :table="table" what="reports" selectable fixed row-links @select="open">
@@ -313,6 +337,18 @@ const open = (r: Report) => router.push(reportRoute(r.item, r.id))
             />
           </div>
           <div class="muted small ellipsis" :title="data.summary">{{ data.summary }}</div>
+        </template>
+      </Column>
+      <Column field="review" header="Review" sortable style="width: 8rem">
+        <template #body="{ data }">
+          <Tag
+            v-if="reviewStateOf(data) === 'pending'"
+            icon="pi pi-eye"
+            value="To review"
+            severity="info"
+            data-testid="report-row-to-review"
+          />
+          <span v-else class="muted small"><i class="pi pi-check-circle" aria-hidden="true" /> Reviewed</span>
         </template>
       </Column>
       <Column field="occurred_on" header="Date" sortable style="width: 8rem">

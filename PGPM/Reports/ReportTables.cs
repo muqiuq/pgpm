@@ -26,13 +26,27 @@ public static class ReportRules
 
     public const int MaxMeets = 200;
 
-    /// <summary>Changes the report: its author while they have <i>report</i> access, or a manager of the item.</summary>
-    public static bool MayChange(ItemAccess access, StatusReportEntity report, Guid userId) =>
-        access >= ItemAccess.Manage || (access >= ItemAccess.Report && report.CreatedBy == userId);
+    /// <summary>The reviewer's note (doc 21 §4.7).</summary>
+    public const int MaxReviewNote = 2_000;
 
-    /// <summary>Deletes the report: its author within 24 hours (with <i>report</i> access), a manager at any time.</summary>
+    /// <summary>
+    /// Changes the report: its author while they have <i>report</i> access and the report isn't reviewed yet (reviewed, it is done:
+    /// doc 21 decision #15), or a manager of the item.
+    /// </summary>
+    public static bool MayChange(ItemAccess access, StatusReportEntity report, Guid userId) =>
+        access >= ItemAccess.Manage || (access >= ItemAccess.Report && report.CreatedBy == userId && report.ReviewState == ReviewState.Pending);
+
+    /// <summary>Deletes the report: its author within 24 hours (with <i>report</i> access) and before the review, a manager at any time.</summary>
     public static bool MayDelete(ItemAccess access, StatusReportEntity report, Guid userId) =>
-        access >= ItemAccess.Manage || (access >= ItemAccess.Report && report.CreatedBy == userId && Clock.UtcNow - report.CreatedAt <= AuthorDeletes);
+        access >= ItemAccess.Manage || (access >= ItemAccess.Report && report.CreatedBy == userId && report.ReviewState == ReviewState.Pending
+            && Clock.UtcNow - report.CreatedAt <= AuthorDeletes);
+
+    /// <summary>Reviews the report (doc 21 §4.2, decision #11): who may edit the item; reopening a review needs <i>manage</i>.</summary>
+    public static bool MayReview(ItemAccess access) => access >= ItemAccess.Edit;
+
+    /// <summary>A note: plain text, not blank, at most 2,000 characters; line breaks and tabs allowed.</summary>
+    public static bool IsReviewNote(string? text) =>
+        text is null || (!string.IsNullOrWhiteSpace(text) && text.Length <= MaxReviewNote && !text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')));
 
     /// <summary>A title: not blank, at most 200 characters, no line breaks or other control characters.</summary>
     public static bool IsTitle(string? text) =>
@@ -82,22 +96,32 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
     public override IReadOnlyList<ParentRef> Parents { get; } = [new("items", "itemId", DeletedWithParent: true)];
 
     /// <summary>
-    /// Everything but the item, the status line and the milestones: the line went to the item when the report was accepted, and
-    /// the item's may have changed since; the milestones and criteria were completed then (doc 20 §4.4), and a later edit doesn't
-    /// touch them.
+    /// Everything but the item, the status line and the claims: the line went to the item when the report was accepted, and the
+    /// item's may have changed since; what the author claims of the milestones (doc 20 §4.3) stays as written. The review's keys
+    /// (doc 21 §4.7) are patched by a reviewer, together and alone.
     /// </summary>
     public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "typeId", "title", "summary", "body", "occurredOn", "level",
+        "typeId", "title", "summary", "body", "occurredOn", "level", "reviewState", "reviewNote", "acceptedMilestones", "acceptedCriteria",
     };
+
+    /// <summary>The review's keys (doc 21 §4.8): a review patch holds these only.</summary>
+    public static readonly IReadOnlySet<string> ReviewKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "reviewState", "reviewNote", "acceptedMilestones", "acceptedCriteria",
+    };
+
+    /// <summary>Who reviewed it when: the server stamps the review (doc 21 §4.7).</summary>
+    public override IReadOnlySet<string> ServerOwned { get; } = new HashSet<string>(StringComparer.Ordinal) { "reviewedAt", "reviewedBy" };
 
     /// <summary>
     /// The item is the History's; the type and the title are in the entry's subject (<i>Delay – "…"</i>); the milestones and
-    /// criteria it completed are entries of their own in the report's operation, marked <i>by report</i> (doc 20 §4.4).
+    /// criteria a review applied are entries of their own in its operation, marked <i>by report</i> (doc 20 §4.4, doc 21 §4.5);
+    /// who reviewed when is the operation's own.
     /// </summary>
     public override IReadOnlySet<string> HistoryHidden { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "itemId", "completesMilestones", "meetsCriteria",
+        "itemId", "completesMilestones", "meetsCriteria", "acceptedMilestones", "acceptedCriteria", "reviewedAt", "reviewedBy",
     };
 
     protected override StatusReportEntity Create() => new();
@@ -115,13 +139,42 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
             // doc 20 decision #11: reporting starts once an initiative has become an idea or a project.
             throw Invalid("itemId", "Notes and initiatives have no reports.");
         }
+        // doc 21 decision #14: a reviewer submits and marks their report reviewed in one; nobody else.
+        if (row.ReviewState == ReviewState.Reviewed && !ReportRules.MayReview(await w.Access.ItemAccessAsync(w.Viewer, row.ItemId, ct)))
+        {
+            throw new SyncRejection(SyncCodes.MissingAccess, "Only who may edit the item reviews its reports.");
+        }
     }
 
+    /// <summary>
+    /// A review (doc 21 §4.8): only the review's keys, by who may edit the item; a reviewed report's review – reopening it, its
+    /// note – by a manager. Any other change: its author (with <i>report</i> access) before the review, or a manager.
+    /// </summary>
     protected override async Task AuthorizePatchAsync(SyncWrite w, StatusReportEntity row, IReadOnlyCollection<string> keys, CancellationToken ct)
     {
-        if (!ReportRules.MayChange(await w.Access.ItemAccessAsync(w.Viewer, row.ItemId, ct), row, w.Viewer.UserId))
+        var access = await w.Access.ItemAccessAsync(w.Viewer, row.ItemId, ct);
+        if (keys.Any(ReviewKeys.Contains))
         {
-            throw new SyncRejection(SyncCodes.MissingAccess, "Only its author (with report access) or a manager of the item changes a report.",
+            if (!keys.All(ReviewKeys.Contains))
+            {
+                throw Invalid("reviewState", "A review changes only the review: its state, note and what it accepts.");
+            }
+            if (!ReportRules.MayReview(access))
+            {
+                throw new SyncRejection(SyncCodes.MissingAccess, "Only who may edit the item reviews its reports.", await CurrentAsync(w, row, ct));
+            }
+            if (row.ReviewState == ReviewState.Reviewed && access < ItemAccess.Manage)
+            {
+                throw new SyncRejection(SyncCodes.MissingAccess, "The report is reviewed: only a manager of the item reopens it.",
+                    await CurrentAsync(w, row, ct));
+            }
+            return;
+        }
+        if (!ReportRules.MayChange(access, row, w.Viewer.UserId))
+        {
+            throw new SyncRejection(SyncCodes.MissingAccess, row.ReviewState == ReviewState.Reviewed
+                    ? "The report is reviewed and done: only a manager of the item changes it."
+                    : "Only its author (with report access) or a manager of the item changes a report.",
                 await CurrentAsync(w, row, ct));
         }
     }
@@ -131,7 +184,7 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
         if (!ReportRules.MayDelete(await w.Access.ItemAccessAsync(w.Viewer, row.ItemId, ct), row, w.Viewer.UserId))
         {
             throw new SyncRejection(SyncCodes.MissingAccess,
-                "Its author deletes a report within 24 hours of writing it (with report access); a manager of the item at any time.",
+                "Its author deletes a report within 24 hours of writing it (with report access) and before its review; a manager of the item at any time.",
                 await CurrentAsync(w, row, ct));
         }
     }
@@ -143,7 +196,10 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
             .Check(Confidentiality.IsLevel(row.Level), "level", "1 (Normal), 2 (Confidential) or 3 (Strictly confidential).")
             .Check(row.StatusLine is null || ItemsTable.IsStatusLine(row.StatusLine), "statusLine", "1 to 200 characters on one line.")
             .Check(row.CompletesMilestones.Count <= ReportRules.MaxCompletes, "completesMilestones", "At most 50 milestones.")
-            .Check(row.MeetsCriteria.Count <= ReportRules.MaxMeets, "meetsCriteria", "At most 200 criteria.");
+            .Check(row.MeetsCriteria.Count <= ReportRules.MaxMeets, "meetsCriteria", "At most 200 criteria.")
+            .Check(ReportRules.IsReviewNote(row.ReviewNote), "reviewNote", "1 to 2,000 characters of plain text.")
+            .Check(row.AcceptedMilestones.Count <= ReportRules.MaxCompletes, "acceptedMilestones", "At most 50 milestones.")
+            .Check(row.AcceptedCriteria.Count <= ReportRules.MaxMeets, "acceptedCriteria", "At most 200 criteria.");
 
     /// <summary>
     /// A type that is live, not archived and applies to the item's type (when it changes); a level up to the user's clearance
@@ -181,35 +237,77 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
         }
         if (changed is null && (row.CompletesMilestones.Count > 0 || row.MeetsCriteria.Count > 0))
         {
-            await ValidateMilestonesAsync(w, row, itemType, v, ct);
+            await ValidateMilestonesAsync(w, row, itemType, ("completesMilestones", row.CompletesMilestones), ("meetsCriteria", row.MeetsCriteria), v, ct);
         }
-    }
-
-    /// <summary>The milestones and criteria of an insert: of the report's project, deleted ones included (they are stale, not foreign).</summary>
-    private static async Task ValidateMilestonesAsync(SyncWrite w, StatusReportEntity row, ItemType itemType, ApiValidator v, CancellationToken ct)
-    {
-        if (itemType != ItemType.Project)
+        ValidateReview(row, changed, v);
+        if ((changed is null || changed.Contains("acceptedMilestones") || changed.Contains("acceptedCriteria"))
+            && (row.AcceptedMilestones.Count > 0 || row.AcceptedCriteria.Count > 0))
         {
-            v.Add(row.CompletesMilestones.Count > 0 ? "completesMilestones" : "meetsCriteria", "Only projects have milestones.");
-            return;
-        }
-        var milestones = w.Db.Milestones.IgnoreQueryFilters().AsNoTracking().Where(m => m.ItemId == row.ItemId);
-        var completes = row.CompletesMilestones.Distinct().ToList();
-        if (completes.Count > 0 && await milestones.CountAsync(m => completes.Contains(m.Id), ct) != completes.Count)
-        {
-            v.Add("completesMilestones", "Milestones of this project.");
-        }
-        var meets = row.MeetsCriteria.Distinct().ToList();
-        if (meets.Count > 0 && await w.Db.DodItems.IgnoreQueryFilters().AsNoTracking()
-                .CountAsync(d => meets.Contains(d.Id) && milestones.Any(m => m.Id == d.MilestoneId), ct) != meets.Count)
-        {
-            v.Add("meetsCriteria", "Criteria of this project's milestones.");
+            await ValidateMilestonesAsync(w, row, itemType, ("acceptedMilestones", row.AcceptedMilestones), ("acceptedCriteria", row.AcceptedCriteria), v, ct);
         }
     }
 
     /// <summary>
-    /// The status line set with the report becomes the project's (doc 16 §2.4), by the author, now; the milestones it completes and
-    /// the criteria it meets become done (doc 20 §4.4).
+    /// The review's transitions (doc 21 §4.8): an insert is pending without anything accepted, or reviewed (a reviewer's own); a
+    /// review patch marks a pending report reviewed – with its note and what it accepts –, or reopens a reviewed one (a manager)
+    /// without changing what was accepted, or changes a reviewed one's note.
+    /// </summary>
+    private static void ValidateReview(StatusReportEntity row, IReadOnlyCollection<string>? changed, ApiValidator v)
+    {
+        var accepted = row.AcceptedMilestones.Count > 0 || row.AcceptedCriteria.Count > 0;
+        if (changed is null)
+        {
+            if (row.ReviewState == ReviewState.Pending && (accepted || row.ReviewNote is not null))
+            {
+                v.Add("reviewState", "A report accepts milestones and gets a note when it is reviewed.");
+            }
+            return;
+        }
+        if (!changed.Any(ReviewKeys.Contains))
+        {
+            return;
+        }
+        var acceptedChanged = changed.Contains("acceptedMilestones") || changed.Contains("acceptedCriteria");
+        var toggled = changed.Contains("reviewState");
+        if (!toggled && row.ReviewState == ReviewState.Pending)
+        {
+            v.Add("reviewState", "A review marks the report reviewed.");
+        }
+        else if (acceptedChanged && (!toggled || row.ReviewState == ReviewState.Pending))
+        {
+            v.Add("acceptedMilestones", "What a review accepted changes only when the report is marked reviewed.");
+        }
+    }
+
+    /// <summary>
+    /// The milestones and criteria a report names (the author's claims, or what its review accepts): of the report's project,
+    /// deleted ones included (they are stale, not foreign).
+    /// </summary>
+    private static async Task ValidateMilestonesAsync(SyncWrite w, StatusReportEntity row, ItemType itemType, (string Key, List<Guid> Ids) milestoneIds,
+        (string Key, List<Guid> Ids) criterionIds, ApiValidator v, CancellationToken ct)
+    {
+        if (itemType != ItemType.Project)
+        {
+            v.Add(milestoneIds.Ids.Count > 0 ? milestoneIds.Key : criterionIds.Key, "Only projects have milestones.");
+            return;
+        }
+        var milestones = w.Db.Milestones.IgnoreQueryFilters().AsNoTracking().Where(m => m.ItemId == row.ItemId);
+        var completes = milestoneIds.Ids.Distinct().ToList();
+        if (completes.Count > 0 && await milestones.CountAsync(m => completes.Contains(m.Id), ct) != completes.Count)
+        {
+            v.Add(milestoneIds.Key, "Milestones of this project.");
+        }
+        var meets = criterionIds.Ids.Distinct().ToList();
+        if (meets.Count > 0 && await w.Db.DodItems.IgnoreQueryFilters().AsNoTracking()
+                .CountAsync(d => meets.Contains(d.Id) && milestones.Any(m => m.Id == d.MilestoneId), ct) != meets.Count)
+        {
+            v.Add(criterionIds.Key, "Criteria of this project's milestones.");
+        }
+    }
+
+    /// <summary>
+    /// The status line set with the report becomes the project's (doc 16 §2.4), by the author, now. What the report claims of the
+    /// milestones waits for its review (doc 21 §4.5) – unless a reviewer submits it reviewed (decision #14): then it is applied now.
     /// </summary>
     protected override async Task AfterInsertAsync(SyncWrite w, StatusReportEntity row, CancellationToken ct)
     {
@@ -220,29 +318,61 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
             item.StatusLineChangedAt = Clock.UtcNow;
             item.StatusLineChangedBy = w.Viewer.UserId;
         }
-        if (row.CompletesMilestones.Count > 0 || row.MeetsCriteria.Count > 0)
+        row.ReviewedAt = null;
+        row.ReviewedBy = null;
+        if (row.ReviewState == ReviewState.Reviewed)
+        {
+            await ReviewAsync(w, row, ct);
+        }
+    }
+
+    /// <summary>A review marks the report reviewed – stamped, its milestones applied – or reopens it (doc 21 §4.5).</summary>
+    protected override async Task AfterPatchAsync(SyncWrite w, StatusReportEntity row, IReadOnlyCollection<string> applied, CancellationToken ct)
+    {
+        if (!applied.Contains("reviewState"))
+        {
+            return;
+        }
+        if (row.ReviewState == ReviewState.Reviewed)
+        {
+            await ReviewAsync(w, row, ct);
+        }
+        else
+        {
+            // Reopened: what the review applied stays (as deleting a report reopens nothing).
+            row.ReviewedAt = null;
+            row.ReviewedBy = null;
+        }
+    }
+
+    /// <summary>The review: who and when, and the milestones and criteria it accepts become done.</summary>
+    private static async Task ReviewAsync(SyncWrite w, StatusReportEntity row, CancellationToken ct)
+    {
+        row.ReviewedAt = Clock.UtcNow;
+        row.ReviewedBy = w.Viewer.UserId;
+        if (row.AcceptedMilestones.Count > 0 || row.AcceptedCriteria.Count > 0)
         {
             await CompleteMilestonesAsync(w, row, ct);
         }
     }
 
     /// <summary>
-    /// The report's milestones and criteria, in its operation (doc 20 §4.4): each plain milestone still planned or in progress becomes
-    /// done, completed on the report's date (<see cref="ReportRules.CompletedOn"/>) – set here, as <c>MilestonesTable</c> would for a
-    /// client's patch –; each criterion still open, of a milestone still open, becomes done, stamped with the reporter and now. What
-    /// a colleague was faster with is skipped, not refused, so that a report written offline doesn't bounce: a milestone meanwhile
-    /// done, cancelled or deleted, a gate (its decision is its deciders', decision #3), a criterion already done or n/a. The report
-    /// keeps only what was applied.
+    /// What the review accepts, in its operation (doc 20 §4.4, doc 21 §4.5): each plain milestone still planned or in progress
+    /// becomes done, completed on the report's date (<see cref="ReportRules.CompletedOn"/>) – set here, as <c>MilestonesTable</c>
+    /// would for a client's patch –; each criterion still open, of a milestone still open, becomes done, stamped with the reviewer
+    /// and now. What a colleague was faster with is skipped, not refused, so that a review made offline doesn't bounce: a milestone
+    /// meanwhile done, cancelled or deleted, a gate (its decision is its deciders', decision #3), a criterion already done or n/a.
+    /// The report keeps only what was applied.
     /// </summary>
     private static async Task CompleteMilestonesAsync(SyncWrite w, StatusReportEntity row, CancellationToken ct)
     {
         var now = Clock.UtcNow;
         var open = w.Db.Milestones.Where(m => m.ItemId == row.ItemId && !m.Deleted
             && (m.Status == MilestoneStatus.Planned || m.Status == MilestoneStatus.InProgress));
-        var completes = row.CompletesMilestones.Distinct().ToList();
+        var completes = row.AcceptedMilestones.Distinct().ToList();
         var milestones = completes.Count == 0 ? []
             : await open.Where(m => completes.Contains(m.Id) && m.Kind == MilestoneKind.Milestone).ToListAsync(ct);
-        var meets = row.MeetsCriteria.Distinct().ToList();
+        var meets = row.AcceptedCriteria.Distinct().ToList();
         var criteria = meets.Count == 0 ? []
             : await w.Db.DodItems.Where(d => meets.Contains(d.Id) && !d.Deleted && d.State == DodState.Open && open.Any(m => m.Id == d.MilestoneId))
                 .ToListAsync(ct);
@@ -258,8 +388,8 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
             criterion.StateChangedAt = now;
             criterion.StateChangedBy = w.Viewer.UserId;
         }
-        row.CompletesMilestones = [.. completes.Where(id => milestones.Any(m => m.Id == id))];
-        row.MeetsCriteria = [.. meets.Where(id => criteria.Any(d => d.Id == id))];
+        row.AcceptedMilestones = [.. completes.Where(id => milestones.Any(m => m.Id == id))];
+        row.AcceptedCriteria = [.. meets.Where(id => criteria.Any(d => d.Id == id))];
     }
 
     /// <summary>

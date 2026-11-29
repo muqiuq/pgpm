@@ -3790,6 +3790,18 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.PrimitiveCollection<List<Guid>>("AcceptedCriteria")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("accepted_criteria")
+                        .HasDefaultValueSql("'{}'");
+
+                    b.PrimitiveCollection<List<Guid>>("AcceptedMilestones")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("accepted_milestones")
+                        .HasDefaultValueSql("'{}'");
+
                     b.Property<string>("Body")
                         .HasColumnType("text")
                         .HasColumnName("body");
@@ -3840,6 +3852,23 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("rev");
 
+                    b.Property<string>("ReviewNote")
+                        .HasColumnType("text")
+                        .HasColumnName("review_note");
+
+                    b.Property<string>("ReviewState")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("review_state");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by");
+
                     b.Property<long>("Seq")
                         .HasColumnType("bigint")
                         .HasColumnName("seq");
@@ -3877,6 +3906,10 @@ namespace PGPM.Data.Migrations
                         .HasDatabaseName("ix_status_reports_delete_batch_id")
                         .HasFilter("delete_batch_id IS NOT NULL");
 
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_status_reports_to_review")
+                        .HasFilter("review_state = 'pending' AND NOT deleted");
+
                     b.HasIndex("Seq")
                         .IsUnique()
                         .HasDatabaseName("ix_status_reports_seq");
@@ -3890,11 +3923,19 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("status_reports", null, t =>
                         {
+                            t.HasCheckConstraint("ck_status_reports_accepted_criteria", "cardinality(accepted_criteria) <= 200");
+
+                            t.HasCheckConstraint("ck_status_reports_accepted_milestones", "cardinality(accepted_milestones) <= 50");
+
                             t.HasCheckConstraint("ck_status_reports_completes_milestones", "cardinality(completes_milestones) <= 50");
 
                             t.HasCheckConstraint("ck_status_reports_level", "level BETWEEN 1 AND 3");
 
                             t.HasCheckConstraint("ck_status_reports_meets_criteria", "cardinality(meets_criteria) <= 200");
+
+                            t.HasCheckConstraint("ck_status_reports_review_note", "review_note IS NULL OR char_length(review_note) BETWEEN 1 AND 2000");
+
+                            t.HasCheckConstraint("ck_status_reports_review_state", "review_state IN ('pending', 'reviewed')");
 
                             t.HasCheckConstraint("ck_status_reports_status_line", "status_line IS NULL OR char_length(status_line) BETWEEN 1 AND 200");
 

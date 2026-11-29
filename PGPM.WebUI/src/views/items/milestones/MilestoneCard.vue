@@ -25,16 +25,9 @@ import {
 } from '@/domain/milestones'
 import { reportRoute } from '@/domain/itemTypes'
 import { deleteMilestone, moveMilestone, updateMilestone, type MilestoneChange } from '@/local/milestones'
+import type { ReportedMilestone } from '@/local/reports'
 import { repo } from '@/local/repo'
-import type {
-  AssignmentRow,
-  DodItemRow,
-  ItemRow,
-  MilestoneRow,
-  MilestoneStatus,
-  StatusReportRow,
-  Stored,
-} from '@/local/rows'
+import type { AssignmentRow, DodItemRow, ItemRow, MilestoneRow, MilestoneStatus, Stored } from '@/local/rows'
 import { formatDay } from '@/views/items/itemList'
 import DodChecklist from './DodChecklist.vue'
 import MilestonePersons from './MilestonePersons.vue'
@@ -65,7 +58,8 @@ const props = defineProps<{
   /** May fill out the milestones (doc 20 §4.8): a plain milestone's status, the criteria – *report* access and up. */
   canFill?: boolean
   /** The report that completed it, or one completing it that waits for the sync. */
-  reported?: { report: Stored<StatusReportRow>; pending: boolean } | null
+  /** What a report says of it (doc 20 §4.2, doc 21 §4.5): done by its review, or reported done and awaiting it. */
+  reported?: ReportedMilestone | null
 }>()
 const emit = defineEmits<{ report: [] }>()
 const router = useRouter()
@@ -82,7 +76,7 @@ const open = computed(() => props.milestone.status !== 'done' && props.milestone
 const setsStatus = computed(() => props.canEdit || (!!props.canFill && !gate.value))
 const reportable = computed(() => !!props.canReport && open.value)
 const byReport = computed(() =>
-  props.milestone.status === 'done' && props.reported && !props.reported.pending ? props.reported.report : null,
+  props.milestone.status === 'done' && props.reported?.state === 'accepted' ? props.reported.report : null,
 )
 const titleId = computed(() => `milestone-${props.milestone.id}-title`)
 
@@ -186,12 +180,19 @@ const more = computed<MenuItem[]>(() => [
         <i class="pi pi-list-check" aria-hidden="true" /> {{ progressText(progress) }}
       </span>
       <Tag
-        v-if="reported?.pending && open"
+        v-if="reported?.state === 'unsynced' && open"
         icon="pi pi-cloud-upload"
         value="Reported done – not synced yet"
         severity="secondary"
         data-testid="reported-pending"
       />
+      <RouterLink
+        v-else-if="reported?.state === 'awaiting' && open"
+        :to="reportRoute(project, reported.report.id)"
+        class="awaiting"
+        data-testid="reported-awaiting"
+        ><Tag icon="pi pi-eye" value="Reported done – awaiting review" severity="info"
+      /></RouterLink>
       <i
         v-if="milestone._local?.pending"
         v-tooltip.top="'Not synced yet'"

@@ -33,6 +33,7 @@ import {
   maxSummary,
   maxTitle,
   mayChangeReport,
+  mayReview,
   mayWriteReports,
   milestoneChoices,
   newDraftKey,
@@ -417,6 +418,17 @@ const back = () =>
       ? router.push(itemRoute({ type: props.type, id: props.id }, 'reports'))
       : router.push(reportRoute({ type: props.type, id: props.id }, reportId.value))
 
+/** *Submit and mark reviewed* (doc 21 decision #14): a reviewer's own report, reviewed at once. */
+const submittingReviewed = ref(false)
+const mayReviewIt = computed(() => isNew.value && mayReview(item.value))
+function submitReviewed() {
+  const text = editor.value?.current() ?? body.value ?? ''
+  submittingReviewed.value = true
+  void save({ markdown: text, base: '', revision: null, overwrite: false, close: true }).finally(
+    () => (submittingReviewed.value = false),
+  )
+}
+
 async function save(change: MarkdownSave) {
   const f = form.value
   if (!f || !item.value) return
@@ -443,11 +455,15 @@ async function save(change: MarkdownSave) {
   try {
     if (isNew.value) {
       const d = draft()!
-      await submitReport({ repo, files: appFiles, drafts: appDrafts }, { ...d, form: next }, item.value.type)
+      const reviewed = submittingReviewed.value
+      await submitReport({ repo, files: appFiles, drafts: appDrafts }, { ...d, form: next }, item.value.type, reviewed)
       done = true
       markSaved()
       editor.value?.saved()
-      notify.saved('Report submitted', online.value ? undefined : 'It is sent when the connection is back.')
+      notify.saved(
+        reviewed ? 'Report submitted and reviewed' : 'Report submitted',
+        online.value ? undefined : 'It is sent when the connection is back.',
+      )
       await router.replace(reportRoute(item.value, reportId.value))
     } else {
       const changed = await saveReport(repo, reportId.value, next, base.value ?? {})
@@ -518,6 +534,17 @@ async function save(change: MarkdownSave) {
     >
       <template #title>
         <span class="mono muted">{{ itemKey(item) }}</span> {{ isNew ? 'New report' : 'Edit report' }}
+      </template>
+      <template v-if="mayReviewIt" #actions>
+        <Button
+          label="Submit and mark reviewed"
+          icon="pi pi-check-circle"
+          severity="secondary"
+          outlined
+          :loading="saving && submittingReviewed"
+          data-testid="submit-reviewed"
+          @click="submitReviewed"
+        />
       </template>
       <template #details>
         <Message v-if="restored" :severity="restored.refused ? 'warn' : 'info'" :closable="false" class="restored">
@@ -627,6 +654,11 @@ async function save(change: MarkdownSave) {
               @complete="completeMilestone"
               @meet="meetCriterion"
             />
+            <small v-if="form.completes.length || form.meets.length" class="field-hint" data-testid="applied-on-review">
+              Applied to the milestones when the report is reviewed{{
+                mayReviewIt ? ' – at once with Submit and mark reviewed' : ''
+              }}.
+            </small>
             <small
               v-if="milestonesOpen && (form.completes.length || form.meets.length) && form.level > 1"
               class="field-hint"

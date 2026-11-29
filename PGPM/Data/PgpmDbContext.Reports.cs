@@ -43,11 +43,20 @@ public partial class PgpmDbContext
                 t.HasCheckConstraint("ck_status_reports_status_line", "status_line IS NULL OR char_length(status_line) BETWEEN 1 AND 200");
                 t.HasCheckConstraint("ck_status_reports_completes_milestones", "cardinality(completes_milestones) <= 50");
                 t.HasCheckConstraint("ck_status_reports_meets_criteria", "cardinality(meets_criteria) <= 200");
+                // doc 21 §4.7: the review.
+                EnumCheck<ReviewState>(t, "status_reports", "review_state");
+                t.HasCheckConstraint("ck_status_reports_review_note", "review_note IS NULL OR char_length(review_note) BETWEEN 1 AND 2000");
+                t.HasCheckConstraint("ck_status_reports_accepted_milestones", "cardinality(accepted_milestones) <= 50");
+                t.HasCheckConstraint("ck_status_reports_accepted_criteria", "cardinality(accepted_criteria) <= 200");
             });
             e.Property(r => r.Level).HasDefaultValue(Sharing.Confidentiality.Normal);
             // doc 20 §4.5: what the report completed, insert-only.
             e.Property(r => r.CompletesMilestones).HasDefaultValueSql("'{}'").ValueGeneratedNever();
             e.Property(r => r.MeetsCriteria).HasDefaultValueSql("'{}'").ValueGeneratedNever();
+            e.Property(r => r.AcceptedMilestones).HasDefaultValueSql("'{}'").ValueGeneratedNever();
+            e.Property(r => r.AcceptedCriteria).HasDefaultValueSql("'{}'").ValueGeneratedNever();
+            // The reports to review of an item (the Dashboard's block, MCP's filter).
+            e.HasIndex(r => r.ItemId).HasDatabaseName("ix_status_reports_to_review").HasFilter("review_state = 'pending' AND NOT deleted");
             e.HasOne<ItemEntity>().WithMany().HasForeignKey(r => r.ItemId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ReportTypeEntity>().WithMany().HasForeignKey(r => r.TypeId).OnDelete(DeleteBehavior.Restrict);
             // An item's reports, newest first (the tab, the last report).

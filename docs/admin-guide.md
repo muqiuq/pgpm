@@ -705,6 +705,10 @@ bridge with `mcp-remote` (needs Node.js on that computer):
 }
 ```
 
+**Since doc 21: `review_report`** (31 tools): marks a status report reviewed with edit access to its item and applies the
+milestones and criteria it accepts – by default those the report says are done; `create_report`'s `completes` and `meets`
+wait for that review, and `list_reports` filters `review` (`to_review`, `reviewed`).
+
 **Administration → MCP** (*Mcp: View*): *Status* (enabled, limits, tokens on), *Tokens* (*Switch off…* with a reason,
 *Revoke all…* with *Mcp: Manage*), *Log* (every call with its arguments redacted, the result, the audit entries and the
 item history it caused), *Tools* (the catalogue). Changes through MCP go through the same validation and access checks

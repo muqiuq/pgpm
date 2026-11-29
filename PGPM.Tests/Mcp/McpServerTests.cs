@@ -53,8 +53,8 @@ public sealed class McpServerTests
             "get_map", "add_item_to_map", "add_person_to_map", "convert_to_project", "search_persons", "list_config",
             // doc 17: form requests.
             "list_requests", "create_request", "submit_request",
-            // doc 16 §6: status reports.
-            "list_reports", "create_report",
+            // doc 16 §6: status reports; doc 21 §4.6: their review.
+            "list_reports", "create_report", "review_report",
             // doc 20 §6.10: initiatives, and converting them.
             "create_initiative", "convert_item",
         }, all.Select(t => t.Name).ToList());

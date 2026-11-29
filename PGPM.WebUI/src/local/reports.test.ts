@@ -12,6 +12,8 @@ import {
   liveSelection,
   mayChangeReport,
   mayDeleteReport,
+  mayReopenReview,
+  mayReview,
   mayWriteReports,
   milestoneChoices,
   milestoneType,
@@ -25,6 +27,9 @@ import {
   reportOutcome,
   reportRow,
   reportsOf,
+  reviewGroups,
+  reviewPreset,
+  reviewStateOf,
   saveReport,
   submitReport,
   typesFor,
@@ -33,6 +38,7 @@ import {
   withMet,
   withSuggestedType,
   withTemplate,
+  type MilestoneChoice,
   type ReportDraft,
   type ReportForm,
 } from './reports'
@@ -74,6 +80,7 @@ const report = (id: string, more: Partial<StatusReportRow> = {}): StatusReportRo
     createdBy: me,
     deleted: false,
     rev: 1,
+    reviewState: 'pending',
     ...more,
   }) as StatusReportRow
 
@@ -526,31 +533,111 @@ describe('report on milestones (doc 20 §4)', () => {
     expect(parseDraft(JSON.stringify(old))?.form).toMatchObject({ completes: [], meets: [] })
   })
 
-  it('says what a report did, and which reports completed a milestone or wait for the sync', () => {
-    const milestones = new Map([['proto', { id: 'proto', title: 'Prototype built' }]])
+  it('says what a report reports, what its review did, and which reports completed a milestone or wait (doc 21 §4.6)', () => {
+    const milestones = new Map([
+      ['proto', { id: 'proto', title: 'Prototype built' }],
+      ['mvp', { id: 'mvp', title: 'MVP live' }],
+    ])
     const dod = new Map([['data', { id: 'data', text: 'Test data', milestoneId: 'proto' }]])
-    expect(reportOutcome({ completesMilestones: ['proto', 'gone'], meetsCriteria: ['data'] }, milestones, dod)).toEqual(
-      {
-        completed: [{ id: 'proto', title: 'Prototype built' }],
-        met: [{ id: 'data', text: 'Test data', milestoneId: 'proto' }],
-      },
-    )
-    expect(reportOutcome({}, milestones, dod)).toEqual({ completed: [], met: [] })
-    const synced_ = report('synced', { completesMilestones: ['proto'] }) as Stored<StatusReportRow>
-    const waiting = {
-      ...report('waiting', { completesMilestones: ['mvp'], occurredOn: '2026-11-25' }),
+    // To review: what it reports.
+    expect(
+      reportOutcome(
+        { reviewState: 'pending', completesMilestones: ['proto', 'gone'], meetsCriteria: ['data'] },
+        milestones,
+        dod,
+      ),
+    ).toEqual({
+      awaiting: true,
+      completed: [{ id: 'proto', title: 'Prototype built' }],
+      met: [{ id: 'data', text: 'Test data', milestoneId: 'proto' }],
+      declined: [],
+    })
+    // Reviewed: what the review applied, and what it declined.
+    expect(
+      reportOutcome(
+        {
+          reviewState: 'reviewed',
+          completesMilestones: ['proto', 'mvp'],
+          acceptedMilestones: ['mvp'],
+          acceptedCriteria: [],
+        },
+        milestones,
+        dod,
+      ),
+    ).toEqual({
+      awaiting: false,
+      completed: [{ id: 'mvp', title: 'MVP live' }],
+      met: [],
+      declined: [{ id: 'proto', title: 'Prototype built' }],
+    })
+    // From before the reviews (no review state): what it completed itself.
+    expect(reportOutcome({ completesMilestones: ['proto'] }, milestones, dod)).toMatchObject({
+      awaiting: false,
+      completed: [{ id: 'proto', title: 'Prototype built' }],
+      declined: [],
+    })
+
+    const accepted = report('accepted', {
+      reviewState: 'reviewed',
+      completesMilestones: ['proto'],
+      acceptedMilestones: ['proto'],
+    }) as Stored<StatusReportRow>
+    const old = report('old', { reviewState: undefined, completesMilestones: ['old'] }) as Stored<StatusReportRow>
+    const unsynced = {
+      ...report('unsynced', { completesMilestones: ['mvp'], occurredOn: '2026-11-25' }),
       _local: { serverRev: null, pending: true },
     } as Stored<StatusReportRow>
-    const edited = {
-      ...report('edited', { completesMilestones: ['gate'] }),
-      _local: { serverRev: 1, pending: true },
-    } as Stored<StatusReportRow>
-    const by = reportedMilestones([synced_, waiting, edited, report('none') as Stored<StatusReportRow>])
-    expect([...by.entries()].map(([id, r]) => [id, r.report.id, r.pending]).sort()).toEqual([
-      ['gate', 'edited', false],
-      ['mvp', 'waiting', true],
-      ['proto', 'synced', false],
+    const awaiting = report('awaiting', { completesMilestones: ['gate', 'proto'] }) as Stored<StatusReportRow>
+    const declined = report('declined', {
+      reviewState: 'reviewed',
+      completesMilestones: ['other'],
+      acceptedMilestones: [],
+    }) as Stored<StatusReportRow>
+    const by = reportedMilestones([
+      accepted,
+      old,
+      unsynced,
+      awaiting,
+      declined,
+      report('none') as Stored<StatusReportRow>,
     ])
+    expect([...by.entries()].map(([id, r]) => [id, r.report.id, r.state]).sort()).toEqual([
+      ['gate', 'awaiting', 'awaiting'],
+      ['mvp', 'unsynced', 'unsynced'],
+      ['old', 'old', 'accepted'],
+      ['proto', 'accepted', 'accepted'],
+    ])
+  })
+
+  it('reviews: to review first, by who may edit; a reviewed report is done for its author (doc 21 §4.2)', () => {
+    const toReview = report('a')
+    const reviewed = report('b', { reviewState: 'reviewed' })
+    const old = report('c', { reviewState: undefined })
+    expect(reviewGroups([reviewed, toReview, old])).toEqual({ toReview: [toReview], reviewed: [reviewed, old] })
+    expect(reviewStateOf(old)).toBe('reviewed')
+    expect(mayReview({ type: 'project', access: 'edit' })).toBe(true)
+    expect(mayReview({ type: 'project', access: 'report' })).toBe(false)
+    expect(mayReview({ type: 'note', access: 'manage' })).toBe(false)
+    expect(mayReview({ type: 'project', access: 'manage', deleted: true })).toBe(false)
+    expect(mayReopenReview('edit')).toBe(false)
+    expect(mayReopenReview('manage')).toBe(true)
+    expect(mayChangeReport(reviewed, 'report', me)).toBe(false)
+    expect(mayChangeReport(reviewed, 'manage', 'someone')).toBe(true)
+    expect(mayDeleteReport(reviewed, 'report', me, Date.parse('2026-11-20T11:00:00Z'))).toBe(false)
+    // The review's starting point: the claims still open, the stale ones said.
+    const choice = (id: string, kind: 'milestone' | 'gate', open: string[] = []) =>
+      ({
+        milestone: { id, kind } as Stored<MilestoneRow>,
+        open: open.map((d) => ({ id: d }) as Stored<DodItemRow>),
+        total: open.length,
+        yours: false,
+      }) as MilestoneChoice
+    expect(
+      reviewPreset({ completesMilestones: ['proto', 'gone'], meetsCriteria: ['d1', 'done'] }, [
+        choice('proto', 'milestone', ['d1']),
+        choice('gate', 'gate'),
+      ]),
+    ).toEqual({ milestones: ['proto'], criteria: ['d1'], stale: ['gone', 'done'] })
   })
 
   it('opens the new report from where it was asked for, and goes back there only within the app', () => {

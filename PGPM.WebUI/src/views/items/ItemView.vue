@@ -21,7 +21,7 @@ import { overdueReason, today } from '@/local/items'
 import { useGroups, useStatuses } from '@/local/lookups'
 import { useEditors } from '@/local/presence'
 import { repo } from '@/local/repo'
-import { reportsOf } from '@/local/reports'
+import { mayReview, reportsOf, reviewStateOf } from '@/local/reports'
 import { localDb } from '@/local/db'
 import { useLive } from '@/local/useLive'
 import { itemKey, type InitiativeFormRow, type ItemType } from '@/local/rows'
@@ -84,8 +84,12 @@ const activeTab = computed<ItemTab>(() => {
 })
 // The Reports tab shows how many there are (doc 16 §2.1).
 const reportCount = useLive(
-  async () => (!itemTypes[props.type].hasReports ? 0 : (await reportsOf(localDb(), props.id)).length),
-  0,
+  async () => {
+    if (!itemTypes[props.type].hasReports) return { all: 0, toReview: 0 }
+    const reports = await reportsOf(localDb(), props.id)
+    return { all: reports.length, toReview: reports.filter((r) => reviewStateOf(r) === 'pending').length }
+  },
+  { all: 0, toReview: 0 },
   () => props.id,
 )
 // An initiative's form (doc 20 §6.2): its name as a tag on the header.
@@ -109,7 +113,11 @@ const tabs = computed(() =>
   itemTabs(props.type, tabOptions.value).map((key) => ({
     key,
     label:
-      key === 'reports' && reportCount.value.value ? `${tabLabels[key]} (${reportCount.value.value})` : tabLabels[key],
+      key === 'reports' && reportCount.value.value.all
+        ? `${tabLabels[key]} (${reportCount.value.value.all})`
+        : tabLabels[key],
+    // doc 21 §4.3: the reports to review, for those who review them.
+    badge: key === 'reports' && mayReview(item.value) ? reportCount.value.value.toReview || null : null,
     to: itemRoute({ type: props.type, id: props.id }, key === 'overview' ? undefined : key),
   })),
 )

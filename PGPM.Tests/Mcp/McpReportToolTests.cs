@@ -12,9 +12,10 @@ namespace PGPM.Tests.Mcp;
 
 /// <summary>
 /// The status report tools (doc 16 §6): <c>create_report</c> needs a write token and <i>report</i> access, writes Normal unless
-/// a level up to the user's clearance is given (decision #9), sets a project's status line and completes its milestones and
-/// criteria (doc 20 §4.6); <c>list_reports</c> lists what the user may read, at their levels, newest first, filtered; <c>get_item</c>
-/// has the last three and which report completed a milestone, <c>list_config</c> the types.
+/// a level up to the user's clearance is given (decision #9), sets a project's status line and reports its milestones completed
+/// and criteria met (doc 20 §4.6) – applied by <c>review_report</c> (doc 21 §4.6), with edit access; <c>list_reports</c> lists what
+/// the user may read, at their levels, newest first, filtered, to review or reviewed; <c>get_item</c> has the last three and which
+/// report completed a milestone, <c>list_config</c> the types.
 /// </summary>
 [TestClass]
 public sealed class McpReportToolTests
@@ -135,12 +136,17 @@ public sealed class McpReportToolTests
     /// a milestone, <c>list_reports</c> what a report completed.
     /// </summary>
     [TestMethod]
-    public async Task AReportCompletesMilestonesAndMeetsCriteriaByTheirNames()
+    public async Task AReportsMilestonesAreAppliedByItsReviewByTheirNames()
     {
         var reporters = await Sync.SyncKit.GroupAsync(app, "mcp-rm-reporters");
+        var editors = await Sync.SyncKit.GroupAsync(app, "mcp-rm-editors");
         var owner = await MemberAsync(app, "mcp-rm-owner");
         var (reporter, read, write) = await WriterAsync(app, "mcp-rm", reporters);
-        var project = await ItemAsync(app, owner, "project", "Invoice capture", await ContentKit.StatusAsync(app, ItemType.Project), "report", reporters);
+        var (_, _, staffWrite) = await WriterAsync(app, "mcp-rm-staff", editors);
+        var (project, shared) = (Ids.New(), Ids.New());
+        // Shares come with the item: the reporters at report, the staff at edit.
+        await SyncAsync(app, owner, Insert("items", project, ContentKit.Item("project", "Invoice capture", await ContentKit.StatusAsync(app, ItemType.Project)), shared),
+            Insert("item_shares", Ids.New(), Share(project, reporters, "report"), shared), Insert("item_shares", Ids.New(), Share(project, editors, "edit"), shared));
         var idea = await ItemAsync(app, owner, "idea", "An idea", await ContentKit.StatusAsync(app, ItemType.Idea), "report", reporters);
         var (prototype, earlier, gate, testData, oldData, gateData, again) = (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
         JsonObject Milestone(Guid id, string kind, string title, string order, string status) => Insert("milestones", id, new JsonObject
@@ -157,6 +163,7 @@ public sealed class McpReportToolTests
             Criterion(testData, prototype, "Test data", "a0"), Criterion(again, prototype, "Result documented", "a1"),
             Criterion(gateData, gate, "Result documented", "a0"));
         var type = await ReportKit.TypeAsync(app, ["idea", "project"], name: $"Reached {ContentKit.Tag()}");
+        string reportId;
 
         await using (var client = await ClientAsync(app, write))
         {
@@ -178,10 +185,30 @@ public sealed class McpReportToolTests
                 completes = new[] { "prototype built", "PoC decision" }, meets = new[] { "Test data", gateData.ToString() },
             });
             var report = created.GetProperty("report");
+            CollectionAssert.AreEquivalent(new[] { "Prototype built", "PoC decision" }, report.Each("reportsCompleted").Select(t => t.GetString()).ToList());
+            Assert.IsTrue(report.Missing("completed"), "nothing applied before the review");
+            Assert.AreEqual("to_review", report.GetProperty("review").S("state"));
+            StringAssert.Contains(created.S("message"), "applied when it is reviewed");
+            reportId = report.S("id")!;
+            // The reporter may not review it.
+            Assert.AreEqual("missing_access", (await ErrorAsync(client, "review_report", new { report = reportId })).Code());
+        }
+        await using (var db = app.NewDb())
+        {
+            Assert.AreEqual(MilestoneStatus.Planned, await db.Milestones.Where(m => m.Id == prototype).Select(m => m.Status).SingleAsync(), "waits for the review");
+        }
+        await using (var client = await ClientAsync(app, staffWrite))
+        {
+            var reviewed = await OkAsync(client, "review_report", new { report = reportId, note = "Well done." });
+            var report = reviewed.GetProperty("report");
             CollectionAssert.AreEqual(new[] { "Prototype built" }, report.Each("completed").Select(t => t.GetString()).ToList());
             CollectionAssert.AreEquivalent(new[] { "Test data", "Result documented" }, report.Each("criteriaMet").Select(t => t.GetString()).ToList());
-            StringAssert.Contains(created.S("message"), "completed Prototype built");
-            StringAssert.Contains(created.S("message"), "1 skipped");
+            Assert.AreEqual(("reviewed", "Well done."), (report.GetProperty("review").S("state"), report.GetProperty("review").S("note")));
+            StringAssert.Contains(reviewed.S("message"), "completed Prototype built");
+            StringAssert.Contains(reviewed.S("message"), "1 skipped");
+            Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "review_report", new { report = reportId })).Code(), "reviewed already");
+            var toReview = await OkAsync(client, "list_reports", new { item = project.ToString(), review = "to_review" });
+            Assert.AreEqual(0, toReview.Each("items").Count());
         }
         await using (var db = app.NewDb())
         {

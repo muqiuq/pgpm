@@ -221,7 +221,8 @@ public static class HistoryText
                 return $"{Text(value)} %";
             case HistoryTypes.Access:
                 return Text(value) ?? "no access";
-            case HistoryTypes.MilestoneStatus or HistoryTypes.GateDecision or HistoryTypes.DodState or HistoryTypes.RequestState or HistoryTypes.RequestEnding:
+            case HistoryTypes.MilestoneStatus or HistoryTypes.GateDecision or HistoryTypes.DodState or HistoryTypes.RequestState or HistoryTypes.RequestEnding
+                or HistoryTypes.ReviewState:
                 return Choice(c.Type, Text(value) ?? "");
             case "select":
                 return Option(c.Config, Text(value));
@@ -267,6 +268,8 @@ public static class HistoryText
         (HistoryTypes.DodState, "open") => "Open",
         (HistoryTypes.DodState, "done") => "Done",
         (HistoryTypes.DodState, "na") => "n/a",
+        (HistoryTypes.ReviewState, "pending") => "To review",
+        (HistoryTypes.ReviewState, "reviewed") => "Reviewed",
         (HistoryTypes.RequestState, "open") => "Open",
         (HistoryTypes.RequestState, "submitted") => "Submitted",
         (HistoryTypes.RequestState, "cancelled") => "Cancelled",

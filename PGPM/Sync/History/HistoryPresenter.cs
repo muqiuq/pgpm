@@ -396,10 +396,14 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         var reportTypeIds = reports.Select(r => r.TypeId).Distinct().ToList();
         var reportTypes = await db.ReportTypes.AsNoTracking().Where(t => reportTypeIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
         lookups.Reports = reports.ToDictionary(r => r.Id, r => (reportTypes.GetValueOrDefault(r.TypeId, "Report"), r.Title, r.Deleted));
-        // A report's create names what it completed, as the server applied it (doc 20 §4.4).
-        foreach (var p in parsed.Where(p => p.Row.Entity == "status_reports" && p.Row.Action == ChangeActions.Create))
+        // What a report's review accepted, as the server applied it (doc 21 §4.5) – in its create when a reviewer submitted it
+        // reviewed, in the review's patch otherwise; a report from before the reviews named what it completed itself (doc 20 §4.4).
+        foreach (var p in parsed.Where(p => p.Row.Entity == "status_reports" && p.Row.Action is ChangeActions.Create or ChangeActions.Update))
         {
-            foreach (var id in p.List.Where(c => Field(c) is "completesMilestones" or "meetsCriteria").SelectMany(c => IdsIn(c["new"])))
+            var fields = p.Row.Action == ChangeActions.Create
+                ? new[] { "completesMilestones", "meetsCriteria", "acceptedMilestones", "acceptedCriteria" }
+                : ["acceptedMilestones", "acceptedCriteria"];
+            foreach (var id in p.List.Where(c => fields.Contains(Field(c))).SelectMany(c => IdsIn(c["new"])))
             {
                 lookups.ByReport.Add((KeyOf(p.Row), id));
             }

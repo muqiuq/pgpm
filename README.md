@@ -15,7 +15,7 @@
   <img alt="Vue 3 + PrimeVue" src="https://img.shields.io/badge/Vue_3-PrimeVue-42b883">
   <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-336791">
   <img alt="Offline-first PWA" src="https://img.shields.io/badge/PWA-offline--first-5a0fc8">
-  <img alt="MCP server" src="https://img.shields.io/badge/MCP-30_tools-0f172a">
+  <img alt="MCP server" src="https://img.shields.io/badge/MCP-31_tools-0f172a">
   <a href="LICENSE.md"><img alt="Licence: PolyForm Strict 1.0.0" src="https://img.shields.io/badge/licence-PolyForm_Strict_1.0.0-64748b"></a>
 </p>
 

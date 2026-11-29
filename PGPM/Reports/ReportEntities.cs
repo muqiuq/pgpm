@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using PGPM.Audit;
 using PGPM.Sharing;
 using PGPM.Sync;
@@ -43,11 +44,19 @@ public sealed class ReportTypeEntity : SyncedEntity
     public bool ForMilestones { get; set; }
 }
 
+/// <summary>Where a status report's review stands (doc 21 §4.2): every report starts <c>pending</c>; reviewed, it is done.</summary>
+public enum ReviewState
+{
+    [JsonStringEnumMemberName("pending")] Pending,
+    [JsonStringEnumMemberName("reviewed")] Reviewed,
+}
+
 /// <summary>
 /// A status report on an idea, lead or project (doc 16 §3 <c>status_reports</c>) [S]: what happened, by whom (<c>created_by</c>
 /// is the author), when (<see cref="OccurredOn"/>), how confidential (<see cref="Level"/>, docs/14). Seen with the item and the
 /// level; written with <i>report</i> access (doc 15 §2.1). A project's <see cref="StatusLine"/> is copied to the item when the
-/// report is accepted, and so are the milestones it completes and the criteria it meets (doc 20 §4.4).
+/// report is accepted. Every report is reviewed by someone who may edit the item (doc 21 §4): the review applies the milestones
+/// and criteria it accepts – of those the author claims, and others – and makes the report done.
 /// </summary>
 public sealed class StatusReportEntity : SyncedEntity
 {
@@ -74,14 +83,31 @@ public sealed class StatusReportEntity : SyncedEntity
     public string? StatusLine { get; set; }
 
     /// <summary>
-    /// A project's plain milestones the report completes (doc 20 §4.4): set done on insert, then trimmed to those it was; at most
-    /// 50.
+    /// The project's plain milestones the author reports completed (doc 20 §4.3) – their claim, insert-only; applied only by the
+    /// review (doc 21 §4.5). At most 50.
     /// </summary>
     public List<Guid> CompletesMilestones { get; set; } = [];
 
-    /// <summary>
-    /// The Definition-of-Done criteria of the project's milestones the report meets: set done on insert, then trimmed to those it
-    /// was; at most 200.
-    /// </summary>
+    /// <summary>The Definition-of-Done criteria the author reports met – their claim, as <see cref="CompletesMilestones"/>; at most 200.</summary>
     public List<Guid> MeetsCriteria { get; set; } = [];
+
+    /// <summary><c>pending</c> until a reviewer marks it <c>reviewed</c> (doc 21 §4.2).</summary>
+    public ReviewState ReviewState { get; set; }
+
+    /// <summary>The reviewer's note to the author: plain text, at most 2,000 characters.</summary>
+    public string? ReviewNote { get; set; }
+
+    /// <summary>Set by the server when the report becomes reviewed; cleared when a manager reopens it.</summary>
+    public DateTime? ReviewedAt { get; set; }
+
+    public Guid? ReviewedBy { get; set; }
+
+    /// <summary>
+    /// The plain milestones the review accepted as completed – the claims the reviewer kept and those they added –, trimmed to what
+    /// the server applied (doc 21 §4.5). At most 50.
+    /// </summary>
+    public List<Guid> AcceptedMilestones { get; set; } = [];
+
+    /// <summary>The criteria the review accepted as met, trimmed to what was applied; at most 200.</summary>
+    public List<Guid> AcceptedCriteria { get; set; } = [];
 }

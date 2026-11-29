@@ -52,6 +52,8 @@ public static class HistoryTypes
     /// <summary>A form request's state (doc 17): open, submitted, cancelled; and why it ended.</summary>
     public const string RequestState = "request_state";
     public const string RequestEnding = "request_ending";
+    /// <summary>A status report's review (doc 21 §4): to review, reviewed.</summary>
+    public const string ReviewState = "review_state";
     /// <summary>A field value: <see cref="HistoryRefKinds"/> persons, the options from the change's <c>config</c>.</summary>
     public const string Field = "field";
 
@@ -180,7 +182,10 @@ public static class HistoryCatalog
                 ("body", new("Long description", HistoryTypes.Markdown)),
                 ("occurredOn", new("Occurred on", HistoryTypes.Date)),
                 ("level", new("Confidentiality", HistoryTypes.Level)),
-                ("statusLine", new("Status line", HistoryTypes.Text))),
+                ("statusLine", new("Status line", HistoryTypes.Text)),
+                // doc 21 §4: its review.
+                ("reviewState", new("Review", HistoryTypes.ReviewState)),
+                ("reviewNote", new("Review note", HistoryTypes.LongText))),
         };
 
     private static Dictionary<string, HistoryField> Keys(params (string Key, HistoryField Field)[] keys) =>

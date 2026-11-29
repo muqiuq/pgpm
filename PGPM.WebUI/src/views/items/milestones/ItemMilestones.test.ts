@@ -204,7 +204,7 @@ describe('the Milestones tab (docs/01 §11)', () => {
 
   describe('report on milestones (doc 20 §4.2)', () => {
     const synced = { seq: 1, rev: 1, deleted: false, deleteBatchId: null }
-    const report = (id: string, completes: string[], pending: boolean) => ({
+    const report = (id: string, completes: string[], pending: boolean, reviewed = false) => ({
       ...synced,
       id,
       itemId: project.id,
@@ -217,6 +217,9 @@ describe('the Milestones tab (docs/01 §11)', () => {
       statusLine: null,
       completesMilestones: completes,
       meetsCriteria: [],
+      reviewState: reviewed ? 'reviewed' : 'pending',
+      acceptedMilestones: reviewed ? completes : [],
+      acceptedCriteria: [],
       createdAt: '2026-11-20T10:00:00Z',
       createdBy: ANA,
       updatedAt: '2026-11-20T10:00:00Z',
@@ -264,11 +267,11 @@ describe('the Milestones tab (docs/01 §11)', () => {
       reader.unmount()
     })
 
-    it('says which report completed a milestone, and that one completing it waits for the sync', async () => {
+    it('says which report’s review completed a milestone, and that one reporting it done waits for the sync or its review', async () => {
       await db.synced('milestones').update(prototype.id, { status: 'done' })
       await db
         .synced('status_reports')
-        .bulkPut([report('Prototype', [prototype.id], false), report('Gate', [gate.id], true)] as never[])
+        .bulkPut([report('Prototype', [prototype.id], false, true), report('Gate', [gate.id], true)] as never[])
       const wrapper = view(false, 'report')
       await settle(wrapper, () => wrapper.find('[data-testid="by-report"]').exists(), 'by report')
       const done = wrapper.find(`[data-testid="milestone-${prototype.id}"]`)
@@ -278,6 +281,10 @@ describe('the Milestones tab (docs/01 §11)', () => {
       const waiting = wrapper.find(`[data-testid="milestone-${gate.id}"]`)
       expect(waiting.find('[data-testid="reported-pending"]').text()).toBe('Reported done – not synced yet')
       expect(done.find('[data-testid="reported-pending"]').exists()).toBe(false)
+      // Synced, it waits for its review (doc 21 §4.5).
+      await db.synced('status_reports').update('Gate', { _local: { serverRev: 1, pending: false } })
+      await settle(wrapper, () => waiting.find('[data-testid="reported-awaiting"]').exists(), 'awaiting review')
+      expect(waiting.find('[data-testid="reported-awaiting"]').text()).toBe('Reported done – awaiting review')
       wrapper.unmount()
     })
 

@@ -126,9 +126,9 @@ public static class ItemDetails
             .OrderBy(m => m.SortOrder, StringComparer.Ordinal).ThenBy(m => m.Id).ToList();
         var ids = milestones.Select(m => m.Id).ToList();
         var completing = (await Reports.ReportRules.Visible(db.StatusReports.AsNoTracking(), ctx.Viewer, ctx.Access(db))
-                .Where(r => r.ItemId == projectId && !r.Deleted && r.CompletesMilestones.Count > 0)
-                .Select(r => new { r.Id, r.Title, r.OccurredOn, r.CompletesMilestones }).ToListAsync(ct))
-            .SelectMany(r => r.CompletesMilestones.Select(m => (Milestone: m, Report: r))).GroupBy(x => x.Milestone).ToDictionary(g => g.Key, g => g.First().Report);
+                .Where(r => r.ItemId == projectId && !r.Deleted && r.AcceptedMilestones.Count > 0)
+                .Select(r => new { r.Id, r.Title, r.OccurredOn, r.AcceptedMilestones }).ToListAsync(ct))
+            .SelectMany(r => r.AcceptedMilestones.Select(m => (Milestone: m, Report: r))).GroupBy(x => x.Milestone).ToDictionary(g => g.Key, g => g.First().Report);
         var dod = (await db.DodItems.AsNoTracking().Where(d => ids.Contains(d.MilestoneId) && !d.Deleted).ToListAsync(ct))
             .OrderBy(d => d.SortOrder, StringComparer.Ordinal).ThenBy(d => d.Id).ToLookup(d => d.MilestoneId);
         var deciders = await ItemViews.NamesAsync(db, milestones.Select(m => m.DecidedBy), ct);
