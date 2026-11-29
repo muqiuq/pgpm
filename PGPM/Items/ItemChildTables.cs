@@ -299,8 +299,19 @@ public sealed class ItemSectionsTable() : SyncTable<ItemSectionEntity>("item_sec
     protected override Task AuthorizePatchAsync(SyncWrite w, ItemSectionEntity row, IReadOnlyCollection<string> keys, CancellationToken ct) =>
         RequireItemAccessAsync(w, row, row.ItemId, ItemAccess.Edit, ct);
 
-    protected override Task AuthorizeDeleteAsync(SyncWrite w, ItemSectionEntity row, CancellationToken ct) =>
-        RequireItemAccessAsync(w, row, row.ItemId, ItemAccess.Edit, ct);
+    /// <summary>
+    /// Removing a section takes edit on the item and the section editable for the user: one takes off only what one may
+    /// change – an initiative's submitter can't remove the triage team's section, an editor not the compliance section
+    /// (doc 20 §9, S-40). Its values stay, hidden until the section is back.
+    /// </summary>
+    protected override async Task AuthorizeDeleteAsync(SyncWrite w, ItemSectionEntity row, CancellationToken ct)
+    {
+        await RequireItemAccessAsync(w, row, row.ItemId, ItemAccess.Edit, ct);
+        if (!(await w.Access.EditableSectionsAsync(w.Viewer, [row.SectionId], ct)).Contains(row.SectionId))
+        {
+            throw new SyncRejection(SyncCodes.MissingAccess, "The section is not editable for you, so you can't remove it.", await CurrentAsync(w, row, ct));
+        }
+    }
 
     /// <summary>A removed section ends the open form requests for it (doc 17 §2.5, <c>section_removed</c>).</summary>
     public override async Task<SyncMutationResult> DeleteAsync(SyncWrite w, SyncMutationIn m, CancellationToken ct)

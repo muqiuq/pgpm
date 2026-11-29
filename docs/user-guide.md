@@ -228,7 +228,7 @@ initiative says *idea I-43 …, from initiative IN-12 …*; an origin you can't 
 - **Ratings:** click a value from 0 to 5, or **n/a**. Clicking the chosen value again clears it.
 - **Scores** are calculated and read-only, e.g. *58 / 65*. They show *incomplete* while an input is missing.
 - **Sections:** **Add section** adds one; a section's **⋯** → **Remove *name*…** hides it (values are kept). A lock
-  means only some groups may edit it. A tag *Confidential* or *Strictly confidential* marks a section of a higher
+  means only some groups may edit it – and only they may remove it. A tag *Confidential* or *Strictly confidential* marks a section of a higher
   confidentiality level (section 9). Fields you may not see never reach your device. A section's **⋯** also asks
   someone to fill it out (section 15).
 - With *read* access everything is read-only and the header shows *Read only*. With *report* access too, except

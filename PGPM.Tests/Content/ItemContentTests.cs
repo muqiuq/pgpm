@@ -322,6 +322,17 @@ public sealed class ItemContentTests
         Assert.IsTrue(clientC.Row("sections", decision)!.Bool("canEdit"));
         Assert.IsTrue(clientB.Row("sections", open)!.Bool("canEdit"));
         Assert.IsNotNull(clientC.Row("sections", hidden));
+
+        // Only what one may change is taken off (doc 20 §9): an editor of the item can't remove the board's section, the
+        // board can.
+        var boardSection = Ids.New();
+        Assert.AreEqual("accepted", Codes(await clientC.SyncAllAsync([Insert("item_sections", boardSection,
+            new JsonObject { ["itemId"] = idea.ToString(), ["sectionId"] = decision.ToString(), ["sortOrder"] = 5 })]))[0]);
+        await clientA.SyncAllAsync();
+        var refused = await clientA.SyncAllAsync([Delete("item_sections", boardSection, clientA.Row("item_sections", boardSection)!.Int("rev"))]);
+        Assert.AreEqual("missing_access", Codes(refused)[0], refused.ToJsonString());
+        var removed = await clientC.SyncAllAsync([Delete("item_sections", boardSection, clientC.Row("item_sections", boardSection)!.Int("rev"))]);
+        Assert.AreEqual("accepted", Codes(removed)[0], removed.ToJsonString());
     }
 
     [TestMethod]

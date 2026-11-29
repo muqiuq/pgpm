@@ -39,7 +39,7 @@ public static class RightsCatalog
         new(Area.History, "History", [(Level.View, "The History of the items one can read: who changed what, when.")]),
         new(Area.Persons, "Persons", [(Level.Edit, "Create and edit manual persons, and notes on persons. Everybody reads the directory.")]),
         new(Area.Configuration, "Configuration", [
-            (Level.Manage, "Statuses, sections, fields, project templates, map templates, shared saved views and configuration packages.")]),
+            (Level.Manage, "Statuses, assignment roles, report types, sections, fields, project templates, initiative forms, map templates, shared saved views and configuration packages.")]),
         new(Area.Directory, "Directory", [(Level.Manage, "The Microsoft integration's settings, and running the directory sync now.")]),
         new(Area.Mcp, "MCP", [
             (Level.Use, "Own MCP tokens for AI assistants."),

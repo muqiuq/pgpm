@@ -183,7 +183,8 @@ const menu = computed<MenuItem[]>(() => {
       command: () => emit('request', null),
     })
   }
-  if (props.canEdit)
+  // Only what one may change can be taken off (doc 20 §9): not a section restricted to other groups.
+  if (props.canEdit && props.section.canEdit)
     items.push({ label: `Remove ${props.section.name}…`, icon: 'pi pi-minus-circle', command: () => emit('remove') })
   return items
 })

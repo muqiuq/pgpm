@@ -89,6 +89,9 @@ describe('the sections of an item (docs/01 §6.2, docs/03 §12.7)', () => {
     expect(board.find('[aria-label="Read-only for you"]').exists()).toBe(true)
     // A read-only select is shown as its value, not as a picker.
     expect(board.find('[role="combobox"]').exists()).toBe(false)
+    // Nor can it be removed (doc 20 §9): no menu, while an open section has *Remove …*.
+    expect(board.find('[aria-label="More actions for Review board decision"]').exists()).toBe(false)
+    expect(w.get('[data-testid="section-sec-value"]').find('[aria-label="More actions for Value"]').exists()).toBe(true)
     expect(w.get('[data-testid="section-sec-feas"]').text()).toContain('Twelve statements rated 0–5.')
     // Every statement names its area; each area's heading is shown once, above its first statement.
     const headings = w.findAll('[data-testid="section-sec-feas"] dt.subheading').map((h) => h.text())
