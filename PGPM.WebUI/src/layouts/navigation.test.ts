@@ -64,8 +64,10 @@ describe('the menu (docs/01 §3)', () => {
     const groups = visibleNavigation(member, holdingData(['idea']))
     expect(groups.map((g) => g.label)).toEqual(['Work', 'Directory'])
     expect(names(groups)).toEqual(['my-work', ...work, 'persons'])
+    // With an initiative on the device the member also sees Initiatives, which they may not submit.
     expect(names(visibleNavigation(member, holdingData([...itemTypeList], { maps: true, manages: true })))).toEqual([
       'my-work',
+      'initiatives',
       ...work,
       'persons',
     ])
@@ -156,20 +158,19 @@ describe('the menu (docs/01 §3)', () => {
     expect(nothingShared('no-such-page', allows, presence)).toBe(false)
   })
 
-  it('shows Initiatives right after My work to those who may submit them (doc 20 §6.2), and opens its list to all', () => {
+  it('shows Initiatives right after My work to those who may submit them or see one (doc 20 §5.1, §6.2), and opens its list to all', () => {
     const entry = navigation[0]!.items.find((i) => i.name === 'initiatives')
     expect(entry).toEqual({
       label: 'Initiatives',
       icon: 'pi pi-send',
       to: '/initiatives',
       name: 'initiatives',
-      right: ['Initiatives', 'Create'],
+      itemType: 'initiative',
     })
-    expect(names(visibleNavigation(holding({ Initiatives: 'Create' }))).slice(0, 3)).toEqual([
-      'my-work',
-      'initiatives',
-      'maps',
-    ])
+    expect(itemTypes.initiative.create).toEqual(['Initiatives', 'Create'])
+    expect(names(visibleNavigation(holding({}), holdingData(['initiative'])))).toContain('initiatives')
+    // A submitter who may create nothing else and holds nothing else: no Maps, no Trash (doc 20 §5.1).
+    expect(names(visibleNavigation(holding({ Initiatives: 'Create' })))).toEqual(['my-work', 'initiatives', 'persons'])
     expect(names(visibleNavigation(holding({ Initiatives: 'Manage' })))).toContain('initiatives')
     expect(names(visibleNavigation(holding({ Ideas: 'Create' })))).not.toContain('initiatives')
     // The list is every reader's, as the other item lists (doc 20 §5.1: the routes stay reachable).
