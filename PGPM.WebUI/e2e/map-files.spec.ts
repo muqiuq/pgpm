@@ -103,10 +103,8 @@ test('a PDF on a map shows its first page drawn once; offline too, without pdf.j
   await ana.context().setOffline(false)
   await expect(ana.getByTestId('sync-indicator')).toContainText('Live', { timeout: 20_000 })
 
-  // The viewer: pages, another page on the map, a new tab. Selected first: the side panel opening moves the canvas, and a
-  // double-click on an unselected element would end beside it.
-  await offlineCard.click()
-  await expect(ana.getByTestId('file-section')).toBeVisible()
+  // The viewer – a double-click (the canvas captures the pointer: the element under it) –: pages, another page on the
+  // map, a new tab.
   await offlineCard.dblclick()
   const viewer = ana.getByTestId('file-viewer')
   await expect(viewer.getByTestId('file-viewer-page')).toHaveText('Page 1 of 3', { timeout: 20_000 })

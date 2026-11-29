@@ -1088,8 +1088,22 @@ function onEditKey(e: KeyboardEvent) {
     commitEdit()
   }
 }
+/**
+ * The element a double-click is on: its target's, else the one under the pointer – the canvas captures the pointer for a
+ * gesture, so the browser aims the clicks at the canvas itself.
+ */
+function elementAt(e: MouseEvent): string | null {
+  const direct = elementIdOf(e.target)
+  if (direct) return direct
+  for (const el of document.elementsFromPoint?.(e.clientX, e.clientY) ?? []) {
+    const id = elementIdOf(el)
+    if (id) return id
+  }
+  return null
+}
+
 function onDoubleClick(e: MouseEvent) {
-  const id = elementIdOf(e.target)
+  const id = elementAt(e)
   if (!id || tool.value !== 'select') return
   // A video starts full screen (in the side panel's player: the canvas never plays one).
   if (model.elementsById.value.get(id)?.kind === 'video') {
