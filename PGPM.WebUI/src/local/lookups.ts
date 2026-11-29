@@ -1,10 +1,13 @@
 import { getActivePinia } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { itemTypeList } from '@/domain/itemTypes'
+import { noPresence, type NavPresence } from '@/layouts/navigation'
+import { createRights } from '@/router/guard'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
-import { localDb } from './db'
+import { localDb, type StoredRow } from './db'
 import type { UnknownPersons } from './persons'
-import type { AssignmentRoleRow, AssignmentRow, GroupRow, PersonRow, StatusRow, Stored } from './rows'
+import type { AssignmentRoleRow, AssignmentRow, GroupRow, ItemType, PersonRow, StatusRow, Stored } from './rows'
 import { useLive } from './useLive'
 
 /**
@@ -131,6 +134,40 @@ export function useMyAssignments() {
     () => session.personId,
   )
   return { assignments: live.value, loaded: live.loaded }
+}
+
+/**
+ * What the drawer's entries shown by data ask (doc 20 §5.1, layouts/navigation.ts), live from the device, offline too:
+ * the item types with an item (through `items`' `type` index; deleted ones don't count), a map that is not a template,
+ * and *manage* on an item or a map – only looked for without a *Create* right, which shows the Trash anyway. Each
+ * question ends at the first row that answers it. Nothing until the first answer, and during the very first sync until
+ * the rows arrive: then the rights decide alone, and the entries fill in as the rows come.
+ */
+export function useNavPresence() {
+  const session = useSession()
+  const creates = computed(() => createRights.some((r) => session.allows(r)))
+  const live = useLive(
+    async (): Promise<NavPresence> => {
+      const db = localDb()
+      const alive = (row: StoredRow) => row.deleted !== true
+      const items = new Set<ItemType>()
+      for (const type of itemTypeList) {
+        if (await db.synced('items').where('type').equals(type).filter(alive).first()) items.add(type)
+      }
+      const maps = !!(await db
+        .synced('maps')
+        .filter((m) => alive(m) && m.isTemplate !== true)
+        .first())
+      const managed = (row: StoredRow) => row.access === 'manage'
+      const manages =
+        !creates.value &&
+        (!!(await db.synced('items').filter(managed).first()) || !!(await db.synced('maps').filter(managed).first()))
+      return { items, maps, manages }
+    },
+    noPresence,
+    () => creates.value,
+  )
+  return { presence: live.value, loaded: live.loaded }
 }
 
 /** Whether the server is reachable as far as this tab knows: the browser is online and the sync isn't offline. */

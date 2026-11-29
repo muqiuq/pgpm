@@ -1,4 +1,24 @@
 import type { Right } from '@/api/rights'
+import { itemTabs, itemTypeList, itemTypes } from '@/domain/itemTypes'
+import type { ItemType } from '@/local/rows'
+import { createRights } from '@/router/guard'
+
+/**
+ * What the device holds for the user, as far as the entries shown by it ask (doc 20 §5.1): from the local data, live and
+ * offline (useNavPresence, local/lookups.ts). Empty during the very first sync until the rows arrive: the rights decide
+ * alone then.
+ */
+export interface NavPresence {
+  /** The item types with at least one item on the device (not deleted) – every item there is one the user may read. */
+  items: ReadonlySet<ItemType>
+  /** At least one map the user may read that is not a template. */
+  maps: boolean
+  /** *manage* on at least one item or map. */
+  manages: boolean
+}
+
+/** Nothing on the device (yet). */
+export const noPresence: NavPresence = { items: new Set(), maps: false, manages: false }
 
 export interface NavItem {
   label: string
@@ -8,6 +28,13 @@ export interface NavItem {
   name: string
   /** What its page needs (docs/03 §6.2); without, every signed-in user's. */
   right?: Right
+  /**
+   * An item type's list (doc 20 §5.1): shown with the type's *Create* right (domain/itemTypes.ts), or when at least one
+   * item of the type is on the device – a new type only declares its entry with it.
+   */
+  itemType?: ItemType
+  /** Shown only when it holds something for the user or they may create there (doc 20 §5.1); without, always. */
+  shows?: (presence: NavPresence, allows: (right: Right) => boolean) => boolean
 }
 
 export interface NavGroup {
@@ -20,29 +47,52 @@ export interface NavGroup {
 /** Configuration: Manage – statuses, sections and fields, templates, configuration packages (docs/03 §6.2). */
 const configuration: Right = ['Configuration', 'Manage']
 
+/** The item types with status reports (their pages' *Reports* tab, doc 16 §2.1): the *Reports* list's. */
+const reportedTypes = itemTypeList.filter((t) => itemTabs(t).includes('reports'))
+
 /**
  * The drawer (docs/01 §3): the work first – *My work* at its top, everyone's (doc 15 §2.4) –, then the people
  * directory, then the administration, folded. Entries the user lacks the right for go, and a group without entries with
- * them. Every icon is used once.
+ * them; a work entry shows when the user may create there or when it holds something for them (doc 20 §5.1) – the
+ * routes stay reachable. Every icon is used once.
  */
 export const navigation: NavGroup[] = [
   {
     label: 'Work',
     items: [
       { label: 'My work', icon: 'pi pi-inbox', to: '/my-work', name: 'my-work' },
-      { label: 'Maps', icon: 'pi pi-map', to: '/maps', name: 'maps' },
-      { label: 'Projects', icon: 'pi pi-briefcase', to: '/projects', name: 'projects' },
-      { label: 'Leads', icon: 'pi pi-flag', to: '/leads', name: 'leads' },
-      { label: 'Ideas', icon: 'pi pi-lightbulb', to: '/ideas', name: 'ideas' },
-      { label: 'Notes', icon: 'pi pi-file-edit', to: '/notes', name: 'notes' },
-      // doc 16 §2.6: the status reports on every item one reads.
-      { label: 'Reports', icon: 'pi pi-megaphone', to: '/reports', name: 'reports' },
-      { label: 'Trash', icon: 'pi pi-trash', to: '/trash', name: 'trash' },
+      {
+        label: 'Maps',
+        icon: 'pi pi-map',
+        to: '/maps',
+        name: 'maps',
+        shows: (presence, allows) => presence.maps || allows(['Maps', 'Create']),
+      },
+      { label: 'Projects', icon: 'pi pi-briefcase', to: '/projects', name: 'projects', itemType: 'project' },
+      { label: 'Leads', icon: 'pi pi-flag', to: '/leads', name: 'leads', itemType: 'lead' },
+      { label: 'Ideas', icon: 'pi pi-lightbulb', to: '/ideas', name: 'ideas', itemType: 'idea' },
+      { label: 'Notes', icon: 'pi pi-file-edit', to: '/notes', name: 'notes', itemType: 'note' },
+      // doc 16 §2.6: the status reports on every item one reads – shown with one such item on the device.
+      {
+        label: 'Reports',
+        icon: 'pi pi-megaphone',
+        to: '/reports',
+        name: 'reports',
+        shows: (presence) => reportedTypes.some((t) => presence.items.has(t)),
+      },
+      // What the user deleted, or could: with a *Create* right, or *manage* on an item or map.
+      {
+        label: 'Trash',
+        icon: 'pi pi-trash',
+        to: '/trash',
+        name: 'trash',
+        shows: (presence, allows) => presence.manages || createRights.some((r) => allows(r)),
+      },
     ],
   },
   {
     label: 'Directory',
-    // Everybody reads the directory (docs/03 §15 #15); Persons: Edit only changes it.
+    // Everybody reads the directory (docs/03 §15 #15; doc 20 decision #5); Persons: Edit only changes it.
     items: [{ label: 'Persons', icon: 'pi pi-address-book', to: '/persons', name: 'persons' }],
   },
   {
@@ -94,9 +144,31 @@ export const navigation: NavGroup[] = [
   },
 ]
 
-/** The drawer for a user: the entries they have the right for, and only the groups that keep one. */
-export function visibleNavigation(allows: (right: Right) => boolean): NavGroup[] {
+/**
+ * Whether an entry shows (doc 20 §5.1): its right, then – for an item type's list – the type's *Create* right or one of
+ * its items, or its own condition.
+ */
+export function entryShown(item: NavItem, allows: (right: Right) => boolean, presence: NavPresence): boolean {
+  if (item.right && !allows(item.right)) return false
+  if (item.itemType) return presence.items.has(item.itemType) || allows(itemTypes[item.itemType].create)
+  return !item.shows || item.shows(presence, allows)
+}
+
+/**
+ * Whether a list holds nothing for the user and offers nothing to create – its entry is hidden (doc 20 §5.1): the list
+ * then says *Nothing of this kind is shared with you.* An unknown name: false.
+ */
+export function nothingShared(name: string, allows: (right: Right) => boolean, presence: NavPresence): boolean {
+  const item = navigation.flatMap((g) => g.items).find((i) => i.name === name)
+  return !!item && !entryShown(item, allows, presence)
+}
+
+/**
+ * The drawer for a user: the entries they have the right for and that hold something for them or let them create
+ * there (`presence`: what the device holds; left out, nothing yet), and only the groups that keep one.
+ */
+export function visibleNavigation(allows: (right: Right) => boolean, presence: NavPresence = noPresence): NavGroup[] {
   return navigation
-    .map((g) => ({ ...g, items: g.items.filter((i) => !i.right || allows(i.right)) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => entryShown(i, allows, presence)) }))
     .filter((g) => g.items.length > 0)
 }

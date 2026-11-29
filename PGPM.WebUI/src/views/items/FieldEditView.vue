@@ -16,7 +16,10 @@ import { fieldReadOnly, setFieldValue } from '@/local/fields'
 import { useMarkdownFiles } from '@/local/files'
 import { useUserPersons } from '@/local/lookups'
 import { repo } from '@/local/repo'
+import { requestedOf } from '@/local/requests'
 import { itemKey, type ItemRow } from '@/local/rows'
+import { useLive } from '@/local/useLive'
+import { useSession } from '@/stores/session'
 import { useItem } from './useItem'
 import { useItemFields } from './useItemFields'
 
@@ -26,18 +29,17 @@ import { useItemFields } from './useItemFields'
  * repository (offline too) – a patch `{value: {old: <text when editing began>, new}}` when the item has a value, else
  * an insert – so that someone else's change meanwhile becomes a conflict of this one field. When the synced text
  * changes while the editor is open it shows *Their changes* / *My changes*; from the conflict dialog
- * (`?conflict=<id>`) it opens in that view. Pasted files belong to the item, images also to the field's section.
+ * (`?conflict=<id>`) it opens in that view. Pasted files belong to the item, images also to the field's section. With
+ * edit access – or report, while a form request names the user's person for the field's section (doc 17 §4), as the
+ * section's *Edit* offers it.
  */
 const props = defineProps<{ type: 'idea' | 'project'; id: string; fieldKey: string }>()
 const route = useRoute()
 const router = useRouter()
 const notify = useNotify()
 const people = useUserPersons()
-const {
-  item,
-  loaded: itemLoaded,
-  canEdit,
-} = useItem(
+const session = useSession()
+const { item, loaded: itemLoaded } = useItem(
   () => props.type,
   () => props.id,
 )
@@ -47,9 +49,14 @@ const info = computed(() => itemTypes[props.type])
 const field = computed(() => catalogue.value.fieldByKey.get(props.fieldKey))
 const section = computed(() => (field.value ? catalogue.value.sectionById.get(field.value.sectionId) : undefined))
 const valueRow = computed(() => (field.value ? valueRows.value.get(field.value.id) : undefined))
-const loaded = computed(() => itemLoaded.value && fieldsLoaded.value)
+const requested = useLive(
+  async () => (field.value ? await requestedOf(localDb(), props.id, field.value.sectionId, session.user?.id) : false),
+  false,
+  () => `${props.id}:${field.value?.sectionId ?? ''}`,
+)
+const loaded = computed(() => itemLoaded.value && fieldsLoaded.value && requested.loaded.value)
 const readOnly = computed(() =>
-  item.value && field.value ? fieldReadOnly(item.value, section.value, field.value) : null,
+  item.value && field.value ? fieldReadOnly(item.value, section.value, field.value, requested.value.value) : null,
 )
 
 // A pasted image belongs to the field's section too: it is seen only with it (docs/14 §2.6).
@@ -189,8 +196,8 @@ async function takeTheirs(theirs: string) {
   <div v-else-if="!field || field.type !== 'markdown'" class="page">
     <Message severity="warn" :closable="false">This {{ info.label }} has no Markdown field {{ fieldKey }}.</Message>
   </div>
-  <div v-else-if="!canEdit || readOnly" class="page">
-    <Message severity="secondary" :closable="false">{{ readOnly ?? `You can read this ${info.label}.` }}</Message>
+  <div v-else-if="readOnly" class="page">
+    <Message severity="secondary" :closable="false">{{ readOnly }}</Message>
   </div>
   <template v-else-if="content !== null">
     <MarkdownEditor

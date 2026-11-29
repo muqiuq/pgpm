@@ -27,21 +27,16 @@ const manifest = {
     { src: '/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
   ],
-  // The installed app's jump list: `?new=1` opens the list's create dialog (src/views/items/createRequest.ts); an open
-  // window is focused and handed the URL (launch_handler, src/pwa/launch.ts).
+  // The installed app's jump list, the same for everyone (static): pages every user can reach – *New note* and *New idea*
+  // landed most users without the right on *You can't create…* (doc 20 §5.2). An open window is focused and handed the
+  // URL (launch_handler, src/pwa/launch.ts); a list's `?new=1` still opens its create dialog
+  // (src/views/items/createRequest.ts).
   shortcuts: [
     {
-      name: 'New note',
-      short_name: 'Note',
-      description: 'Write down a note',
-      url: '/notes?new=1',
-      icons: [{ src: '/pwa-192.png', sizes: '192x192', type: 'image/png' }],
-    },
-    {
-      name: 'New idea',
-      short_name: 'Idea',
-      description: 'Capture an idea',
-      url: '/ideas?new=1',
+      name: 'My work',
+      short_name: 'My work',
+      description: 'What waits for you',
+      url: '/my-work',
       icons: [{ src: '/pwa-192.png', sizes: '192x192', type: 'image/png' }],
     },
     { name: 'Maps', url: '/maps' },

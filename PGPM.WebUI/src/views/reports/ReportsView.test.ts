@@ -258,5 +258,10 @@ describe('Work → Reports (doc 16 §2.6)', () => {
     await db.synced('status_reports').clear()
     const empty = open()
     await until(() => empty.text().includes('No reports yet.'), 'no reports')
+    mounted.splice(0).forEach((w) => w.unmount())
+    // No idea, lead or project on the device: nothing of the kind is shared (doc 20 §5.1).
+    await db.synced('items').clear()
+    const nothing = open()
+    await until(() => nothing.text().includes('Nothing of this kind is shared with you.'), 'nothing shared')
   })
 })

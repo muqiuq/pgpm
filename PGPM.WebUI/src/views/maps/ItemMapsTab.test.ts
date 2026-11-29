@@ -101,4 +101,19 @@ describe('an item’s Maps tab (doc 01 §4.4, §12.4)', () => {
     expect(card).toMatchObject({ kind: 'item', itemId: IDEA, layerId: 'EL', x: -110, y: -46 })
     await until(() => wrapper.text().includes('Empty board'), 'the new row')
   })
+
+  it('offers Add to map… only with Maps: Create or a canvas one may edit (doc 20 §5.2)', async () => {
+    // Every canvas read only: no button, and the empty text doesn't name it.
+    for (const id of [MAP_ID, 'empty']) await db.synced('maps').update(id, { access: 'read' })
+    const item = (await db.synced('items').get(IDEA)) as unknown as Stored<ItemRow>
+    const reader = mountPage(ItemMapsTab, { item })
+    mounted.push(reader)
+    await until(() => reader.text().includes('Review board'), 'the maps')
+    expect(button('Add to map…')).toBeUndefined()
+    reader.unmount()
+    // Maps: Create: a new canvas would take it.
+    const creator = mountPage(ItemMapsTab, { item }, { rights: { Maps: 'Create' } })
+    mounted.push(creator)
+    await until(() => !!button('Add to map…'), 'the button with Maps: Create')
+  })
 })

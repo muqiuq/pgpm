@@ -4,7 +4,7 @@ import { typeOfList } from '@/domain/itemTypes'
 import type { ItemType } from '@/local/rows'
 
 /**
- * *New note* / *New idea* from a link (`/notes?new=1` – the installed app's shortcuts, docs/03 §11.2): the router takes
+ * *New note* / *New idea* from a link (`/notes?new=1` – once the installed app's shortcuts, docs/03 §11.2): the router takes
  * `new` out of the URL (so the list's own URL state stays as it was) and leaves the request here; the type's list opens
  * its create dialog and clears it.
  */

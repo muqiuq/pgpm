@@ -14,16 +14,19 @@ import type { FieldDefinition } from '@/maps/cards'
 import { toMapRow } from '@/maps/mapRows'
 import { matrixCandidates } from '@/maps/matrixItems'
 import type { ItemRow as MapItemRow } from '@/maps/types'
-import { KIND_ICONS, KIND_LABELS, quadrantsOf, type FieldDefinitionRecord } from './mapList'
+import { useSession } from '@/stores/session'
+import { KIND_ICONS, KIND_LABELS, mayAddToMap, quadrantsOf, type FieldDefinitionRecord } from './mapList'
 import MapPickerDialog from './MapPickerDialog.vue'
 
 /**
  * An item's *Maps* tab (doc 01 §4.4, §12.4): the canvas maps it is placed on – how often – and the matrix maps that
  * show it, with its quadrant (or *Not yet assessed*); each opens the map centred on it (`?focus=item:<id>`). *Add to
- * map…* puts a card of it in the middle of a canvas map the user may edit, on the device, offline too.
+ * map…* puts a card of it in the middle of a canvas map the user may edit, on the device, offline too – offered with
+ * *Maps: Create* or such a map (doc 20 §5.2).
  */
 const props = defineProps<{ item: Stored<ItemRow> }>()
 const notify = useNotify()
+const session = useSession()
 
 interface FieldValueRecord {
   fieldId: string
@@ -99,6 +102,7 @@ const rows = computed(() => {
 })
 
 // --- Add to map… ---
+const canAdd = computed(() => mayAddToMap(maps.value.value, session.allows(['Maps', 'Create'])))
 const adding = ref(false)
 async function addTo(map: MapRecord) {
   try {
@@ -114,7 +118,7 @@ const info = computed(() => itemTypes[props.item.type])
 
 <template>
   <section class="item-maps">
-    <div class="actions">
+    <div v-if="canAdd" class="actions">
       <Button
         label="Add to map…"
         icon="pi pi-plus"
@@ -129,7 +133,11 @@ const info = computed(() => itemTypes[props.item.type])
       v-if="maps.loaded.value && !rows.length"
       icon="pi pi-map"
       :title="`This ${info.label} is on no map yet.`"
-      text="Place it on a canvas with Add to map…, or from a map’s library; matrix maps show it once it is assessed."
+      :text="
+        canAdd
+          ? 'Place it on a canvas with Add to map…, or from a map’s library; matrix maps show it once it is assessed.'
+          : 'Matrix maps show it once it is assessed.'
+      "
     />
     <ul v-else class="rows">
       <li v-for="row in rows" :key="row.map.id" :data-map="row.map.id">

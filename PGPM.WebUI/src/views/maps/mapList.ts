@@ -43,6 +43,21 @@ export function mapsOfTab(maps: readonly MapRecord[], tab: 'maps' | 'templates')
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** The canvas maps a card can be added to (*Add to map…*): those the user may edit, not templates, by name. */
+export function editableCanvases(maps: readonly MapRecord[]): MapRecord[] {
+  return maps
+    .filter((m) => !m.deleted && m.kind === 'canvas' && !m.isTemplate && (m.access === 'edit' || m.access === 'manage'))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/**
+ * Whether *Add to map…* is offered (doc 20 §5.2): with *Maps: Create* (`canCreate`: a new canvas would take it) or a
+ * canvas the user may edit.
+ */
+export function mayAddToMap(maps: readonly MapRecord[], canCreate: boolean): boolean {
+  return canCreate || editableCanvases(maps).length > 0
+}
+
 /** Matrix templates (packages' presets) prefill *New matrix map*; the *Prioritization matrix* first. */
 export function matrixPresets(maps: readonly MapRecord[]): MapRecord[] {
   return mapsOfTab(maps, 'templates')

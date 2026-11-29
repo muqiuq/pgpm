@@ -47,6 +47,7 @@ describe('bulk Add to map (docs/01 §4.3)', () => {
   it('puts a card of every picked item on a canvas map one may edit, in one batch', async () => {
     const wrapper = mountPage(BulkActions, { type: 'idea', ids: ['i1', 'i2', 'i3'] })
     mounted.push(wrapper)
+    await until(() => !!button('Add to map…'), 'Add to map…')
     button('Add to map…')!.click()
     await until(() => !!button(/Workshop board/), 'the map picker')
     // Only canvases one may edit.
@@ -59,5 +60,17 @@ describe('bulk Add to map (docs/01 §4.3)', () => {
     expect(cards.map((c) => c.itemId).sort()).toEqual(['i1', 'i2', 'i3'])
     expect(new Set(cards.map((c) => c.y)).size).toBe(2)
     expect(new Set((await db.outbox.toArray()).map((e) => e.batch)).size).toBe(1)
+  })
+
+  it('offers Add to map… only with a canvas one may edit or Maps: Create (doc 20 §5.2)', async () => {
+    await db.synced('maps').delete('board')
+    mounted.push(mountPage(BulkActions, { type: 'idea', ids: ['i1'] }))
+    await until(() => !!button('Colour…'), 'the bulk actions')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(button('Add to map…')).toBeUndefined()
+    for (const w of mounted.splice(0)) w.unmount()
+
+    mounted.push(mountPage(BulkActions, { type: 'idea', ids: ['i1'] }, { rights: { Maps: 'Create' } }))
+    await until(() => !!button('Add to map…'), 'Add to map… with Maps: Create')
   })
 })

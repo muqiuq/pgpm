@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { holds, meets, setCatalogue, type Area, type Level, type Right } from '@/api/rights'
+import { itemTypeList, itemTypes } from '@/domain/itemTypes'
+import type { ItemType } from '@/local/rows'
 import { routes } from '@/router'
 import { catalogue } from '@/test/catalogue'
-import { navigation, visibleNavigation } from './navigation'
+import { navigation, nothingShared, visibleNavigation, type NavPresence } from './navigation'
 
 describe('the menu (docs/01 §3)', () => {
   beforeAll(() => setCatalogue(catalogue))
@@ -46,21 +48,111 @@ describe('the menu (docs/01 §3)', () => {
     expect(icons.every((i) => /^pi pi-[a-z-]+$/.test(i))).toBe(true)
   })
 
-  it('shows a user without rights the work and the directory, and drops the empty Administration', () => {
-    const groups = visibleNavigation(holding({}))
+  /** What the device holds: items of these types, a map, manage somewhere. */
+  const holdingData = (types: ItemType[] = [], extra: Partial<Omit<NavPresence, 'items'>> = {}): NavPresence => ({
+    items: new Set(types),
+    maps: false,
+    manages: false,
+    ...extra,
+  })
+  const work = ['maps', 'projects', 'leads', 'ideas', 'notes', 'reports', 'trash']
+
+  const member = holding({ Notes: 'Create', Ideas: 'Create', Leads: 'Create', Projects: 'Create', Maps: 'Create' })
+
+  it('shows a member who creates everything every work entry – Reports once an item with reports is there', () => {
+    const groups = visibleNavigation(member, holdingData(['idea']))
     expect(groups.map((g) => g.label)).toEqual(['Work', 'Directory'])
-    // My work is everyone's (doc 15 §2.4), first.
-    expect(names(groups)).toEqual([
+    expect(names(groups)).toEqual(['my-work', ...work, 'persons'])
+    expect(names(visibleNavigation(member, holdingData([...itemTypeList], { maps: true, manages: true })))).toEqual([
       'my-work',
-      'maps',
-      'projects',
-      'leads',
-      'ideas',
-      'notes',
-      'reports',
-      'trash',
+      ...work,
       'persons',
     ])
+    // Nothing on the device yet: Reports is the only entry shown by data alone.
+    expect(names(visibleNavigation(member, holdingData()))).toEqual([
+      'my-work',
+      ...work.filter((n) => n !== 'reports'),
+      'persons',
+    ])
+  })
+
+  it('shows a user without rights and without data only My work and Persons – and so during the first sync', () => {
+    // doc 20 §5.1: the rights decide alone until rows arrive; decision #5: Persons for everyone.
+    expect(names(visibleNavigation(holding({}), holdingData()))).toEqual(['my-work', 'persons'])
+    expect(names(visibleNavigation(holding({})))).toEqual(['my-work', 'persons'])
+  })
+
+  it('shows the report-only project owner My work, Projects, Reports and Persons (doc 20 §5.1)', () => {
+    expect(names(visibleNavigation(holding({}), holdingData(['project'])))).toEqual([
+      'my-work',
+      'projects',
+      'reports',
+      'persons',
+    ])
+  })
+
+  it('shows an item list with the type’s Create right or one of its items, the matrix of rights × data', () => {
+    for (const type of itemTypeList) {
+      const list = itemTypes[type].list
+      const [area, level] = itemTypes[type].create
+      const others = itemTypeList.filter((t) => t !== type)
+      // Neither: hidden, whatever else is there.
+      expect(names(visibleNavigation(holding({}), holdingData(others, { maps: true, manages: true })))).not.toContain(
+        list,
+      )
+      // The right alone, the data alone, both.
+      expect(names(visibleNavigation(holding({ [area]: level }), holdingData()))).toContain(list)
+      expect(names(visibleNavigation(holding({}), holdingData([type])))).toContain(list)
+      expect(names(visibleNavigation(holding({ [area]: level }), holdingData([type])))).toContain(list)
+      // Another type's right doesn't show it.
+      const other = itemTypes[others[0]!].create
+      expect(names(visibleNavigation(holding({ [other[0]]: other[1] }), holdingData()))).not.toContain(list)
+    }
+  })
+
+  it('shows Maps with Maps: Create or a map that is not a template', () => {
+    expect(names(visibleNavigation(holding({}), holdingData(['project'])))).not.toContain('maps')
+    expect(names(visibleNavigation(holding({}), holdingData([], { maps: true })))).toContain('maps')
+    expect(names(visibleNavigation(holding({ Maps: 'Create' }), holdingData()))).toContain('maps')
+    // An item type's right is no map right.
+    expect(names(visibleNavigation(holding({ Ideas: 'Create' }), holdingData()))).not.toContain('maps')
+  })
+
+  it('shows Reports with a readable idea, lead or project – not with notes, maps or rights alone', () => {
+    for (const type of ['idea', 'lead', 'project'] as const)
+      expect(names(visibleNavigation(holding({}), holdingData([type])))).toContain('reports')
+    expect(names(visibleNavigation(holding({}), holdingData(['note'], { maps: true, manages: true })))).not.toContain(
+      'reports',
+    )
+    // Reports are written on items, never created there: rights alone don't show the list.
+    expect(names(visibleNavigation(member, holdingData()))).not.toContain('reports')
+    expect(names(visibleNavigation(member, holdingData(['lead'])))).toContain('reports')
+  })
+
+  it('shows the Trash with any Create right, or manage on an item or map', () => {
+    expect(names(visibleNavigation(holding({}), holdingData(['project'], { maps: true })))).not.toContain('trash')
+    expect(names(visibleNavigation(holding({}), holdingData([], { manages: true })))).toContain('trash')
+    for (const area of ['Notes', 'Ideas', 'Leads', 'Projects', 'Maps'] as const)
+      expect(names(visibleNavigation(holding({ [area]: 'Create' }), holdingData())), area).toContain('trash')
+  })
+
+  it('keeps My work and Persons for everyone, and the Administration by rights alone', () => {
+    const none = names(visibleNavigation(holding({}), holdingData()))
+    expect(none).toEqual(expect.arrayContaining(['my-work', 'persons']))
+    const data = holdingData([...itemTypeList], { maps: true, manages: true })
+    expect(names(visibleNavigation(holding({}), data))).not.toContain('statuses')
+    expect(names(visibleNavigation(holding({ Configuration: 'Manage' }), holdingData()))).toContain('statuses')
+  })
+
+  it('says which lists hold nothing for the user: exactly those the drawer hides', () => {
+    const allows = holding({ Ideas: 'Create' })
+    const presence = holdingData(['project'])
+    const shown = names(visibleNavigation(allows, presence))
+    for (const name of [...work, 'my-work', 'persons'])
+      expect(nothingShared(name, allows, presence), name).toBe(!shown.includes(name))
+    expect(nothingShared('ideas', allows, presence)).toBe(false)
+    expect(nothingShared('notes', allows, presence)).toBe(true)
+    expect(nothingShared('no-such-page', allows, presence)).toBe(false)
   })
 
   it('opens the configuration pages with Configuration: Manage, and users and groups to admins only', () => {

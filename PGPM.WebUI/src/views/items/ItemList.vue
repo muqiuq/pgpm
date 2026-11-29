@@ -22,13 +22,15 @@ import { useNotify } from '@/composables/useNotify'
 import { useNow } from '@/composables/useNow'
 import { timeboxPassed } from '@/domain/fields/renderValue'
 import { itemRoute, itemTypes, reportRoute } from '@/domain/itemTypes'
+import { nothingShared } from '@/layouts/navigation'
 import { useCatalogue } from '@/local/catalogue'
 import { localDb } from '@/local/db'
 import { allowsComment, oneValuePerField } from '@/local/fields'
 import { selectableStatuses, today } from '@/local/items'
-import { usePersons, useStatuses, useUserPersons } from '@/local/lookups'
+import { useNavPresence, usePersons, useStatuses, useUserPersons } from '@/local/lookups'
 import { attentionCounts, attentionDays, reportTypes } from '@/local/reports'
 import {
+  allowsAccess,
   itemKey,
   type AssignmentRow,
   type FieldDefinitionRow,
@@ -277,7 +279,7 @@ function clearFilters() {
 const conflicted = computed(() => new Set(sync.conflicts.filter((c) => c.table === 'items').map((c) => c.rowId)))
 const canCreate = computed(() => session.allows(info.create))
 const creating = ref(false)
-// *New note* / *New idea* from a link (`?new=1`, the installed app's shortcuts).
+// *New note* / *New idea* from a link (`?new=1`, once the installed app's shortcuts).
 const notify = useNotify()
 watch(
   createRequested,
@@ -291,6 +293,25 @@ watch(
 )
 const selection = ref<Item[]>([])
 const selectedIds = computed(() => selection.value.map((i) => i.id))
+// The selection and the bulk actions only for a user who may change one of the list's items (doc 20 §5.2).
+const editable = useLive(
+  async () =>
+    !!(await localDb()
+      .synced('items')
+      .where('type')
+      .equals(props.type)
+      .filter((row) => row.deleted !== true && allowsAccess((row as unknown as Item).access, 'edit'))
+      .first()),
+  false,
+)
+watch(editable.value, (may) => !may && (selection.value = []))
+// Nothing of the type on the device and nothing to create: the drawer hides the entry, the list says why (doc 20 §5.1).
+const { presence, loaded: presenceLoaded } = useNavPresence()
+const emptyText = computed(() =>
+  presenceLoaded.value && nothingShared(info.list, session.allows, presence.value)
+    ? 'Nothing of this kind is shared with you.'
+    : undefined,
+)
 
 function excerpt(value: string | null): string {
   const line = (value ?? '')
@@ -413,18 +434,24 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
         <ColumnChooser v-model="columns" :columns="allColumns" :defaults="defaultColumns(type)" />
       </template>
     </FilterBar>
-    <BulkActions v-if="selection.length" :type="type" :ids="selectedIds" @done="selection = []" />
+    <BulkActions
+      v-if="editable.value.value && selection.length"
+      :type="type"
+      :ids="selectedIds"
+      @done="selection = []"
+    />
     <ListTable
       v-model:selection="selection"
       :table="table"
       :what="info.plural.toLowerCase()"
+      :empty-text="emptyText"
       selectable
       fixed
       row-links
       @select="open"
     >
       <template v-if="sync.firstSync" #empty><FirstSyncNotice /></template>
-      <Column selection-mode="multiple" header-style="width: 2.75rem" />
+      <Column v-if="editable.value.value" selection-mode="multiple" header-style="width: 2.75rem" />
       <Column
         v-for="col in shownColumns"
         :key="col.id"

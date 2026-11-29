@@ -16,7 +16,7 @@ import { scoreMax } from '@/domain/score'
 import type { Catalogue } from '@/local/catalogue'
 import { allowsComment, fieldReadOnly, fieldValue } from '@/local/fields'
 import { isOverdue, mayChange, openRequest, progress, recentlySubmitted } from '@/local/requests'
-import type { FieldDefinitionRow, FormRequestRow, ItemRow, SectionRow } from '@/local/rows'
+import { allowsAccess, type FieldDefinitionRow, type FormRequestRow, type ItemRow, type SectionRow } from '@/local/rows'
 
 /**
  * One section of an idea or project (docs/01 §6.1–§6.2): its fields in order (archived ones hidden, sub-headings where a
@@ -97,7 +97,13 @@ const level = computed(() => levelTag(props.section.level))
 // --- form requests (doc 17) -----------------------------------------------------------------------------------------
 
 const requests = computed(() => (props.requests ?? []).filter((r) => r.sectionId === props.section.id))
-const forMe = computed(() => openRequest(requests.value, props.section.id, props.myPersonId))
+// Answered with *report* access or more: an item that is only read any more refuses it until the server cancels the
+// request (doc 17 §2.5) – no banner to submit, no fields to fill (doc 20 §5.2).
+const forMe = computed(() =>
+  allowsAccess(props.item.access, 'report')
+    ? openRequest(requests.value, props.section.id, props.myPersonId)
+    : undefined,
+)
 const open = computed(() => requests.value.filter((r) => r.state === 'open'))
 const lastSubmitted = computed(
   () =>

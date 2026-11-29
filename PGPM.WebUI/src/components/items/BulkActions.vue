@@ -6,20 +6,25 @@ import { useConfirm } from 'primevue/useconfirm'
 import { computed, ref, watch } from 'vue'
 import { useNotify } from '@/composables/useNotify'
 import { itemTypes } from '@/domain/itemTypes'
+import { localDb } from '@/local/db'
 import { bulkAssign, bulkPatch, bulkRemove, selectableStatuses, type BulkResult } from '@/local/items'
 import { addCardsToMap, type MapRecord } from '@/local/maps'
 import { useStatuses } from '@/local/lookups'
 import { repo } from '@/local/repo'
 import type { ItemType } from '@/local/rows'
+import { useLive } from '@/local/useLive'
+import { useSession } from '@/stores/session'
 import ColorPicker from './ColorPicker.vue'
 import PersonPicker from './PersonPicker.vue'
+import { mayAddToMap } from '@/views/maps/mapList'
 import MapPickerDialog from '@/views/maps/MapPickerDialog.vue'
 import RoleInput from './RoleInput.vue'
 
 /**
  * The bulk actions of a list (docs/01 §4.3) on the picked items: assign a person (with a role), change the status, change
- * the colour, add to a canvas map (a card each, in a grid around the map's centre), delete (to the Trash). Each is one
- * outbox batch, offline too; items the user may not change are skipped and counted.
+ * the colour, add to a canvas map (a card each, in a grid around the map's centre; with *Maps: Create* or a canvas the
+ * user may edit, doc 20 §5.2), delete (to the Trash). Each is one outbox batch, offline too; items the user may not
+ * change are skipped and counted.
  */
 const props = defineProps<{ type: ItemType; ids: readonly string[] }>()
 const emit = defineEmits<{ done: [] }>()
@@ -27,6 +32,12 @@ const notify = useNotify()
 const confirm = useConfirm()
 const statuses = useStatuses()
 const info = computed(() => itemTypes[props.type])
+const session = useSession()
+const maps = useLive(
+  async () => (await localDb().synced('maps').toArray()) as unknown as MapRecord[],
+  [] as MapRecord[],
+)
+const canPlace = computed(() => mayAddToMap(maps.value.value, session.allows(['Maps', 'Create'])))
 
 const open = ref<'person' | 'status' | 'color' | null>(null)
 const personId = ref<string | null>(null)
@@ -118,7 +129,7 @@ const headers = { person: 'Assign a person', status: 'Change the status', color:
     <Button label="Assign person…" icon="pi pi-user-plus" size="small" text @click="open = 'person'" />
     <Button v-if="info.hasStatus" label="Status…" icon="pi pi-tag" size="small" text @click="open = 'status'" />
     <Button label="Colour…" icon="pi pi-palette" size="small" text @click="open = 'color'" />
-    <Button label="Add to map…" icon="pi pi-map" size="small" text @click="placing = true" />
+    <Button v-if="canPlace" label="Add to map…" icon="pi pi-map" size="small" text @click="placing = true" />
     <Button label="Delete…" icon="pi pi-trash" size="small" text severity="danger" @click="remove" />
     <Button label="Clear selection" icon="pi pi-times" size="small" text severity="secondary" @click="emit('done')" />
   </div>

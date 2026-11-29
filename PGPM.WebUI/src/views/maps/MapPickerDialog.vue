@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { localDb } from '@/local/db'
 import type { MapRecord } from '@/local/maps'
 import { useLive } from '@/local/useLive'
-import { KIND_ICONS } from './mapList'
+import { editableCanvases, KIND_ICONS } from './mapList'
 
 /**
  * *Add to map…* (docs/01 §4.3, §12.4): the canvas maps the user may edit (not templates), searchable by name; a click
@@ -28,10 +28,7 @@ watch(visible, (open) => {
 })
 const targets = computed(() => {
   const q = query.value.trim().toLowerCase()
-  return maps.value.value
-    .filter((m) => m.kind === 'canvas' && !m.isTemplate && (m.access === 'edit' || m.access === 'manage'))
-    .filter((m) => !q || m.name.toLowerCase().includes(q))
-    .sort((a, b) => a.name.localeCompare(b.name))
+  return editableCanvases(maps.value.value).filter((m) => !q || m.name.toLowerCase().includes(q))
 })
 </script>
 

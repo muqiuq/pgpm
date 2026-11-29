@@ -217,6 +217,24 @@ describe('an item’s page (docs/01 §4.4)', () => {
     expect(tabs(withRight)).toContain('History')
   })
 
+  it('offers Share only with manage; below, the Overview’s Shared with says who has access (doc 20 decision #6)', async () => {
+    const share = () =>
+      [...document.body.querySelectorAll('button')].find((b) => /^Share · /.test(b.textContent!.trim()))
+    for (const access of ['read', 'report', 'edit'] as const) {
+      await db.synced('items').put(item('p9', 'project', 'Website relaunch', { statusId: 's-project-draft', access }))
+      const wrapper = open({ type: 'project', id: 'p9' }, { Projects: 'Create' })
+      await until(() => wrapper.text().includes('Shared with'), `the ${access} project`)
+      expect(share(), access).toBeUndefined()
+      wrapper.unmount()
+    }
+    await db
+      .synced('items')
+      .put(item('p9', 'project', 'Website relaunch', { statusId: 's-project-draft', access: 'manage' }))
+    const manager = open({ type: 'project', id: 'p9' }, { Projects: 'Create' })
+    await until(() => manager.text().includes('Shared with'), 'the managed project')
+    expect(share()).toBeDefined()
+  })
+
   it('converts the lead into a project on the device and opens it', async () => {
     const wrapper = open({ type: 'lead', id: 'l1' }, { Leads: 'Create', Projects: 'Create' })
     await until(() => !!button('Convert to project'), 'the button')

@@ -37,8 +37,8 @@ import { useItem } from './useItem'
 import { useItemFields } from './useItemFields'
 
 /**
- * An item's page (docs/01 §4.4): the header line with type icon, key, title, status (with *overdue*), *Share* and the
- * ⋯ menu (delete); the tabs Overview · Reports (ideas, leads, projects: ItemReports, with their number; doc 16) ·
+ * An item's page (docs/01 §4.4): the header line with type icon, key, title, status (with *overdue*), *Share* (with
+ * manage, doc 20 §5.2) and the ⋯ menu (delete); the tabs Overview · Reports (ideas, leads, projects: ItemReports, with their number; doc 16) ·
  * Milestones (projects: ItemMilestones) · Links · Maps · History (with *History: View*), each with its own route
  * (`/<list>/:id/<tab>`; a report's `…/reports/<id>`). Ideas and leads offer *Convert to project*. Everything is written to the local data
  * and synced; with *read* access the page is read-only, with *report* too (doc 15 §2.1: the header says the user may
@@ -222,7 +222,9 @@ const more = computed<MenuItem[]>(() =>
             outlined
             @click="converting = true"
           />
+          <!-- Sharing needs manage (doc 20 decision #6): below, the Overview's *Shared with* says who has access. -->
           <Button
+            v-if="canManage"
             :label="`Share · ${shareText}`"
             icon="pi pi-users"
             size="small"

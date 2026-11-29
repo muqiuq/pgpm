@@ -15,8 +15,9 @@ import { useLocalTable } from '@/composables/useLocalTable'
 import { useNow } from '@/composables/useNow'
 import { levelTag } from '@/domain/confidentiality'
 import { itemRoute, itemTypes, reportRoute } from '@/domain/itemTypes'
+import { nothingShared } from '@/layouts/navigation'
 import { localDb } from '@/local/db'
-import { useUserPersons } from '@/local/lookups'
+import { useNavPresence, useUserPersons } from '@/local/lookups'
 import { daysBefore, reportTypes } from '@/local/reports'
 import {
   itemKey,
@@ -27,6 +28,7 @@ import {
   type Stored,
 } from '@/local/rows'
 import { useLive } from '@/local/useLive'
+import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 import { formatDay } from '@/views/items/itemList'
 
@@ -54,6 +56,10 @@ const router = useRouter()
 const sync = useSyncStore()
 const users = useUserPersons()
 const now = useNow()
+// No item with reports on the device: the drawer hides *Reports*, the list says why (doc 20 §5.1).
+const session = useSession()
+const { presence, loaded: presenceLoaded } = useNavPresence()
+const nothing = computed(() => presenceLoaded.value && nothingShared('reports', session.allows, presence.value))
 
 const types = useLive(() => reportTypes(localDb()), [] as ReportTypeRow[])
 const typesById = computed(() => new Map(types.value.value.map((t) => [t.id, t])))
@@ -257,6 +263,7 @@ const open = (r: Report) => router.push(reportRoute(r.item, r.id))
           title="No reports match."
           text="Change or clear the search and the filters."
         />
+        <EmptyState v-else-if="nothing" icon="pi pi-megaphone" title="Nothing of this kind is shared with you." />
         <EmptyState
           v-else
           icon="pi pi-megaphone"

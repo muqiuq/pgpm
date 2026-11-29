@@ -327,7 +327,9 @@ onBeforeUnmount(() => {
           outlined
           @click="configuring = true"
         />
+        <!-- Sharing needs manage (doc 20 §5.2): below, the side panel's *Sharing* says who has access. -->
         <Button
+          v-if="canManage"
           v-tooltip.bottom="phone ? `Share · ${shareText}` : undefined"
           :label="phone ? undefined : `Share · ${shareText}`"
           :aria-label="`Share · ${shareText}`"
@@ -380,7 +382,14 @@ onBeforeUnmount(() => {
                 <ul v-else>
                   <li v-for="s in shareList" :key="s.groupId">{{ s.name }} · {{ s.access }}</li>
                 </ul>
-                <Button label="Share…" icon="pi pi-users" size="small" outlined @click="sharing = true" />
+                <Button
+                  v-if="canManage"
+                  label="Share…"
+                  icon="pi pi-users"
+                  size="small"
+                  outlined
+                  @click="sharing = true"
+                />
               </section>
             </template>
           </MatrixMap>
@@ -421,7 +430,14 @@ onBeforeUnmount(() => {
                 <ul v-else>
                   <li v-for="s in shareList" :key="s.groupId">{{ s.name }} · {{ s.access }}</li>
                 </ul>
-                <Button label="Share…" icon="pi pi-users" size="small" outlined @click="sharing = true" />
+                <Button
+                  v-if="canManage"
+                  label="Share…"
+                  icon="pi pi-users"
+                  size="small"
+                  outlined
+                  @click="sharing = true"
+                />
               </section>
             </template>
           </MapCanvas>

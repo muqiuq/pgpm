@@ -182,10 +182,11 @@ describe('the map list (doc 01 §12.1)', () => {
 
     await until(() => wrapper.text().includes('Read-only board'), 'the list')
     await actionsOf('Read-only board')
-    // Read access: no rename, no template, no delete.
+    // Read access: no rename, no template, no sharing (doc 20 §5.2), no delete.
     expect(menuItem('Rename…')).toBeUndefined()
     expect(menuItem('Delete…')).toBeUndefined()
-    expect(menuItem('Share…')).toBeDefined()
+    expect(menuItem('Share…')).toBeUndefined()
+    expect(menuItem('Open')).toBeDefined()
 
     await actionsOf(copy!.name as string)
     await choose('Delete…')
@@ -201,5 +202,34 @@ describe('the map list (doc 01 §12.1)', () => {
     const wrapper = open({ rights: {}, groupIds: [] })
     await until(() => wrapper.text().includes('Workshop board'), 'the maps')
     expect(button('New map')).toBeUndefined()
+  })
+
+  it('shares a map one manages, and keeps Share… from those one doesn’t (doc 20 §5.2)', async () => {
+    open()
+    await actionsOf('Workshop board')
+    expect(menuItem('Share…')).toBeDefined()
+  })
+
+  it('shows the Templates tab only with Maps: Create, which makes maps from them (doc 20 §5.2)', async () => {
+    const member = open()
+    await until(() => member.text().includes('Workshop board'), 'the maps')
+    expect(member.text()).toContain('Templates')
+    member.unmount()
+    // Without the right: no tabs at all, and a link to the templates shows the maps.
+    route.query = { tab: 'templates' }
+    const reader = open({ rights: {}, groupIds: [] })
+    await until(() => reader.text().includes('Workshop board'), 'the maps')
+    expect(reader.text()).not.toContain('Templates')
+    expect(reader.text()).not.toContain('Crazy 8s')
+  })
+
+  it('says nothing is shared with a user who has no map and may create none (doc 20 §5.1)', async () => {
+    await db.synced('maps').bulkDelete(['m1', 'm2'])
+    const reader = open({ rights: {}, groupIds: [] })
+    await until(() => reader.text().includes('Nothing of this kind is shared with you.'), 'the empty list')
+    reader.unmount()
+    // With the right, the list's own empty state.
+    const member = open()
+    await until(() => member.text().includes('No maps yet.'), 'the empty list of a member')
   })
 })

@@ -19,8 +19,9 @@ import FirstSyncNotice from '@/components/sync/FirstSyncNotice.vue'
 import TabNav from '@/components/TabNav.vue'
 import { useActions } from '@/composables/useActions'
 import { useMedia } from '@/composables/useMedia'
+import { nothingShared } from '@/layouts/navigation'
 import { localDb } from '@/local/db'
-import { useUserPersons } from '@/local/lookups'
+import { useNavPresence, useUserPersons } from '@/local/lookups'
 import { mapNameError, type MapRecord } from '@/local/maps'
 import { repo } from '@/local/repo'
 import { useLive } from '@/local/useLive'
@@ -32,9 +33,10 @@ import NewMapDialog from './NewMapDialog.vue'
 
 /**
  * *Work → Maps* (doc 01 §12.1, §12.9): the tabs *Maps* (every map the user can see) and *Templates* (canvas templates
- * and matrix presets) – name, kind, preview, owner, last change – from the device, offline too. *New map* (Maps:
- * Create): a canvas, a matrix map, or one from a template. Per map: open, rename, duplicate, share, mark or unmark as a
- * template (Configuration: Manage), delete (to the Trash, with manage access). Below 600 px a list of two-line rows.
+ * and matrix presets; with Maps: Create, which makes maps from them, doc 20 §5.2) – name, kind, preview, owner, last
+ * change – from the device, offline too. *New map* (Maps: Create): a canvas, a matrix map, or one from a template. Per
+ * map: open, rename, duplicate, share (with manage access), mark or unmark as a template (Configuration: Manage), delete
+ * (to the Trash, with manage access). Below 600 px a list of two-line rows.
  */
 const route = useRoute()
 const router = useRouter()
@@ -48,15 +50,22 @@ const maps = useLive(
   async () => ((await localDb().synced('maps').toArray()) as unknown as MapRecord[]).filter((m) => !m.deleted),
   [] as MapRecord[],
 )
-const tab = computed<'maps' | 'templates'>(() => (route.query.tab === 'templates' ? 'templates' : 'maps'))
+const canCreate = computed(() => session.allows(['Maps', 'Create']))
+const tab = computed<'maps' | 'templates'>(() =>
+  route.query.tab === 'templates' && canCreate.value ? 'templates' : 'maps',
+)
 const tabs = computed(() => [
   { key: 'maps', label: 'Maps', to: { name: 'maps' } },
-  {
-    key: 'templates',
-    label: 'Templates',
-    to: { name: 'maps', query: { tab: 'templates' } },
-    badge: mapsOfTab(maps.value.value, 'templates').length || null,
-  },
+  ...(canCreate.value
+    ? [
+        {
+          key: 'templates',
+          label: 'Templates',
+          to: { name: 'maps', query: { tab: 'templates' } },
+          badge: mapsOfTab(maps.value.value, 'templates').length || null,
+        },
+      ]
+    : []),
 ])
 const search = ref('')
 const shown = computed(() => {
@@ -69,7 +78,9 @@ const shown = computed(() => {
 
 const byName = computed(() => [...shown.value].sort((a, b) => a.name.localeCompare(b.name)))
 
-const canCreate = computed(() => session.allows(['Maps', 'Create']))
+// No map on the device and none to create: the drawer hides *Maps*, the list says why (doc 20 §5.1).
+const { presence, loaded: presenceLoaded } = useNavPresence()
+const nothing = computed(() => presenceLoaded.value && nothingShared('maps', session.allows, presence.value))
 const canManageTemplates = computed(() => session.allows(['Configuration', 'Manage']))
 const conflicted = computed(() => new Set(sync.conflicts.filter((c) => c.table === 'maps').map((c) => c.rowId)))
 
@@ -151,7 +162,7 @@ function actions(map: MapRecord): MenuItem[] {
   if (canCreate.value && !map.isTemplate) {
     out.push({ label: 'Duplicate…', icon: 'pi pi-copy', command: () => openNew('duplicate', null, map) })
   }
-  out.push({ label: 'Share…', icon: 'pi pi-users', command: () => (sharing.value = map) })
+  if (map.access === 'manage') out.push({ label: 'Share…', icon: 'pi pi-users', command: () => (sharing.value = map) })
   if (canManageTemplates.value && canEdit(map)) {
     out.push(
       map.isTemplate
@@ -188,13 +199,21 @@ const open = (map: MapRecord) => router.push({ name: 'map', params: { id: map.id
         </template>
       </template>
     </PageHeader>
-    <TabNav :items="tabs" :active="tab" label="Maps" />
+    <TabNav v-if="tabs.length > 1" :items="tabs" :active="tab" label="Maps" />
     <FilterBar v-model:search="search" :placeholder="tab === 'templates' ? 'Search templates…' : 'Search maps…'" />
     <FirstSyncNotice v-if="sync.firstSync && !maps.value.value.length" class="panel" />
     <EmptyState
       v-else-if="maps.loaded.value && !shown.length"
       :icon="tab === 'templates' ? 'pi pi-clone' : 'pi pi-map'"
-      :title="search ? 'Nothing found.' : tab === 'templates' ? 'No templates yet.' : 'No maps yet.'"
+      :title="
+        search
+          ? 'Nothing found.'
+          : tab === 'templates'
+            ? 'No templates yet.'
+            : nothing
+              ? 'Nothing of this kind is shared with you.'
+              : 'No maps yet.'
+      "
       :text="
         tab === 'templates'
           ? 'Any canvas can be marked as a template; configuration packages bring presets.'

@@ -89,7 +89,7 @@ describe('the item list page (docs/01 §4.3)', () => {
     await db.delete()
   })
 
-  function open() {
+  function open(rights: Record<string, string> = { Notes: 'Create' }) {
     const pinia = createPinia()
     setActivePinia(pinia)
     useSession().set({
@@ -98,7 +98,7 @@ describe('the item list page (docs/01 §4.3)', () => {
         displayName: 'Ana',
         groupIds: [],
         isAdmin: false,
-        rights: { Notes: 'Create' },
+        rights,
         personId: null,
       },
       flags: { mustChangePassword: false, totpSetupRequired: false },
@@ -118,6 +118,7 @@ describe('the item list page (docs/01 §4.3)', () => {
   }
 
   const rows = () => [...document.body.querySelectorAll('tbody tr')].map((r) => r.textContent ?? '')
+  const headers = () => [...document.body.querySelectorAll('thead th')].map((h) => h.textContent?.trim())
 
   it('lists the notes of the device, pinned first, with New note and the default columns', async () => {
     const wrapper = open()
@@ -125,10 +126,37 @@ describe('the item list page (docs/01 §4.3)', () => {
     expect(rows()[0]).toContain('Shopping list')
     expect(rows()[1]).toContain('Lessons from the pilot')
     expect(wrapper.text()).toContain('New note')
-    const headers = [...document.body.querySelectorAll('thead th')].map((h) => h.textContent?.trim())
+    // The selection column first: the notes may be changed (doc 20 §5.2).
+    await until(() => headers().length === 5, 'the selection column')
     // The sorted column carries its position in the multi-column sort ("Modified1").
-    expect(headers).toEqual(['', 'Key', 'Title', 'Owner', 'Modified1'])
+    expect(headers()).toEqual(['', 'Key', 'Title', 'Owner', 'Modified1'])
     expect(warnings.filter((w) => w.includes('[Vue warn]'))).toEqual([])
+  })
+
+  it('has no selection column and no bulk actions when one may change none of the items (doc 20 §5.2)', async () => {
+    await db.synced('items').bulkPut([
+      note('n1', 'Lessons from the pilot', { access: 'read' }),
+      note('n2', 'Shopping list', { access: 'report' }),
+      // An item one may edit, but deleted: it isn't listed.
+      note('n4', 'Gone', { access: 'edit', deleted: true }),
+    ])
+    open({})
+    await until(() => rows().length === 2, 'the notes')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(headers()).toEqual(['Key', 'Title', 'Owner', 'Modified1'])
+    expect(document.body.querySelector('[data-testid="bulk-actions"]')).toBeNull()
+    expect(document.body.querySelector('input[type="checkbox"]')).toBeNull()
+  })
+
+  it('says nothing of the kind is shared with a user who has none and may create none (doc 20 §5.1)', async () => {
+    await db.synced('items').bulkDelete(['n1', 'n2'])
+    const reader = open({})
+    await until(() => reader.text().includes('Nothing of this kind is shared with you.'), 'the empty list')
+    reader.unmount()
+    // Who may create one keeps the list's own empty state.
+    const creator = open()
+    await until(() => creator.text().includes('No notes.'), 'the creator’s empty list')
+    expect(creator.text()).not.toContain('Nothing of this kind')
   })
 
   it('opens its create dialog when a link asked for it (`?new=1`, the installed app’s New note)', async () => {

@@ -9,6 +9,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
 import ReportCard from '@/components/reports/ReportCard.vue'
 import { useActions } from '@/composables/useActions'
+import { useNow } from '@/composables/useNow'
 import { itemTypes } from '@/domain/itemTypes'
 import { appFiles } from '@/local/boot'
 import { localDb } from '@/local/db'
@@ -41,6 +42,8 @@ const router = useRouter()
 const session = useSession()
 const people = useUserPersons()
 const { ask, notify } = useActions()
+// An author's *Delete* goes when their 24 hours are over, though the page stays open (the server refuses it then).
+const now = useNow()
 const files = useMarkdownFiles(() => props.item.id)
 
 const reports = useLive(
@@ -218,7 +221,7 @@ async function discardDraft(reportId: string) {
         :files="files"
         :open="open.has(r.id)"
         :can-change="!item.deleted && mayChangeReport(r, item.access, userId)"
-        :can-delete="!item.deleted && mayDeleteReport(r, item.access, userId)"
+        :can-delete="!item.deleted && mayDeleteReport(r, item.access, userId, now)"
         @toggle="toggle(r.id)"
         @edit="edit(r)"
         @delete="remove(r)"

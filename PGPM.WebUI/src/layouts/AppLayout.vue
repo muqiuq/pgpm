@@ -10,6 +10,7 @@ import SyncIndicator from '@/components/sync/SyncIndicator.vue'
 import { useActions } from '@/composables/useActions'
 import { useMedia } from '@/composables/useMedia'
 import { useNotify } from '@/composables/useNotify'
+import { useNavPresence } from '@/local/lookups'
 import { installStatus, manualInstallSteps, promptInstall } from '@/pwa/install'
 import { usePreferences } from '@/stores/preferences'
 import { useSession } from '@/stores/session'
@@ -37,7 +38,9 @@ watch(phone, (on) => !on && (searching.value = false))
 const menuButton = ref<{ $el?: HTMLElement } | null>(null)
 const drawer = ref<HTMLElement | null>(null)
 
-const groups = computed(() => visibleNavigation(session.allows))
+// The entries by the rights and by what the device holds for the user (doc 20 §5.1), live.
+const { presence } = useNavPresence()
+const groups = computed(() => visibleNavigation(session.allows, presence.value))
 // What waits for the user on *My work* (doc 15 §2.4): a badge on its entry, from the sources later packages add.
 const myWorkBadge = useMyWorkBadge()
 

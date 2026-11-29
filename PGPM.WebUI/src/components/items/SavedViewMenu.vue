@@ -198,10 +198,9 @@ const items = computed<MenuItem[]>(() => {
         <InputText :id="`${menuId}-name`" v-model="name" autofocus maxlength="100" :invalid="!!error" />
         <small v-if="error" class="field-error">{{ error }}</small>
       </div>
-      <div v-if="dialog === 'save'" class="check">
-        <Checkbox v-model="shared" :input-id="`${menuId}-shared`" binary :disabled="!user.configManage" />
+      <div v-if="dialog === 'save' && user.configManage" class="check">
+        <Checkbox v-model="shared" :input-id="`${menuId}-shared`" binary />
         <label :for="`${menuId}-shared`">Shared with everybody</label>
-        <small v-if="!user.configManage" class="muted">Needs Configuration: Manage.</small>
       </div>
     </form>
     <template #footer>
