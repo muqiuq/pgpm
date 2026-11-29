@@ -49,7 +49,8 @@ import { formatDay, formatValue } from './itemList'
  * sections of ideas and projects (`ItemSections`, the `#sections` slot's default), the attachments; beside it the fixed
  * fields of the type edited inline (title, status – a project's among those its template allows –, colour, pinned, the
  * lead's and the project's fields), the cover image, the assigned persons and the
- * facts – an initiative's owner and creation as *Submitted by* and *Submitted on* (doc 20 §6.2), its status changed only
+ * facts – the origin with its own (doc 20 §6.7: *idea I-43 …, from initiative IN-12 …*), what it was converted to, an
+ * initiative's owner and creation as *Submitted by* and *Submitted on* (doc 20 §6.2), its status changed only
  * with *Initiatives: Manage* (§6.5). Every change is a patch of the local data (offline too); with *read* access it is
  * all read-only.
  */
@@ -57,10 +58,13 @@ const props = defineProps<{
   item: Stored<ItemRow>
   canEdit: boolean
   shares: readonly ItemShareRow[]
-  /** The project it was converted into (ideas, leads). */
+  /** What it was converted into (ideas, leads, initiatives). */
   converted?: Stored<ItemRow> | null
-  /** The idea or lead it was converted from (projects); null: not on this device. */
-  origin?: Stored<ItemRow> | null
+  /**
+   * What it was converted from, nearest first – an idea's initiative, a project's idea and that idea's initiative (doc
+   * 20 §6.7); null: not on this device, the chain ends there.
+   */
+  origins?: readonly (Stored<ItemRow> | null)[]
 }>()
 const route = useRoute()
 const router = useRouter()
@@ -96,6 +100,8 @@ const template = useLive(
 )
 
 const status = computed(() => (props.item.statusId ? statuses.byId.value.get(props.item.statusId) : undefined))
+// Where it came from (the fact shows with an origin): empty only until the device has looked.
+const originList = computed(() => props.origins ?? [])
 // A project's statuses: those its template allows (docs/01 §5; the server refuses others).
 const options = computed(() =>
   props.item.type === 'project' && props.item.projectTemplateId
@@ -367,15 +373,19 @@ const fixed = computed<Fixed[]>(() => {
               <dd>
                 {{ template.value.value?.name ?? (item.projectTemplateId ? 'Unknown template' : 'None (blank)') }}
               </dd>
-              <template v-if="item.originItemId">
-                <dt>Origin</dt>
-                <dd>
-                  <RouterLink v-if="origin" :to="itemRoute(origin)"
-                    >{{ itemKey(origin) }} {{ origin.title }}</RouterLink
-                  >
-                  <span v-else class="muted"><i class="pi pi-lock" aria-hidden="true" /> Restricted</span>
-                </dd>
-              </template>
+            </template>
+            <!-- doc 20 §6.7: the chain, nearest first – idea I-43 …, from initiative IN-12 …. -->
+            <template v-if="item.originItemId">
+              <dt>Origin</dt>
+              <dd data-testid="origin">
+                <template v-for="(o, i) in originList" :key="o?.id ?? `restricted-${i}`"
+                  ><template v-if="i">, from </template
+                  ><template v-if="o"
+                    >{{ itemTypes[o.type].label }}
+                    <RouterLink :to="itemRoute(o)">{{ itemKey(o) }} {{ o.title }}</RouterLink></template
+                  ><span v-else class="muted"><i class="pi pi-lock" aria-hidden="true" /> Restricted</span></template
+                >
+              </dd>
             </template>
             <template v-if="converted">
               <dt>Converted to</dt>

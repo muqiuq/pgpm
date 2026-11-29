@@ -151,6 +151,11 @@ export type StatusRow = SyncedColumns & {
   isDefault: boolean
   maxDays: number | null
   isArchived: boolean
+  /**
+   * *Set on conversion* (doc 20 §6.7): a converted idea, lead or initiative moves to it, one per type. Missing on rows a
+   * device got before (the migration sends the flagged ones again).
+   */
+  onConvert?: boolean
 }
 
 /** `assignments` (data model §6): a person on an item (or milestone), with an optional role. */

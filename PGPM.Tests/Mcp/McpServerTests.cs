@@ -55,14 +55,19 @@ public sealed class McpServerTests
             "list_requests", "create_request", "submit_request",
             // doc 16 §6: status reports.
             "list_reports", "create_report",
-            // doc 20 §6.10: initiatives.
-            "create_initiative",
+            // doc 20 §6.10: initiatives, and converting them.
+            "create_initiative", "convert_item",
         }, all.Select(t => t.Name).ToList());
         Assert.AreEqual(Area.Notes, ToolCatalog.Find("create_note")!.Area, "creating needs the type's right");
         Assert.AreEqual(Area.Projects, ToolCatalog.Find("create_project")!.Area);
         Assert.IsFalse(ToolCatalog.KindAllows(ToolCatalog.Find("update_item")!, McpTokenKind.Read));
         var convert = ToolCatalog.Find("convert_to_project")!;
         Assert.AreEqual((ToolKind.Action, Area.Projects, Level.Create), (convert.Kind, convert.Requires.Single().Area, convert.Requires.Single().Level));
+        // convert_item: one of the targets' Create rights; the call checks its own (and Initiatives: Manage for initiatives).
+        var convertItem = ToolCatalog.Find("convert_item")!;
+        Assert.AreEqual("Ideas: Create, Projects: Create or Notes: Create", convertItem.RightText);
+        Assert.IsTrue(convertItem.Allows(new UserRights(false, new Dictionary<Area, Level> { [Area.Notes] = Level.Create })));
+        Assert.IsFalse(convertItem.Allows(new UserRights(false, new Dictionary<Area, Level> { [Area.Leads] = Level.Create })));
         CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "list_maps", "get_map", "search_persons", "list_config", "list_requests", "list_reports" },
             all.Where(t => ToolCatalog.KindAllows(t, McpTokenKind.Read)).Select(t => t.Name).ToList(), "the read token reads, nothing else");
         Assert.AreEqual((Area.History, Level.View), (ToolCatalog.Find("get_history")!.Area, ToolCatalog.Find("get_history")!.Level),

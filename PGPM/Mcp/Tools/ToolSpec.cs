@@ -29,6 +29,12 @@ public sealed record ToolSpec(
     /// <summary>A second right it needs, as converting an idea needs <i>Projects: Create</i> besides edit access.</summary>
     public IReadOnlyList<(Area Area, Level Level)> Requires { get; init; } = [];
 
+    /// <summary>
+    /// Rights of which it needs one, as <c>convert_item</c> needs the <i>Create</i> right of a type an item may become (the tool
+    /// checks the one its call needs).
+    /// </summary>
+    public IReadOnlyList<(Area Area, Level Level)> RequiresOneOf { get; init; } = [];
+
     /// <summary>The events it may write: required for writes and actions (an <c>mcp.*</c> event, actor <c>mcp</c>).</summary>
     public IReadOnlyList<string> AuditEvents { get; init; } = [];
 
@@ -43,15 +49,22 @@ public sealed record ToolSpec(
     /// <summary>It changes something.</summary>
     public bool Writes => Kind is ToolKind.Write or ToolKind.Action or ToolKind.Delete;
 
-    public bool Allows(UserRights rights) => (Area is not { } area || rights.Has(area, Level)) && Requires.All(r => rights.Has(r.Area, r.Level));
+    public bool Allows(UserRights rights) => (Area is not { } area || rights.Has(area, Level)) && Requires.All(r => rights.Has(r.Area, r.Level))
+        && (RequiresOneOf.Count == 0 || RequiresOneOf.Any(r => rights.Has(r.Area, r.Level)));
 
     /// <summary>What it asks for: "Notes: Create", "none" for tools every token of its kind has.</summary>
     public string RightText
     {
         get
         {
-            var all = (Area is { } a ? new[] { (a, Level) } : []).Concat(Requires).ToList();
-            return all.Count == 0 ? "none" : string.Join(" and ", all.Select(r => $"{RightsCatalog.Of(r.Item1).Label}: {r.Item2}"));
+            static string Text((Area Area, Level Level) r) => $"{RightsCatalog.Of(r.Area).Label}: {r.Level}";
+            var all = (Area is { } a ? new[] { (a, Level) } : []).Concat(Requires).Select(Text).ToList();
+            if (RequiresOneOf.Count > 0)
+            {
+                var texts = RequiresOneOf.Select(Text).ToList();
+                all.Add(texts.Count == 1 ? texts[0] : $"{string.Join(", ", texts.SkipLast(1))} or {texts[^1]}");
+            }
+            return all.Count == 0 ? "none" : string.Join(" and ", all);
         }
     }
 }

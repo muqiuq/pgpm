@@ -25,10 +25,20 @@ public sealed class StatusRequest
 
     /// <summary>true: the type's default from now on (the previous one isn't any more).</summary>
     public bool? IsDefault { get; set; }
+
+    /// <summary>
+    /// <i>Set on conversion</i> (doc 20 §6.7): an idea, lead or initiative converted moves to it; not on project statuses. At most
+    /// one per type: setting it takes it from the other. Left out on an update: unchanged.
+    /// </summary>
+    public bool? OnConvert { get; set; }
 }
 
 public sealed record StatusItem(Guid Id, ItemType ItemType, string Name, string Color, string? Icon, StatusCategory Category, int SortOrder,
-    bool IsDefault, int? MaxDays, bool IsArchived, int Rev);
+    bool IsDefault, int? MaxDays, bool IsArchived, int Rev)
+{
+    /// <summary><i>Set on conversion</i> (doc 20 §6.7).</summary>
+    public bool OnConvert { get; init; }
+}
 
 /// <summary>
 /// <c>PUT /api/v1/config/{statuses|sections|fields|templates}/order</c>: all ids of the list in their new order – statuses of

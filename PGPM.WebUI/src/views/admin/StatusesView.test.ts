@@ -174,6 +174,69 @@ describe('Administration → Statuses (docs/01 §5)', () => {
     wrapper.unmount()
   })
 
+  it('sets a status on conversion in the dialog, taking it from the other; projects have no such status (doc 20 §6.7)', async () => {
+    const base = {
+      itemType: 'initiative',
+      icon: null,
+      maxDays: null,
+      isArchived: false,
+      isDefault: false,
+      category: 'closed',
+    }
+    const accepted = server.seed('statuses', {
+      ...base,
+      id: '01970000-0000-7000-8000-000000005201',
+      name: 'Accepted',
+      color: '#16a34a',
+      sortOrder: 30,
+      onConvert: true,
+    })
+    const taken = server.seed('statuses', {
+      ...base,
+      id: '01970000-0000-7000-8000-000000005202',
+      name: 'Taken up',
+      color: '#0ea5e9',
+      sortOrder: 40,
+    })
+    await db.synced('statuses').bulkPut([{ ...accepted }, { ...taken }])
+    const wrapper = view()
+    await until(() => names(wrapper).length === 3, 'the idea statuses')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Initiatives')!
+      .trigger('click')
+    await until(() => names(wrapper).join() === 'Accepted,Taken up', 'the initiative statuses')
+    expect(wrapper.get(`[data-testid="status-${accepted.id}"]`).text()).toContain('Set on conversion')
+    expect(wrapper.get(`[data-testid="status-${taken.id}"]`).text()).not.toContain('Set on conversion')
+
+    await wrapper.get('[aria-label="Edit Taken up"]').trigger('click')
+    const dialog = () => document.body.querySelector('[role="dialog"]') as HTMLElement
+    await until(() => !!dialog()?.querySelector('#st-on-convert'), 'the dialog')
+    expect(dialog().textContent).toContain('A converted initiative moves to this status')
+    dialog().querySelector<HTMLInputElement>('#st-on-convert')!.click()
+    ;[...dialog().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Save')!.click()
+    await until(() => server.table('statuses').get(taken.id)?.onConvert === true, 'the flag on the server')
+    expect(server.table('statuses').get(accepted.id)?.onConvert).toBe(false)
+    expect(server.calls).toContain(`PUT /api/v1/config/statuses/${taken.id}`)
+    wrapper.unmount()
+
+    // A project status has no such switch.
+    const projects = view()
+    await until(() => names(projects).length === 3, 'the idea statuses')
+    await projects
+      .findAll('button')
+      .find((b) => b.text() === 'Projects')!
+      .trigger('click')
+    await projects
+      .findAll('button')
+      .find((b) => b.text() === 'New status')!
+      .trigger('click')
+    await until(() => !!dialog()?.querySelector('#st-name'), 'the dialog')
+    expect(dialog().textContent).toContain('New project status')
+    expect(dialog().querySelector('#st-on-convert')).toBeNull()
+    projects.unmount()
+  })
+
   it('is read-only offline: the actions are disabled and say why', async () => {
     status.connection = 'offline'
     const wrapper = view()

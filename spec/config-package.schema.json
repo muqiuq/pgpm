@@ -147,7 +147,7 @@
 
     "status": {
       "type": "object",
-      "description": "statuses (data model §7.1).",
+      "description": "statuses (data model §7.1). onConvert (doc 20 §6.7): the status a converted idea, lead or initiative moves to – at most one per item type.",
       "required": ["itemType", "name", "color", "category", "sortOrder"],
       "additionalProperties": false,
       "properties": {
@@ -158,7 +158,8 @@
         "category": { "enum": ["open", "active", "closed"] },
         "sortOrder": { "$ref": "#/$defs/sortOrder" },
         "isDefault": { "type": "boolean", "default": false },
-        "maxDays": { "type": ["integer", "null"], "minimum": 1, "description": "Aging: overdue after this many days in the status." }
+        "maxDays": { "type": ["integer", "null"], "minimum": 1, "description": "Aging: overdue after this many days in the status." },
+        "onConvert": { "type": "boolean", "default": false, "description": "Set on conversion (doc 20 §6.7): an idea, lead or initiative converted moves to this status. At most one per item type, none of projects." }
       }
     },
 

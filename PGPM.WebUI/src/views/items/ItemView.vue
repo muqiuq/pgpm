@@ -40,8 +40,10 @@ import { useItemFields } from './useItemFields'
  * An item's page (docs/01 §4.4): the header line with type icon, key, title, status (with *overdue*), *Share* (with
  * manage, doc 20 §5.2) and the ⋯ menu (delete); the tabs Overview · Reports (ideas, leads, projects: ItemReports, with their number; doc 16) ·
  * Milestones (projects: ItemMilestones) · Links · Maps · History (with *History: View*), each with its own route
- * (`/<list>/:id/<tab>`; a report's `…/reports/<id>`). Ideas and leads offer *Convert to project*. An initiative's header
- * names the form it was submitted with (doc 20 §6.2). Everything is written to the local data and synced; with *read*
+ * (`/<list>/:id/<tab>`; a report's `…/reports/<id>`). Ideas and leads offer *Convert to project*, initiatives
+ * *Convert…* into an idea, a project or a note (doc 20 §6.7: with *Initiatives: Manage*, into a type the user may
+ * create); once converted, the header says *Converted to I-43*. An initiative's header names the form it was submitted
+ * with (doc 20 §6.2). Everything is written to the local data and synced; with *read*
  * access the page is read-only, with *report* too (doc 15 §2.1: the header says the user may read it and report on it).
  */
 const props = defineProps<{ type: ItemType; id: string; tab?: string; reportId?: string }>()
@@ -50,7 +52,7 @@ const session = useSession()
 const sync = useSyncStore()
 const now = useNow()
 const { ask, notify } = useActions()
-const { item, loaded, shares, conflicts, converted, origin, canEdit, canManage } = useItem(
+const { item, loaded, shares, conflicts, converted, origins, canEdit, canManage } = useItem(
   () => props.type,
   () => props.id,
 )
@@ -121,13 +123,17 @@ const shareText = computed(() => {
   return names.length <= 2 ? names.join(', ') : `${names.length} groups`
 })
 const crumbs = computed(() => [{ label: info.value.plural, to: { name: info.value.list } }])
-const canConvert = computed(
-  () =>
-    info.value.convertible &&
-    canEdit.value &&
-    !converted.value &&
-    session.allows(itemTypes.project.create) &&
-    !item.value?.deleted,
+// What the user may convert it into: the types it becomes that they may create – an initiative only with Initiatives:
+// Manage, as its status (doc 20 §6.5).
+const targets = computed(() =>
+  info.value.statusRight && !session.allows(info.value.statusRight)
+    ? []
+    : info.value.convertsTo.filter((t) => session.allows(itemTypes[t].create)),
+)
+const canConvert = computed(() => targets.value.length > 0 && canEdit.value && !converted.value && !item.value?.deleted)
+// One target: *Convert to project*; several: *Convert…*, the dialog asks.
+const convertLabel = computed(() =>
+  info.value.convertsTo.length === 1 ? `Convert to ${itemTypes[info.value.convertsTo[0]!].label}` : 'Convert…',
 )
 
 async function togglePin() {
@@ -233,7 +239,7 @@ const more = computed<MenuItem[]>(() =>
           />
           <Button
             v-if="canConvert"
-            label="Convert to project"
+            :label="convertLabel"
             icon="pi pi-arrow-right"
             size="small"
             severity="secondary"
@@ -265,7 +271,7 @@ const more = computed<MenuItem[]>(() =>
         :can-edit="canEdit"
         :shares="shares"
         :converted="converted"
-        :origin="origin"
+        :origins="origins"
       />
       <ItemReports v-else-if="activeTab === 'reports'" :item="item" :report-id="reportId" />
       <ItemLinks v-else-if="activeTab === 'links'" :item="item" :can-edit="canEdit" />
@@ -279,7 +285,7 @@ const more = computed<MenuItem[]>(() =>
         :owner-user-id="item.ownerUserId"
         :access="item.access"
       />
-      <ConvertDialog v-if="info.convertible" v-model:visible="converting" :source="item" />
+      <ConvertDialog v-if="info.convertsTo.length" v-model:visible="converting" :source="item" :targets="targets" />
     </template>
   </div>
 </template>

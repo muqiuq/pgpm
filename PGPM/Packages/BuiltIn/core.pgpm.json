@@ -69,7 +69,8 @@
       "color": "#16a34a",
       "icon": "pi-check-circle",
       "category": "closed",
-      "sortOrder": 50
+      "sortOrder": 50,
+      "onConvert": true
     },
     "status:idea.watch": { "itemType": "idea", "name": "Watch", "color": "#d97706", "icon": "pi-eye", "category": "closed", "sortOrder": 60 },
     "status:idea.rejected": {
@@ -105,7 +106,15 @@
       "category": "active",
       "sortOrder": 30
     },
-    "status:lead.won": { "itemType": "lead", "name": "Won", "color": "#16a34a", "icon": "pi-trophy", "category": "closed", "sortOrder": 40 },
+    "status:lead.won": {
+      "itemType": "lead",
+      "name": "Won",
+      "color": "#16a34a",
+      "icon": "pi-trophy",
+      "category": "closed",
+      "sortOrder": 40,
+      "onConvert": true
+    },
     "status:lead.lost": { "itemType": "lead", "name": "Lost", "color": "#dc2626", "icon": "pi-times-circle", "category": "closed", "sortOrder": 50 },
     "status:project.draft": {
       "itemType": "project",
@@ -172,7 +181,8 @@
       "color": "#16a34a",
       "icon": "pi-check-circle",
       "category": "closed",
-      "sortOrder": 30
+      "sortOrder": 30,
+      "onConvert": true
     },
     "status:initiative.declined": {
       "itemType": "initiative",

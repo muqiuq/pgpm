@@ -22,7 +22,7 @@ import StatusDialog from './StatusDialog.vue'
 
 /**
  * *Administration → Statuses* (docs/01 §5, *Configuration: Manage*): one list per item type in its order – colour, icon,
- * name, category, default, max. days, archived. New, edit, move up/down, set default, archive/unarchive go through the
+ * name, category, default, set on conversion (doc 20 §6.7), max. days, archived. New, edit, move up/down, set default, archive/unarchive go through the
  * statuses endpoints (online only); the statuses are synced read-only rows, so the change appears on every device
  * through the sync (a *Sync now* follows each call, so this page shows it at once).
  */
@@ -196,6 +196,13 @@ function openDialog(status: StatusRow | null) {
           <span class="name strong ellipsis">{{ s.name }}</span>
           <Tag :value="categoryTags[s.category].label" :severity="categoryTags[s.category].severity" />
           <Tag v-if="s.isDefault" icon="pi pi-star" value="Default" severity="success" />
+          <Tag
+            v-if="s.onConvert"
+            v-tooltip.bottom="'A converted item moves to this status'"
+            icon="pi pi-arrow-right"
+            value="Set on conversion"
+            severity="info"
+          />
           <Tag v-if="s.isArchived" value="Archived" severity="secondary" />
           <span class="days muted">{{ s.maxDays ? `max. ${s.maxDays} days` : '' }}</span>
           <span class="actions">

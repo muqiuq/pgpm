@@ -749,8 +749,9 @@ export class FakeSyncServer {
 
   /**
    * A new item of any type (phase 3): a title, a status of its type for ideas, leads and projects (none sent: the
-   * default), the per-type number, the owner; an origin (conversion) is an idea or lead the user reads – with edit on it,
-   * its `convertedToItemId` is set in the same transaction (docs/03 §11.4; the client never patches it). An initiative
+   * default), the per-type number, the owner; an origin (conversion) is an item the user reads of a type that becomes the
+   * new one's – ideas and leads projects, initiatives ideas, projects and notes (doc 20 §6.7) –, with edit on it its
+   * `convertedToItemId` is set in the same transaction (docs/03 §11.4; the client never patches it). An initiative
    * (doc 20 §6.5) is submitted with a live form not archived: its status is the form's default, its shares the form's.
    */
   private insertItem(user: User, m: WireMutation, row: Row & { id: string }): Stored {
@@ -782,15 +783,19 @@ export class FakeSyncServer {
     let origin: ServerRow | undefined
     if (row.originItemId) {
       origin = this.table('items').get(row.originItemId as string)
+      const becomes: Record<string, string[]> = {
+        idea: ['project'],
+        lead: ['project'],
+        initiative: ['idea', 'project', 'note'],
+      }
       if (
-        type !== 'project' ||
         !origin ||
         origin.deleted ||
-        !['idea', 'lead'].includes(origin.type as string) ||
+        !(becomes[origin.type as string] ?? []).includes(type) ||
         !this.itemAccess(user, origin)
       )
         return this.rejected(m, 'validation_failed', null, {
-          originItemId: ['A project’s origin is an idea or a lead you can read.'],
+          originItemId: ['An item’s origin is what it was converted from, an item you can read.'],
         })
     }
     const number = (this.numbers.get(type) ?? 0) + 1
@@ -1289,7 +1294,35 @@ export class FakeSyncServer {
   /** `StatusItem`: what the endpoints answer. */
   private statusItem(row: ServerRow): Row {
     const { id, itemType, name, color, icon, category, sortOrder, isDefault, maxDays, isArchived, rev } = row
-    return { id, itemType, name, color, icon, category, sortOrder, isDefault, maxDays, isArchived, rev }
+    return {
+      id,
+      itemType,
+      name,
+      color,
+      icon,
+      category,
+      sortOrder,
+      isDefault,
+      maxDays,
+      isArchived,
+      rev,
+      onConvert: !!row.onConvert,
+    }
+  }
+
+  /** *Set on conversion* (doc 20 §6.7): not on project statuses (400), one per type – taken from the other. */
+  private takeOnConvert(itemType: unknown, id: string, onConvert: unknown, by: string) {
+    if (onConvert === true && itemType === 'project')
+      throw new ApiError(400, {
+        code: 'validation_failed',
+        errors: {
+          onConvert: ['Projects aren’t converted: only a status of ideas, leads or initiatives is set on conversion.'],
+        },
+      })
+    if (onConvert !== true) return
+    for (const s of this.statusesOf(itemType)) {
+      if (s.id !== id && s.onConvert) this.write('statuses', { ...s, onConvert: false }, by)
+    }
   }
 
   /** The request checked as the server does: 400 `validation_failed` with `errors` by field. */
@@ -1342,6 +1375,7 @@ export class FakeSyncServer {
     const same = this.statusesOf(body.itemType)
     const isDefault = body.isDefault === true || !same.some((s) => s.isDefault)
     const id = uuidv7()
+    this.takeOnConvert(body.itemType, id, body.onConvert, userId)
     const stored = this.write(
       'statuses',
       {
@@ -1349,6 +1383,7 @@ export class FakeSyncServer {
         itemType: body.itemType,
         ...input,
         isDefault,
+        onConvert: body.onConvert === true,
         isArchived: false,
         sortOrder: Math.max(0, ...same.map((s) => Number(s.sortOrder))) + 10,
       },
@@ -1377,7 +1412,18 @@ export class FakeSyncServer {
     if (makeDefault && row.isArchived)
       throw new ApiError(409, { code: 'status_archived', detail: 'An archived status can’t be the default.' })
     if (makeDefault) this.onlyDefault(row.itemType, id, userId)
-    const stored = this.write('statuses', { ...row, ...input, isDefault: row.isDefault || makeDefault }, userId)
+    if (body.onConvert === true && !row.onConvert && row.isArchived)
+      throw new ApiError(409, {
+        code: 'status_archived',
+        detail: 'An archived status isn’t set on conversion: unarchive it first.',
+      })
+    this.takeOnConvert(row.itemType, id, body.onConvert, userId)
+    const onConvert = typeof body.onConvert === 'boolean' ? body.onConvert : !!row.onConvert
+    const stored = this.write(
+      'statuses',
+      { ...row, ...input, isDefault: row.isDefault || makeDefault, onConvert },
+      userId,
+    )
     this.publish()
     return this.statusItem(stored)
   }

@@ -90,6 +90,50 @@ public sealed class ConfigEndpointTests
         _ = leadDefault;
     }
 
+    /// <summary>
+    /// <i>Set on conversion</i> (doc 20 §6.7): at most one status per type – setting it takes it from the other –, none of projects,
+    /// not an archived one; an update that leaves it out keeps it; every device gets the flag.
+    /// </summary>
+    [TestMethod]
+    public async Task OneStatusPerTypeIsSetOnConversion()
+    {
+        var m = Manager();
+        JsonObject Flagged(string type, string name, bool? onConvert)
+        {
+            var body = Status(type, name);
+            body["category"] = "closed";
+            body["onConvert"] = onConvert;
+            return body;
+        }
+        var acceptedName = $"Accepted {Tag()}";
+        var accepted = await SendAsync(m, HttpMethod.Post, "/api/v1/config/statuses", Flagged("initiative", acceptedName, true));
+        Assert.IsTrue(accepted.Bool("onConvert"));
+        var takenName = $"Taken up {Tag()}";
+        var taken = await SendAsync(m, HttpMethod.Post, "/api/v1/config/statuses", Flagged("initiative", takenName, null));
+        Assert.IsFalse(taken.Bool("onConvert"));
+        var moved = await SendAsync(m, HttpMethod.Put, $"/api/v1/config/statuses/{taken.Str("id")}", Flagged("initiative", takenName, true));
+        Assert.IsTrue(moved.Bool("onConvert"));
+        await using (var db = app.NewDb())
+        {
+            Assert.AreEqual(Guid.Parse(taken.Str("id")!),
+                await db.Statuses.Where(s => s.ItemType == Items.ItemType.Initiative && s.OnConvert && !s.Deleted).Select(s => s.Id).SingleAsync(), "taken from the first");
+        }
+        // Left out on an update: unchanged.
+        var renamed = await SendAsync(m, HttpMethod.Put, $"/api/v1/config/statuses/{taken.Str("id")}", Flagged("initiative", $"{takenName} 2", null));
+        Assert.IsTrue(renamed.Bool("onConvert"));
+        await SendAsync(m, HttpMethod.Post, "/api/v1/config/statuses", Flagged("project", $"Done {Tag()}", true), HttpStatusCode.BadRequest);
+        await SendAsync(m, HttpMethod.Post, $"/api/v1/config/statuses/{accepted.Str("id")}/archive");
+        await SendAsync(m, HttpMethod.Put, $"/api/v1/config/statuses/{accepted.Str("id")}", Flagged("initiative", acceptedName, true), HttpStatusCode.Conflict);
+        var leadWon = await SendAsync(m, HttpMethod.Post, "/api/v1/config/statuses", Flagged("lead", $"Won {Tag()}", true));
+        Assert.IsTrue(leadWon.Bool("onConvert"), "one per type: the initiatives' stays");
+
+        var device = new SyncClient(app.Client(TestUsers.Member));
+        await device.SyncAllAsync();
+        Assert.IsTrue(device.Row("statuses", Guid.Parse(taken.Str("id")!))!.Bool("onConvert"));
+        Assert.IsFalse(device.Row("statuses", Guid.Parse(accepted.Str("id")!))!.Bool("onConvert"));
+        Assert.IsTrue(device.Row("statuses", Guid.Parse(leadWon.Str("id")!))!.Bool("onConvert"));
+    }
+
     [TestMethod]
     public async Task ASectionsAccessDecidesWhoSeesItAndResetsWhomItConcerns()
     {

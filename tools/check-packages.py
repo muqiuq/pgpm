@@ -439,14 +439,26 @@ class Checker:
         self.check_unique_names("groups", "group name")
 
     def check_statuses(self):
+        """Statuses: names unique per item type, ignoring case; the key's type; one default per type; icons of PrimeIcons;
+        one status at most per type set on conversion, none of projects (doc 20 §6.7)."""
         self.check_unique_names("statuses", "status name", lambda s: s["itemType"])
         defaults = {"idea": [], "lead": [], "project": [], "initiative": []}
+        on_convert = {}
         for key, s, path in self.each("statuses"):
             if key.split(":", 1)[1].split(".", 1)[0] != s["itemType"]:
                 self.err(path, "the key's item type differs from itemType %r" % s["itemType"])
             if s.get("isDefault"):
                 defaults[s["itemType"]].append(key)
             self.check_icon(s, path)
+            if s.get("onConvert") is not True:
+                continue
+            if s["itemType"] == "project":
+                self.err(path + ".onConvert", "projects aren't converted: a project status isn't set on conversion")
+            elif s["itemType"] in on_convert:
+                self.err(path + ".onConvert",
+                         "%r is set on conversion already: one status per item type at most" % on_convert[s["itemType"]])
+            else:
+                on_convert[s["itemType"]] = key
         for item_type, keys in defaults.items():
             if len(keys) != 1:
                 self.file = "packages"
@@ -941,7 +953,8 @@ def summary(data):
     fields = data.get("fields", {}).values()
     milestones = [m for t in data.get("templates", {}).values() for m in t.get("milestones", [])]
     parts = [
-        "%d statuses" % len(data.get("statuses", {})),
+        "%d statuses (%d set on conversion)" % (
+            len(data.get("statuses", {})), sum(s.get("onConvert", False) for s in data.get("statuses", {}).values())),
         "%d sections" % len(data.get("sections", {})),
         "%d fields (%d scores)" % (len(fields), sum(f["type"] == "score" for f in fields)),
         "%d templates" % len(data.get("templates", {})),
@@ -1101,6 +1114,12 @@ def self_test(schema, packages):
          "initiative form name 'AI use case proposal' is already used"),
         ("form intro too long", lambda p: form(p).update(intro="x" * 2001), "must have at most 2000 characters"),
         ("form key bad", lambda p: p[ai]["initiativeForms"].update({"initiative_form:Bad": dict(form(p))}), "does not match"),
+        ("status on conversion not a boolean", lambda p: p[core]["statuses"]["status:idea.watch"].update(onConvert="yes"),
+         "boolean"),
+        ("two statuses on conversion", lambda p: p[core]["statuses"]["status:idea.watch"].update(onConvert=True),
+         "is set on conversion already: one status per item type at most"),
+        ("project status on conversion", lambda p: p[core]["statuses"]["status:project.done"].update(onConvert=True),
+         "projects aren't converted: a project status isn't set on conversion"),
     ]
     failures = []
     base = check(schema, packages)

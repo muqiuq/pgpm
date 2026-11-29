@@ -295,11 +295,19 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                     ["rights"] = Sorted(Obj(e, "rights")),
                 }, "clearance", LevelOf(e, "clearance"));
             case "statuses":
-                return new JsonObject
+            {
+                var status = new JsonObject
                 {
                     ["itemType"] = Opt("itemType"), ["name"] = Opt("name"), ["color"] = Opt("color"), ["icon"] = Opt("icon"), ["category"] = Opt("category"),
                     ["sortOrder"] = Opt("sortOrder"), ["isDefault"] = Bool(e, "isDefault"), ["maxDays"] = Opt("maxDays"),
                 };
+                // doc 20 §6.7: only when set – the form (and its hash) of every other status stays as it was.
+                if (Bool(e, "onConvert"))
+                {
+                    status["onConvert"] = true;
+                }
+                return status;
+            }
             case "sections":
                 return Leveled(new JsonObject
                 {
@@ -461,11 +469,20 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
             case "statuses":
             {
                 var s = await db.Statuses.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && !x.Deleted, ct);
-                return s is null ? null : new JsonObject
+                if (s is null)
+                {
+                    return null;
+                }
+                var status = new JsonObject
                 {
                     ["itemType"] = EnumText.Of(s.ItemType), ["name"] = s.Name, ["color"] = s.Color, ["icon"] = s.Icon, ["category"] = EnumText.Of(s.Category),
                     ["sortOrder"] = s.SortOrder, ["isDefault"] = s.IsDefault, ["maxDays"] = s.MaxDays,
                 };
+                if (s.OnConvert)
+                {
+                    status["onConvert"] = true;
+                }
+                return status;
             }
             case "sections":
             {
@@ -836,6 +853,12 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                     await db.SaveChangesAsync(ct);
                 }
                 status.IsDefault = isDefault;
+                // doc 20 §6.7: at most one per type – the package's takes it from another.
+                if (Bool(e, "onConvert") && !status.OnConvert)
+                {
+                    await ConfigService.TakeOnConvertAsync(db, status.ItemType, id, ct);
+                }
+                status.OnConvert = Bool(e, "onConvert");
                 if (create)
                 {
                     db.Statuses.Add(status);

@@ -82,6 +82,12 @@ public sealed class StatusEntity : SyncedEntity
     /// <summary>Aging: <i>overdue</i> after this many days in the status.</summary>
     public int? MaxDays { get; set; }
 
+    /// <summary>
+    /// <i>Set on conversion</i> (doc 20 §6.7): an idea, lead or initiative converted moves to it – at most one per type (a
+    /// partial unique index), none of projects; an archived one is not moved to.
+    /// </summary>
+    public bool OnConvert { get; set; }
+
     public bool IsArchived { get; set; }
 }
 

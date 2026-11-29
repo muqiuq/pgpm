@@ -52,7 +52,7 @@ function status(id: string, itemType: StatusRow['itemType'], name: string, extra
 export const statuses: StatusRow[] = [
   status('s-idea-new', 'idea', 'New', { isDefault: true, sortOrder: 10 }),
   status('s-idea-ready', 'idea', 'Ready for review', { sortOrder: 40 }),
-  status('s-idea-selected', 'idea', 'Selected', { sortOrder: 50, category: 'closed' }),
+  status('s-idea-selected', 'idea', 'Selected', { sortOrder: 50, category: 'closed', onConvert: true }),
   status('s-project-draft', 'project', 'Draft', { isDefault: true, sortOrder: 10 }),
   status('s-project-active', 'project', 'Active', { sortOrder: 20, category: 'active' }),
   status('s-project-preparing', 'project', 'Preparing test', { sortOrder: 30 }),
@@ -299,7 +299,7 @@ export async function seedConfig(db: PgpmDb, extra: { sections?: SectionRow[] } 
 export const initiativeStatuses: StatusRow[] = [
   status('s-initiative-submitted', 'initiative', 'Submitted', { isDefault: true, sortOrder: 10, maxDays: 14 }),
   status('s-initiative-review', 'initiative', 'In review', { sortOrder: 20 }),
-  status('s-initiative-accepted', 'initiative', 'Accepted', { sortOrder: 30, category: 'closed' }),
+  status('s-initiative-accepted', 'initiative', 'Accepted', { sortOrder: 30, category: 'closed', onConvert: true }),
   status('s-initiative-declined', 'initiative', 'Declined', { sortOrder: 40, category: 'closed' }),
 ]
 

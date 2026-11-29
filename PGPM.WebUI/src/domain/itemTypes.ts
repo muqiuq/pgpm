@@ -38,9 +38,15 @@ export interface ItemTypeInfo {
   hasReports: boolean
   /** What the description is called: *Content* for notes. */
   descriptionLabel: string
-  /** Converted into a project (docs/01 §8, §9). */
-  convertible: boolean
+  /**
+   * What it is converted into (docs/01 §8, §9; doc 20 §6.7): ideas and leads into projects, initiatives into ideas,
+   * projects and notes – the server's origin rules. Empty: never converted.
+   */
+  convertsTo: readonly ConversionTarget[]
 }
+
+/** What a conversion makes: a project of an idea or a lead; an idea, a project or a note of an initiative. */
+export type ConversionTarget = Extract<ItemType, 'idea' | 'project' | 'note'>
 
 function info(
   type: ItemType,
@@ -66,21 +72,22 @@ function info(
     hasSections: hasSections(type),
     hasReports: hasReports(type),
     descriptionLabel: 'Description',
-    convertible: false,
+    convertsTo: [],
     ...extra,
   }
 }
 
 export const itemTypes: Record<ItemType, ItemTypeInfo> = {
   note: info('note', 'Note', 'Notes', 'pi pi-file-edit', 'Notes', { descriptionLabel: 'Content' }),
-  idea: info('idea', 'Idea', 'Ideas', 'pi pi-lightbulb', 'Ideas', { convertible: true }),
-  lead: info('lead', 'Lead', 'Leads', 'pi pi-flag', 'Leads', { convertible: true }),
+  idea: info('idea', 'Idea', 'Ideas', 'pi pi-lightbulb', 'Ideas', { convertsTo: ['project'] }),
+  lead: info('lead', 'Lead', 'Leads', 'pi pi-flag', 'Leads', { convertsTo: ['project'] }),
   project: info('project', 'Project', 'Projects', 'pi pi-briefcase', 'Projects'),
-  // doc 20 §6.2: submitted with a form (§6.3), triaged with Initiatives: Manage (§6.5). Its conversion into an idea, a
-  // project or a note (§6.7) is not built yet: then it becomes `convertible`.
+  // doc 20 §6.2: submitted with a form (§6.3), triaged with Initiatives: Manage (§6.5) – its status and its conversion
+  // into an idea, a project or a note (§6.7).
   initiative: info('initiative', 'Initiative', 'Initiatives', 'pi pi-send', 'Initiatives', {
     createDialog: false,
     statusRight: ['Initiatives', 'Manage'],
+    convertsTo: ['idea', 'project', 'note'],
   }),
 }
 

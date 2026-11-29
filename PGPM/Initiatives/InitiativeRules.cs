@@ -117,4 +117,17 @@ public static class InitiativeRules
                 $"Only {RightsCatalog.Of(Area.Initiatives).Label}: Manage changes an initiative's status: its submitter can't.");
         }
     }
+
+    /// <summary>
+    /// An idea, project or note converted from an initiative (doc 20 §6.7) – an insert with the initiative as its origin – needs
+    /// <i>Initiatives: Manage</i> besides the target's <i>Create</i> (checked before).
+    /// </summary>
+    public static void AuthorizeConversion(SyncWrite w)
+    {
+        if (!w.Viewer.Rights.Has(Area.Initiatives, Level.Manage))
+        {
+            throw new SyncRejection(SyncCodes.MissingRight,
+                $"Only {RightsCatalog.Of(Area.Initiatives).Label}: Manage converts an initiative: its submitter can't.");
+        }
+    }
 }

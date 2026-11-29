@@ -156,7 +156,7 @@ public static class ConfigParts
             config.Statuses.Where(s => s.ItemType == k.Type).Select(s => (JsonNode)new JsonObject
             {
                 ["id"] = s.Id.ToString(), ["name"] = s.Name, ["category"] = ToolConfig.EnumText(s.Category), ["isDefault"] = s.IsDefault,
-                ["maxDays"] = s.MaxDays, ["archived"] = s.IsArchived,
+                ["maxDays"] = s.MaxDays, ["archived"] = s.IsArchived, ["onConvert"] = s.OnConvert,
             })]))));
     });
 

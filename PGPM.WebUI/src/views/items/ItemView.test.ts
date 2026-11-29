@@ -79,7 +79,7 @@ describe('an item’s page (docs/01 §4.4)', () => {
       .synced('statuses')
       .bulkPut([
         status('s-lead-new', 'lead', 'New', { isDefault: true, maxDays: 30 }),
-        status('s-lead-won', 'lead', 'Won', { sortOrder: 40, category: 'closed' }),
+        status('s-lead-won', 'lead', 'Won', { sortOrder: 40, category: 'closed', onConvert: true }),
         status('s-project-draft', 'project', 'Draft', { isDefault: true }),
       ])
     await db.synced('persons').put({ ...synced, id: 'p1', displayName: 'Petra Partner', isActive: true })
@@ -292,5 +292,90 @@ describe('an item’s page (docs/01 §4.4)', () => {
     const triage = open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Manage' })
     await until(() => triage.find('[data-testid="initiative-form"]').exists(), 'the form tag')
     expect(triage.find('.status-select').exists()).toBe(true)
+  })
+  it('converts an initiative with Initiatives: Manage into a type the user may create: the dialog asks which (doc 20 §6.7)', async () => {
+    await db
+      .synced('statuses')
+      .bulkPut([
+        status('s-sub', 'initiative', 'Submitted', { isDefault: true }),
+        status('s-acc', 'initiative', 'Accepted', { sortOrder: 30, category: 'closed', onConvert: true }),
+        status('s-idea-new', 'idea', 'New', { isDefault: true }),
+      ])
+    await db.synced('items').put(
+      item('in4', 'initiative', 'Invoice recognition', {
+        number: 4,
+        statusId: 's-sub',
+        description: 'Read the invoices.',
+        initiativeFormId: 'form-ai',
+      }),
+    )
+    // Its submitter (no Manage) and a triager who may create nothing it becomes: no button.
+    const refused: Record<string, string>[] = [
+      { Initiatives: 'Create', Ideas: 'Create' },
+      { Initiatives: 'Manage', Leads: 'Create' },
+    ]
+    for (const rights of refused) {
+      const w = open({ type: 'initiative', id: 'in4' }, rights)
+      await until(() => w.text().includes('IN-4'), 'the initiative')
+      await flushPromises()
+      expect(button('Convert…'), JSON.stringify(rights)).toBeUndefined()
+      w.unmount()
+    }
+    open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Manage', Ideas: 'Create', Notes: 'Create' })
+    await until(() => !!button('Convert…'), 'the button')
+    button('Convert…')!.click()
+    await until(() => !!document.body.querySelector('[data-testid="convert-target"]'), 'the dialog')
+    const dialog = () => document.body.querySelector('[role="dialog"]')!
+    expect(dialog().textContent).toContain('Convert initiative')
+    // Only the types the user may create: no Project.
+    const choices = () => [...dialog().querySelectorAll('[data-testid="convert-target"] button')] as HTMLButtonElement[]
+    expect(choices().map((b) => b.textContent?.trim())).toEqual(['Idea', 'Note'])
+    expect(dialog().textContent).toContain('Idea title')
+    expect(dialog().textContent).toContain('the sections and field values that apply to ideas')
+    expect(dialog().textContent).toContain('moves to Accepted')
+    expect(dialog().querySelector('#convert-status')).not.toBeNull()
+    // A note: no status, the values as text.
+    choices()[1]!.click()
+    await until(() => dialog().textContent!.includes('Note title'), 'the note')
+    expect(dialog().textContent).toContain('the description, then the submitted values as a list')
+    expect(dialog().querySelector('#convert-status')).toBeNull()
+    button('Convert')!.click()
+    await until(() => push.mock.calls.length > 0, 'the note page')
+    const target = push.mock.calls[0]![0] as { name: string; params: { id: string } }
+    expect(target.name).toBe('note')
+    const note = (await db.synced('items').get(target.params.id)) as unknown as ItemRow
+    expect(note).toMatchObject({ type: 'note', title: 'Invoice recognition', originItemId: 'in4', statusId: null })
+    expect(note.description).toBe('Read the invoices.\n\n## From initiative IN-4\n')
+    expect((await db.synced('items').get('in4'))?.statusId).toBe('s-acc')
+  })
+
+  it('shows where an item came from – the chain of origins – and what an initiative became (doc 20 §6.7)', async () => {
+    await db
+      .synced('statuses')
+      .bulkPut([
+        status('s-sub', 'initiative', 'Submitted', { isDefault: true }),
+        status('s-idea-new', 'idea', 'New', { isDefault: true }),
+      ])
+    await db
+      .synced('items')
+      .bulkPut([
+        item('in4', 'initiative', 'Invoice recognition', { number: 4, statusId: 's-sub', convertedToItemId: 'i43' }),
+        item('i43', 'idea', 'Invoice reader', { number: 43, statusId: 's-idea-new', originItemId: 'in4' }),
+        item('p9', 'project', 'Website relaunch', { number: 9, statusId: 's-project-draft', originItemId: 'i43' }),
+      ])
+    const project = open({ type: 'project', id: 'p9' }, { Projects: 'Create' })
+    await until(
+      () =>
+        project.find('[data-testid="origin"]').exists() &&
+        project.find('[data-testid="origin"]').text().includes('IN-4'),
+      'the chain',
+    )
+    expect(project.find('[data-testid="origin"]').text().replace(/\s+/g, ' ')).toBe(
+      'idea I-43 Invoice reader, from initiative IN-4 Invoice recognition',
+    )
+    project.unmount()
+    const initiative = open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Manage', Ideas: 'Create' })
+    await until(() => initiative.text().includes('Converted to I-43'), 'the tag')
+    expect(button('Convert…')).toBeUndefined()
   })
 })

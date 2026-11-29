@@ -1,19 +1,28 @@
+import type { AreaLevel } from '@/api/rights'
 import type { ShareSpec } from '@/api/sync'
+import type { FieldLike } from '@/domain/fields/fieldWidget'
+import { renderValue } from '@/domain/fields/renderValue'
 import { keyBetween } from '@/domain/fractional'
+import { itemTypes, type ConversionTarget } from '@/domain/itemTypes'
 import { loadCatalogue, loadTemplates } from './catalogue'
 import { withoutLocal, type PgpmDb } from './db'
 import { allowsComment, fieldValuesOf, itemSectionsOf } from './fields'
+import { loadInitiativeForms } from './initiatives'
 import { inTransaction, type Repo, type RepoTransaction } from './repo'
 import { grantsLabel, grantsOf, loadRoles, mayAssign, neededToAssign, roleNamed } from './roles'
 import {
   allowsAccess,
+  hasSections,
+  itemKey,
   type AssignmentRow,
+  type FieldDefinitionRow,
   type FileRow,
   type ItemLinkRow,
   type ItemRow,
   type ItemShareRow,
   type ItemType,
   type LinkRelation,
+  type PersonRow,
   type StatusRow,
   type Stored,
 } from './rows'
@@ -23,7 +32,8 @@ import { uuidv7 } from './uuid'
 /**
  * The item rules the views share (docs/01 §4–§10), on the local data: statuses and their aging, creating an item with
  * its shares in one batch, assignments and links (duplicates merged before the server has to), the bulk actions and
- * the idea/lead → project conversion. Everything goes through the repository – offline, one outbox batch per action.
+ * the conversions – idea/lead → project, initiative → idea, project or note. Everything goes through the repository –
+ * offline, one outbox batch per action.
  */
 
 const day = 24 * 60 * 60 * 1000
@@ -395,22 +405,33 @@ export async function bulkRemove(repo: Repo, ids: readonly string[]): Promise<Bu
   })
 }
 
-// --- conversion (docs/01 §8, §9; docs/03 §12.8) ----------------------------------------------------------------------
+// --- conversion (docs/01 §8, §9; docs/03 §12.8; doc 20 §6.7) -------------------------------------------------------
+
+export type { ConversionTarget }
 
 export interface ConversionOptions {
-  /** The project's title; default the source's. */
+  /** The new item's title; default the source's. */
   title?: string
-  /** The project's status; default the template's (or the project default). */
+  /** The new item's status; default the template's (projects) or the type's default. Notes have none. */
   statusId?: string | null
-  /** The template applied to the project (its sections, field defaults, milestones); null: blank. */
+  /** Projects: the template applied (its sections, field defaults, milestones); null: blank. */
   templateId?: string | null
-  /** The project's start (anchors the template's milestones; default today with a template). */
+  /** Projects: the start (anchors the template's milestones; default today with a template). */
   startDate?: string | null
+  /**
+   * The user's rights (the session's `allows`): when given, the target's *Create* is needed, and *Initiatives: Manage*
+   * for an initiative – as the server refuses the push otherwise.
+   */
+  allows?: (right: AreaLevel) => boolean
+}
+
+export interface ItemConversion extends ConversionOptions {
+  to: ConversionTarget
 }
 
 export interface Conversion {
-  project: Stored<ItemRow>
-  /** The source's new status (*Selected*, *Won*), if one was found. */
+  item: Stored<ItemRow>
+  /** The source's new status (the one *set on conversion*), if there is one. */
   sourceStatus: StatusRow | null
   copied: {
     shares: number
@@ -423,27 +444,106 @@ export interface Conversion {
   }
 }
 
-/** The project the item was converted into: the server's `convertedToItemId`, or a local project naming it as origin. */
-export function convertedProject(db: PgpmDb, source: ItemRow): Promise<Stored<ItemRow> | undefined> {
+/** {@link convertToProject}'s answer: the conversion, its item as `project`. */
+export interface ProjectConversion extends Conversion {
+  project: Stored<ItemRow>
+}
+
+/**
+ * What the item was converted into (one conversion per item, doc 20 decision #13): the server's `convertedToItemId`, or a
+ * local item of a type it becomes naming it as origin (before the server says so).
+ */
+export function convertedItem(db: PgpmDb, source: ItemRow): Promise<Stored<ItemRow> | undefined> {
   return inTransaction(converted(db, source))
 }
 
 async function converted(db: PgpmDb, source: ItemRow): Promise<Stored<ItemRow> | undefined> {
+  const targets: readonly ItemType[] = itemTypes[source.type].convertsTo
+  if (!targets.length) return undefined
   if (source.convertedToItemId) {
-    const project = (await db.synced('items').get(source.convertedToItemId)) as Stored<ItemRow> | undefined
-    if (project && !project.deleted) return project
+    const item = (await db.synced('items').get(source.convertedToItemId)) as Stored<ItemRow> | undefined
+    if (item && !item.deleted) return item
   }
   const local = (await db.synced('items').where('originItemId').equals(source.id).toArray()) as unknown as Stored<
     ItemRow[]
   >
-  return local.find((p) => !p.deleted && p.type === 'project')
+  return local.find((p) => !p.deleted && targets.includes(p.type))
 }
 
-/** The status an idea or lead moves to when converted: *Selected* (ideas), *Won* (leads), if the type has it. */
+/**
+ * The status an item moves to when converted: its type's *Set on conversion* (doc 20 §6.7; seeded *Selected* for ideas,
+ * *Won* for leads, *Accepted* for initiatives), unless archived.
+ */
 export function convertedStatus(all: readonly StatusRow[], type: ItemType): StatusRow | null {
-  const name = type === 'idea' ? 'selected' : type === 'lead' ? 'won' : null
-  if (!name) return null
-  return statusesOf(all, type).find((s) => !s.isArchived && s.name.trim().toLowerCase() === name) ?? null
+  return statusesOf(all, type).find((s) => !s.isArchived && s.onConvert === true) ?? null
+}
+
+/**
+ * Where an item came from, nearest first (doc 20 §6.7: a project *from idea I-43, from initiative IN-12*): its origin, the
+ * origin's origin, … – null for one that is not on this device, where the chain ends. At most five steps.
+ */
+export function originChain(
+  db: PgpmDb,
+  item: Pick<ItemRow, 'id' | 'originItemId'>,
+): Promise<(Stored<ItemRow> | null)[]> {
+  return inTransaction(chain(db, item))
+}
+
+async function chain(db: PgpmDb, item: Pick<ItemRow, 'id' | 'originItemId'>): Promise<(Stored<ItemRow> | null)[]> {
+  const out: (Stored<ItemRow> | null)[] = []
+  const seen = new Set([item.id])
+  let next = item.originItemId
+  while (next && !seen.has(next) && out.length < 5) {
+    seen.add(next)
+    const origin = (await db.synced('items').get(next)) as Stored<ItemRow> | undefined
+    if (!origin || origin.deleted) {
+      out.push(null)
+      break
+    }
+    out.push(origin)
+    next = origin.originItemId
+  }
+  return out
+}
+
+/** A value as the pages show it, for a note's text: an option's label (no points), *Yes* / *No*, names, dates. */
+export function valueText(field: FieldLike, value: unknown, personName?: (id: string) => string | undefined): string {
+  const rendered = renderValue(field, value, { personName })
+  if (rendered.empty) return ''
+  return rendered.options ? rendered.options.map((o) => o.label).join(', ') : rendered.text
+}
+
+/**
+ * A note's text from an initiative (doc 20 §6.7, notes have no sections): the description, then a heading *From initiative
+ * IN-12* and the submitted values as a Markdown list, *Label: value* – a value of several lines indented under its item.
+ */
+export function noteContent(
+  description: string | null,
+  heading: string,
+  values: readonly { label: string; text: string }[],
+): string {
+  const parts: string[] = []
+  if (description?.trim()) parts.push(description.trimEnd())
+  parts.push(`## ${heading}`)
+  if (values.length)
+    parts.push(
+      values.map((v) => `- ${v.label.trim()}: ${v.text.replace(/\r\n/g, '\n').replace(/\n/g, '\n  ')}`).join('\n'),
+    )
+  return `${parts.join('\n\n')}\n`
+}
+
+/**
+ * The values a note made of an initiative lists: those of its form's fields, in the form's order – of sections at
+ * *Normal* that no group restricts (doc 20 §6.4), so the note, shared as the initiative, shows nothing its readers
+ * couldn't see there. Markdown values among them name the files they show.
+ */
+async function submittedValues(db: PgpmDb, source: ItemRow): Promise<{ field: FieldDefinitionRow; value: unknown }[]> {
+  const form = source.initiativeFormId ? (await loadInitiativeForms(db)).byId.get(source.initiativeFormId) : undefined
+  if (!form) return []
+  const values = new Map((await fieldValuesOf(db, source.id)).map((v) => [v.fieldId, v.value]))
+  return form.fields
+    .filter((f, i, list) => values.has(f.field.id) && list.findIndex((g) => g.field.id === f.field.id) === i)
+    .map((f) => ({ field: f.field, value: values.get(f.field.id) }))
 }
 
 /** A link to a file of PGPM's store in a text (docs/03 §18.3): `/api/v1/files/{id}/…`, relative or absolute. */
@@ -461,12 +561,12 @@ export function rewriteFileLinks(text: string, ids: ReadonlyMap<string, string>)
 
 interface FileCopy {
   file: Stored<FileRow>
-  /** The id the copy gets, known before the project's texts are written. */
+  /** The id the copy gets, known before the new item's texts are written. */
   copyId: string
 }
 
 /**
- * The source's files the project gets (docs/01 §8, docs/03 §12.8): its cover, its attachments and the embedded images
+ * The source's files the new item gets (docs/01 §8, docs/03 §12.8): its cover, its attachments and the embedded images
  * its texts show (`texts`: the description and the Markdown values carried over), each with its copy's id. A file whose
  * bytes are only on another device and not uploaded yet stays on the source.
  */
@@ -492,20 +592,27 @@ async function pickFiles(db: PgpmDb, source: ItemRow, texts: readonly unknown[])
 }
 
 /**
- * The picked files as files of the project: new `files` rows with the same name, type, size and SHA-256 – the server
+ * The picked files as files of the new item: new `files` rows with the same name, type, size and SHA-256 – the server
  * shares the stored bytes of an available file the user can read, so nothing is uploaded again (docs/03 §10.3) – and
- * the bytes on this device copied along (an upload still waiting goes up for the copy too). Answers the cover's copy,
- * if any.
+ * the bytes on this device copied along (an upload still waiting goes up for the copy too). A section's image stays the
+ * section's where the new item has sections (`sections`). Answers the cover's copy, if any.
  */
-function copyFiles(tx: RepoTransaction, source: ItemRow, projectId: string, picked: readonly FileCopy[]) {
-  return inTransaction(copyEach(tx, source, projectId, picked))
+function copyFiles(
+  tx: RepoTransaction,
+  source: ItemRow,
+  itemId: string,
+  picked: readonly FileCopy[],
+  sections: boolean,
+) {
+  return inTransaction(copyEach(tx, source, itemId, picked, sections))
 }
 
 async function copyEach(
   tx: RepoTransaction,
   source: ItemRow,
-  projectId: string,
+  itemId: string,
   picked: readonly FileCopy[],
+  sections: boolean,
 ): Promise<string | null> {
   let cover: string | null = null
   for (const { file, copyId } of picked) {
@@ -513,10 +620,10 @@ async function copyEach(
     await tx.create<FileRow>(
       'files',
       {
-        itemId: projectId,
+        itemId,
         mapId: null,
-        // A section's image stays the section's (docs/14 §2.6).
-        ...(file.sectionId ? { sectionId: file.sectionId } : {}),
+        // A section's image stays the section's (docs/14 §2.6); a note has none.
+        ...(file.sectionId && sections ? { sectionId: file.sectionId } : {}),
         purpose: file.purpose,
         fileName: file.fileName,
         contentType: file.contentType,
@@ -545,91 +652,139 @@ async function copyEach(
   return cover
 }
 
+/** "a project", "an idea", "an initiative". */
+const withArticle = (label: string) => `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}`
+
 /**
- * Converts an idea or lead into a project, on the device (offline too), in one batch: a new project with the source's
- * title, description and colour, its cover image and attachments (copies sharing the stored bytes, {@link copyFiles}),
- * its shares, its assignments and its outgoing links, `originItemId` = the source (the server sets the source's
- * `convertedToItemId`), a `related` link from the project to the source, and the source moved to *Selected* / *Won*
- * where such a status exists. With a template the project gets its sections, defaults and milestones
- * (local/templates.ts); either way the source's sections that apply to projects come along, and the values of every
- * field that applies to projects (same field = same value, docs/01 §6.2) – except in sections the user may not edit (the
- * server would refuse those values). Needs *edit* on the source (its status changes). The cover is set by a patch after
- * the copy's insert: the server takes only an image file of the project itself as its `imageFileId`. Images embedded in
- * the description and the Markdown values are copied too, and the texts' `/api/v1/files/{id}/…` links point at the
- * copies (attachment chips as well) – the project doesn't depend on the source's files.
+ * Converts an item on the device (offline too), in one batch (docs/01 §8, §9; doc 20 §6.7): an idea or a lead into a
+ * project, an initiative into an idea, a project or a note. The new item gets the source's title, description and
+ * colour, its cover image and attachments (copies sharing the stored bytes, {@link copyFiles}), its shares, its
+ * assignments (an initiative's *Submitter* too, decision #10) and its outgoing links, `originItemId` = the source (the
+ * server sets the source's `convertedToItemId`), a `related` link to the source, and the source moves to its type's status
+ * *set on conversion* where there is one. An idea or a project gets the source's sections that apply to it and the values
+ * of every field that applies to it (same field = same value, docs/01 §6.2) – except in sections the user may not edit
+ * (the server would refuse those values; it carries the ones the user can't see itself) –, plus its default sections or,
+ * for a project, the template's sections, defaults and milestones (local/templates.ts). A note has no sections: its text
+ * is the description followed by *From initiative IN-12* and the submitted values as a list ({@link noteContent}). Needs
+ * *edit* on the source (its status changes), and – checked with `allows` – the target's *Create* right and, for an
+ * initiative, *Initiatives: Manage*. The cover is set by a patch after the copy's insert: the server takes only an image
+ * file of the item itself as its `imageFileId`. Images embedded in the texts are copied too, and the texts'
+ * `/api/v1/files/{id}/…` links point at the copies (attachment chips as well) – the new item doesn't depend on the
+ * source's files.
  */
-export async function convertToProject(
+export async function convertItem(
   repo: Repo,
   sourceId: string,
   statuses: readonly StatusRow[],
-  options: ConversionOptions = {},
+  conversion: ItemConversion,
 ): Promise<Conversion> {
   return repo.transaction(async (tx) => {
     const db = tx.db
+    const { to, allows } = conversion
+    const target = itemTypes[to]
     const source = (await db.synced('items').get(sourceId)) as Stored<ItemRow> | undefined
     if (!source || source.deleted) throw new Error('The item is not on this device (any more).')
-    if (source.type !== 'idea' && source.type !== 'lead') throw new Error('Only ideas and leads are converted.')
+    const info = itemTypes[source.type]
+    if (!info.convertsTo.length) throw new Error('Only ideas, leads and initiatives are converted.')
+    if (!info.convertsTo.includes(to))
+      throw new Error(`${withArticle(info.label).replace(/^a/, 'A')} doesn’t become ${withArticle(target.label)}.`)
     if (!allowsAccess(source.access, 'edit')) throw new Error('You can read this item, not convert it.')
-    if (await convertedProject(db, source)) throw new Error('It was converted already.')
+    if (allows && !allows(target.create))
+      throw new Error(`Converting into ${withArticle(target.label)} takes ${target.create.join(': ')}.`)
+    if (allows && info.statusRight && !allows(info.statusRight))
+      throw new Error(`Converting ${withArticle(info.label)} takes ${info.statusRight.join(': ')}.`)
+    if (await convertedItem(db, source)) throw new Error('It was converted already.')
     const catalogue = await loadCatalogue(db)
-    const templates = await loadTemplates(db)
-    const template = options.templateId ? (templates.byId.get(options.templateId) ?? null) : null
-    if (options.templateId && !template) throw new Error('The template is not on this device (any more).')
+    const templates = to === 'project' ? await loadTemplates(db) : null
+    const template =
+      to === 'project' && conversion.templateId ? (templates?.byId.get(conversion.templateId) ?? null) : null
+    if (to === 'project' && conversion.templateId && !template)
+      throw new Error('The template is not on this device (any more).')
     const statusId =
-      options.statusId ?? templateStatus(statuses, template)?.id ?? defaultStatus(statuses, 'project')?.id
-    if (!statusId) throw new Error('There is no project status yet.')
-    const startDate = options.startDate || (template ? today() : null)
+      to === 'note'
+        ? null
+        : (conversion.statusId ??
+          (to === 'project' ? templateStatus(statuses, template)?.id : undefined) ??
+          defaultStatus(statuses, to)?.id)
+    if (to !== 'note' && !statusId) throw new Error(`There is no ${target.label} status yet.`)
+    const startDate = to === 'project' ? conversion.startDate || (template ? today() : null) : null
 
     const shares = (
       (await db.synced('item_shares').where('itemId').equals(sourceId).toArray()) as unknown as ItemShareRow[]
     ).filter((s) => !s.deleted)
 
-    // The sections and values that apply to projects (ideas only; leads have no sections).
-    const appliesToProjects = (sectionId: string | undefined) =>
-      !!sectionId && !!catalogue.sectionById.get(sectionId)?.appliesTo.includes('project')
-    const sectionIds = (await itemSectionsOf(db, sourceId)).map((s) => s.sectionId).filter(appliesToProjects)
+    // The sections and values that apply to the new item (ideas and initiatives have them; leads and notes none).
+    const sectioned = hasSections(to)
+    const applies = (sectionId: string | undefined) =>
+      sectioned && !!sectionId && !!catalogue.sectionById.get(sectionId)?.appliesTo.includes(to)
+    const sectionIds = (await itemSectionsOf(db, sourceId)).map((s) => s.sectionId).filter(applies)
     const values = new Map<string, unknown>()
     const comments = new Map<string, string>()
     const markdown = new Set<string>()
-    for (const v of await fieldValuesOf(db, sourceId)) {
+    for (const v of sectioned ? await fieldValuesOf(db, sourceId) : []) {
       const field = catalogue.fieldById.get(v.fieldId)
-      if (!field || field.type === 'score' || !appliesToProjects(field.sectionId)) continue
+      if (!field || field.type === 'score' || !applies(field.sectionId)) continue
       values.set(v.fieldId, v.value)
       if (typeof v.comment === 'string' && v.comment && allowsComment(field)) comments.set(v.fieldId, v.comment)
       if (field.type === 'markdown') markdown.add(v.fieldId)
     }
+    // A note: the submitted values, as text.
+    const listed = to === 'note' ? await submittedValues(db, source) : []
+    const persons = new Map<string, string>()
+    for (const id of listed.flatMap((l) => (l.field.type === 'person' ? [l.value].flat() : []))) {
+      const person =
+        typeof id === 'string' ? ((await db.synced('persons').get(id)) as PersonRow | undefined) : undefined
+      if (person && !person.deleted) persons.set(person.id, person.displayName)
+    }
 
     // The files, and the texts showing them pointed at the copies: the source's images stay the source's.
-    const picked = await filesToCopy(db, source, [source.description, ...[...markdown].map((id) => values.get(id))])
+    const texts = [
+      source.description,
+      ...[...markdown].map((id) => values.get(id)),
+      ...listed.filter((l) => l.field.type === 'markdown').map((l) => l.value),
+    ]
+    const picked = await filesToCopy(db, source, texts)
     const copyIds = new Map(picked.map((p) => [p.file.id, p.copyId]))
     const relink = <T>(text: T): T => (typeof text === 'string' ? (rewriteFileLinks(text, copyIds) as T) : text)
     for (const id of markdown) values.set(id, relink(values.get(id)))
+    const description =
+      to === 'note'
+        ? noteContent(
+            relink(source.description),
+            `From ${info.label} ${itemKey(source)}`,
+            listed
+              .map((l) => ({
+                label: l.field.label,
+                text: relink(valueText(l.field, l.value, (id) => persons.get(id))),
+              }))
+              .filter((l) => l.text.trim()),
+          )
+        : relink(source.description)
 
-    const project = await createItem(tx, {
-      type: 'project',
-      title: options.title?.trim() || source.title,
+    const item = await createItem(tx, {
+      type: to,
+      title: conversion.title?.trim() || source.title,
       statusId,
       shares: shares.map((s) => ({ groupId: s.groupId, access: s.access })),
       values: {
-        description: relink(source.description),
+        description,
         color: source.color,
         originItemId: source.id,
-        projectTemplateId: template?.template.id ?? null,
-        ...(startDate ? { projectStartDate: startDate } : {}),
+        ...(to === 'project'
+          ? { projectTemplateId: template?.template.id ?? null, ...(startDate ? { projectStartDate: startDate } : {}) }
+          : {}),
       },
     })
-    const cover = await copyFiles(tx, source, project.id, picked)
-    if (cover) await tx.patch('items', project.id, { imageFileId: cover })
+    const cover = await copyFiles(tx, source, item.id, picked, sectioned)
+    if (cover) await tx.patch('items', item.id, { imageFileId: cover })
 
-    const setup = await setUpItem(tx, project, catalogue, {
-      template,
-      startDate,
-      carried: { sectionIds, values, comments },
-    })
+    const setup = sectioned
+      ? await setUpItem(tx, item, catalogue, { template, startDate, carried: { sectionIds, values, comments } })
+      : { sections: 0, values: 0, milestones: 0 }
 
     let assignments = 0
     for (const a of await assignmentsOf(db, sourceId)) {
-      if ((await assignPerson(tx, project.id, a.personId, a.role, a.roleId ?? null)) === 'added') assignments++
+      if ((await assignPerson(tx, item.id, a.personId, a.role, a.roleId ?? null)) === 'added') assignments++
     }
 
     let links = 0
@@ -637,15 +792,15 @@ export async function convertToProject(
       (await db.synced('item_links').where('fromItemId').equals(sourceId).toArray()) as unknown as ItemLinkRow[]
     ).filter((l) => !l.deleted)
     for (const link of outgoing) {
-      if (link.toItemId !== project.id && (await addLink(tx, project.id, link.toItemId, link.relation))) links++
+      if (link.toItemId !== item.id && (await addLink(tx, item.id, link.toItemId, link.relation))) links++
     }
-    await addLink(tx, project.id, sourceId, 'related')
+    await addLink(tx, item.id, sourceId, 'related')
 
     const next = convertedStatus(statuses, source.type)
     if (next && next.id !== source.statusId) await tx.patch('items', sourceId, { statusId: next.id })
-    const stored = (await db.synced('items').get(project.id)) ?? project
+    const stored = (await db.synced('items').get(item.id)) ?? item
     return {
-      project: withoutLocal(stored) as Stored<ItemRow>,
+      item: withoutLocal(stored) as Stored<ItemRow>,
       sourceStatus: next,
       copied: {
         shares: shares.length,
@@ -658,4 +813,15 @@ export async function convertToProject(
       },
     }
   })
+}
+
+/** An idea, a lead or an initiative into a project ({@link convertItem} with `to: 'project'`). */
+export async function convertToProject(
+  repo: Repo,
+  sourceId: string,
+  statuses: readonly StatusRow[],
+  options: ConversionOptions = {},
+): Promise<ProjectConversion> {
+  const result = await convertItem(repo, sourceId, statuses, { ...options, to: 'project' })
+  return { ...result, project: result.item }
 }

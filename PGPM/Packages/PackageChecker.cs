@@ -11,7 +11,7 @@ namespace PGPM.Packages;
 /// The semantic rules of configuration packages (docs/03 §17), the C# twin of <c>tools/check-packages.py</c>'s
 /// <c>Checker</c> (same rules, same wording, so its self-test cases hold here too): keys unique across packages, references
 /// resolvable within a package and what it requires, score inputs numeric and without cycles, derivable rescale/normalise
-/// maxima, default statuses, template statuses, section <c>defaultFor</c> ⊆ <c>appliesTo</c>, gate suggestions, map elements
+/// maxima, default statuses and the one per type set on conversion, template statuses, section <c>defaultFor</c> ⊆ <c>appliesTo</c>, gate suggestions, map elements
 /// on existing layers, views, matrix presets and field defaults fitting their fields, icons in PrimeIcons, report type names and the
 /// one type suggested for milestone reports; score inputs of no higher confidentiality level than the score, matrix axes of Normal
 /// sections (docs/14 §2.4); initiative forms asking only for what every submitter may fill in (doc 20 §6.4,
@@ -289,11 +289,16 @@ public sealed partial class PackageChecker
         }
     }
 
+    /// <summary>
+    /// Statuses: names unique per item type, ignoring case; the key's type; one default per type; icons of PrimeIcons; one status
+    /// at most per type set on conversion, none of projects (doc 20 §6.7).
+    /// </summary>
     private void CheckStatuses()
     {
         CheckUniqueNames("statuses", "status name", s => Str(s, "itemType")!);
         var defaults = new Dictionary<string, List<string>> { ["idea"] = [], ["lead"] = [], ["project"] = [], ["initiative"] = [] };
         var perPackage = new Dictionary<(string, string), List<string>>();
+        var onConvert = new Dictionary<string, string>();
         foreach (var (key, s, path) in Each("statuses"))
         {
             var type = Str(s, "itemType")!;
@@ -307,6 +312,22 @@ public sealed partial class PackageChecker
                 (perPackage.TryGetValue((pkg, type), out var list) ? list : perPackage[(pkg, type)] = []).Add(key);
             }
             CheckIcon(s, path);
+            if (!Bool(s, "onConvert"))
+            {
+                continue;
+            }
+            if (type == "project")
+            {
+                Err(path + ".onConvert", "projects aren't converted: a project status isn't set on conversion");
+            }
+            else if (onConvert.TryGetValue(type, out var taken))
+            {
+                Err(path + ".onConvert", $"'{taken}' is set on conversion already: one status per item type at most");
+            }
+            else
+            {
+                onConvert[type] = key;
+            }
         }
         if (oneDefaultAcrossAll)
         {

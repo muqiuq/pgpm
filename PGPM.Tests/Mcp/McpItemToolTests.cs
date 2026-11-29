@@ -45,7 +45,7 @@ public sealed class McpItemToolTests
 
         var names = (await client.ListToolsAsync()).Select(t => t.Name).ToList();
         CollectionAssert.IsSubsetOf(new[] { "create_idea", "create_lead", "create_project", "assign_person", "unassign_person", "link_items", "unlink_items",
-            "add_milestone", "update_milestone", "set_dod_item", "record_gate_decision", "list_maps", "get_map", "add_item_to_map", "convert_to_project" }, names);
+            "add_milestone", "update_milestone", "set_dod_item", "record_gate_decision", "list_maps", "get_map", "add_item_to_map", "convert_to_project", "convert_item" }, names);
 
         var lead = await OkAsync(client, "create_lead", new
         {

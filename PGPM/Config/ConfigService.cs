@@ -52,9 +52,10 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         new ApiValidator().Check(type is ItemType.Idea or ItemType.Lead or ItemType.Project or ItemType.Initiative, "itemType",
             "idea, lead, project or initiative.").ThrowIfInvalid();
         ValidateStatus(r, requireAll: true);
+        ValidateOnConvert(type!.Value, r.OnConvert);
         await using var write = await BeginAsync(viewer, ct);
         using var _ = ChangeContext.Use(write.Context());
-        await RequireUniqueStatusNameAsync(type!.Value, r.Name!, null, ct);
+        await RequireUniqueStatusNameAsync(type.Value, r.Name!, null, ct);
         var status = new StatusEntity
         {
             Id = Ids.New(), ItemType = type.Value, Name = r.Name!.Trim(), Color = r.Color!.ToLowerInvariant(), Icon = Text(r.Icon), Category = r.Category!.Value,
@@ -66,6 +67,11 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         {
             await ClearDefaultAsync(type.Value, ct);
             status.IsDefault = true;
+        }
+        if (r.OnConvert == true)
+        {
+            await TakeOnConvertAsync(db, type.Value, status.Id, ct);
+            status.OnConvert = true;
         }
         db.Statuses.Add(status);
         Audit("Status", status.Id, $"{EnumText.Of(status.ItemType)}: {status.Name}", "created");
@@ -81,6 +87,7 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         using var _ = ChangeContext.Use(write.Context());
         var status = await db.Statuses.FirstOrDefaultAsync(s => s.Id == id && !s.Deleted, ct) ?? throw ApiException.NotFound("Status");
         new ApiValidator().Check(r.ItemType is null || r.ItemType == status.ItemType, "itemType", "A status's item type doesn't change.").ThrowIfInvalid();
+        ValidateOnConvert(status.ItemType, r.OnConvert);
         if (!status.IsArchived)
         {
             await RequireUniqueStatusNameAsync(status.ItemType, r.Name!, id, ct);
@@ -98,6 +105,15 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
             await ClearDefaultAsync(status.ItemType, ct);
             status.IsDefault = true;
         }
+        if (r.OnConvert == true && !status.OnConvert)
+        {
+            if (status.IsArchived)
+            {
+                throw ApiException.Conflict("status_archived", "An archived status isn't set on conversion: unarchive it first.");
+            }
+            await TakeOnConvertAsync(db, status.ItemType, status.Id, ct);
+        }
+        status.OnConvert = r.OnConvert ?? status.OnConvert;
         status.Name = r.Name!.Trim();
         status.Color = r.Color!.ToLowerInvariant();
         status.Icon = Text(r.Icon);
@@ -172,8 +188,28 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         }
     }
 
+    /// <summary><i>Set on conversion</i> (doc 20 §6.7) only where items are converted: ideas, leads and initiatives.</summary>
+    private static void ValidateOnConvert(ItemType type, bool? onConvert) =>
+        new ApiValidator().Check(onConvert != true || type != ItemType.Project, "onConvert",
+            "Projects aren't converted: only a status of ideas, leads or initiatives is set on conversion.").ThrowIfInvalid();
+
+    /// <summary>
+    /// <i>Set on conversion</i> about to be set on <paramref name="status"/> (doc 20 §6.7, at most one per type): taken from the
+    /// type's other statuses first, saved before the status gets it (the partial unique index checks each statement). The packages
+    /// use it too.
+    /// </summary>
+    public static async Task TakeOnConvertAsync(PgpmDbContext db, ItemType type, Guid status, CancellationToken ct)
+    {
+        var others = await db.Statuses.Where(s => s.ItemType == type && s.OnConvert && s.Id != status && !s.Deleted).ToListAsync(ct);
+        if (others.Count > 0)
+        {
+            others.ForEach(s => s.OnConvert = false);
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
     public static StatusItem ToItem(StatusEntity s) =>
-        new(s.Id, s.ItemType, s.Name, s.Color, s.Icon, s.Category, s.SortOrder, s.IsDefault, s.MaxDays, s.IsArchived, s.Rev);
+        new(s.Id, s.ItemType, s.Name, s.Color, s.Icon, s.Category, s.SortOrder, s.IsDefault, s.MaxDays, s.IsArchived, s.Rev) { OnConvert = s.OnConvert };
 
     /// <summary>All ids of a list in their new order: sort orders 10, 20, 30 …</summary>
     private static void Reorder<T>(List<T> rows, List<Guid>? ids, Func<T, Guid> idOf, Action<T, int> set)

@@ -40,7 +40,7 @@ describe('initiatives, the fifth item type (doc 20 §6.2)', () => {
       hasSections: true,
       hasReports: false,
       descriptionLabel: 'Description',
-      convertible: false,
+      convertsTo: ['idea', 'project', 'note'],
     })
     expect(typeOfList('initiatives')).toBe('initiative')
     // The others: sections on ideas and projects, reports but on notes, a status right of their own on none.
@@ -48,6 +48,14 @@ describe('initiatives, the fifth item type (doc 20 §6.2)', () => {
     expect(itemTypeList.filter((t) => itemTypes[t].hasReports)).toEqual(['idea', 'lead', 'project'])
     expect(itemTypeList.filter((t) => itemTypes[t].createDialog)).toEqual(['note', 'idea', 'lead', 'project'])
     expect(itemTypeList.filter((t) => itemTypes[t].statusRight)).toEqual(['initiative'])
+    // What each becomes (docs/01 §8, doc 20 §6.7): the server's origin rules.
+    expect(Object.fromEntries(itemTypeList.map((t) => [t, itemTypes[t].convertsTo]))).toEqual({
+      note: [],
+      idea: ['project'],
+      lead: ['project'],
+      project: [],
+      initiative: ['idea', 'project', 'note'],
+    })
   })
 
   it('has no Reports and no Milestones tab (decision #11)', () => {

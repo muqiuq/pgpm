@@ -57,6 +57,20 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
     public static readonly IReadOnlySet<ItemType> Creatable =
         new HashSet<ItemType> { ItemType.Note, ItemType.Idea, ItemType.Lead, ItemType.Project, ItemType.Initiative };
 
+    /// <summary>
+    /// What a type is converted into (docs/01 §8, doc 20 §6.7): ideas and leads into projects, initiatives into ideas, projects and
+    /// notes. A new item's origin is of a type that converts into the item's.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<ItemType, IReadOnlySet<ItemType>> ConvertsTo = new Dictionary<ItemType, IReadOnlySet<ItemType>>
+    {
+        [ItemType.Idea] = new HashSet<ItemType> { ItemType.Project },
+        [ItemType.Lead] = new HashSet<ItemType> { ItemType.Project },
+        [ItemType.Initiative] = new HashSet<ItemType> { ItemType.Idea, ItemType.Project, ItemType.Note },
+    };
+
+    /// <summary>Whether an item of <paramref name="source"/>'s type converts into one of <paramref name="target"/>'s.</summary>
+    public static bool Converts(ItemType source, ItemType target) => ConvertsTo.TryGetValue(source, out var targets) && targets.Contains(target);
+
     protected override ItemEntity Create() => new();
 
     public override IQueryable<ItemEntity> Visible(IQueryable<ItemEntity> rows, Viewer viewer, AccessService access) => access.Readable(rows, viewer);
@@ -90,6 +104,15 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
         if (row.Type == ItemType.Initiative)
         {
             await Initiatives.InitiativeRules.AuthorizeInsertAsync(w, row, ct);
+        }
+        // doc 20 §6.5: converting an initiative is triage – Initiatives: Manage, as its status. An origin the user can't read is
+        // refused by the validation, without saying what it is.
+        if (row.OriginItemId is { } originId
+            && await w.Db.Items.AsNoTracking().Where(i => i.Id == originId && !i.Deleted).Select(i => (ItemType?)i.Type).FirstOrDefaultAsync(ct)
+                is ItemType.Initiative
+            && await w.Access.ItemAccessAsync(w.Viewer, originId, ct) >= ItemAccess.Read)
+        {
+            Initiatives.InitiativeRules.AuthorizeConversion(w);
         }
     }
 
@@ -142,9 +165,9 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
     }
 
     /// <summary>
-    /// A conversion (docs/01 §8): the origin, an idea or a lead the user can edit, is marked as converted to the project. Then
-    /// what the device couldn't add – sections, defaults and carried values the user can't see – comes from the server
-    /// (<see cref="ItemCompletion"/>, docs/14 §2.6).
+    /// A conversion (docs/01 §8, doc 20 §6.7): the origin – an idea or a lead, or an initiative – the user can edit is marked as
+    /// converted to the new item. Then what the device couldn't add – sections, defaults and carried values the user can't see –
+    /// comes from the server (<see cref="ItemCompletion"/>, docs/14 §2.6).
     /// </summary>
     protected override async Task AfterInsertAsync(SyncWrite w, ItemEntity row, CancellationToken ct)
     {
@@ -192,10 +215,10 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
         if (changed is null && row.OriginItemId is { } originId)
         {
             var origin = await w.Db.Items.AsNoTracking().Where(i => i.Id == originId && !i.Deleted).Select(i => (ItemType?)i.Type).FirstOrDefaultAsync(ct);
-            if (row.Type != ItemType.Project || origin is not (ItemType.Idea or ItemType.Lead)
-                || await w.Access.ItemAccessAsync(w.Viewer, originId, ct) < ItemAccess.Read)
+            if (origin is not { } from || !Converts(from, row.Type) || await w.Access.ItemAccessAsync(w.Viewer, originId, ct) < ItemAccess.Read)
             {
-                v.Add("originItemId", "A project's origin is an idea or a lead you can read.");
+                v.Add("originItemId",
+                    "An item's origin is what it was converted from, an item you can read: a project's an idea, a lead or an initiative; an idea's or a note's an initiative.");
             }
         }
     }

@@ -173,6 +173,11 @@ public sealed class PackageCheckTests
                 "initiative form name 'AI use case proposal' is already used"),
             ("form intro too long", p => Form(p)["intro"] = new string('x', 2001), "must have at most 2000 characters"),
             ("form key bad", p => Ai(p)["initiativeForms"]!["initiative_form:Bad"] = Form(p).DeepClone(), "does not match"),
+            ("status on conversion not a boolean", p => Core(p)["statuses"]!["status:idea.watch"]!["onConvert"] = "yes", "boolean"),
+            ("two statuses on conversion", p => Core(p)["statuses"]!["status:idea.watch"]!["onConvert"] = true,
+                "is set on conversion already: one status per item type at most"),
+            ("project status on conversion", p => Core(p)["statuses"]!["status:project.done"]!["onConvert"] = true,
+                "projects aren't converted: a project status isn't set on conversion"),
         };
         var failures = new List<string>();
         foreach (var (name, mutate, expected) in cases)
@@ -261,6 +266,9 @@ public sealed class PackageImportTests
         Assert.IsTrue(await db.ReportTypes.AnyAsync(t => t.Name == "Delay" && t.NeedsAttention && t.AppliesTo.Contains("project") && t.BodyTemplate!.Contains("## Why")));
         Assert.AreEqual("Milestone reached", await db.ReportTypes.Where(t => t.ForMilestones).Select(t => t.Name).SingleAsync(),
             "core 1.4.0 suggests it for milestone reports (doc 20 §4.5)");
+        CollectionAssert.AreEquivalent(new[] { "idea Selected", "lead Won", "initiative Accepted" },
+            (await db.Statuses.Where(s => s.OnConvert && !s.Deleted).ToListAsync()).Select(s => $"{EnumText.Of(s.ItemType)} {s.Name}").ToList(),
+            "core 1.4.0 sets them on conversion (doc 20 §6.7)");
         Assert.AreEqual(Count("savedViews"), await db.SavedViews.CountAsync(v => !v.Deleted && v.IsShared));
         Assert.AreEqual(Count("mapTemplates") + Count("matrixPresets"), await db.Maps.CountAsync(m => m.IsTemplate && !m.Deleted));
         Assert.AreEqual(1, await db.Maps.CountAsync(m => m.IsTemplate && m.Kind == MapKind.Matrix));
@@ -387,6 +395,40 @@ public sealed class PackageImportTests
         // Back to the built-in version, for the other tests.
         await PostAsync(Admin(), "/api/v1/config/packages/apply",
             new JsonObject { ["builtIn"] = "core", ["overwrite"] = new JsonArray("role:contact", "group:viewers") });
+    }
+
+    /// <summary>
+    /// <i>Set on conversion</i> (doc 20 §6.7) travels with the statuses, written only where set: a package moving it from Selected to
+    /// Watch changes those two – the dry run says so, the import takes it from Selected (one per type) –, the export carries it.
+    /// </summary>
+    [TestMethod]
+    public async Task APackageMovesSetOnConversion()
+    {
+        var package = BuiltInPackages.Load("core");
+        package["version"] = "1.4.1";
+        package["statuses"]!["status:idea.selected"]!.AsObject().Remove("onConvert");
+        package["statuses"]!["status:idea.watch"]!["onConvert"] = true;
+        var diff = await PostAsync(Admin(), "/api/v1/config/packages/dry-run", new JsonObject { ["package"] = package.DeepClone() });
+        CollectionAssert.AreEquivalent(new[] { "status:idea.selected update [\"onConvert\"]", "status:idea.watch update [\"onConvert\"]" },
+            diff.Arr("entries").Where(e => e.Str("action") != "unchanged").Select(e => $"{e.Str("key")} {e.Str("action")} {e!["changed"]!.ToJsonString()}")
+                .ToList());
+        var applied = await PostAsync(Admin(), "/api/v1/config/packages/apply", new JsonObject { ["package"] = package.DeepClone() });
+        Assert.AreEqual(2, applied.Int("updated"));
+        await using (var db = app.NewDb())
+        {
+            Assert.AreEqual("Watch", await db.Statuses.Where(s => s.ItemType == ItemType.Idea && s.OnConvert && !s.Deleted).Select(s => s.Name).SingleAsync());
+        }
+        var export = await (await Admin().GetAsync("/api/v1/config/packages/export")).JsonAsync();
+        var statuses = export["statuses"]!.AsObject();
+        Assert.IsTrue(statuses.Single(p => p.Value!.Str("name") == "Watch").Value!.Bool("onConvert"));
+        Assert.IsNull(statuses.Single(p => p.Value!.Str("name") == "Selected").Value!["onConvert"], "written only where set");
+        // Back to the built-in version, for the other tests.
+        var back = await PostAsync(Admin(), "/api/v1/config/packages/apply", new JsonObject { ["builtIn"] = "core" });
+        Assert.AreEqual(2, back.Int("updated"));
+        await using (var db = app.NewDb())
+        {
+            Assert.AreEqual("Selected", await db.Statuses.Where(s => s.ItemType == ItemType.Idea && s.OnConvert && !s.Deleted).Select(s => s.Name).SingleAsync());
+        }
     }
 
     /// <summary>Field comments (docs/08 §3.1) travel in a field's config: the dry run shows the change, the import and the export carry both keys.</summary>

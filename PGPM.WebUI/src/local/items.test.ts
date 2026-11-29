@@ -8,7 +8,7 @@ import {
   bulkAssign,
   bulkPatch,
   bulkRemove,
-  convertedProject,
+  convertedItem,
   convertToProject,
   createItem,
   daysInStatus,
@@ -55,10 +55,10 @@ function status(id: string, itemType: StatusRow['itemType'], name: string, extra
 const statuses: StatusRow[] = [
   status('s-idea-new', 'idea', 'New', { isDefault: true, sortOrder: 10 }),
   status('s-idea-poc', 'idea', 'Elaborating', { sortOrder: 20, maxDays: 14 }),
-  status('s-idea-selected', 'idea', 'Selected', { sortOrder: 50, category: 'closed' }),
+  status('s-idea-selected', 'idea', 'Selected', { sortOrder: 50, category: 'closed', onConvert: true }),
   status('s-idea-old', 'idea', 'Old', { sortOrder: 5, isArchived: true }),
   status('s-lead-new', 'lead', 'New', { isDefault: true }),
-  status('s-lead-won', 'lead', 'Won', { sortOrder: 40, category: 'closed' }),
+  status('s-lead-won', 'lead', 'Won', { sortOrder: 40, category: 'closed', onConvert: true }),
   status('s-project-draft', 'project', 'Draft', { isDefault: true }),
   status('s-project-active', 'project', 'Active', { sortOrder: 20, category: 'active', maxDays: 84 }),
 ]
@@ -347,9 +347,7 @@ describe('idea / lead → project conversion (docs/01 §8, docs/03 §12.8)', () 
     expect(outbox[4]!.changes).toEqual({ imageFileId: { old: null, new: coverCopy.id } })
     expect(outbox[8]!.changes).toEqual({ statusId: { old: 's-idea-new', new: 's-idea-selected' } })
     // Converted already on the device, before the server says so.
-    expect((await convertedProject(ana.db, (await ana.db.synced('items').get(idea.id)) as ItemRow))?.id).toBe(
-      project.id,
-    )
+    expect((await convertedItem(ana.db, (await ana.db.synced('items').get(idea.id)) as ItemRow))?.id).toBe(project.id)
     await expect(convertToProject(ana.repo, idea.id, statuses)).rejects.toThrow('converted already')
 
     ana.goOnline()
@@ -468,7 +466,7 @@ describe('idea / lead → project conversion (docs/01 §8, docs/03 §12.8)', () 
     const project = await repo.transaction((tx) =>
       createItem(tx, { type: 'project', title: 'P', statusId: 's-project-draft', shares: [] }),
     )
-    await expect(convertToProject(repo, project.id, statuses)).rejects.toThrow('Only ideas and leads')
+    await expect(convertToProject(repo, project.id, statuses)).rejects.toThrow('Only ideas, leads and initiatives')
     await db.delete()
   })
 })

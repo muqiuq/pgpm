@@ -8608,6 +8608,9 @@
           "rev": {
             "type": "integer",
             "format": "int32"
+          },
+          "onConvert": {
+            "type": "boolean"
           }
         }
       },
@@ -8660,6 +8663,12 @@
             "format": "int32"
           },
           "isDefault": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "onConvert": {
             "type": [
               "null",
               "boolean"

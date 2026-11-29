@@ -960,6 +960,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("name");
 
+                    b.Property<bool>("OnConvert")
+                        .HasColumnType("boolean")
+                        .HasColumnName("on_convert");
+
                     b.Property<int>("Rev")
                         .HasColumnType("integer")
                         .HasColumnName("rev");
@@ -1000,6 +1004,11 @@ namespace PGPM.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_statuses_item_type_name")
                         .HasFilter("NOT is_archived AND NOT deleted");
+
+                    b.HasIndex(new[] { "ItemType" }, "ix_statuses_on_convert")
+                        .IsUnique()
+                        .HasDatabaseName("ix_statuses_on_convert")
+                        .HasFilter("on_convert AND NOT deleted");
 
                     b.ToTable("statuses", null, t =>
                         {

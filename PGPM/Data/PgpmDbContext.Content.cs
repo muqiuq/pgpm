@@ -81,6 +81,8 @@ public partial class PgpmDbContext
             });
             e.HasIndex(s => new { s.ItemType, s.Name }).IsUnique().HasFilter("NOT is_archived AND NOT deleted");
             e.HasIndex(s => s.ItemType).IsUnique().HasFilter("is_default AND NOT deleted").HasDatabaseName("ix_statuses_default");
+            // doc 20 §6.7: at most one status per type is set on conversion.
+            e.HasIndex(s => s.ItemType, "ix_statuses_on_convert").IsUnique().HasFilter("on_convert AND NOT deleted").HasDatabaseName("ix_statuses_on_convert");
             Synced(e);
         });
         b.Entity<SectionEntity>(e =>

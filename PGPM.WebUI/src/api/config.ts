@@ -8,7 +8,8 @@ import { call, client, fetchApi, type Schemas } from './client'
  * client (openapi.json describes it).
  *
  * Statuses: errors 400 `validation_failed` with `errors` by field; 409 `duplicate_name`, `default_required`,
- * `status_archived` (on update) and `default_status` (archiving the default) with a `detail` for the person.
+ * `status_archived` (on update: the default or *Set on conversion* on an archived status) and `default_status` (archiving
+ * the default) with a `detail` for the person.
  */
 export interface StatusInput {
   itemType: 'idea' | 'lead' | 'project' | 'initiative'
@@ -19,6 +20,11 @@ export interface StatusInput {
   category: StatusCategory
   isDefault: boolean
   maxDays: number | null
+  /**
+   * *Set on conversion* (doc 20 §6.7): a converted idea, lead or initiative moves to it – one per type (setting it takes it
+   * from the other), none of projects. Left out on an update: unchanged.
+   */
+  onConvert?: boolean
 }
 
 export type StatusItem = Schemas['StatusItem']

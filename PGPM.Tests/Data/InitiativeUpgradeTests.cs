@@ -84,10 +84,12 @@ public sealed class InitiativeUpgradeTests
         Assert.AreEqual((form.Id, Guid.Parse(Members), ItemAccess.Edit), (share.FormId, share.GroupId, share.Access));
         Assert.IsFalse(db.InitiativeFormFields.Any() || db.InitiativeFormGroups.Any(), "title, description and attachments only; for everyone");
 
-        // New seqs from the counter, so every device receives them; the counter past them.
+        // New seqs from the counter, so every device receives them; the counter past them. Accepted (103) once more with the next
+        // migration's flag Set on conversion (OnConvertUpgradeTests).
         var seqs = statuses.Select(s => s.Seq).Append(submitter.Seq).Append(form.Seq).Append(share.Seq).Order().ToList();
-        CollectionAssert.AreEqual(Enumerable.Range(101, 8).Select(i => (long)i).ToList(), seqs);
-        Assert.AreEqual(108L, db.Database.SqlQuery<long>($"SELECT value AS \"Value\" FROM sync_counter WHERE id = 1").Single());
+        CollectionAssert.AreEqual(Enumerable.Range(101, 9).Where(i => i != 103).Select(i => (long)i).ToList(), seqs);
+        Assert.IsTrue(statuses.Single(s => s.Seq == 109).Name == "Accepted" && statuses.Single(s => s.Seq == 109).OnConvert);
+        Assert.AreEqual(109L, db.Database.SqlQuery<long>($"SELECT value AS \"Value\" FROM sync_counter WHERE id = 1").Single());
         Assert.AreEqual(7, db.Statuses.AsNoTracking().Single(s => s.Id == ideaNew).Seq, "the others keep theirs");
     }
 
@@ -114,7 +116,8 @@ public sealed class InitiativeUpgradeTests
         Assert.AreEqual((role, ItemAccess.None), (roles.Single().Id, roles.Single().Grants), "no second Submitter, nobody's access changed");
         Assert.AreEqual(5, db.Statuses.Count(s => s.ItemType == ItemType.Initiative));
         Assert.IsFalse(db.InitiativeForms.Any(), "no Members, no form");
-        Assert.AreEqual(15L, db.Database.SqlQuery<long>($"SELECT value AS \"Value\" FROM sync_counter WHERE id = 1").Single(), "the five statuses");
+        Assert.AreEqual(16L, db.Database.SqlQuery<long>($"SELECT value AS \"Value\" FROM sync_counter WHERE id = 1").Single(),
+            "the five statuses, Accepted once more set on conversion");
         Assert.IsFalse(db.Groups.Any(g => g.Id == GroupEntity.MembersId));
     }
 }

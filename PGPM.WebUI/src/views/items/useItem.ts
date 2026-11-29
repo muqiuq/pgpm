@@ -1,13 +1,15 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
+import { itemTypes } from '@/domain/itemTypes'
 import type { ConflictEntry } from '@/local/conflicts'
 import { localDb } from '@/local/db'
-import { convertedProject } from '@/local/items'
+import { convertedItem, originChain } from '@/local/items'
 import { allowsAccess, type ItemRow, type ItemShareRow, type ItemType, type Stored } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 
 /**
- * An item of a type from the local data, live: the row, its shares, its conflicts, the project it was converted into
- * (ideas, leads) and what the user may do with it. A row of another type is not this page's (undefined).
+ * An item of a type from the local data, live: the row, its shares, its conflicts, what it was converted into (ideas,
+ * leads, initiatives), where it came from – its origin and theirs (doc 20 §6.7) – and what the user may do with it. A
+ * row of another type is not this page's (undefined).
  */
 export function useItem(type: MaybeRefOrGetter<ItemType>, id: MaybeRefOrGetter<string>) {
   const key = () => `${toValue(type)}:${toValue(id)}`
@@ -43,19 +45,18 @@ export function useItem(type: MaybeRefOrGetter<ItemType>, id: MaybeRefOrGetter<s
   const converted = useLive(
     async () => {
       const row = (await localDb().synced('items').get(toValue(id))) as Stored<ItemRow> | undefined
-      return row && (row.type === 'idea' || row.type === 'lead') ? await convertedProject(localDb(), row) : undefined
+      return row && itemTypes[row.type].convertsTo.length ? await convertedItem(localDb(), row) : undefined
     },
     undefined as Stored<ItemRow> | undefined,
     key,
   )
-  const origin = useLive(
+  // Nearest first; null: not on this device (the chain ends there).
+  const origins = useLive(
     async () => {
       const row = (await localDb().synced('items').get(toValue(id))) as Stored<ItemRow> | undefined
-      if (!row?.originItemId) return undefined
-      const source = (await localDb().synced('items').get(row.originItemId)) as Stored<ItemRow> | undefined
-      return source && !source.deleted ? source : null
+      return row ? await originChain(localDb(), row) : []
     },
-    undefined as Stored<ItemRow> | null | undefined,
+    [] as (Stored<ItemRow> | null)[],
     key,
   )
   const canEdit = computed(
@@ -68,7 +69,7 @@ export function useItem(type: MaybeRefOrGetter<ItemType>, id: MaybeRefOrGetter<s
     shares: shares.value,
     conflicts: conflicts.value,
     converted: converted.value,
-    origin: origin.value,
+    origins: origins.value,
     canEdit,
     canManage,
   }

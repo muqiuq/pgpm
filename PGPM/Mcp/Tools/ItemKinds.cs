@@ -116,7 +116,8 @@ public static partial class ItemKinds
     public static readonly ItemKind Initiative = new(ItemType.Initiative, "initiative", "initiatives",
         "An initiative: a proposal anyone may submit with an initiative form (list_config include=initiative_forms), which asks for its " +
         "fields and sends it to the form's groups. Its submitter owns it; its status (from the form's default on) changes with Initiatives: " +
-        "Manage only. No status reports and no milestones.", [], HasStatus: true, OwnCreate: true);
+        "Manage only, and so does convert_item, which turns it into an idea, a project or a note. No status reports and no milestones.", [],
+        HasStatus: true, OwnCreate: true);
 
     /// <summary>Every kind the tools know.</summary>
     public static readonly IReadOnlyList<ItemKind> All = [Note, Idea, Lead, Project, Initiative];

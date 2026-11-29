@@ -14,7 +14,8 @@ import type { StatusCategory, StatusRow } from '@/local/rows'
 
 /**
  * A status's settings (docs/01 §5): name, colour (the 12 presets or a hex value), PrimeIcons icon, category, default,
- * max. days. Saved online through the statuses endpoints (`POST`/`PUT /api/v1/config/statuses`); the row itself comes
+ * max. days, and – ideas, leads and initiatives – *Set on conversion* (doc 20 §6.7: a converted item moves to it, one
+ * per type). Saved online through the statuses endpoints (`POST`/`PUT /api/v1/config/statuses`); the row itself comes
  * back through the sync. The server's validation messages show under their field.
  */
 const props = defineProps<{ itemType: StatusInput['itemType']; status: StatusRow | null; disabled?: boolean }>()
@@ -40,6 +41,9 @@ const icon = ref('')
 const category = ref<StatusCategory>('open')
 const isDefault = ref(false)
 const maxDays = ref<number | null>(null)
+const onConvert = ref(false)
+// Projects aren't converted (doc 20 §6.7).
+const converted = computed(() => props.itemType !== 'project')
 const errors = ref<Record<string, string | undefined>>({})
 const saving = ref(false)
 
@@ -54,6 +58,7 @@ watch(
     category.value = s?.category ?? 'open'
     isDefault.value = s?.isDefault ?? false
     maxDays.value = s?.maxDays ?? null
+    onConvert.value = s?.onConvert ?? false
     errors.value = {}
   },
   { immediate: true },
@@ -100,6 +105,7 @@ async function save() {
     category: category.value,
     isDefault: isDefault.value,
     maxDays: maxDays.value,
+    ...(converted.value ? { onConvert: onConvert.value } : {}),
   }
   try {
     if (props.status) await statusesApi.update(props.status.id, { ...body, itemType: props.itemType })
@@ -108,16 +114,18 @@ async function save() {
     visible.value = false
     emit('saved')
   } catch (e) {
-    // A conflict about one field (409 duplicate_name, default_required, status_archived) shows under it.
+    // A conflict about one field (409 duplicate_name, default_required, status_archived) shows under it: an archived
+    // status is neither made the default nor set on conversion.
+    const archived = isDefault.value && !props.status?.isDefault ? 'isDefault' : 'onConvert'
     const conflict =
       e instanceof ApiError
-        ? { duplicate_name: 'name', default_required: 'isDefault', status_archived: 'isDefault' }[e.code]
+        ? { duplicate_name: 'name', default_required: 'isDefault', status_archived: archived }[e.code]
         : undefined
     if (e instanceof ApiError && conflict) {
       errors.value = { [conflict]: e.detail ?? e.message }
     } else if (e instanceof ApiError && Object.keys(e.errors).length) {
       errors.value = Object.fromEntries(
-        ['name', 'color', 'icon', 'category', 'isDefault', 'maxDays'].map((f) => [f, e.field(f)]),
+        ['name', 'color', 'icon', 'category', 'isDefault', 'maxDays', 'onConvert'].map((f) => [f, e.field(f)]),
       )
       if (!Object.values(errors.value).some(Boolean)) notify.error(e, 'Not saved')
     } else {
@@ -198,6 +206,17 @@ async function save() {
         <label for="st-default">Default for new {{ typeNames[itemType] }}s</label>
       </div>
       <small v-if="errors.isDefault" class="field-error">{{ errors.isDefault }}</small>
+      <template v-if="converted">
+        <div class="switch">
+          <ToggleSwitch v-model="onConvert" input-id="st-on-convert" aria-describedby="st-on-convert-hint" />
+          <label for="st-on-convert">Set on conversion</label>
+        </div>
+        <small v-if="errors.onConvert" class="field-error">{{ errors.onConvert }}</small>
+        <small v-else id="st-on-convert-hint" class="field-hint"
+          >A converted {{ typeNames[itemType] }} moves to this status – one {{ typeNames[itemType] }} status at
+          most.</small
+        >
+      </template>
     </form>
     <template #footer>
       <Button label="Cancel" severity="secondary" text @click="visible = false" />

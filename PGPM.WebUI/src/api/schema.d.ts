@@ -5547,6 +5547,7 @@ export interface components {
             isArchived: boolean;
             /** Format: int32 */
             rev: number;
+            onConvert?: boolean;
         };
         StatusRequest: {
             itemType?: null | components["schemas"]["ItemType"];
@@ -5557,6 +5558,7 @@ export interface components {
             /** Format: int32 */
             maxDays?: null | number;
             isDefault?: null | boolean;
+            onConvert?: null | boolean;
         };
         SyncConflict: {
             /** Format: uuid */
