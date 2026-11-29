@@ -4,7 +4,7 @@ import { mountWithUi } from '@/test/mount'
 import MapToolbar from './chrome/MapToolbar.vue'
 import IconElement from './elements/IconElement.vue'
 import { chosenIcon, ICON_KEYS, ICONS, iconOf, isIconKey } from './icons'
-import { CANVAS_TOOLS, MATRIX_TOOLS, SIZES } from './tools'
+import { CANVAS_TOOLS, MATRIX_TOOLS, SIZES, type Tool } from './tools'
 import type { ElementRow } from './types'
 
 /** Icons on maps (doc 21 §7). */
@@ -84,7 +84,7 @@ describe('icons on maps', () => {
   it('picks the icon in the toolbar’s palette and arms the Icon tool', async () => {
     const w = mountWithUi(MapToolbar, {
       props: {
-        tool: 'select',
+        tool: 'select' as Tool,
         tools: CANVAS_TOOLS,
         canEdit: true,
         canUndo: false,
@@ -92,7 +92,7 @@ describe('icons on maps', () => {
         undoLabel: null,
         redoLabel: null,
         layersOpen: false,
-        'onUpdate:tool': (t: string) => w.setProps({ tool: t as 'icon' }),
+        'onUpdate:tool': (t: Tool) => w.setProps({ tool: t }),
       },
       attachTo: document.body,
     })
