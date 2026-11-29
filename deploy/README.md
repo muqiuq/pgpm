@@ -1,6 +1,6 @@
 # Deploying PGPM
 
-The production stack: the published image (`uisach/pgpm`, see the release notes) and PostgreSQL 18, in two containers
+The production stack: the published image (`ghcr.io/muqiuq/pgpm`, GitHub's container registry; see the release notes) and PostgreSQL 18, in two containers
 with named volumes, and a folder on this host for the attachments. TLS ends at a reverse proxy in front of it.
 
 Nothing here builds from source. To debug on a laptop, use `../start.sh` instead. The full administration guide –

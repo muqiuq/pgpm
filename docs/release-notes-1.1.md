@@ -1,6 +1,6 @@
 # PGPM 1.1 – Release Notes
 
-> Release 1.1.2 · image `uisach/pgpm:v1.1.2` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
+> Release 1.1.3 · image `ghcr.io/muqiuq/pgpm:v1.1.3` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
@@ -13,8 +13,9 @@ ship together (P13 of doc 20 was not built: its §2 explains assignment roles as
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
 
-**1.1.2** is the first published 1.1 image: 1.1.0 and 1.1.1 were tagged, but their images weren't published (the
-release's checks failed on GitHub's runners). Against 1.1.0 it changes:
+**1.1.3** is the first published 1.1 image, on GitHub's container registry: `ghcr.io/muqiuq/pgpm` (instead of
+`uisach/pgpm` on Docker Hub). 1.1.0 to 1.1.2 were tagged, but their images weren't published (the release's checks failed
+on GitHub's runners, then the push to Docker Hub). Against 1.1.0 it changes:
 - The sync indicator's name contains what it shows while changes are pending, so voice control finds it by its
   visible label (WCAG 2.5.3): the counts are badges beside the label, read out in its name (*Sync: Live, 2 pending*).
 - A caption or a shape's text typed right after another change of the element (an icon picked, a move) is kept and
@@ -249,7 +250,7 @@ release's checks failed on GitHub's runners). Against 1.1.0 it changes:
 
 ## Upgrading from 1.0
 
-`deploy/update.sh --tag v1.1.2` takes a backup, pulls the image and starts it; the database is **migrated
+With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.3` takes a backup, pulls the image and starts it; the database is **migrated
 automatically** at the start, and the browsers upgrade their local database by themselves
 ([admin guide §9](admin-guide.md#9-backup-restore-update) lists what each migration does). No new first sync: devices
 receive the rows the migrations changed (one reset for some users, below). What changes for whom:
@@ -307,6 +308,8 @@ receive the rows the migrations changed (one reset for some users, below). What 
   shortcut works again once the browser has refreshed its manifest.
 - **Dark theme:** the text of error messages (e.g. the sync dialog's red block) is red 300 instead of red 500, for
   contrast.
+- **The image's registry:** where `.env` names `PGPM_IMAGE=uisach/pgpm`, or `deploy/` is still 1.0's (its default is
+  `uisach/pgpm`), set `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` before updating; 1.1's `deploy/` names it by default.
 - **Going back** to 1.0 needs the update's backup archive: 1.0 refuses the migrated database.
 
 ## Known limitations

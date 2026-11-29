@@ -614,8 +614,10 @@ attachments, so they grow it – and every backup archive – quickly. Plan the 
 (stored file bytes, free disk), and lower `Files:MaxVideoBytes` if needed. Uploads still count against
 `Files:UploadsPerHour` and keep `Files:MinFreeMb` free. Videos are never stored on the devices (only their posters).
 
-**Upgrading from 1.0 to 1.1.** `./update.sh --tag v1.1.2` takes the backup and starts the new release, which migrates
-the database at its start. The migrations:
+**Upgrading from 1.0 to 1.1.** The image is published on GitHub's container registry: where `.env` names
+`PGPM_IMAGE=uisach/pgpm` or `deploy/` is still 1.0's, set `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` first.
+`./update.sh --tag v1.1.3` takes the backup and starts the new release, which migrates the database at its start. The
+migrations:
 - add field comments, the status line, person and video map elements, the group flag *Preselect for new items* (off
   everywhere), `change_log.batch_id`, `person_refs`, levels and clearances (all *Normal*), the *report* level,
   `assignment_roles.grants` (*None*) and `receives_requests` (off), form requests, report types and status reports
