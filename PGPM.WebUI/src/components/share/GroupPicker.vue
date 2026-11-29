@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AutoComplete from 'primevue/autocomplete'
 import Button from 'primevue/button'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { GroupRow } from '@/local/rows'
 import { useSharingSettings } from '@/local/sharing'
 import { useSession } from '@/stores/session'
@@ -98,7 +98,10 @@ function search(event: { query: string }) {
 
 function pick(event: { value: unknown }) {
   const choice = event.value as Suggestion
-  text.value = ''
+  // The field empties. PrimeVue holds the picked option as its own value, its label in the field, until v-model
+  // changes; picked without typing (the list opens on focus) it stays '' – so it changes twice.
+  text.value = choice?.label ?? ' '
+  void nextTick(() => (text.value = ''))
   if (!choice || choice.unpickable) return
   if (props.multiple) {
     if (!selected.value.includes(choice.id)) selected.value = [...selected.value, choice.id]

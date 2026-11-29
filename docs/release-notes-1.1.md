@@ -143,6 +143,11 @@ assignment roles as they are); each has its plan with what was built differently
 - A section requested from a user with only *report* access offered *Edit* on its Markdown fields, whose page then
   refused it: the editor now opens while the request is open.
 - The installed app's shortcuts *New note* and *New idea* led most users to *You can't create…*.
+- The editing pages (descriptions, reports, milestones, fields) scroll as one page: the details at their full length,
+  then the editor, whose toolbar stays at the top. Before, open details got a scroll area of their own above the
+  editor's, the window split in two.
+- *Add group…* (sharing, sections, an initiative form's *Goes to*) emptied itself after a pick only when something
+  had been typed; a group picked straight from the list left its name and description in the field.
 
 ## For administrators
 

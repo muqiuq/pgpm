@@ -14,7 +14,9 @@ import { usePreferences } from '@/stores/preferences'
  * - The header stays at the top: back (which cancels), the title, the status, the editor's switch and
  *   Preview (slot `mode`), who else is editing (slot `others`), Cancel and Save (Ctrl/⌘ S).
  * - The details are a row under it, folded to one line (`detailsSummary`), opened with a click.
- * - The editor (the default slot) fills the height under them and scrolls inside.
+ * - Under the header the page scrolls as one: the details as long as they are, the notices, then the editor (the
+ *   default slot), at least the height of the window under the header (`100cqh` of `.editing-scroll`). An editor
+ *   that scrolls inside (Markdown, the plain text area) is that height: scrolled to, it has the window.
  * - Leaving with unsaved changes asks: Cancel and back, the router, and closing the tab.
  *
  * MarkdownEditor puts itself into it; a view uses MarkdownEditor, not this directly.
@@ -152,27 +154,29 @@ defineExpose({ cancel })
         />
       </div>
     </header>
-    <div v-if="detailsSummary !== undefined" class="details" :class="{ open: detailsOpen }">
-      <button
-        type="button"
-        class="details-toggle"
-        :aria-expanded="detailsOpen"
-        :aria-controls="detailsId"
-        @click="detailsOpen = !detailsOpen"
-      >
-        <i :class="detailsOpen ? 'pi pi-angle-down' : 'pi pi-angle-right'" aria-hidden="true" />
-        <span class="label">Details</span>
-        <span v-if="!detailsOpen && detailsSummary" class="summary ellipsis">{{ detailsSummary }}</span>
-      </button>
-      <div v-show="detailsOpen" :id="detailsId" class="details-body"><slot name="details" /></div>
+    <div class="editing-scroll">
+      <div v-if="detailsSummary !== undefined" class="details" :class="{ open: detailsOpen }">
+        <button
+          type="button"
+          class="details-toggle"
+          :aria-expanded="detailsOpen"
+          :aria-controls="detailsId"
+          @click="detailsOpen = !detailsOpen"
+        >
+          <i :class="detailsOpen ? 'pi pi-angle-down' : 'pi pi-angle-right'" aria-hidden="true" />
+          <span class="label">Details</span>
+          <span v-if="!detailsOpen && detailsSummary" class="summary ellipsis">{{ detailsSummary }}</span>
+        </button>
+        <div v-show="detailsOpen" :id="detailsId" class="details-body"><slot name="details" /></div>
+      </div>
+      <div v-if="$slots.notices" class="notices"><slot name="notices" /></div>
+      <div class="editing-body"><slot /></div>
     </div>
-    <div v-if="$slots.notices" class="notices"><slot name="notices" /></div>
-    <div class="editing-body"><slot /></div>
   </div>
 </template>
 
 <style scoped>
-/* The window under the app bar, and no more: the editor scrolls inside (§5.9). */
+/* The window under the app bar, and no more: the header stays, what is under it scrolls (§5.9). */
 .editing-page {
   display: flex;
   flex-direction: column;
@@ -264,8 +268,6 @@ defineExpose({ cancel })
 
 .details-body {
   padding: var(--pgpm-space-2) var(--pgpm-space-4) var(--pgpm-space-3);
-  max-height: 40vh;
-  overflow: auto;
 }
 
 .notices {
@@ -275,9 +277,16 @@ defineExpose({ cancel })
   padding: var(--pgpm-space-2) var(--pgpm-space-3) 0;
 }
 
-.editing-body {
+/* One scroll for the details, the notices and the editor; its height is the editor's least (100cqh). */
+.editing-scroll {
   flex: 1 1 auto;
   min-height: 0;
+  overflow: auto;
+  container-type: size;
+}
+
+.editing-body {
+  min-height: 100cqh;
   position: relative;
 }
 

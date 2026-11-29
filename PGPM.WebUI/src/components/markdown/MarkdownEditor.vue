@@ -669,6 +669,29 @@ function onTextareaDragOver(event: DragEvent) {
   }
 }
 
+// --- the editing page: one scroll (EditingPage) ---------------------------------------------------
+
+const surfaceEl = ref<HTMLElement | null>(null)
+/** On the page, Markdown and the plain text area are the window's height and scroll inside; the visual editor grows. */
+const scrollsInside = computed(() => props.layout === 'page' && !(surface.value === 'visual' && visualReady.value))
+
+/** Down over an editor that scrolls inside: the page first, until the editor has the window (the details scroll away). */
+function onSurfaceWheel(event: WheelEvent) {
+  if (!scrollsInside.value || event.deltaY <= 0 || event.ctrlKey) return
+  const page = surfaceEl.value?.closest<HTMLElement>('.editing-scroll')
+  const room = page ? page.scrollHeight - page.clientHeight - page.scrollTop : 0
+  if (!page || room < 1) return
+  event.preventDefault()
+  event.stopPropagation()
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? page.clientHeight : 1
+  page.scrollTop += Math.min(room, event.deltaY * unit)
+}
+
+/** Writing in it: it gets the window, so that the cursor is never below it. */
+function onSurfaceFocus() {
+  if (scrollsInside.value) surfaceEl.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+}
+
 // --- the inline layout ----------------------------------------------------------------------------
 
 function onInlineKey(event: KeyboardEvent) {
@@ -886,7 +909,13 @@ defineExpose({
       </div>
     </div>
 
-    <div class="md-surface" :class="`surface-${surface}`">
+    <div
+      ref="surfaceEl"
+      class="md-surface"
+      :class="[`surface-${surface}`, { 'md-page': layout === 'page' }]"
+      @wheel.capture="onSurfaceWheel"
+      @focusin="onSurfaceFocus"
+    >
       <div v-if="surface === 'visual' && !visualReady" class="md-starting">
         <p class="md-starting-note muted" role="status">
           <i class="pi pi-spin pi-spinner" aria-hidden="true" /> Starting the visual editor…
@@ -1043,6 +1072,18 @@ defineExpose({
 .md-surface {
   height: 100%;
   min-height: 0;
+}
+
+/* On the editing page the page scrolls as one (EditingPage): the visual editor grows with its text, at least the
+   window under the header (crepeTheme.css); Markdown and the plain text area are that height and scroll inside. */
+.md-surface.md-page {
+  height: auto;
+  min-height: 100cqh;
+}
+
+.md-surface.md-page:not(.surface-visual),
+.md-page .md-starting {
+  height: 100cqh;
 }
 
 .md-plain {

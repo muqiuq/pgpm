@@ -314,7 +314,9 @@ template's sections, milestones and gates, and a link back. Values of sections y
 ## 7. The Markdown editor
 
 Descriptions, note content, milestone descriptions and the long description of status reports are Markdown. Click
-**Edit** to open them on a full-window editing page.
+**Edit** to open them on a full-window editing page. Under its header the page scrolls as one: the **Details** (when
+open), then the editor. The visual editor grows with the text and keeps its toolbar at the top; the Markdown editor
+takes the whole window once you scroll to it or click into it.
 
 - **Modes:** the switch **Visual | Markdown** at the top. *Visual* is a WYSIWYG editor with a toolbar (bold, italic,
   strikethrough, code, lists, task list, link, image, table, **Attach file**, **Link to an item…**, code block,

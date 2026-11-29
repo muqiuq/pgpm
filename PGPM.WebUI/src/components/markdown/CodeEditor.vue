@@ -169,6 +169,8 @@ onMounted(() => {
       showFoldingControls: 'mouseover',
       stickyScroll: { enabled: true },
       scrollBeyondLastLine: false,
+      // At its top or end the wheel scrolls the page around it (the editing page, a form).
+      scrollbar: { alwaysConsumeMouseWheel: false },
       renderWhitespace: 'selection',
       bracketPairColorization: { enabled: true },
       quickSuggestions: false,

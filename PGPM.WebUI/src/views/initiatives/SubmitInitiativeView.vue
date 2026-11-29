@@ -339,159 +339,157 @@ async function submit() {
         Submit an initiative <span class="muted">· {{ form.form.name }}</span>
       </h1>
     </template>
-    <div class="body">
-      <form class="submit-form" novalidate data-testid="initiative-submit" @submit.prevent>
-        <Message v-if="restored" :severity="restored.refused ? 'warn' : 'info'" :closable="false" class="restored">
-          <span v-if="restored.refused">Not submitted: {{ restored.refused }} It was kept as a draft.</span>
-          <span v-else>Your draft from <RelativeTime :value="restored.at" /> is back.</span>
-          <Button label="Discard" size="small" text @click="startOver" />
-        </Message>
-        <MarkdownView v-if="form.form.intro" :source="form.form.intro" class="intro" data-testid="initiative-intro" />
-        <p class="muted legend">Fields marked <span aria-hidden="true">*</span> are required.</p>
+    <form class="submit-form" novalidate data-testid="initiative-submit" @submit.prevent>
+      <Message v-if="restored" :severity="restored.refused ? 'warn' : 'info'" :closable="false" class="restored">
+        <span v-if="restored.refused">Not submitted: {{ restored.refused }} It was kept as a draft.</span>
+        <span v-else>Your draft from <RelativeTime :value="restored.at" /> is back.</span>
+        <Button label="Discard" size="small" text @click="startOver" />
+      </Message>
+      <MarkdownView v-if="form.form.intro" :source="form.form.intro" class="intro" data-testid="initiative-intro" />
+      <p class="muted legend">Fields marked <span aria-hidden="true">*</span> are required.</p>
 
-        <div class="field">
-          <label for="initiative-title"
-            >{{ labels.title }} <span class="required" aria-hidden="true">*</span
-            ><span class="sr-only"> (required)</span></label
-          >
-          <InputText id="initiative-title" v-model="title" :maxlength="300" :invalid="!!errors.title" fluid />
-          <small v-if="errors.title" class="field-error">{{ errors.title }}</small>
-        </div>
-        <div class="field" role="group" aria-labelledby="initiative-description-label">
-          <span id="initiative-description-label" class="label"
-            >{{ labels.description }}
-            <template v-if="form.form.descriptionRequired"
+      <div class="field">
+        <label for="initiative-title"
+          >{{ labels.title }} <span class="required" aria-hidden="true">*</span
+          ><span class="sr-only"> (required)</span></label
+        >
+        <InputText id="initiative-title" v-model="title" :maxlength="300" :invalid="!!errors.title" fluid />
+        <small v-if="errors.title" class="field-error">{{ errors.title }}</small>
+      </div>
+      <div class="field" role="group" aria-labelledby="initiative-description-label">
+        <span id="initiative-description-label" class="label"
+          >{{ labels.description }}
+          <template v-if="form.form.descriptionRequired"
+            ><span class="required" aria-hidden="true">*</span><span class="sr-only"> (required)</span></template
+          ></span
+        >
+        <MarkdownEditor
+          :key="draftId"
+          ref="descriptionEditor"
+          v-model="description"
+          mode="page"
+          layout="inline"
+          height="14rem"
+          :files="files"
+          :class="{ invalid: !!errors.description }"
+        />
+        <small v-if="errors.description" class="field-error">{{ errors.description }}</small>
+      </div>
+
+      <section
+        v-for="group in sections"
+        :key="group.section.id"
+        class="section"
+        :aria-labelledby="`initiative-section-${group.section.id}`"
+        :data-testid="`initiative-section-${group.section.id}`"
+      >
+        <h2 :id="`initiative-section-${group.section.id}`" class="section-name">{{ group.section.name }}</h2>
+        <div
+          v-for="{ field, row } in group.fields"
+          :key="field.id"
+          class="field"
+          :role="field.type === 'markdown' ? 'group' : undefined"
+          :aria-labelledby="field.type === 'markdown' ? `${inputId(field)}-label` : undefined"
+          :data-testid="`initiative-field-${field.key}`"
+        >
+          <component
+            :is="field.type === 'markdown' ? 'span' : 'label'"
+            :id="`${inputId(field)}-label`"
+            :for="field.type === 'markdown' ? undefined : inputId(field)"
+            class="label"
+            >{{ field.label }}
+            <template v-if="required(row.mode)"
               ><span class="required" aria-hidden="true">*</span><span class="sr-only"> (required)</span></template
-            ></span
+            ></component
           >
           <MarkdownEditor
-            :key="draftId"
-            ref="descriptionEditor"
-            v-model="description"
-            mode="page"
+            v-if="field.type === 'markdown'"
+            :key="`${draftId}:${field.id}`"
+            :ref="
+              (el) =>
+                el
+                  ? fieldEditors.set(field.id, el as InstanceType<typeof MarkdownEditor>)
+                  : fieldEditors.delete(field.id)
+            "
+            :model-value="text(values[field.id])"
+            mode="field"
             layout="inline"
-            height="14rem"
+            height="10rem"
             :files="files"
-            :class="{ invalid: !!errors.description }"
+            @update:model-value="(v: string) => setValue(field.id, v || null)"
           />
-          <small v-if="errors.description" class="field-error">{{ errors.description }}</small>
+          <FieldEditor
+            v-else
+            :field="field"
+            :value="values[field.id] ?? null"
+            :save="async (v: unknown) => setValue(field.id, v)"
+            :context="context"
+            :input-id="inputId(field)"
+            :invalid="!!errors[field.id]"
+            form
+          />
+          <small v-if="errors[field.id]" class="field-error">{{ errors[field.id] }}</small>
+          <small v-else-if="field.helpText" class="field-hint">{{ field.helpText }}</small>
         </div>
+      </section>
 
-        <section
-          v-for="group in sections"
-          :key="group.section.id"
-          class="section"
-          :aria-labelledby="`initiative-section-${group.section.id}`"
-          :data-testid="`initiative-section-${group.section.id}`"
-        >
-          <h2 :id="`initiative-section-${group.section.id}`" class="section-name">{{ group.section.name }}</h2>
-          <div
-            v-for="{ field, row } in group.fields"
-            :key="field.id"
-            class="field"
-            :role="field.type === 'markdown' ? 'group' : undefined"
-            :aria-labelledby="field.type === 'markdown' ? `${inputId(field)}-label` : undefined"
-            :data-testid="`initiative-field-${field.key}`"
-          >
-            <component
-              :is="field.type === 'markdown' ? 'span' : 'label'"
-              :id="`${inputId(field)}-label`"
-              :for="field.type === 'markdown' ? undefined : inputId(field)"
-              class="label"
-              >{{ field.label }}
-              <template v-if="required(row.mode)"
-                ><span class="required" aria-hidden="true">*</span><span class="sr-only"> (required)</span></template
-              ></component
-            >
-            <MarkdownEditor
-              v-if="field.type === 'markdown'"
-              :key="`${draftId}:${field.id}`"
-              :ref="
-                (el) =>
-                  el
-                    ? fieldEditors.set(field.id, el as InstanceType<typeof MarkdownEditor>)
-                    : fieldEditors.delete(field.id)
-              "
-              :model-value="text(values[field.id])"
-              mode="field"
-              layout="inline"
-              height="10rem"
-              :files="files"
-              @update:model-value="(v: string) => setValue(field.id, v || null)"
-            />
-            <FieldEditor
-              v-else
-              :field="field"
-              :value="values[field.id] ?? null"
-              :save="async (v: unknown) => setValue(field.id, v)"
-              :context="context"
-              :input-id="inputId(field)"
-              :invalid="!!errors[field.id]"
-              form
-            />
-            <small v-if="errors[field.id]" class="field-error">{{ errors[field.id] }}</small>
-            <small v-else-if="field.helpText" class="field-hint">{{ field.helpText }}</small>
-          </div>
-        </section>
-
-        <div
-          v-if="form.form.allowFiles"
-          class="field attachments"
-          role="group"
-          aria-labelledby="initiative-attachments-label"
-        >
-          <span id="initiative-attachments-label" class="label">Attachments</span>
-          <ul v-if="attachments.length" class="files" data-testid="initiative-attachments">
-            <li v-for="file in attachments" :key="file.id">
-              <i class="pi pi-paperclip muted" aria-hidden="true" />
-              <span class="ellipsis">{{ file.fileName }}</span>
-              <small class="muted">{{ fileSize(file.sizeBytes) }}</small>
-              <Button
-                icon="pi pi-times"
-                size="small"
-                text
-                rounded
-                severity="secondary"
-                :aria-label="`Remove ${file.fileName}`"
-                @click="removeFile(file)"
-              />
-            </li>
-          </ul>
-          <div>
+      <div
+        v-if="form.form.allowFiles"
+        class="field attachments"
+        role="group"
+        aria-labelledby="initiative-attachments-label"
+      >
+        <span id="initiative-attachments-label" class="label">Attachments</span>
+        <ul v-if="attachments.length" class="files" data-testid="initiative-attachments">
+          <li v-for="file in attachments" :key="file.id">
+            <i class="pi pi-paperclip muted" aria-hidden="true" />
+            <span class="ellipsis">{{ file.fileName }}</span>
+            <small class="muted">{{ fileSize(file.sizeBytes) }}</small>
             <Button
-              label="Attach a file"
-              icon="pi pi-paperclip"
+              icon="pi pi-times"
               size="small"
+              text
+              rounded
               severity="secondary"
-              outlined
-              @click="fileInput?.click()"
+              :aria-label="`Remove ${file.fileName}`"
+              @click="removeFile(file)"
             />
-          </div>
-          <input ref="fileInput" type="file" multiple hidden data-testid="initiative-file-input" @change="onFiles" />
-          <small v-if="errors.files" class="field-error">{{ errors.files }}</small>
-          <small v-else class="field-hint">Kept on this device until the initiative is submitted.</small>
+          </li>
+        </ul>
+        <div>
+          <Button
+            label="Attach a file"
+            icon="pi pi-paperclip"
+            size="small"
+            severity="secondary"
+            outlined
+            @click="fileInput?.click()"
+          />
         </div>
+        <input ref="fileInput" type="file" multiple hidden data-testid="initiative-file-input" @change="onFiles" />
+        <small v-if="errors.files" class="field-error">{{ errors.files }}</small>
+        <small v-else class="field-hint">Kept on this device until the initiative is submitted.</small>
+      </div>
 
-        <Message v-if="refusal" severity="error" :closable="false" role="alert" data-testid="initiative-refusal">
-          Not submitted. {{ refusal }}
-        </Message>
-        <footer class="footer">
-          <p class="goes-to" data-testid="initiative-goes-to">
-            <span class="muted">Goes to:</span> {{ goesTo.join(', ') }}
-          </p>
-          <div class="actions">
-            <Button label="Cancel" severity="secondary" text @click="page?.cancel()" />
-            <Button
-              label="Submit"
-              icon="pi pi-check"
-              :loading="saving"
-              data-testid="initiative-submit-button"
-              @click="submit"
-            />
-          </div>
-        </footer>
-      </form>
-    </div>
+      <Message v-if="refusal" severity="error" :closable="false" role="alert" data-testid="initiative-refusal">
+        Not submitted. {{ refusal }}
+      </Message>
+      <footer class="footer">
+        <p class="goes-to" data-testid="initiative-goes-to">
+          <span class="muted">Goes to:</span> {{ goesTo.join(', ') }}
+        </p>
+        <div class="actions">
+          <Button label="Cancel" severity="secondary" text @click="page?.cancel()" />
+          <Button
+            label="Submit"
+            icon="pi pi-check"
+            :loading="saving"
+            data-testid="initiative-submit-button"
+            @click="submit"
+          />
+        </div>
+      </footer>
+    </form>
   </EditingPage>
 </template>
 
@@ -506,11 +504,6 @@ async function submit() {
   margin: 0;
   font-size: 1rem;
   font-weight: 600;
-}
-
-.body {
-  height: 100%;
-  overflow: auto;
 }
 
 .submit-form {

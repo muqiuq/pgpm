@@ -204,3 +204,61 @@ test('a project owner reports a milestone done offline; a colleague sees it done
   expect(seen).toEqual([])
   expect(colleagueSeen).toEqual([])
 })
+
+test('the report editor scrolls as one page: the details, then the editor, which has the window once scrolled to', async ({
+  browser,
+  baseURL,
+}) => {
+  const stamp = Date.now().toString(36)
+  const [ana] = staff.users as [TestUser]
+  const [olga] = owners.users as [TestUser]
+  const { projectId } = await project(baseURL, ana, `Scrolling ${stamp}`)
+  const page = await device(browser, olga, `/projects/${projectId}/milestones`)
+  await page.setViewportSize({ width: 1180, height: 800 })
+  const seen = problems(page)
+  await page.getByTestId('report-on-milestones').click()
+  await expect(page.getByTestId('report-milestones')).toBeVisible()
+  const scroll = page.locator('.editing-scroll')
+  const metrics = () =>
+    scroll.evaluate((el) => {
+      const details = el.querySelector<HTMLElement>('.details-body')!
+      const surface = el.querySelector<HTMLElement>('.md-surface')!
+      const top = el.getBoundingClientRect().top
+      return {
+        top: el.scrollTop,
+        room: el.scrollHeight - el.clientHeight,
+        view: el.clientHeight,
+        detailsScrolls: details.scrollHeight > details.clientHeight + 1,
+        surface: surface.getBoundingClientRect().height,
+        surfaceAt: Math.round(surface.getBoundingClientRect().top - top),
+        bar: Math.round((el.querySelector('.milkdown-top-bar')?.getBoundingClientRect().top ?? -1) - top),
+      }
+    })
+
+  // The details at their length, no scroll of their own; the visual editor at least the window's height under them.
+  await page.locator('.ProseMirror').click()
+  for (let i = 1; i <= 40; i++) await page.keyboard.type(`Line ${i} of what happened.\n`)
+  let m = await metrics()
+  expect(m.detailsScrolls).toBe(false)
+  expect(m.room).toBeGreaterThan(0)
+  expect(m.surface).toBeGreaterThan(m.view)
+  // Scrolled to its end, the editor's top bar stays at the top of the page's scroll.
+  await scroll.evaluate((el) => (el.scrollTop = el.scrollHeight))
+  m = await metrics()
+  expect(m.surfaceAt).toBeLessThan(0)
+  expect(m.bar).toBe(0)
+
+  // Markdown scrolls inside, the window's height: over it, the page scrolls first, and writing in it gives it the window.
+  await page.getByRole('button', { name: 'Markdown', exact: true }).click()
+  await expect(page.locator('.monaco-editor')).toBeVisible()
+  await scroll.evaluate((el) => (el.scrollTop = 0))
+  m = await metrics()
+  expect(Math.abs(m.surface - m.view)).toBeLessThanOrEqual(1)
+  const box = (await page.locator('.monaco-editor').boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, Math.min(box.y + 40, 780))
+  await page.mouse.wheel(0, 200)
+  await expect.poll(async () => (await metrics()).top).toBeGreaterThan(0)
+  await page.mouse.click(box.x + box.width / 2, Math.min(box.y + 40, 780) - (await metrics()).top)
+  await expect.poll(async () => Math.abs((await metrics()).surfaceAt)).toBeLessThanOrEqual(1)
+  expect(seen).toEqual([])
+})

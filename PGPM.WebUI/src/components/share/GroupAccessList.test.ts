@@ -97,6 +97,21 @@ describe('GroupAccessList (docs/12 §3.2)', () => {
     options()[1]!.click()
     await until(() => entries.value.length === 3, 'the added group')
     expect(entries.value[2]).toEqual({ groupId: 'g-zh', level: 'edit' })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(input().value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('empties its field after a pick made without typing, from the list opened on focus', async () => {
+    const { wrapper, entries } = mountList([])
+    input().focus()
+    await until(() => options().length === 4, 'the suggestions on focus')
+    options()
+      .find((o) => o.textContent?.includes('Review board'))!
+      .click()
+    await until(() => entries.value.length === 1, 'the added group')
+    await new Promise((r) => setTimeout(r, 20))
+    // Not the picked group's name and description (PrimeVue's own value of the field).
     expect(input().value).toBe('')
     wrapper.unmount()
   })

@@ -438,8 +438,11 @@ renderer:
     *Preview* button takes over, keeping files, drafts and Ctrl/⌘S.
 - **Editing page**: editing happens on a full-window page (the sidebar folds to
   its rail): header with back, key, title, status, the mode switch, *Preview*,
-  who else is editing, *Cancel* and *Save* (Ctrl/⌘S). From a map's side panel,
-  *Edit* opens this page and returns to the map afterwards.
+  who else is editing, *Cancel* and *Save* (Ctrl/⌘S). Under the header the page
+  scrolls as one: the details, then the editor – the visual one grows with the
+  text (its toolbar stays at the top), the Markdown one has the window once
+  scrolled to or clicked into. From a map's side panel, *Edit* opens this page
+  and returns to the map afterwards.
 - **Files**: pasting or dropping an image inserts it at the cursor; any other
   file becomes an attachment of the item (in a report: of the report) and a chip
   in the text (icon, name, size). Works offline: the file shows at once and
