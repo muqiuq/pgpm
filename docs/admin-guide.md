@@ -585,6 +585,16 @@ can't tell beforehand). Overwrite those sections, or add *Initiatives* to their 
 
 ## 9. Backup, restore, update
 
+**Where uploaded files live** (doc 21 §5.1): each file's metadata is a row of the `files` table in PostgreSQL (name,
+type, size, SHA-256, a small WebP thumbnail, whose item or map it is); its bytes are a plain file on the host below
+`PGPM_FILES_DIR` (in the container `/var/lib/pgpm/files`), as `yyyy/MM/{id}-{name}.{ext}`, written once and never
+changed; files with the same bytes share one. Uploads arrive in 4 MiB chunks into `.tmp/` and are checked (size,
+SHA-256, blocked types; images by their bytes, without metadata) before they are moved into place. Limits: attachments
+and files on maps 25 MB, images 2 MB (made smaller in the browser), map videos 500 MB. The hourly clean-up removes
+stale uploads and bytes no row names; *Administration → System* shows the folder's size, free space and the file
+check. Browsers keep downloaded bytes in IndexedDB (200 MB, the oldest first out). A PDF on a map also has a picture of
+a page, made by the browser – a map image like any other.
+
 All in `deploy/` ([deploy/README.md](../deploy/README.md) has the details):
 
 - `./backup.sh [--keep 14]` writes one archive `backups/pgpm-<date>-<time>.tar`: a consistent `pg_dump` of the database,

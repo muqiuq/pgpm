@@ -76,6 +76,8 @@ import {
   type PersonRequest,
   type PlaceRequest,
   type Tool,
+  type FileChoice,
+  type FileRequest,
   type VideoChoice,
   type VideoRequest,
 } from './tools'
@@ -134,6 +136,9 @@ const emit = defineEmits<{
   requestImage: [request: ImageRequest]
   requestPerson: [request: PersonRequest]
   requestVideo: [request: VideoRequest]
+  requestFile: [request: FileRequest]
+  /** A file element double-clicked: its viewer (doc 21 §5.2). */
+  openFile: [elementId: string]
   openItem: [itemId: string]
   openPerson: [personId: string]
   error: [error: unknown]
@@ -374,12 +379,15 @@ const layerLists = computed<LayerList[]>(() => {
 })
 const drawnCount = computed(() => layerLists.value.reduce((n, l) => n + l.elements.length, 0))
 
-// The files the map shows: images, covers and video posters – never a video's own file (doc 13 §2.3).
+// The files the map shows: images, covers, video posters and file previews – never a video's or a file's own bytes
+// (doc 13 §2.3, doc 21 §5.5).
 const fileIds = computed(() => {
   const ids = new Set<string>()
   for (const el of candidates.value) {
     if (el.kind === 'image' && el.file_id) ids.add(el.file_id)
     if (el.kind === 'video' && el.config?.posterFileId) ids.add(el.config.posterFileId)
+    // doc 21 §5.5: a file's page preview, never the file itself.
+    if (el.kind === 'file' && el.config?.previewFileId) ids.add(el.config.previewFileId)
     if (el.kind === 'item' && el.item_id && el.config?.size === 'expanded') {
       const cover = model.cards.value.get(el.item_id)?.coverFileId
       if (cover) ids.add(cover)
@@ -888,6 +896,8 @@ function finishDraw() {
     )
   } else if (t === 'video') {
     emit('requestVideo', videoRequest(at, { file: null, url: null }))
+  } else if (t === 'file') {
+    emit('requestFile', fileRequest(at, null))
   } else if (t === 'icon') {
     // doc 21 §7.2: the icon the toolbar's palette chose.
     placed(editor.add({ kind: 'icon', config: { icon: chosenIcon.value }, ...centred(SIZES.icon) }))
@@ -924,6 +934,41 @@ function videoRequest(at: Point, extra: VideoRequest['extra']): VideoRequest {
     place: (video) => placed(addVideo(video, at)),
     cancel: () => (tool.value = 'select'),
   }
+}
+
+/** A file request (doc 21 §5.2): the stored file becomes a file element where the user clicked (or dropped, pasted). */
+function fileRequest(at: Point, file: File | null): FileRequest {
+  return {
+    at,
+    extra: { file },
+    onMap: itemsOnMap(),
+    place: (choice) => placed(addFile(choice, at)),
+    cancel: () => (tool.value = 'select'),
+  }
+}
+
+/** A file element: a PDF in its page's proportions, 240 wide; another file a tile. */
+function addFile(choice: FileChoice, at: Point) {
+  const width: number = SIZES.file.width
+  let height: number = choice.previewFileId ? SIZES.file.height : SIZES.fileTile.height
+  if (choice.previewFileId && choice.width && choice.height) height = Math.round((width * choice.height) / choice.width)
+  height = Math.max(80, Math.min(720, height))
+  return editor.add({
+    kind: 'file',
+    file_id: choice.fileId,
+    config: {
+      title: choice.title,
+      fileName: choice.fileName,
+      sizeBytes: choice.sizeBytes,
+      previewFileId: choice.previewFileId,
+      page: choice.page,
+      pageCount: choice.pageCount,
+    },
+    x: at.x - width / 2,
+    y: at.y - height / 2,
+    width,
+    height,
+  })
 }
 
 /** A video element of the choice: the video's aspect (16:9 without one), at most 480 wide. */
@@ -1052,6 +1097,12 @@ function onDoubleClick(e: MouseEvent) {
     void nextTick(() => sidePanel.value?.playFullscreen())
     return
   }
+  // A file opens in its viewer (doc 21 §5.2).
+  if (model.elementsById.value.get(id)?.kind === 'file') {
+    select([id])
+    emit('openFile', id)
+    return
+  }
   startEdit(id)
 }
 
@@ -1107,9 +1158,15 @@ function onPaste(e: ClipboardEvent) {
   const files = [...(e.clipboardData?.files ?? [])]
   const file = files.find((f) => f.type.startsWith('image/'))
   const video = files.find((f) => isVideoFile(f))
+  // doc 21 §5.2: any other file becomes a file element.
+  const other = files.find((f) => !f.type.startsWith('image/') && !isVideoFile(f))
   e.preventDefault()
   if (video) {
     emit('requestVideo', videoRequest(centreOfView(), { file: video, url: null }))
+    return
+  }
+  if (!file && other) {
+    emit('requestFile', fileRequest(centreOfView(), other))
     return
   }
   const only = selection.value.length === 1 ? model.elementsById.value.get(selection.value[0]!) : undefined
@@ -1487,6 +1544,11 @@ function requestVideoAt(extra: VideoRequest['extra'], at?: Point | null) {
   if (canEdit.value) emit('requestVideo', videoRequest(at ?? centreOfView(), extra))
 }
 
+/** A file at a map point (doc 21 §5.2: a file dropped on the map that is no image nor video). */
+function requestFileAt(file: File, at?: Point | null) {
+  if (canEdit.value) emit('requestFile', fileRequest(at ?? centreOfView(), file))
+}
+
 function openTrayItem(itemId: string) {
   selection.value = []
   panelMap.value = false
@@ -1507,6 +1569,7 @@ defineExpose({
   addItemCard,
   addPersonCard,
   requestVideoAt,
+  requestFileAt,
   /** A screen point (e.g. a drop) on the map. */
   toWorld: (clientX: number, clientY: number) => pan.toWorld({ clientX, clientY }),
   copy: copySelection,
@@ -1807,6 +1870,7 @@ defineExpose({
       @open-item="(id) => emit('openItem', id)"
       @open-person="(id) => emit('openPerson', id)"
       @choose-poster="(id) => choosePoster(id, null)"
+      @open-file="(id) => emit('openFile', id)"
     >
       <template #item-panel="slot"><slot name="item-panel" v-bind="slot" /></template>
       <template #person-panel="slot"><slot name="person-panel" v-bind="slot" /></template>

@@ -1496,7 +1496,7 @@ namespace PGPM.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_files_owner", "num_nonnulls(item_id, map_id) = 1");
 
-                            t.HasCheckConstraint("ck_files_purpose", "purpose IN ('attachment', 'cover', 'map_image', 'embedded', 'map_video')");
+                            t.HasCheckConstraint("ck_files_purpose", "purpose IN ('attachment', 'cover', 'map_image', 'embedded', 'map_video', 'map_file')");
 
                             t.HasCheckConstraint("ck_files_report", "report_id IS NULL OR (item_id IS NOT NULL AND section_id IS NULL AND purpose IN ('attachment', 'embedded'))");
 
@@ -2887,11 +2887,11 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("map_elements", null, t =>
                         {
-                            t.HasCheckConstraint("ck_map_elements_kind", "kind IN ('item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image', 'person', 'video', 'icon')");
+                            t.HasCheckConstraint("ck_map_elements_kind", "kind IN ('item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image', 'person', 'video', 'icon', 'file')");
 
                             t.HasCheckConstraint("ck_map_elements_position", "x BETWEEN -1000000 AND 1000000 AND y BETWEEN -1000000 AND 1000000 AND width > 0 AND height > 0");
 
-                            t.HasCheckConstraint("ck_map_elements_refs", "(kind = 'item') = (item_id IS NOT NULL) AND (kind = 'milestone') = (milestone_id IS NOT NULL) AND (kind = 'timeline') = (project_id IS NOT NULL) AND (kind = 'person') = (person_id IS NOT NULL) AND (kind <> 'image' OR file_id IS NOT NULL) AND (kind IN ('image', 'video') OR file_id IS NULL)");
+                            t.HasCheckConstraint("ck_map_elements_refs", "(kind = 'item') = (item_id IS NOT NULL) AND (kind = 'milestone') = (milestone_id IS NOT NULL) AND (kind = 'timeline') = (project_id IS NOT NULL) AND (kind = 'person') = (person_id IS NOT NULL) AND (kind NOT IN ('image', 'file') OR file_id IS NOT NULL) AND (kind IN ('image', 'video', 'file') OR file_id IS NULL)");
 
                             t.HasCheckConstraint("ck_map_elements_video", "kind <> 'video' OR num_nonnulls(file_id, config ->> 'url') = 1");
                         });

@@ -8,7 +8,7 @@ import MatrixBackground from './MatrixBackground.vue'
 import { DEFAULT_QUADRANT_LABELS, type Quadrant } from './matrixLayout'
 import { MATRIX_LAYER_ID, matrixElements, matrixScene } from './matrixItems'
 import { createFieldLookups, type VirtualLayer } from './model'
-import { MATRIX_TOOLS, type ImageRequest, type PersonRequest, type VideoRequest } from './tools'
+import { MATRIX_TOOLS, type FileRequest, type ImageRequest, type PersonRequest, type VideoRequest } from './tools'
 import type { LayerRow } from './types'
 
 /**
@@ -33,6 +33,8 @@ const emit = defineEmits<{
   requestImage: [request: ImageRequest]
   requestPerson: [request: PersonRequest]
   requestVideo: [request: VideoRequest]
+  requestFile: [request: FileRequest]
+  openFile: [elementId: string]
   error: [error: unknown]
 }>()
 
@@ -83,6 +85,8 @@ defineExpose({ canvas, scene })
     @request-image="(r) => emit('requestImage', r)"
     @request-person="(r) => emit('requestPerson', r)"
     @request-video="(r) => emit('requestVideo', r)"
+    @request-file="(r) => emit('requestFile', r)"
+    @open-file="(id) => emit('openFile', id)"
     @open-person="(id) => emit('openPerson', id)"
     @error="(e) => emit('error', e)"
   >

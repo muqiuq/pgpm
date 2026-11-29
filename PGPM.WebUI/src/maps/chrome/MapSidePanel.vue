@@ -58,6 +58,8 @@ const emit = defineEmits<{
   openItem: [itemId: string]
   openPerson: [personId: string]
   choosePoster: [elementId: string]
+  /** A file element's viewer (doc 21 §5.4). */
+  openFile: [elementId: string]
 }>()
 
 const panel = ref<HTMLElement | null>(null)
@@ -100,6 +102,7 @@ const KIND_LABELS: Record<ElementKind, string> = {
   person: 'Person',
   video: 'Video',
   icon: 'Icon',
+  file: 'File',
 }
 const KIND_ICONS: Record<ElementKind, string> = {
   item: 'pi pi-id-card',
@@ -113,8 +116,9 @@ const KIND_ICONS: Record<ElementKind, string> = {
   person: 'pi pi-user',
   video: 'pi pi-video',
   icon: 'pi pi-face-smile',
+  file: 'pi pi-paperclip',
 }
-const DRAWINGS: readonly ElementKind[] = ['rect', 'ellipse', 'line', 'text', 'image', 'video', 'icon']
+const DRAWINGS: readonly ElementKind[] = ['rect', 'ellipse', 'line', 'text', 'image', 'video', 'icon', 'file']
 
 const elements = computed<ElementRow[]>(() =>
   props.content?.kind === 'elements'
@@ -579,6 +583,25 @@ const spacings = [
               />
               <span>Dates</span>
             </label>
+          </section>
+          <section v-if="single?.kind === 'file'" class="form" data-testid="file-section">
+            <h3>File</h3>
+            <p class="file-name">
+              <i class="pi pi-paperclip" aria-hidden="true" />
+              {{ single.config?.fileName ?? single.config?.title ?? 'File' }}
+            </p>
+            <p v-if="single.config?.pageCount" class="muted small">
+              {{ single.config.pageCount }} page{{ single.config.pageCount === 1 ? '' : 's' }} · page
+              {{ single.config.page ?? 1 }} on the map
+            </p>
+            <Button
+              :label="single.config?.pageCount ? 'Open (pages, new tab, download)' : 'Open'"
+              icon="pi pi-eye"
+              size="small"
+              outlined
+              data-testid="file-open"
+              @click="emit('openFile', single!.id)"
+            />
           </section>
           <section v-if="single?.kind === 'icon'" class="form" data-testid="icon-section">
             <h3>Icon</h3>

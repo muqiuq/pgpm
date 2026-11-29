@@ -2,7 +2,7 @@
 import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import Tag from 'primevue/tag'
-import { computed, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import EmptyState from '@/components/EmptyState.vue'
 import ShareDialog from '@/components/share/ShareDialog.vue'
@@ -37,6 +37,7 @@ import { useMapRequests } from './mapRequests'
 import MatrixConfigDialog from './MatrixConfigDialog.vue'
 import PlaceDialog from './PlaceDialog.vue'
 import PlaceMediaDialog from './PlaceMediaDialog.vue'
+const PdfViewer = defineAsyncComponent(() => import('@/components/files/PdfViewer.vue'))
 
 /**
  * A map's page (doc 01 §12, docs/03 §13): the host of the canvas or the matrix map over the local database
@@ -158,12 +159,68 @@ function imageChosen(done: boolean) {
   imagePicked?.(file)
   imagePicked = null
 }
+// doc 21 §5.2: the *File* tool's chooser – any file.
+const fileInput = ref<HTMLInputElement | null>(null)
+let filePicked: ((file: File | null) => void) | null = null
+function pickFile(): Promise<File | null> {
+  filePicked?.(null)
+  return new Promise((resolve) => {
+    filePicked = resolve
+    const input = fileInput.value
+    if (!input) return resolve(null)
+    input.value = ''
+    input.click()
+  })
+}
+function fileChosen(done: boolean) {
+  const file = done ? (fileInput.value?.files?.[0] ?? null) : null
+  filePicked?.(file)
+  filePicked = null
+}
+
+// --- a file's viewer (doc 21 §5.4) -----------------------------------------------------------------------------------
+
+/** The file element whose viewer is open. */
+const viewing = ref<string | null>(null)
+const viewedFileId = computed(() => {
+  const id = viewing.value
+  if (!id) return null
+  const c = shownCanvas.value
+  return (c?.model.elementsById.value.get(id)?.file_id as string | undefined) ?? null
+})
+const viewedPage = computed(() => {
+  const id = viewing.value
+  const page = id ? shownCanvas.value?.model.elementsById.value.get(id)?.config?.page : null
+  return typeof page === 'number' ? page : null
+})
+function openFile(elementId: string) {
+  viewing.value = elementId
+}
+
+/**
+ * *Show this page on the map* (doc 21 §5.2): the page drawn from the bytes into a new map image, then the element points
+ * at it – an operation of the map, undone like any; the earlier picture stays for the undo.
+ */
+async function showPage(page: number) {
+  const id = viewing.value
+  const c = shownCanvas.value
+  const fileId = viewedFileId.value
+  if (!id || !c || !fileId) return
+  try {
+    const made = await files.pdfPagePreview(props.id, fileId, page)
+    c.editor.setConfig([id], { previewFileId: made.preview.id, page: made.page, pageCount: made.pageCount })
+    notify.saved(`Page ${made.page} is shown on the map`)
+  } catch (e) {
+    notify.error(e, 'Page not shown')
+  }
+}
 
 const requests = useMapRequests({
   mapId: () => props.id,
   files,
   videoSites: () => videoSites.value,
   pickImage,
+  pickFile,
   onError: (e, summary) => notify.error(e, summary),
 })
 
@@ -204,12 +261,19 @@ function onDrop(event: DragEvent) {
   const at = c.toWorld(event.clientX, event.clientY)
   const item = event.dataTransfer.getData(ITEM_DRAG_TYPE)
   const person = event.dataTransfer.getData(PERSON_DRAG_TYPE)
-  // A video file dropped on the map is uploaded there (doc 13 §2.2).
-  const video = Array.from(event.dataTransfer.files ?? []).find((f) => isVideoFile(f))
-  if (!item && !person && !video) return
+  // A video file dropped on the map is uploaded there (doc 13 §2.2); any other file but an image becomes a file element
+  // (doc 21 §5.2) – images come by the Image tool or a paste.
+  const dropped = Array.from(event.dataTransfer.files ?? [])
+  const video = dropped.find((f) => isVideoFile(f))
+  const other = dropped.find((f) => !isVideoFile(f) && !f.type.startsWith('image/'))
+  if (!item && !person && !video && !other) return
   event.preventDefault()
   if (video) {
     c.requestVideoAt({ file: video, url: null }, at)
+    return
+  }
+  if (other) {
+    c.requestFileAt(other, at)
     return
   }
   const added = item ? c.addItemCard(item, at) : c.addPersonCard(person, at)
@@ -363,6 +427,8 @@ onBeforeUnmount(() => {
             @request-image="requests.onRequestImage"
             @request-person="requests.onRequestPerson"
             @request-video="requests.onRequestVideo"
+            @request-file="requests.onRequestFile"
+            @open-file="openFile"
             @error="onError"
           >
             <template #item-panel="{ item }">
@@ -406,6 +472,8 @@ onBeforeUnmount(() => {
             @request-image="requests.onRequestImage"
             @request-person="requests.onRequestPerson"
             @request-video="requests.onRequestVideo"
+            @request-file="requests.onRequestFile"
+            @open-file="openFile"
             @open-item="openItem"
             @open-person="openPerson"
             @error="onError"
@@ -468,6 +536,25 @@ onBeforeUnmount(() => {
       tabindex="-1"
       @change="imageChosen(true)"
       @cancel="imageChosen(false)"
+    />
+    <input
+      ref="fileInput"
+      type="file"
+      class="hidden-input"
+      aria-hidden="true"
+      tabindex="-1"
+      data-testid="map-file-input"
+      @change="fileChosen(true)"
+      @cancel="fileChosen(false)"
+    />
+    <PdfViewer
+      v-if="viewedFileId"
+      :file-id="viewedFileId"
+      :visible="!!viewedFileId"
+      :can-show-page="canEdit"
+      :shown-page="viewedPage"
+      @update:visible="(v: boolean) => !v && (viewing = null)"
+      @show-page="showPage"
     />
   </div>
 </template>

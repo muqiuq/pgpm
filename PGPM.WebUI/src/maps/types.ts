@@ -11,7 +11,18 @@ import type { MatrixConfig, Quadrant } from './matrixLayout'
 export type ItemType = 'note' | 'idea' | 'lead' | 'project' | 'initiative'
 export type Access = 'read' | 'edit' | 'manage'
 export type ElementKind =
-  'item' | 'milestone' | 'timeline' | 'rect' | 'ellipse' | 'line' | 'text' | 'image' | 'person' | 'video' | 'icon'
+  | 'item'
+  | 'milestone'
+  | 'timeline'
+  | 'rect'
+  | 'ellipse'
+  | 'line'
+  | 'text'
+  | 'image'
+  | 'person'
+  | 'video'
+  | 'icon'
+  | 'file'
 
 export const ITEM_TYPES: readonly ItemType[] = ['note', 'idea', 'lead', 'project', 'initiative']
 
@@ -109,6 +120,10 @@ export interface ElementConfig {
   title?: string | null
   /** icon (doc 21 §7): one of icons.ts' keys */
   icon?: string | null
+  /** file (doc 21 §5): a PDF's page shown – its picture, a map image –, and how many pages it has */
+  previewFileId?: string | null
+  page?: number | null
+  pageCount?: number | null
   [member: string]: unknown
 }
 

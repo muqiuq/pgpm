@@ -460,7 +460,8 @@ also **Mark as template**. Built-in workshop templates: *Impact field canvas* (t
 
 **The canvas.** There is no save button: PGPM saves every operation at once. Others see the change live.
 - **Toolbar** (left): *Select*, *Hand (pan)*, *Note*, *Idea*, *Lead*, *Project*, *Milestone or gate*,
-  *Milestone timeline*, *Rectangle*, *Ellipse*, *Line / arrow*, *Text*, *Image*, *Person*, *Video*, *Icon*, then **Undo**,
+  *Milestone timeline*, *Rectangle*, *Ellipse*, *Line / arrow*, *Text*, *Image*, *Person*, *Video*, *Icon*, *File*, then
+  **Undo**,
   **Redo**, **Layers** and **Map properties** (cog).
 - **Add items:** pick an item tool and click on the canvas. **Create new** asks for a title, status and sharing.
   **Add existing** searches your items and marks those already *on the map · n×*. An item can be on a map any number
@@ -556,6 +557,12 @@ swaps the content.
   to the map.
 - *Milestone or gate:* status, Definition of Done and gate decision.
 - *Person* and *Video:* see above.
+- *File:* the file's name, its pages (a PDF), and **Open**: the viewer – **Previous**/**Next page**, zoom, **Open in new
+  tab**, **Download** and, if you may edit the map, **Show this page on the map**. Double-clicking a file opens it too.
+  To add one, use the *File* tool and click on the canvas, or drop or paste a file (images and videos become images and
+  videos). A PDF shows a picture of its first page, made by your browser once when you add it – so the map stays as fast
+  as with an image, offline too; other files show their type and size. Up to 25 MB; the types attachments refuse are
+  refused here too. Opening a file needs its bytes: once opened, it stays on your device (within the cache).
 - *Icon:* **Icon** shows the eleven (*Good*, *Bad*, *To review*, *Accepted*, *Declined*, *Check*, *Pending*, *Happy*,
   *Funny*, *Heart*, *Laughter*) – click one to change it –, a **Caption** under it, and its colour and opacity. To place
   one, click the *Icon* tool, pick an icon in its palette, then click on the canvas. An icon stays square.

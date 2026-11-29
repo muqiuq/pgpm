@@ -180,8 +180,8 @@ public sealed partial class FilesTable() : SyncTable<FileEntity>("files")
     {
         var image = FilesOptions.IsImage(row.Purpose);
         var video = FilesOptions.IsVideo(row.Purpose);
-        v.Check(row.Purpose is FilePurpose.MapImage or FilePurpose.MapVideo ? row.MapId is not null : row.ItemId is not null, "purpose",
-                "Map images and videos belong to maps; covers, attachments and embedded images to items.")
+        v.Check(row.Purpose is FilePurpose.MapImage or FilePurpose.MapVideo or FilePurpose.MapFile ? row.MapId is not null : row.ItemId is not null,
+                "purpose", "Map images, videos and files belong to maps; covers, attachments and embedded images to items.")
             .Check(row.SectionId is null || row.Purpose == FilePurpose.Embedded && row.ItemId is not null, "sectionId",
                 "Only an item's embedded images belong to a section.")
             .Check(row.ReportId is null || row.ItemId is not null && row.SectionId is null && row.Purpose is FilePurpose.Attachment or FilePurpose.Embedded,

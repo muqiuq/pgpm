@@ -31,13 +31,14 @@ describe('the map page’s answers to the placing tools (doc 01 §12.4)', () => 
 
   function setup(given: Record<string, Mock> = {}, picked: File | null = null, videoSites?: string[]) {
     const errors: string[] = []
-    const files = { attachFile: vi.fn(), attachVideo: vi.fn(), ...given }
+    const files = { attachFile: vi.fn(), attachVideo: vi.fn(), attachMapFile: vi.fn(), ...given }
     const requests = useMapRequests({
       mapId: () => 'map-1',
-      files: files as unknown as Pick<FilePipeline, 'attachFile' | 'attachVideo'>,
+      files: files as unknown as Pick<FilePipeline, 'attachFile' | 'attachVideo' | 'attachMapFile'>,
       repo,
       videoSites: videoSites ? () => videoSites : undefined,
       pickImage: async () => picked,
+      pickFile: async () => picked,
       onError: (_e, summary) => errors.push(summary),
     })
     return { requests, files, errors }
@@ -195,5 +196,46 @@ describe('the map page’s answers to the placing tools (doc 01 §12.4)', () => 
     expect(requests.video.value).toBeNull()
     const off = setup({}, null, [])
     expect(off.requests.linkProblem('https://youtu.be/dQw4w9WgXcQ')).toBe('Video links are turned off on this server.')
+  })
+
+  it('stores a file for the map with its PDF preview and places it; a cancelled pick places nothing (doc 21 §5.2)', async () => {
+    const pdf = new File(['%PDF-1.7'], 'Business case.pdf', { type: 'application/pdf' })
+    const attached = {
+      file: { id: 'f1', fileName: 'Business case.pdf', sizeBytes: 1400 },
+      preview: { id: 'p1' },
+      page: 1,
+      pageCount: 12,
+      width: 1024,
+      height: 1448,
+      title: 'Business case',
+    }
+    const { requests, files } = setup({ attachMapFile: vi.fn(async () => attached) }, pdf)
+    const place = vi.fn()
+    const cancel = vi.fn()
+    await requests.onRequestFile({ at: { x: 0, y: 0 }, extra: { file: null }, onMap: new Set(), place, cancel })
+    expect(files.attachMapFile).toHaveBeenCalledWith('map-1', pdf)
+    expect(place).toHaveBeenCalledWith({
+      fileId: 'f1',
+      previewFileId: 'p1',
+      page: 1,
+      pageCount: 12,
+      width: 1024,
+      height: 1448,
+      title: 'Business case',
+      fileName: 'Business case.pdf',
+      sizeBytes: 1400,
+    })
+    expect(cancel).not.toHaveBeenCalled()
+
+    const none = setup({}, null)
+    const cancelled = vi.fn()
+    await none.requests.onRequestFile({
+      at: { x: 0, y: 0 },
+      extra: { file: null },
+      onMap: new Set(),
+      place,
+      cancel: cancelled,
+    })
+    expect(cancelled).toHaveBeenCalled()
   })
 })

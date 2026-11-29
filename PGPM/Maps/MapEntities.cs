@@ -26,6 +26,7 @@ public enum ElementKind
     [JsonStringEnumMemberName("person")] Person,
     [JsonStringEnumMemberName("video")] Video,
     [JsonStringEnumMemberName("icon")] Icon,
+    [JsonStringEnumMemberName("file")] File,
 }
 
 /// <summary>
@@ -122,7 +123,10 @@ public sealed class MapElementEntity : SyncedEntity
     /// <summary><c>kind = person</c>.</summary>
     public Guid? PersonId { get; set; }
 
-    /// <summary><c>kind = image</c>: a file of the map; <c>kind = video</c> with an upload: the video file of the map.</summary>
+    /// <summary>
+    /// <c>kind = image</c>: a file of the map; <c>kind = video</c> with an upload: the video file of the map; <c>kind = file</c>
+    /// (doc 21 §5): the map's file of any type, its page preview a map image in <c>config.previewFileId</c>.
+    /// </summary>
     public Guid? FileId { get; set; }
 
     public string? Text { get; set; }

@@ -2,7 +2,7 @@
 import Button from 'primevue/button'
 import Tag from 'primevue/tag'
 import { useConfirm } from 'primevue/useconfirm'
-import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { ApiError } from '@/api/client'
 import InlineField from '@/components/InlineField.vue'
 import { fileIcon, fileSize } from '@/components/markdown/files'
@@ -14,6 +14,8 @@ import { NotDownloaded, useFileRows, useFileStates, type FileOwner, type FileSta
 import { useUserPersons } from '@/local/lookups'
 import type { FileRow, Stored } from '@/local/rows'
 import FilePreviewDialog from './FilePreviewDialog.vue'
+
+const PdfViewer = defineAsyncComponent(() => import('./PdfViewer.vue'))
 
 /**
  * An item's (or map's) attachments (docs/01 §4.5): name, size, who added it and when; download, preview of images and
@@ -153,13 +155,12 @@ const previewing = ref(false)
 const previewed = ref<Stored<FileRow> | null>(null)
 const previewUrl = ref<string | null>(null)
 
+/** A PDF's viewer (doc 21 §5.4): its pages here, *Open in new tab* one click away. */
+const viewingPdf = ref<string | null>(null)
+
 async function preview(row: Stored<FileRow>) {
   if (isPdf(row)) {
-    const blob = await bytes(row)
-    if (!blob) return
-    const url = URL.createObjectURL(blob)
-    window.open(url, '_blank', 'noopener')
-    setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000)
+    viewingPdf.value = row.id
     return
   }
   previewed.value = row
@@ -347,6 +348,12 @@ async function retry(row: Stored<FileRow>) {
       :url="previewUrl"
       :size="previewed?.sizeBytes"
       @download="previewed && download(previewed)"
+    />
+    <PdfViewer
+      v-if="viewingPdf"
+      :file-id="viewingPdf"
+      :visible="!!viewingPdf"
+      @update:visible="(v: boolean) => !v && (viewingPdf = null)"
     />
   </section>
 </template>

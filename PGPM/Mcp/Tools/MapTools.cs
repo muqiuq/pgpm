@@ -138,7 +138,7 @@ public static class MapTools
             .ToDictionaryAsync(m => m.Id, ct);
         var personIds = elements.Select(e => e.PersonId).OfType<Guid>().Distinct().ToList();
         var persons = await db.Persons.AsNoTracking().Where(p => personIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
-        var videoFileIds = elements.Where(e => e.Kind == ElementKind.Video).Select(e => e.FileId).OfType<Guid>().ToList();
+        var videoFileIds = elements.Where(e => e.Kind is ElementKind.Video or ElementKind.File).Select(e => e.FileId).OfType<Guid>().ToList();
         var videoFiles = await db.Files.AsNoTracking().Where(f => videoFileIds.Contains(f.Id) && !f.Deleted).ToDictionaryAsync(f => f.Id, ct);
         var json = new JsonObject
         {
@@ -185,6 +185,17 @@ public static class MapTools
                 if (e.Kind == ElementKind.Video)
                 {
                     element["video"] = VideoJson(ctx, e, e.FileId is { } f ? videoFiles.GetValueOrDefault(f) : null);
+                }
+                if (e.Kind == ElementKind.File && e.FileId is { } fileId)
+                {
+                    // doc 21 §5: a file on the map – its name, type, size, the page shown of a PDF.
+                    var file = videoFiles.GetValueOrDefault(fileId);
+                    var settings = e.Config is { } fileConfig ? JsonNode.Parse(fileConfig) : null;
+                    element["file"] = new JsonObject
+                    {
+                        ["name"] = file?.FileName, ["contentType"] = file?.ContentType, ["sizeBytes"] = file?.SizeBytes,
+                        ["title"] = settings?["title"]?.DeepClone(), ["page"] = settings?["page"]?.DeepClone(), ["pageCount"] = settings?["pageCount"]?.DeepClone(),
+                    };
                 }
                 if (e.Kind == ElementKind.Icon && e.Config is { } config)
                 {

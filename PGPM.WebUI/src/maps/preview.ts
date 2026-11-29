@@ -148,6 +148,9 @@ export function previewScene(input: PreviewInput): PreviewScene {
       case 'person':
         shapes.push({ kind: 'rect', ...frame, fill: '#f1f5f9', stroke: '#a855f7' })
         break
+      case 'file':
+        shapes.push({ kind: 'rect', ...frame, fill: '#f8fafc', stroke: '#94a3b8' })
+        break
       case 'icon':
         // doc 21 §7: its coloured disc.
         shapes.push({

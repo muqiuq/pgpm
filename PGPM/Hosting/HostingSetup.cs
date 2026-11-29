@@ -126,6 +126,7 @@ public static partial class HostingSetup
     /// </summary>
     internal static readonly StaticFileOptions FileOptions = new()
     {
+        ContentTypeProvider = ContentTypes(),
         OnPrepareResponse = context =>
         {
             context.Context.Response.Headers.CacheControl =
@@ -134,6 +135,14 @@ public static partial class HostingSetup
                     : "no-cache";
         },
     };
+
+    /// <summary>The types of the build's files; <c>.mjs</c> (pdf.js' worker, doc 21 §5.3) as JavaScript, whatever the defaults say.</summary>
+    private static Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider ContentTypes()
+    {
+        var provider = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+        provider.Mappings[".mjs"] = "text/javascript";
+        return provider;
+    }
 
     /// <summary>The files of the web UI's build in wwwroot (anonymous: the shell holds no data).</summary>
     public static IApplicationBuilder UseSpaFiles(this IApplicationBuilder app) => app.UseStaticFiles(FileOptions);

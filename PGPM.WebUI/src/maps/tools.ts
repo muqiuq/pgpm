@@ -20,6 +20,7 @@ export type Tool =
   | 'person'
   | 'video'
   | 'icon'
+  | 'file'
 
 export interface ToolInfo {
   tool: Tool
@@ -44,6 +45,7 @@ export const TOOL_INFO: readonly ToolInfo[] = [
   { tool: 'person', label: 'Person', icon: 'pi pi-user' },
   { tool: 'video', label: 'Video', icon: 'pi pi-video' },
   { tool: 'icon', label: 'Icon', icon: 'pi pi-face-smile' },
+  { tool: 'file', label: 'File', icon: 'pi pi-paperclip' },
 ]
 
 export const CANVAS_TOOLS: readonly Tool[] = TOOL_INFO.map((t) => t.tool)
@@ -59,6 +61,7 @@ export const MATRIX_TOOLS: readonly Tool[] = [
   'person',
   'video',
   'icon',
+  'file',
 ]
 
 /** A tool that places an item card (initiatives are submitted with a form, doc 20 §6.3: no tool). */
@@ -104,6 +107,25 @@ export interface VideoChoice {
 }
 
 /** A video to place: picked or linked in the host's dialog, or dropped or pasted (`file`, `url`). */
+/** A map's file, stored (doc 21 §5): its id, a PDF's preview and page, the preview's size, the title. */
+export interface FileChoice {
+  fileId: string
+  previewFileId: string | null
+  page: number | null
+  pageCount: number | null
+  width: number | null
+  height: number | null
+  title: string
+  /** The file's name and size, for its tile (no lookup while drawing). */
+  fileName: string
+  sizeBytes: number
+}
+
+/** A file to put on the map: dropped or pasted (`file`), or to be picked (the *File* tool). */
+export interface FileRequest extends Omit<PlaceRequest<{ file: File | null }>, 'place'> {
+  place: (file: FileChoice) => void
+}
+
 export interface VideoRequest extends Omit<PlaceRequest<{ file: File | null; url: string | null }>, 'place'> {
   place: (video: VideoChoice) => void
 }
@@ -124,4 +146,7 @@ export const SIZES = {
   personCompact: { width: 200, height: 44 },
   video: { width: 320, height: 180 },
   icon: { width: 48, height: 48 },
+  /** A file (doc 21 §5.2): A4 portrait for a PDF's page; another file's tile. */
+  file: { width: 240, height: 340 },
+  fileTile: { width: 240, height: 120 },
 } as const

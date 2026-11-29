@@ -547,6 +547,83 @@ describe('the file pipeline (docs/03 §10.2) against the server’s contract', (
     expect(await ana.db.blobs.get(attached.poster!.id)).toMatchObject({ uploaded: true })
   })
 
+  it('stores a map’s file with a PDF’s page preview first, both on the device, offline too (doc 21 §5.2)', async () => {
+    const mapId = await map()
+    const drawn: number[] = []
+    const files = new FilePipeline({
+      db: () => ana.db,
+      repo: ana.repo,
+      online: () => ana.network,
+      images,
+      objectUrls: fakeUrls(),
+      pdfPreview: async (_bytes, page) => {
+        drawn.push(page)
+        return {
+          picture: new Blob([bytes(20)], { type: 'image/webp' }),
+          width: 1024,
+          height: 1448,
+          page,
+          pageCount: 12,
+        }
+      },
+    })
+    try {
+      ana.network = false
+      const pdf = new File([new TextEncoder().encode('%PDF-1.7 the rest')], 'Business case.pdf', {
+        type: 'application/pdf',
+      })
+      const attached = await files.attachMapFile(mapId, pdf)
+      expect(drawn).toEqual([1])
+      expect(attached).toMatchObject({ page: 1, pageCount: 12, width: 1024, height: 1448, title: 'Business case' })
+      expect(attached.file).toMatchObject({
+        mapId,
+        purpose: 'map_file',
+        fileName: 'Business case.pdf',
+        status: 'pending',
+      })
+      expect(attached.preview).toMatchObject({ mapId, purpose: 'map_image', fileName: 'Business case p1.webp' })
+      const outbox = await ana.db.outbox.orderBy('seq').toArray()
+      expect(outbox.map((e) => e.id)).toEqual([attached.preview!.id, attached.file.id])
+      expect(await ana.db.blobs.get(attached.file.id)).toMatchObject({ purpose: 'map_file', uploaded: false })
+
+      // Another page: drawn from the bytes on the device, a new map image.
+      const other = await files.pdfPagePreview(mapId, attached.file.id, 4)
+      expect(drawn).toEqual([1, 4])
+      expect(other).toMatchObject({
+        page: 4,
+        pageCount: 12,
+        preview: { purpose: 'map_image', fileName: 'Business case p4.webp' },
+      })
+
+      // Not a PDF (by its bytes, whatever its name): no preview.
+      const notes = await files.attachMapFile(mapId, new File(['minutes'], 'minutes.pdf', { type: 'application/pdf' }))
+      expect(notes).toMatchObject({ preview: null, page: null, pageCount: null })
+      expect(drawn).toEqual([1, 4])
+    } finally {
+      ana.network = true
+      files.reset()
+    }
+  })
+
+  it('adds a PDF whose page can’t be drawn without a preview, and refuses blocked types for maps too', async () => {
+    const mapId = await map()
+    const files = new FilePipeline({
+      db: () => ana.db,
+      repo: ana.repo,
+      online: () => ana.network,
+      images,
+      objectUrls: fakeUrls(),
+      pdfPreview: async () => null,
+    })
+    try {
+      const pdf = new File([new TextEncoder().encode('%PDF-1.4 encrypted')], 'locked.pdf', { type: 'application/pdf' })
+      expect(await files.attachMapFile(mapId, pdf)).toMatchObject({ preview: null, pageCount: null })
+      await expect(files.attachMapFile(mapId, new File(['x'], 'setup.exe'))).rejects.toThrow(/can't be attached/)
+    } finally {
+      files.reset()
+    }
+  })
+
   it('refuses a video over the limit, larger than the browser lets the app keep, or not an MP4 or WebM, at once', async () => {
     const mapId = await map()
     const refusal = (file: File) =>

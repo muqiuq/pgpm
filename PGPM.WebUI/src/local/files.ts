@@ -6,6 +6,7 @@ import type { FileSink, FileUrlResolver, StoredFile } from '@/components/markdow
 import type { MarkdownFile } from '@/components/markdown/types'
 import { imageTypes, limits, prepareFile, UploadError } from '@/components/markdown/useUpload'
 import { fileTitle, sniffVideo } from '@/maps/videos'
+import { isPdfBytes, pdfPreview, type PdfPreview } from './pdf'
 import { applyServerRow, syncScope } from './apply'
 import { localDb, withoutLocal, type BlobRow, type PgpmDb, type UploadRow } from './db'
 import { canvasImages, fromBase64, type ImageInfo, type ImageTools } from './images'
@@ -141,6 +142,20 @@ export interface FilePipelineOptions {
   videoLimit?: () => number
   /** The room the browser gives this origin (`navigator.storage.estimate()`); null: unknown. */
   storage?: () => Promise<{ quota?: number; usage?: number } | null>
+  /** A PDF page's preview (doc 21 §5.3; tests give their own): local/pdf.ts. */
+  pdfPreview?: (bytes: ArrayBuffer, page: number) => Promise<PdfPreview | null>
+}
+
+/** A map's file (doc 21 §5): the file, a PDF's preview of a page (a map image), the page and how many it has. */
+export interface AttachedMapFile {
+  file: Stored<FileRow>
+  preview: Stored<FileRow> | null
+  page: number | null
+  pageCount: number | null
+  /** The preview's size: the page's proportions. */
+  width: number | null
+  height: number | null
+  title: string
 }
 
 /** The server's default `Files:MaxVideoBytes`. */
@@ -508,6 +523,69 @@ export class FilePipeline {
         title: prepared.title,
       }
     })
+  }
+
+  /**
+   * A map's file (doc 21 §5.2): any type, with the attachments' rules (blocked types, 25 MB); a PDF – by its bytes – with
+   * the picture of its first page, drawn once here, before the upload (§5.3): a map image, so it is there offline and
+   * the map shows it like an image. A page that can't be drawn leaves no preview; the file is added anyway. In one
+   * transaction, offline too.
+   */
+  async attachMapFile(mapId: string, file: File): Promise<AttachedMapFile> {
+    const prepared = await this.prepare(file, 'map_file')
+    const title = fileTitle(prepared.name)
+    const preview = isPdfBytes(new Uint8Array(prepared.bytes.slice(0, 5)))
+      ? await this.preparePdfPreview(prepared.bytes, 1, title)
+      : null
+    return this.options.repo.transaction(async (tx) => {
+      const previewRow = preview ? await this.storeIn(tx, { mapId }, preview.prepared) : null
+      const row = await this.storeIn(tx, { mapId }, prepared)
+      return {
+        file: row,
+        preview: previewRow,
+        page: preview?.page ?? null,
+        pageCount: preview?.pageCount ?? null,
+        width: preview?.width ?? null,
+        height: preview?.height ?? null,
+        title,
+      }
+    })
+  }
+
+  /**
+   * Another page of a map's PDF as its preview (doc 21 §5.2, *Show this page on the map*): drawn from the bytes – on this
+   * device, or downloaded first – and stored as a new map image; the caller points the element at it. Throws an
+   * UploadError when the page can't be drawn.
+   */
+  async pdfPagePreview(
+    mapId: string,
+    fileId: string,
+    page: number,
+  ): Promise<Omit<AttachedMapFile, 'file' | 'title'> & { preview: Stored<FileRow> }> {
+    const bytes = await bytesOf(await this.fileBlob(fileId))
+    const row = (await this.db().synced('files').get(fileId)) as Stored<FileRow> | undefined
+    const made = await this.preparePdfPreview(bytes, page, fileTitle(row?.fileName ?? 'file.pdf'))
+    if (!made) throw new UploadError('failed', 'This page can’t be drawn.')
+    const preview = await this.options.repo.transaction((tx) => this.storeIn(tx, { mapId }, made.prepared))
+    return { preview, page: made.page, pageCount: made.pageCount, width: made.width, height: made.height }
+  }
+
+  /** A PDF's page as a prepared map image, with its size and the page count; null when it can't be drawn. */
+  private async preparePdfPreview(bytes: ArrayBuffer, page: number, title: string) {
+    const drawn = await (this.options.pdfPreview ?? pdfPreview)(bytes, page)
+    if (!drawn) return null
+    try {
+      const extension = drawn.picture.type === 'image/webp' ? 'webp' : 'png'
+      const prepared = await this.prepare(
+        new File([drawn.picture], `${title} p${drawn.page}.${extension}`, { type: drawn.picture.type }),
+        'map_image',
+        { prepared: true },
+      )
+      return { prepared, page: drawn.page, pageCount: drawn.pageCount, width: drawn.width, height: drawn.height }
+    } catch {
+      // Too large a picture (over 2 MB): the plain tile.
+      return null
+    }
   }
 
   /** A file for an item or map, stored locally and queued for upload; works offline. */

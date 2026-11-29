@@ -76,7 +76,8 @@ export default defineConfig({
               // assets/ join with phase 3. The Markdown editor's lazy chunks are code like any other (Crepe, Monaco and its
               // worker, Mermaid's diagram types, docs/03 §18.7), plus Monaco's icon font, which only comes as ttf. 10 MB:
               // Monaco's chunk exceeds Workbox's 2 MB default.
-              globPatterns: ['**/*.{js,css,html,woff2}', '**/codicon-*.ttf'],
+              // mjs: pdf.js' worker (doc 21 §5.3), for previews and the viewer offline.
+              globPatterns: ['**/*.{js,mjs,css,html,woff2}', '**/codicon-*.ttf'],
               maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
             },
             devOptions: { enabled: false },

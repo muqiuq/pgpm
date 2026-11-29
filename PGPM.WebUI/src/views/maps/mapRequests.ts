@@ -9,6 +9,7 @@ import {
   type ImageRequest,
   type ItemRequest,
   type PersonRequest,
+  type FileRequest,
   type PlaceRequest,
   type VideoRequest,
 } from '@/maps/tools'
@@ -20,7 +21,8 @@ import { DEFAULT_VIDEO_SITES, linkTitle, parseLink, videoSiteOf } from '@/maps/v
  * (the dialog marks the items already on the map, they can be added again); a milestone or gate of a project; a
  * project for a timeline; an image – pasted, or picked – stored through the file pipeline (`map_image`, uploaded
  * after the sync); a person of the directory; a video (doc 13 §2.2) – a file uploaded through the pipeline (`map_video`
- * with its poster), or a link of a video site. The canvas adds the element when `place` is called.
+ * with its poster), or a link of a video site; a file of any type (doc 21 §5, `map_file`, a PDF with its page preview).
+ * The canvas adds the element when `place` is called.
  */
 export type PendingRequest =
   | { kind: 'item'; request: ItemRequest }
@@ -29,12 +31,14 @@ export type PendingRequest =
 
 export interface MapRequestOptions {
   mapId: () => string
-  files: Pick<FilePipeline, 'attachFile' | 'attachVideo'>
+  files: Pick<FilePipeline, 'attachFile' | 'attachVideo' | 'attachMapFile'>
   /** `Maps:VideoSites` (none: the server's default). */
   videoSites?: () => readonly string[]
   repo?: Repo
   /** The browser's file chooser (an image); null: cancelled. */
   pickImage: () => Promise<File | null>
+  /** The browser's file chooser (any file, doc 21 §5.2); null: cancelled. */
+  pickFile?: () => Promise<File | null>
   onError: (error: unknown, summary: string) => void
 }
 
@@ -101,6 +105,43 @@ export function useMapRequests(options: MapRequestOptions) {
     } catch (e) {
       request.cancel()
       options.onError(e, 'Image not added')
+    } finally {
+      uploading.value = false
+    }
+  }
+
+  /**
+   * A file for the map (doc 21 §5.2): picked (the *File* tool), dropped or pasted; stored through the pipeline with a
+   * PDF's page preview, offline too, and placed where the user clicked.
+   */
+  async function onRequestFile(request: FileRequest) {
+    let file: File | null = request.extra.file
+    try {
+      file ??= (await options.pickFile?.()) ?? null
+    } catch {
+      file = null
+    }
+    if (!file) {
+      request.cancel()
+      return
+    }
+    uploading.value = true
+    try {
+      const attached = await options.files.attachMapFile(options.mapId(), file)
+      request.place({
+        fileId: attached.file.id,
+        previewFileId: attached.preview?.id ?? null,
+        page: attached.page,
+        pageCount: attached.pageCount,
+        width: attached.width,
+        height: attached.height,
+        title: attached.title,
+        fileName: attached.file.fileName,
+        sizeBytes: attached.file.sizeBytes,
+      })
+    } catch (e) {
+      request.cancel()
+      options.onError(e, 'File not added')
     } finally {
       uploading.value = false
     }
@@ -214,6 +255,7 @@ export function useMapRequests(options: MapRequestOptions) {
     onRequestMilestone: (request: PlaceRequest) => (pending.value = { kind: 'milestone', request }),
     onRequestProject: (request: PlaceRequest) => (pending.value = { kind: 'project', request }),
     onRequestImage,
+    onRequestFile,
   }
 }
 

@@ -342,8 +342,8 @@ public sealed class MapElementsTable() : SyncTable<MapElementEntity>("map_elemen
             .Check((row.Kind == ElementKind.Milestone) == (row.MilestoneId is not null), "milestoneId", "Milestone elements (only) name a milestone.")
             .Check((row.Kind == ElementKind.Timeline) == (row.ProjectId is not null), "projectId", "Timelines (only) name a project.")
             .Check((row.Kind == ElementKind.Person) == (row.PersonId is not null), "personId", "Person cards (only) name a person.")
-            .Check(row.Kind == ElementKind.Image ? row.FileId is not null : row.Kind == ElementKind.Video || row.FileId is null, "fileId",
-                "Images name a file, videos an upload or a link, other elements no file.")
+            .Check(row.Kind is ElementKind.Image or ElementKind.File ? row.FileId is not null : row.Kind == ElementKind.Video || row.FileId is null,
+                "fileId", "Images and files name a file, videos an upload or a link, other elements no file.")
             .Check(row.Text is null || row.Text.Length <= 10_000, "text", "At most 10,000 characters.")
             .Check(row.Kind == ElementKind.Line ? Points(row.Points) : row.Points is null, "points", "Lines (only): [[x, y], [x, y], …], at least two, finite.")
             .Check(SavedViewsTable.IsObject(row.Style, 10_000), "style", "A JSON object.")
@@ -357,6 +357,56 @@ public sealed class MapElementsTable() : SyncTable<MapElementEntity>("map_elemen
         if (row.Kind == ElementKind.Icon)
         {
             ValidateIcon(row, v);
+        }
+        if (row.Kind == ElementKind.File)
+        {
+            ValidateFile(row, v);
+        }
+    }
+
+    /// <summary>
+    /// A file element's <c>config</c> (doc 21 §5.6): <c>title</c> (at most 300 characters), <c>previewFileId</c> (a map image, or
+    /// none), <c>page</c> (the page shown, 1 to <c>pageCount</c>), <c>pageCount</c> (at most 100,000) – all optional.
+    /// </summary>
+    private static void ValidateFile(MapElementEntity row, ApiValidator v)
+    {
+        var config = FileConfig.Of(row.Config);
+        v.Check(config is { Valid: true }, "config",
+            "A file's settings: {title (≤ 300 characters), previewFileId (an id or null), page and pageCount (whole numbers, page within them)}.");
+    }
+
+    /// <summary>The members of a file element's <c>config</c> the server checks.</summary>
+    private sealed record FileConfig(Guid? PreviewFileId, bool Valid)
+    {
+        public static FileConfig? Of(string? json)
+        {
+            if (json is null)
+            {
+                return new FileConfig(null, true);
+            }
+            try
+            {
+                if (System.Text.Json.Nodes.JsonNode.Parse(json) is not System.Text.Json.Nodes.JsonObject o)
+                {
+                    return null;
+                }
+                static int? Whole(System.Text.Json.Nodes.JsonNode? n) => n is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<double>(out var d)
+                    && d == Math.Floor(d) && d is >= 1 and <= 100_000 ? (int)d : null;
+                var preview = o["previewFileId"];
+                Guid? previewId = preview is System.Text.Json.Nodes.JsonValue pv && pv.TryGetValue<string>(out var s) && Guid.TryParse(s, out var g) ? g : null;
+                var title = o["title"];
+                var page = o["page"];
+                var count = o["pageCount"];
+                var valid = (preview is null || previewId is not null)
+                    && (title is null || (title is System.Text.Json.Nodes.JsonValue tv && tv.TryGetValue<string>(out var t) && t.Length <= 300))
+                    && (page is null || Whole(page) is not null) && (count is null || Whole(count) is not null)
+                    && (page is null || count is null || Whole(page) <= Whole(count));
+                return new FileConfig(previewId, valid);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
         }
     }
 
@@ -465,11 +515,28 @@ public sealed class MapElementsTable() : SyncTable<MapElementEntity>("map_elemen
         {
             v.Add("personId", "A person of the directory.");
         }
-        var purpose = row.Kind == ElementKind.Video ? FilePurpose.MapVideo : FilePurpose.MapImage;
+        var purpose = row.Kind switch
+        {
+            ElementKind.Video => FilePurpose.MapVideo,
+            ElementKind.File => FilePurpose.MapFile,
+            _ => FilePurpose.MapImage,
+        };
         if (changed is null && row.FileId is { } fileId
             && !await w.Db.Files.AnyAsync(f => f.Id == fileId && f.MapId == row.MapId && !f.Deleted && f.Purpose == purpose, ct))
         {
-            v.Add("fileId", purpose == FilePurpose.MapVideo ? "A map video of this map." : "A map image of this map.");
+            v.Add("fileId", purpose switch
+            {
+                FilePurpose.MapVideo => "A map video of this map.",
+                FilePurpose.MapFile => "A map file of this map.",
+                _ => "A map image of this map.",
+            });
+        }
+        // doc 21 §5.6: a file's page preview, a map image of the map.
+        if (row.Kind == ElementKind.File && (changed is null || changed.Any(k => k == "config" || k.StartsWith("config.", StringComparison.Ordinal)))
+            && FileConfig.Of(row.Config) is { PreviewFileId: { } previewId }
+            && !await w.Db.Files.AnyAsync(f => f.Id == previewId && f.MapId == row.MapId && !f.Deleted && f.Purpose == FilePurpose.MapImage, ct))
+        {
+            v.Add("config.previewFileId", "A map image of this map.");
         }
         if (row.Kind == ElementKind.Video && (changed is null || changed.Any(k => k == "config" || k.StartsWith("config.", StringComparison.Ordinal)))
             && VideoConfig.Of(row.Config) is { } video)

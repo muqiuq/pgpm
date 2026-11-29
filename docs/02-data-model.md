@@ -515,7 +515,7 @@ in the same delete batch.
 | `map_id` | uuid null → maps | owner map |
 | `section_id` | uuid null → sections | restrict; an `embedded` image of an item's Markdown field: visible (and downloadable) only with that section (§7.3, §7.2). `CHECK (section_id IS NULL OR (purpose = 'embedded' AND item_id IS NOT NULL))`. The migration gave existing images the section of the Markdown fields that show them, when those are of one section and neither the description nor a milestone shows them |
 | `report_id` | uuid null → status_reports | cascade; an attachment or embedded image of a status report (§6 `status_reports`): visible with the report, changed by whoever may change the report, not listed among the item's attachments. `item_id` stays set. `CHECK (report_id IS NULL OR (item_id IS NOT NULL AND section_id IS NULL AND purpose IN ('attachment', 'embedded')))` |
-| `purpose` | text | `attachment` \| `cover` \| `map_image` \| `embedded` (image inserted into Markdown text; not listed among attachments) \| `map_video` (a map's uploaded video, MP4 or WebM, up to `Files:MaxVideoBytes`; its poster is a `map_image`) |
+| `purpose` | text | `attachment` \| `cover` \| `map_image` \| `embedded` (image inserted into Markdown text; not listed among attachments) \| `map_video` (a map's uploaded video, MP4 or WebM, up to `Files:MaxVideoBytes`; its poster is a `map_image`) \| `map_file` (doc 21 §5: a map's file of any type, the attachments' limit and blocked types, served as a download; a PDF's page picture is a `map_image`) |
 | `file_name` | text | editable (rename) |
 | `content_type` | text | validated server-side |
 | `size_bytes` | bigint | |
@@ -1109,7 +1109,7 @@ Every map has at least one layer.
 | `id` | uuid PK | |
 | `map_id` | uuid → maps | |
 | `layer_id` | uuid → map_layers | |
-| `kind` | text | `item` \| `milestone` \| `timeline` \| `rect` \| `ellipse` \| `line` \| `text` \| `image` \| `person` \| `video` \| `icon` (doc 21 §7) |
+| `kind` | text | `item` \| `milestone` \| `timeline` \| `rect` \| `ellipse` \| `line` \| `text` \| `image` \| `person` \| `video` \| `icon` (doc 21 §7) \| `file` (doc 21 §5) |
 | `z` | text | fractional index within the layer |
 | `x`, `y` | double precision | finite, within ±1,000,000, rounded to 2 decimals |
 | `width`, `height` | double precision | > 0 |
@@ -1117,7 +1117,7 @@ Every map has at least one layer.
 | `milestone_id` | uuid null → milestones | `kind = milestone` (milestone or gate) |
 | `project_id` | uuid null → items | `kind = timeline` |
 | `person_id` | uuid null → persons | `kind = person` (cascade); a live person; any number of cards per person and map |
-| `file_id` | uuid null → files | `kind = image` (a `map_image` of this map); `kind = video` with an upload (a `map_video` of this map) |
+| `file_id` | uuid null → files | `kind = image` (a `map_image` of this map); `kind = video` with an upload (a `map_video` of this map); `kind = file` (a `map_file` of this map, doc 21 §5) |
 | `text` | text null | text elements, labels |
 | `points` | jsonb null | `line`: `[[x1,y1],[x2,y2]]` relative to `x`,`y` |
 | `start_element_id`, `end_element_id` | uuid null → map_elements | connected line ends |
@@ -1152,6 +1152,9 @@ CHECKs: each reference column is set exactly for its kind (`item_id` for `item`,
 { "orientation": "horizontal", "spacing": "even", "milestoneIds": null, "showDates": true, "showLabels": true }
 // person – expanded unless compact
 { "size": "compact" }
+// file (doc 21 §5) – a map_file; a PDF's page picture is a map_image of the map; fileName and sizeBytes for its tile
+{ "title": "Business case v3", "fileName": "Business case v3.pdf", "sizeBytes": 1400000,
+  "previewFileId": "…" | null, "page": 1, "pageCount": 12 }
 // icon (doc 21 §7) – one of good, bad, to_review, accepted, declined, check, pending, happy, funny, heart, laughter;
 // `text` is its caption (≤ 60), `style` fill and opacity
 { "icon": "accepted" }

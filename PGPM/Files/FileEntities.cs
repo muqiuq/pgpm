@@ -5,7 +5,8 @@ namespace PGPM.Files;
 
 /// <summary>
 /// What a file is for (docs/02 §6 <c>files</c>): <c>embedded</c> = an image inserted into Markdown text; <c>map_video</c> = a
-/// video element's upload (docs/13 §3), owned by its map like a map image.
+/// video element's upload (docs/13 §3), owned by its map like a map image; <c>map_file</c> = a file element's file of any type
+/// (doc 21 §5), owned by its map, with the attachments' limit and served as they are.
 /// </summary>
 public enum FilePurpose
 {
@@ -14,6 +15,7 @@ public enum FilePurpose
     [JsonStringEnumMemberName("map_image")] MapImage,
     [JsonStringEnumMemberName("embedded")] Embedded,
     [JsonStringEnumMemberName("map_video")] MapVideo,
+    [JsonStringEnumMemberName("map_file")] MapFile,
 }
 
 /// <summary>A file's bytes: still to be uploaded, or stored.</summary>

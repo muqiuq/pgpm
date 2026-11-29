@@ -24,6 +24,7 @@ export const DEFAULT_STYLES: Readonly<Partial<Record<ElementKind, ElementStyle>>
   image: { strokeWidth: 0, opacity: 1, radius: 0 },
   video: { strokeWidth: 0, opacity: 1, radius: 6 },
   icon: { opacity: 1 },
+  file: { strokeWidth: 0, opacity: 1 },
 }
 
 const DEFAULT_PAINT: Readonly<Partial<Record<ElementKind, { fill: string; stroke: string; text: string }>>> = {
@@ -33,6 +34,7 @@ const DEFAULT_PAINT: Readonly<Partial<Record<ElementKind, { fill: string; stroke
   text: { fill: 'transparent', stroke: 'transparent', text: 'var(--pgpm-text)' },
   image: { fill: 'transparent', stroke: 'var(--pgpm-border)', text: 'var(--pgpm-text)' },
   video: { fill: 'transparent', stroke: 'var(--pgpm-border)', text: 'var(--pgpm-text)' },
+  file: { fill: 'transparent', stroke: 'var(--pgpm-border)', text: 'var(--pgpm-text)' },
 }
 
 /** A stored paint as CSS: `none`/`transparent` → transparent, a colour → itself, else the fallback. */
@@ -115,6 +117,7 @@ export const STYLE_KEYS: Readonly<Partial<Record<ElementKind, readonly (keyof El
   video: ['stroke', 'strokeWidth', 'radius', 'opacity'],
   // doc 21 §7.2: the colour over its own, the opacity.
   icon: ['fill', 'opacity'],
+  file: ['stroke', 'strokeWidth', 'opacity'],
 }
 
 /** The keys all of the kinds offer (a multi-selection's common style). */

@@ -332,7 +332,7 @@ public partial class PgpmDbContext
                 t.HasCheckConstraint("ck_map_elements_refs",
                     "(kind = 'item') = (item_id IS NOT NULL) AND (kind = 'milestone') = (milestone_id IS NOT NULL) "
                     + "AND (kind = 'timeline') = (project_id IS NOT NULL) AND (kind = 'person') = (person_id IS NOT NULL) "
-                    + "AND (kind <> 'image' OR file_id IS NOT NULL) AND (kind IN ('image', 'video') OR file_id IS NULL)");
+                    + "AND (kind NOT IN ('image', 'file') OR file_id IS NOT NULL) AND (kind IN ('image', 'video', 'file') OR file_id IS NULL)");
                 // A video is an upload (its file) or a link (config.url), never both (docs/13 §3).
                 t.HasCheckConstraint("ck_map_elements_video", "kind <> 'video' OR num_nonnulls(file_id, config ->> 'url') = 1");
             });

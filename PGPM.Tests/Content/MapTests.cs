@@ -144,6 +144,56 @@ public sealed class MapTests
         Assert.AreEqual("validation_failed", Codes(wrong)[0]);
     }
 
+    /// <summary>
+    /// Files on maps (doc 21 §5.6): a <c>map_file</c> of any type – the attachments' limit – on a file element, its page preview a
+    /// map image of the same map, the page within the page count.
+    /// </summary>
+    [TestMethod]
+    public async Task AFileElementNamesAMapFileAndItsPreviewAMapImage()
+    {
+        var client = new SyncClient(app.ClientFor(await UserAsync(app, "filer"), Rights));
+        var (map, other, layer, otherLayer, pdf, preview, image, big, foreign, element) =
+            (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        JsonObject File(Guid owner, string purpose, string name, string type, long size = 1000) => new()
+        {
+            ["mapId"] = owner.ToString(), ["purpose"] = purpose, ["fileName"] = name, ["contentType"] = type, ["sizeBytes"] = size,
+            ["sha256"] = new string('e', 64),
+        };
+        JsonObject FileElement(Guid file, JsonObject? config) => Element(map, layer, "file", more: new JsonObject
+        {
+            ["fileId"] = file.ToString(), ["config"] = config, ["width"] = 240, ["height"] = 340,
+        });
+        var answer = await client.SyncAllAsync(
+        [
+            Insert("maps", map, Map("Documents")),
+            Insert("maps", other, Map("Elsewhere")),
+            Insert("map_layers", layer, Layer(map, "Base")),
+            Insert("map_layers", otherLayer, Layer(other, "Base")),
+            Insert("files", pdf, File(map, "map_file", "Business case.pdf", "application/pdf")),
+            Insert("files", preview, File(map, "map_image", "Business case p1.webp", "image/webp")),
+            Insert("files", image, File(map, "map_image", "photo.png", "image/png")),
+            Insert("files", big, File(map, "map_file", "huge.zip", "application/zip", 30L * 1024 * 1024)),
+            Insert("files", foreign, File(other, "map_image", "other.webp", "image/webp")),
+            Insert("map_elements", element, FileElement(pdf, new JsonObject
+            {
+                ["title"] = "Business case v3", ["previewFileId"] = preview.ToString(), ["page"] = 1, ["pageCount"] = 12,
+            })),
+            Insert("map_elements", Ids.New(), FileElement(image, null)),
+            Insert("map_elements", Ids.New(), FileElement(pdf, new JsonObject { ["previewFileId"] = foreign.ToString() })),
+            Insert("map_elements", Ids.New(), FileElement(pdf, new JsonObject { ["page"] = 13, ["pageCount"] = 12 })),
+            Insert("map_elements", Ids.New(), Element(map, layer, "file")),
+        ]);
+        CollectionAssert.AreEqual(new[]
+        {
+            "accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "validation_failed", "accepted", "accepted",
+            "validation_failed", "validation_failed", "validation_failed", "validation_failed",
+        }, Codes(answer), answer["results"]!.ToJsonString());
+        Assert.AreEqual("Business case v3", client.Row("map_elements", element)!["config"].Str("title"));
+        // Another page shown: a patch of its config.
+        var page = await client.SyncAllAsync([Patch("map_elements", element, 1, ("config.page", 1, 4))]);
+        Assert.AreEqual("accepted", Codes(page)[0], page["results"]!.ToJsonString());
+    }
+
     [TestMethod]
     public async Task SharingAMapDeliversItAndUnsharingEvictsIt()
     {
