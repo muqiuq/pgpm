@@ -1,7 +1,7 @@
 # PGPM – Summary
 
-> Status: v0.3 (2026-11-28) · one-page overview of structure and features, release 1.0 and the 1.x roadmap as built.
-> Details: [01 Functional overview](01-functional-overview.md) · [02 Data model](02-data-model.md) · [03 Implementation](03-implementation-reference.md) · [04 Innovation method](04-innovation-methodology.md) · [05 Build plan](05-build-plan.md) · [06 Security review](06-security-review.md) · [07 Performance](07-performance.md) · [08 Field comments (plan)](08-field-comments.md) · [09 Roadmap 1.x (plans 10–19)](09-roadmap-1.x.md)
+> Status: v0.4 (2026-11-29) · one-page overview of structure and features, release 1.0, the 1.x roadmap and its second round as built.
+> Details: [01 Functional overview](01-functional-overview.md) · [02 Data model](02-data-model.md) · [03 Implementation](03-implementation-reference.md) · [04 Innovation method](04-innovation-methodology.md) · [05 Build plan](05-build-plan.md) · [06 Security review](06-security-review.md) · [07 Performance](07-performance.md) · [08 Field comments (plan)](08-field-comments.md) · [09 Roadmap 1.x (plans 10–19)](09-roadmap-1.x.md) · [20 Report on, menus by access, initiatives (plan)](20-initiatives-reporting-roles.md)
 
 ## What it is
 
@@ -18,13 +18,15 @@ between all connected users.
 | **Idea** | candidate use case | configurable status, assessment sections (ratings, scores), review-board decision, convert → project |
 | **Lead** | external opportunity | configurable status (New → Won/Lost), organisation, value, probability, next action, convert → project |
 | **Project** | the actual work | template, configurable status (per template), **status line**, sections & fields, milestones and **gates** with Definition of Done |
+| **Initiative** | a proposal from anyone | submitted with a configurable **form** (fields of *Normal* sections only, routed to a triage group); *Submitted → In review → Accepted / Declined / Duplicate*; triaged and converted → idea, project or note |
 | **Map** | visual workspace | *canvas* (free infinite board) or *matrix* (items placed by two scores) |
 | **Person** | people directory | synced from Microsoft Entra (whole tenant) + manual externals; assigned to anything with a role (a configured role can grant access); a device holds only the persons of its user's data |
-| **Status report** | what happened | on ideas, leads and projects: configurable type (*Delay*, *Milestone reached* …), title, short and long description, date, level; can update the status line |
+| **Status report** | what happened | on ideas, leads and projects: configurable type (*Delay*, *Milestone reached* …), title, short and long description, date, level; can update the status line and complete milestones (*Report on*) |
 
-Common to all items: title, description, color, cover image, key (`I-42`),
-owner, sharing, assigned persons, attachments, typed links, history, trash;
-status reports on ideas, leads and projects.
+Common to all items: title, description, color, cover image, key (`I-42`,
+`IN-12`), owner, sharing, assigned persons, attachments, typed links, history,
+trash; status reports on ideas, leads and projects; an origin chain for
+converted items.
 
 ## Screens
 
@@ -32,19 +34,20 @@ status reports on ideas, leads and projects.
 Sidebar                       Each item type                 Map
 ├─ Work                       ├─ List: search · filter ·     ├─ Canvas: toolbar · layers ·
 │  ├─ My work                 │   sort · columns · saved     │   filter bar · minimap ·
-│  ├─ Maps (+ Templates)      │   views · bulk actions       │   library panel
-│  ├─ Projects                └─ Detail: header (key,        ├─ Matrix: axes · quadrants ·
-│  ├─ Leads                       status, owner, Share) +    │   "not yet assessed" tray
-│  ├─ Ideas                       tabs Overview · Reports ·  └─ Side panel (right, non-modal)
-│  ├─ Notes                       Milestones · Links · Maps     opens on click
-│  ├─ Reports                     · History
-│  └─ Trash
-├─ Directory: Persons
+│  ├─ Initiatives             │   views · bulk actions       │   library panel
+│  ├─ Maps (+ Templates)      └─ Detail: header (key,        ├─ Matrix: axes · quadrants ·
+│  ├─ Projects                    status, owner, Share) +    │   "not yet assessed" tray
+│  ├─ Leads                       tabs Overview · Reports ·  └─ Side panel (right, non-modal)
+│  ├─ Ideas                       Milestones · Links · Maps     opens on click
+│  ├─ Notes                       · History
+│  ├─ Reports
+│  └─ Trash                   (work entries only where the user may create or the
+├─ Directory: Persons          device holds something for them)
 └─ Administration: Users · Groups & Rights · MCP · Statuses (roles, report types) ·
-   Sections & Fields · Templates · Configuration packages · Microsoft integration ·
-   Audit log · System
-Top bar: global search (Ctrl/⌘K) · sync indicator (live / offline / pending / conflicts;
-red "not synced" note) · theme · user menu
+   Sections & Fields · Templates · Initiative forms · Configuration packages ·
+   Microsoft integration · Audit log · System
+Top bar: global search (Ctrl/⌘K) · Submit an initiative · sync indicator (live / offline /
+pending / conflicts; red "not synced" note) · theme · user menu
 ```
 
 ## Features
@@ -67,14 +70,21 @@ red "not synced" note) · theme · user menu
 - **Links** between items: contributes to · learning of · depends on · related.
 - Attachments with offline upload queue and cache; cover images.
 - **Status reports** (configurable types, *needs attention*), written offline
-  too; *Work → Reports* across all items.
+  too; *Work → Reports* across all items. **Report on** a project, idea or lead
+  from its Overview, on a project's milestones from the Milestones tab: a report
+  can complete plain milestones and meet their criteria (never a gate's
+  decision).
+- **Initiatives**: anyone submits a proposal with a form an administrator set
+  up (fields, labels, where it goes, who may use it); the triage team sets its
+  status and converts it into an idea, a project or a note, which keeps its
+  origin; the submitter follows it as *Submitter*.
 - **Form requests**: a section's ⋯ menu asks the project owner to fill it out;
   entries apply directly, each submission a revision in the History.
 - **History** as a readable diary (one entry per operation, names, dates and
   times, filters, timeline, *Restore this value*), for users with *History:
   View*; **Trash** with full restore (incl. map cards).
-- **My work**: one's requests, items and recent reports; the landing page of
-  users who only report.
+- **My work**: one's requests, items and recent reports, *Submit an
+  initiative*; the landing page of users who only report.
 
 **Maps**
 - Infinite canvas: item cards (an item may appear any number of times, with
@@ -92,7 +102,8 @@ red "not synced" note) · theme · user menu
 
 **Innovation method** (digitalswitzerland AI playbook, shipped as an editable
 configuration package)
-- Ambition → ideas (≥ 30) → assessment (value, 12 feasibility ratings, risk
+- Ambition → ideas (≥ 30, from workshops and from initiatives with the form
+  *AI use case proposal*) → assessment (value, 12 feasibility ratings, risk
   flags, EU AI Act class) → matrix → review board → *AI use case* project →
   gates G0–G3 (PoC, MVP, rollout, impact review) with playbook checklists →
   operation; learnings as linked notes; AI-system inventory view.
@@ -105,13 +116,16 @@ configuration package)
   groups' sharing.
 - **Roles that grant access**: assigning a person with a configured role (e.g.
   *Project owner* → *report*) gives their user access to the item.
-- **Rights** = capabilities only (create per type, maps, History, configuration,
-  directory, MCP, audit, system); admins manage users/groups.
+- **Rights** = capabilities only (create per type, initiatives – submit or
+  triage –, maps, History, configuration, directory, MCP, audit, system); admins
+  manage users/groups. The menu shows a work entry only where the user may
+  create or the device holds something for them.
 - Login: Microsoft SSO (Entra, app roles → groups) and local login with TOTP.
 - **MCP server** for AI assistants: personal read/write tokens, capped rights,
   logged; search, create, update, rate, decide gates, place items and persons on
-  maps, read the History, write reports, list, create and submit requests – with
-  the user's access and clearance, never granting access.
+  maps, read the History, write reports (completing milestones), list, create and
+  submit requests, submit and convert initiatives – with the user's access and
+  clearance, never granting access.
 
 **Offline and sync**
 - Installable PWA; all data the user may see lives in the browser (IndexedDB),
@@ -142,5 +156,7 @@ configuration package)
 Then the 1.x roadmap ([09](09-roadmap-1.x.md), built 2026-11-28): the red "not synced" warning; field comments,
 status line, readable history with a right to see it, groups at scale, persons and videos on maps; confidentiality
 levels, only the persons one works with on the device; project owners with *report* access, status reports and form
-requests.
+requests. Then its second round ([20](20-initiatives-reporting-roles.md), built 2026-11-29): *Report on* with milestones
+completed by a report (P10), menus by access (P11), initiatives with forms, triage and conversion (P12); P13, roles
+that are easier to use, was not built.
 Later: KPI tracking, dashboard, MCP assessment drafts, export, tags, presence, e-mail notifications.

@@ -1,11 +1,12 @@
 # PGPM – Implementation Reference
 
-> Status: v0.3 (2026-11-28) – live sync (WebSocket), object sharing, user-resolved
+> Status: v0.4 (2026-11-29) – live sync (WebSocket), object sharing, user-resolved
 > conflicts, trash, innovation features R1–R8 (doc 04); the 1.x roadmap as built (doc 09: the not-synced warning,
 > field comments, status line, readable History, groups at scale, persons and videos on maps, confidentiality levels,
-> persons on the device, report access and roles that grant access, status reports, form requests). Labels such as
-> *(1.1)*, *since 1.2* name the roadmap's waves (doc 09 §4: 1.0.1 = P0, 1.1 = wave 1, 1.2 = wave 2, 1.3 = wave 3),
-> not shipped versions; all of them are built on main.
+> persons on the device, report access and roles that grant access, status reports, form requests); its second round
+> as built (doc 20: *Report on* with milestones completed by a report, menus by access, initiatives with their forms
+> and conversion; labelled *(doc 20)*). Labels such as *(1.1)*, *since 1.2* name the roadmap's waves (doc 09 §4: 1.0.1
+> = P0, 1.1 = wave 1, 1.2 = wave 2, 1.3 = wave 3), not shipped versions; all of them are built on main.
 > Related: [01-functional-overview.md](01-functional-overview.md) · [02-data-model.md](02-data-model.md) · [04-innovation-methodology.md](04-innovation-methodology.md) · [05-build-plan.md](05-build-plan.md) · [09-roadmap-1.x.md](09-roadmap-1.x.md)
 
 This document records **what PGPM takes over from existing projects**, where it
@@ -55,6 +56,7 @@ Paths below are relative to the respective project root.
 | Object sharing per group, trash/restore, user-resolved sync conflicts | NEW | – |
 | Score fields, matrix maps, gates, configuration packages | NEW | – (method: doc 04) |
 | Confidentiality levels, report access and roles that grant access, status reports, form requests, persons on the device | NEW | – (the 1.x roadmap, docs 08–19; §6.4–§6.5, §8.4, §11.14, §12.11–§12.13, §13.9) |
+| Reports completing milestones, menus by access, initiatives and their forms | NEW | – (doc 20; §3.3, §6.6, §7.3–§7.4, §11.14, §12.14, §17) |
 
 ---
 
@@ -117,7 +119,8 @@ pgpm/
 │   ├── Persons/              persons (`PGPM.Persons`): the user ↔ person link, manual persons
 │   ├── Files/                FileStore, uploads, cleanup tasks
 │   ├── Hosting/              middleware, security headers, static SPA
-│   ├── Items/                notes, ideas, leads, projects, milestones
+│   ├── Initiatives/          initiative forms, their service and rules, the submission rules (doc 20)
+│   ├── Items/                notes, ideas, leads, projects, initiatives, milestones
 │   ├── Maps/                 maps, layers, elements, sharing
 │   ├── Mcp/  Tools/          MCP server, token model, tool catalogue
 │   ├── Packages/             configuration packages (import/export, built-in JSON)
@@ -269,7 +272,7 @@ sharing (`PUT /api/v1/items/{id}/shares`, `PUT /api/v1/maps/{id}/shares`,
 `POST /api/v1/items/{id}/owner`), trash (`GET /api/v1/trash`,
 `POST /api/v1/trash/{batchId}/restore`, `DELETE /api/v1/trash/{batchId}`), files,
 history, MCP token management, system diagnostics, and since 1.x the persons directory and its reconcile (§8.4), the
-report types (§11.14) and the request dialog's check (§6.4).
+report types (§11.14), the request dialog's check (§6.4) and, with doc 20, the initiative forms (§6.6).
 
 **Phases 3–5 endpoints (as built).** Reads of configuration come from the sync; every write goes through a `SyncWrite`
 (source `admin`), so devices get it live. Errors are ProblemDetails with `code`; validation is 400 `validation_failed`
@@ -340,6 +343,17 @@ round trip and a map's sharing round trip (`ConfigContractTests`, `MapsContractT
 | `POST` / `DELETE /api/v1/editing` | §18.6 | targets also `status_line` (1.1) and `comment:<key>` (1.1); a field or its comment also with *report* access while a form request for the user names its section (1.3) |
 | `GET /api/v1/mcp/log` · `…/log/{id}` | MCP: View (or one's own call) | 1.2: a call of another user cleared higher than the viewer comes `withheld` (§7.4) |
 
+**Doc 20 endpoints (as built).** New or changed by the second round; every one is in `EndpointAuditTests`' matrix.
+
+| Endpoint | Needs | Body → answer |
+|---|---|---|
+| `GET /api/v1/config/initiative-forms` · `GET …/{id}` | Configuration: Manage | → `[InitiativeFormItem]` (archived ones too, in order) / one, exactly as stored: `{id, name, intro, titleLabel, descriptionLabel, descriptionRequired, allowFiles, defaultStatusId, fields: [{fieldId, mode: ask\|require\|preset, presetValue}] (in order), goesTo: [{groupId, groupName, access}], availableTo: [{groupId, groupName}], sortOrder, isArchived, rev, initiatives}` – `initiatives`: how many live initiatives were submitted with it; 404 for an unknown id |
+| `POST /api/v1/config/initiative-forms` · `PUT …/{id}` | 〃 | `{name (1–100), intro? (≤ 2,000), titleLabel?, descriptionLabel? (≤ 100 each; none: *Title*, *Description*), descriptionRequired?, allowFiles?, defaultStatusId (an initiative status, not archived), fields: [{fieldId, mode, presetValue?}] (in order, each once, ≤ 100), goesTo: [{groupId, access: read\|report\|edit\|manage}] (each once, ≤ 100, at least one edit or manage), availableTo: [groupId] (≤ 100; none: everyone with *Initiatives: Create*)}` – every list complete, replacing the stored one → `InitiativeFormItem`; 400 `validation_failed` (`errors.fields`: *<key>: <why>* from `InitiativeForms.Fits`, a field unknown, archived or not visible to the editor, a value on a non-preset, a preset without a value, one its field refuses or of a person field), 409 `duplicate_name` (live, not archived forms, ignoring case) |
+| `POST …/initiative-forms/{id}/archive` · `/unarchive` · `PUT …/initiative-forms/order {ids}` · `DELETE …/{id}` | 〃 | → `InitiativeFormItem` / `[InitiativeFormItem]` (sort orders 10, 20, …) / 204; 409 `initiative_form_unfit` to unarchive a form whose fields no longer fit or whose default status is archived, 409 `initiative_form_in_use` to delete one initiatives were submitted with (deleted ones included) |
+| `POST /api/v1/config/statuses` · `PUT …/{id}` | 〃 | `itemType` also `initiative`; `onConvert?` (*Set on conversion*: ideas, leads, initiatives – 400 on a project status; setting it takes it from the type's other status; 409 `status_archived` on an archived one; null on update: unchanged) → `StatusItem` with `onConvert`; `PUT …/statuses/order` takes `initiative` too |
+| `POST /api/v1/config/report-types` · `PUT …/{id}` | 〃 | `forMilestones?` (*Suggested for milestone reports*: only a type that applies to projects, else 400; setting it takes it from the other type) → `ReportTypeItem` with `forMilestones` |
+| `POST /api/v1/config/sections` · `PUT …/{id}` · `PUT /api/v1/config/fields/{id}` | 〃 | `appliesTo`/`defaultFor` ⊆ idea, project, initiative; 409 `used_by_initiative_form` with `forms` (their names) for a section change the forms can't follow – a raised level, group rows, `initiative` left out of `appliesTo` – or a field moved to a section that doesn't fit (§6.6) |
+
 ### 3.4 Audit
 
 PNMTD's `AuditChangesInterceptor` (EF `SaveChangesInterceptor`) with entity
@@ -389,6 +403,22 @@ changes) live in the `detail` jsonb. 1.2 adds `section.level_changed` and `group
   `ProjectOwnerLoadTests` (docs/07 §1.1) and `PersonsPullLoadTests` (doc 18); e2e `offline-warning`, `comments`,
   `status-line`, `history`, `groups` (2,000 groups), `map-media`, `confidentiality` (the browser-storage check),
   `persons-on-device`, `project-owners`, `reports` and `form-requests`.
+- The second round's tests (doc 20 §4.7, §5.3, §6.11): server `ReportMilestoneTests` (applied in the report's
+  operation and live, stale entries skipped and trimmed, foreign ids refused, gates never completed, milestones still
+  editors' to write, an editor's offline change a conflict, one type suggested for milestone reports),
+  `InitiativeTests` (the insert rules – right, form availability, forced status, the form's shares, the daily limit –,
+  status changes only with *Manage*, a submitter's pull), `InitiativeFormTests` (the endpoints and the refusals that
+  name the forms), `ConversionTests` (into ideas, projects and notes, the origin rules, *Initiatives: Manage*, hidden
+  sections carried), `InitiativeFormPackageTests`, `InitiativeUpgradeTests` and `OnConvertUpgradeTests` (the migrations' seeds),
+  `McpInitiativeToolTests`, extended `McpReportToolTests`, `McpConvertToolTests`, `PackageTests`,
+  `ConfigEndpointTests`, `AdministrationTests`, `EndpointAuditTests`, and `SyncSecurityTests` / `ProjectOwnerTests`
+  with the four read-only form tables; client `navigation.test.ts` (rights × presence), `local/initiatives.test.ts`,
+  `local/conversion.test.ts`, `SubmitInitiativeButton.test.ts`, `SubmitInitiativeView.test.ts`, `submit.test.ts`,
+  `InitiativeFormsView.test.ts`, `InitiativeFormEditView.test.ts`, `initiativeForm.test.ts`, `ItemOverview.test.ts`,
+  `FieldEditView.test.ts` and the extended report, milestone, status and section tests; e2e `no-dead-controls` (a
+  reader and a project owner walk every page they reach and find no control the device or the server would refuse),
+  `report-milestones`, `initiatives`, `initiative-forms`, `initiative-submit` and `initiative-convert`, with axe in
+  each and `a11y.spec.ts` auditing the forms' admin pages.
 
 ---
 
@@ -645,7 +675,8 @@ sync push uses per mutation.
 Frontend: `src/api/rights.ts` (level order per area, `holds()`, `meets()`),
 `stores/session.ts` `can(area, level)` / `allows(right)`, route
 `meta: { right: ['Projects','Edit'] }` checked by `router/guard.ts` `decide()`,
-`navigation.ts` entries with `right`, buttons `v-if="session.can(…)"`.
+`navigation.ts` entries with `right` (since doc 20 also by what the device holds, §12.2), buttons
+`v-if="session.can(…)"`.
 Offline the rights come from the cached `/auth/me`.
 
 ### 6.2 PGPM rights catalogue
@@ -655,11 +686,12 @@ decided by sharing (§6.3, data model §4).
 
 | Area | Levels (low → high) | Meaning |
 |---|---|---|
-| `Notes`, `Ideas`, `Leads`, `Projects` | `Create` | create items of the type (creator becomes owner); converting needs `Projects:Create` |
+| `Notes`, `Ideas`, `Leads`, `Projects` | `Create` | create items of the type (creator becomes owner); converting needs the target's `Create` (an idea or lead: `Projects:Create`) |
+| `Initiatives` (doc 20) | `Create` < `Manage` | Create: submit initiatives with the forms available to one (owner) · Manage: also an initiative's status and its conversion, with *edit* on it (§6.6) |
 | `Maps` | `Create` | create maps |
 | `History` | `View` | the History of the items one can read (1.1, docs/11 §2.5): the tab, `GET /api/v1/history` and MCP's `get_history`; it never widens what one sees |
 | `Persons` | `Edit` | manual persons, notes on persons (everybody can read the directory) |
-| `Configuration` | `Manage` | statuses (with assignment roles and report types), sections, fields, templates, map templates, shared saved views, configuration packages |
+| `Configuration` | `Manage` | statuses (with assignment roles and report types), sections, fields, templates, initiative forms, map templates, shared saved views, configuration packages |
 | `Directory` | `Manage` | Microsoft integration settings, run directory sync now |
 | `Mcp` | `Use` < `View` < `Manage` | Use: own tokens · View: MCP log of all users · Manage: switch off others' tokens |
 | `AuditLog` | `View` | |
@@ -667,13 +699,17 @@ decided by sharing (§6.3, data model §4).
 
 Users, groups and rights themselves: **admin only** (as in PNMTD).
 
-Seed groups (`core` package): **Members** (`Notes/Ideas/Leads/Projects:Create`,
-`Maps:Create`, `History:View`, `Mcp:Use`), **Viewers** (no rights – they see what is shared with
-them). Package `innovation-ai`: **Innovation team** (`Notes/Ideas/Projects:Create`,
-`Maps:Create`, `History:View`), **Review board** and **Compliance** (no rights; they get *edit* on
+Seed groups (`core` package): **Members** (`Notes/Ideas/Leads/Projects:Create`, `Initiatives:Manage`,
+`Maps:Create`, `History:View`, `Mcp:Use`), **Viewers** (`Initiatives:Create` – otherwise they see what is shared with
+them). Package `innovation-ai`: **Innovation team** (`Notes/Ideas/Projects:Create`, `Initiatives:Manage`,
+`Maps:Create`, `History:View`), **Review board** and **Compliance** (`Initiatives:Create`; they get *edit* on
 their sections via `section_groups`). The migration `ReadableHistory` granted *History: View* once to every group that
 had a *Create* right (deleted groups included; plain SQL, no audit entry), so the users working before 1.1 keep the
-History and *Viewers* don't. The catalogue lists *History* after *Maps*.
+History and *Viewers* don't. The catalogue lists *History* after *Maps*, *Initiatives* after *Projects*. The migration
+`Initiatives` (doc 20, hand-written `GrantRights`) granted `Initiatives:Create` to every live group (decision #8: everyone
+may submit) and `Manage` to *Members* (its fixed id or `core`'s key) and the *Innovation team* (`innovation-ai`'s key);
+`SeedGroups` gives a new database's *Members* `Manage` and *Viewers* `Create`. `router/guard.ts` `createRights` leaves
+`Initiatives:Create` out: a user who may only submit lands on *My work*.
 
 Rights don't change visibility, so a rights change needs no sync reset – only
 `SessionCache.Forget(user)` and a live `session/rights_changed` message so the
@@ -796,6 +832,58 @@ PGPM shares items and maps with groups (decision 2026-11-26 #1, data model §4):
   synced catalogue); a template saved by them keeps the defaults of fields they can't see (the server leaves them).
   MCP's `list_config` shows `level` only with *Configuration: Manage*.
 
+### 6.6 Initiatives: submission, forms, conversion (doc 20) [NEW]
+
+- **The item type** (`ItemType.Initiative`, wire `initiative`, prefix `IN`): `ItemEntity.Prefix` and `ItemsTable.AreaOf`
+  throw on an unknown type instead of falling back to the project's values; `ItemsTable.Creatable` has it. The checks
+  that meant ideas and projects are now **the types with sections**, `SectionTypes` (`Config/ConfigEntities.cs`: idea,
+  project, initiative): `ItemCompletion`, `ck_sections_applies_to`, `ItemKinds.HasSections`, `FormRequestsTable`.
+  `StatusReportsTable` refuses reports on initiatives as on notes (doc 20 decision #11).
+- **`InitiativeRules`** (`PGPM/Initiatives/`), applied by `ItemsTable` and `ItemSharesTable`:
+  - `AvailableForms(db, viewer)` – live, not archived, without `initiative_form_groups` rows or with one of the viewer's
+    groups; an admin every live form. MCP and the rules share it.
+  - `AuthorizeInsertAsync` (after the type's right, `Initiatives:Create`): the form set, known and not archived
+    (`validation_failed` on `initiativeFormId`), available (`missing_access`), and fewer than
+    `Initiatives:MaxPerUserPerDay` initiatives created by the user within 24 hours, deleted ones counted (`daily_limit`,
+    naming the limit).
+  - `StatusAsync` in `PrepareInsertAsync`: the form's default status, the initiatives' default while it is archived –
+    whatever the client sent.
+  - `AddSharesAsync` in `AfterInsertAsync`: the form's live shares of live groups as `item_shares`, logged as the
+    user's share changes in the same operation. `AuthorizeShareAsync`: a share in the batch must be one of them, group
+    and access (`missing_access` otherwise); the unique pair merges it into the server's row (`mergedInto`). So the
+    shares are the form's whatever the batch carries; the owner shares further through `PUT …/shares`.
+  - `AuthorizeStatusChange` (a patch with `statusId` on an initiative) and `AuthorizeConversion` (an insert whose origin
+    is an initiative the user can read – an unreadable one stays `validation_failed`, telling nothing): `missing_right`
+    without `Initiatives:Manage`.
+- **Conversion rules** (`ItemsTable`): `ConvertsTo` (ideas and leads → projects; initiatives → ideas, projects, notes)
+  and `Converts(source, target)` decide a new item's `originItemId` (`validation_failed` otherwise); `AfterInsertAsync`
+  sets the origin's `convertedToItemId` with *edit* on it, then `ItemCompletion` completes every target with sections.
+  A second conversion pushed by another device at the same time is taken, as for ideas and leads; the later one wins
+  `convertedToItemId`. The statuses' `on_convert` (docs/02 §7.1) replaces the lookup by name, on the device and in MCP:
+  `ConfigService.TakeOnConvertAsync` (also the importer's) clears the type's other one first, `ValidateOnConvert` keeps
+  it off project statuses.
+- **Forms** (`InitiativeFormService`, `InitiativeFormsController`): create, update – every list replaced, removed rows
+  tombstoned in one `other` batch –, order, archive (unarchive re-checks: `initiative_form_unfit`), delete only unused
+  (`initiative_form_in_use`), and `ImportAsync` for the packages (§17) – each a `SyncWrite` with source `admin`, audited
+  `config.*` (*Initiative form …*). At most 100 fields and 100 groups per list (`MaxFields`, `MaxGroups`).
+- **`InitiativeForms`** keeps the forms to what any submitter may fill in:
+  - `Fits(field, section, restricted)` – null, or why not: a score, an archived section, a section that doesn't apply to
+    initiatives, a level above Normal, any `section_groups` row. The form endpoints, both package checkers and the
+    editor (`initiativeForm.ts`) ask the same.
+  - `RequireSectionFitsAsync` from `ConfigService` – the section update, `SetSectionAccessAsync` and
+    `SetSectionLevelAsync`, so the endpoints and the importer alike – and `RequireFieldFitsAsync` from the field update:
+    409 `used_by_initiative_form` with `forms` (`UsingAsync`, archived forms counted).
+  - `GroupDeletedAsync` from `GroupService`: the group's form shares and *available to* rows go in its delete batch; a
+    form whose last *available to* group it was is archived, not opened to everyone.
+- **Sync tables** (`InitiativeTables.cs`): `initiative_forms`, `initiative_form_fields`, `initiative_form_shares`,
+  `initiative_form_groups` as `ConfigTable`s, registered in `SyncTables` before `items`; the fields' `Visible` goes
+  through `VisibleFields` (as `template_field_defaults`), the children are `DeletedWithParent` of their form and of
+  their field or group. `initiativeFormId` is `HistoryHidden` (the header shows the form).
+- **The daily limit**: `Initiatives:MaxPerUserPerDay` (§14), `InitiativesOptions`. Everyone may create items now, so a
+  flood stops here.
+- **Reports completing milestones** (P10) live in `StatusReportsTable` (§11.14); the report type flag in
+  `ReportTypeService.TakeForMilestonesAsync`.
+
 ## 7. MCP [PNMTD]
 
 ### 7.1 Token model (copy)
@@ -852,7 +940,8 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
   unchanged with `User.Has(…)`.
 - **Capped rights** (`McpRights.cs`): min of (user level; write `Ceiling`; read
   `ReadOnlyCap`). PGPM write ceiling: `Notes/Ideas/Leads/Projects:Create`,
-  `Maps:Create`, `History:View` (1.1); read cap: `History:View` only (`get_history`); object access is capped at *edit*
+  `Maps:Create`, `History:View` (1.1), `Initiatives:Manage` (doc 20: submitting and triage – status and conversion);
+  read cap: `History:View` only (`get_history`); object access is capped at *edit*
   (no sharing changes, no deletes, no owner transfer, no roles that grant access). No admin/config areas.
 - Tools (`Tools/ToolSpec.cs`, `Tools/ToolCatalog.cs`):
 
@@ -891,21 +980,23 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
   Without `expectedRev` the change is applied as a normal patch whose `old`
   values are the ones the tool read in the same call.
 - Scores are returned computed (same spec as the client, §16).
-- Tool catalogue v1 (as built in phase 7; items by id or key `I-12`, maps and milestones by id, persons by id, e-mail or `me`,
-  statuses and templates by id or name, fields by key or label – of the sections the user sees):
+- Tool catalogue v1 (as built in phase 7; items by id or key `I-12` – since doc 20 one or two letters, `IN-3` –, maps
+  and milestones by id, persons by id, e-mail or `me`, statuses and templates by id or name, fields by key or label – of
+  the sections the user sees):
 
   | Tool | Arguments | Kind | Requires |
   |---|---|---|---|
-  | `search_items` | `type`, `text` (title, description, a project's status line), `status`, `owner` (`me`/user id), `person`, `sharedWith` (group), `fields: [{field, min, max}]` (numbers, ratings, a select's points, scores – computed), `map` + `quadrant` (`tl`/`tr`/`bl`/`br` of a matrix map), `limit`, `cursor` → results with `statusLine`, `statusLineChangedAt`, `statusLineChangedBy` (the name) | Read | item *read* |
-  | `get_item` | `id` → the item with status, a project's `statusLine` with who and when, template, origin/conversion, shares, your `access` (`report` too), `persons` (role, and the access a role `grants`), `links` (out, and in from readable items), `attachments`, `sections` (visible ones: fields, values, option labels, computed scores, a field's `comment` where comments are on, an item-aware `canEdit`, open `requests`), `milestones` (gates with decision, suggestions, DoD criteria, persons), `reports` (the last three: type, title, date, author; not for notes) | Read | item *read* |
-  | `list_config` | `include` ⊆ `groups`, `itemTypes`, `statuses`, `sections` (visible, with fields incl. score definitions, `allowComment`/`commentPlaceholder`, `canEdit`; `level` only with *Configuration: Manage*), `templates` (statuses, sections, milestones, DoD, default shares), `roles` (with `grants`), `reportTypes` (applies to, needs attention, template); `groupQuery` (name contains) – at most 100 groups, `groupsTruncated` when there are more | Read | – |
+  | `search_items` | `type` (doc 20: `initiative` too), `text` (title, description, a project's status line), `status`, `owner` (`me`/user id), `person`, `sharedWith` (group), `fields: [{field, min, max}]` (numbers, ratings, a select's points, scores – computed), `map` + `quadrant` (`tl`/`tr`/`bl`/`br` of a matrix map), `limit`, `cursor` → results with `statusLine`, `statusLineChangedAt`, `statusLineChangedBy` (the name) | Read | item *read* |
+  | `get_item` | `id` → the item with status, a project's `statusLine` with who and when, template, origin/conversion, shares, your `access` (`report` too), `persons` (role, and the access a role `grants`), `links` (out, and in from readable items), `attachments`, `sections` (visible ones: fields, values, option labels, computed scores, a field's `comment` where comments are on, an item-aware `canEdit`, open `requests`), `milestones` (gates with decision, suggestions, DoD criteria, persons; doc 20: `completedByReport` `{id, title, occurredOn}` where the token sees that report), `reports` (the last three: type, title, date, author; not for notes and initiatives) | Read | item *read* |
+  | `list_config` | `include` ⊆ `groups`, `itemTypes`, `statuses` (doc 20: with `onConvert`), `sections` (visible, with fields incl. score definitions, `allowComment`/`commentPlaceholder`, `canEdit`; `level` only with *Configuration: Manage*), `templates` (statuses, sections, milestones, DoD, default shares), `roles` (with `grants`), `reportTypes` (applies to, needs attention, template), `initiativeForms` (doc 20: the forms available to the user, in order – id, name, intro, `titleLabel`, `descriptionLabel`, `descriptionRequired`, `allowFiles`, `defaultStatus`, `goesTo` `[{group, access}]`, `fields` `[{key, label, type, mode, section, presetValue}]`); `groupQuery` (name contains) – at most 100 groups, `groupsTruncated` when there are more | Read | – |
   | `get_history` (1.1) | `id`, `what` (the History filter, §3.3), `since` (date or time), paging → one text line per operation, newest first (`HistoryText`, the tab's visibility) | Read | *History: View*, item *read* |
   | `search_persons` | `text`, `userType`, `source`, `includeInactive`, paging | Read | – |
   | `list_maps` | `kind`, `text`, `templates`, paging → access (capped), element count | Read | map *read* |
   | `get_map` | `id`, `limit` → layers, element counts, elements (cards with their items – an unreadable one only its id –, person cards with their persons, videos with title, source and link, texts, milestones); matrix maps: axes, quadrants, `cards` (values, `position` 0–1 per axis, world `point`, quadrant and label), `tray` | Read | map *read* |
   | `create_note`, `create_idea`, `create_lead` | `title`, `description`, `color`, the type's fields (note `pinned`; lead `organisation`, `value`, `currency`, `probability`, `decisionDate`, `nextAction`, `nextActionDue`, `source`), `status`, `fields` and `field_comments` (ideas), `share_with: [{group, access read\|report\|edit}]` | Write | type `Create` |
   | `create_project` | as above with `startDate`, `endDate`, `statusLine`, `template` (applied as the client does: allowed/default status, sections, field defaults, milestones and gates due start + offset with DoD and status suggestions, default shares – at most edit – unless `share_with`), `fields`, `field_comments` | Write | `Projects:Create` |
-  | `update_item` | `id`, `title`, `description`, `color`, type fields (a project's `statusLine`, null clears it), `status`, `fields` (null removes a value; the field's section is added to the item), `field_comments` (field key or label → text or null; only fields with comments on), `expectedRev` → `changed` (a comment as `comment:<key>`) | Write | item *edit*, section edit – or *report* with an open form request for the section (§6.4) |
+  | `create_initiative` (doc 20) | `form` (id or name of a form available to the user; may be left out when only one is), `title`, `description` (required where the form says so), `fields` (the form's asked and required fields by key or label – required ones must be given, presets are refused: the form sets them) → the initiative; its sections are the form's fields' and those default for initiatives; status and shares are the form's (the server's rules, §6.6); no *Submitter* assignment (a token never assigns a granting role) | Write | `Initiatives:Create` |
+  | `update_item` | `id`, `title`, `description`, `color`, type fields (a project's `statusLine`, null clears it), `status` (an initiative's needs `Initiatives:Manage`, doc 20), `fields` (null removes a value; the field's section is added to the item), `field_comments` (field key or label → text or null; only fields with comments on), `expectedRev` → `changed` (a comment as `comment:<key>`) | Write | item *edit*, section edit – or *report* with an open form request for the section (§6.4) |
   | `assign_person`, `unassign_person` | `item` or `milestone`, `person`, `role` (a configured role's name is that role, any case; a gate's default *Review board*) – a role that grants access is refused (`access_change_not_allowed`) | Write | item *edit* |
   | `link_items`, `unlink_items` | `from`, `to`, `relation` (`contributes_to`, `learning_of`, `depends_on`, `related`) | Write | *edit* on source, *read* on target |
   | `add_milestone` | `project`, `kind`, `title`, `description`, `dueDate`, `dod: [""]`, `onGoStatus`, `onNoGoStatus` | Write | item *edit* |
@@ -913,10 +1004,11 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
   | `set_dod_item` | `id`, or `milestone` + `text` (found by its text, else added), `state` (`open`/`done`/`na` – n/a needs a note), `note` | Write | item *edit* |
   | `record_gate_decision` | `id`, `decision`, `note`, `applyStatus` (the suggestion: go → on-go, no-go → on-no-go, allowed by the template) or `status` → `suggestedStatus`, `statusChanged` | Write | item *edit* |
   | `add_item_to_map` | `map`, `item`, `x`+`y` or `near` (an element: to its right) or the map's centre, `layer` (default the top visible, unlocked one) – canvas maps only | Write | map *edit*, item *read* |
-  | `convert_to_project` | `id` (idea/lead), `title`, `template`, `status`, `startDate` – as the client converts (shares at most edit, cover and attachments sharing the stored bytes, sections and values for projects the user may edit, persons, outgoing links to readable items, a *related* link back, source → *Selected*/*Won*); `already_converted` once done | Action | source *edit* + `Projects:Create` |
+  | `convert_item` (doc 20) | `item` (an idea, lead or initiative by id or key), `to` (`project`; for initiatives also `idea`, `note`), `title`, `template` and `startDate` (projects), `status` (none for notes) – as the client converts (shares at most edit, cover and attachments sharing the stored bytes, sections and values that apply to the target in sections the user may edit, persons – a granting role as its name only –, outgoing links to readable items, a *related* link back; a note gets the form's values as a list below the description; the source moves to its status *Set on conversion*); `already_converted` once done, naming the item under `item` | Action | source *edit* + the target's `Create` (listed with one of `Ideas`, `Projects`, `Notes:Create`); an initiative also `Initiatives:Manage` |
+  | `convert_to_project` | `id` (idea, lead or initiative), `title`, `template`, `status`, `startDate` – `convert_item` with `to=project`, kept as its alias; `already_converted` names the project under `project` | Action | source *edit* + `Projects:Create` (an initiative also `Initiatives:Manage`) |
   | `add_person_to_map` (1.1) | `map`, `person` (id, e-mail or `me`), `x`+`y` or `near` or the map's centre, `layer` – canvas and matrix maps; an expanded card (240 × 76) | Write | map *edit* |
-  | `list_reports` (1.3) | `item`, `type`, `since` (occurred on or after), `attentionOnly`, paging (`limit`, `cursor`, `total`) → reports on readable items within the user's clearance, newest first | Read | item *read* |
-  | `create_report` (1.3) | `item`, `type` (id or name, applying to the item's type), `title`, `summary`, `body`, `occurredOn` (default today), `statusLine` (projects: also sets the project's status line), `level` 1–3 (default Normal, at most the user's clearance) | Write | item *report* |
+  | `list_reports` (1.3) | `item`, `type`, `since` (occurred on or after), `attentionOnly`, paging (`limit`, `cursor`, `total`) → reports on readable items within the user's clearance, newest first; doc 20: `completed` and `criteriaMet` by name | Read | item *read* |
+  | `create_report` (1.3) | `item`, `type` (id or name, applying to the item's type), `title`, `summary`, `body`, `occurredOn` (default today), `statusLine` (projects: also sets the project's status line), `level` 1–3 (default Normal, at most the user's clearance); doc 20: `completes` (≤ 50 plain milestones) and `meets` (≤ 200 DoD criteria) of a project, by title or text – ignoring case, the open one among several of a name, ambiguous ones refused – or by id, applied by the table's rules (§11.14); the answer says what it completed and how many entries were skipped | Write | item *report* |
   | `list_requests` (1.3) | `mine`, `sent` (neither: both), `state` (`open` default, `submitted`, `cancelled`, `all`), paging → item, section, person, requester, message, due date (*overdue*), state, revision | Read | item *read* |
   | `create_request` (1.3) | `item`, `section` (id or name), `person` (an id or an e-mail; assigned to the item, with an account of at least *report* that sees the section), `message`, `dueOn`; asking again while open edits it | Write | item *edit*, the section editable |
   | `submit_request` (1.3) | `id` – every required field of the section needs a value (the answer names those without) | Write | the requested person's user |
@@ -934,7 +1026,7 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
 `ToolArgs`, `ToolContext` (+ `ToolPaging`), `ToolResults`, `ToolCatalog`, `ToolWrites`, `ToolConfig`, `ItemKinds`, `ItemTools` (+
 `ItemViews`), `ItemDetails`, `ItemSetup`, `PersonTools`, `LinkTools`, `MilestoneTools`, `MapTools` (+ `MatrixView`), `ConvertTools`,
 `LookupTools` (+ `ConfigParts`); the catalogue is complete in phase 7 (§7.3); 1.x adds `HistoryTools`, `ReportTools` and
-`RequestTools`. Endpoints: `AccountMcpController` (`/api/v1/account/mcp`: `GET`; `POST {read|write}/on|off|regenerate` – *on* and
+`RequestTools`, doc 20 `InitiativeTools`. Endpoints: `AccountMcpController` (`/api/v1/account/mcp`: `GET`; `POST {read|write}/on|off|regenerate` – *on* and
 *regenerate* need `Mcp:Use`, *off* never; the value only in that response, `no-store`), `McpAdminController` (`/api/v1/mcp`:
 `catalog` for everyone, `status`, `log`, `tokens` with `Mcp:View`, `log/{id}` with `Mcp:View` or one's own, `tokens/{id}/off`
 with a reason and `tokens/revoke-all` with `Mcp:Manage`).
@@ -1003,6 +1095,26 @@ with a reason and `tokens/revoke-all` with `Mcp:Manage`).
   replaced by *(withheld: a call with a higher clearance than yours)* in the list and the detail, and a search never
   matches it by its summary.
 
+**Doc 20 (as built).**
+
+- **Initiatives** (`InitiativeTools`, `ItemKinds.Initiative`): the kind has `HasStatus` and `OwnCreate` – `ItemTools`
+  makes no generic create tool for it; `create_initiative` is `InitiativeTools.Create`, which resolves the form through
+  `InitiativeRules.AvailableForms`, refuses fields that aren't the form's or are its presets, checks the required ones and
+  the description, adds the presets, and sets the item up with the form's sections through `ItemSetup.SetUpAsync` in one
+  batch; the server's table rules force the status and the shares. Audit `mcp.item_created`. `list_config`'s part
+  `initiativeForms` is `InitiativeTools.Forms` in `ConfigParts.All`; the statuses part shows `onConvert`.
+  `ItemKinds.KeyPattern` takes a prefix of one or two letters and matches it whole (`IN-3`); `ItemKinds.HasSections` is
+  `SectionTypes`. Triage goes through `update_item` (the ceiling's `Initiatives:Manage`).
+- **Conversions** (`ConvertTools`): `convert_item` and its alias `convert_to_project` share `ConvertAsync` – the origin
+  rule `ItemsTable.Converts`, the target's `Create` and, for an initiative, `Initiatives:Manage` (`missing_right`), once
+  (`already_converted`); a note's text from the form's values (`1 Dec 2026`, grouped numbers). `ToolSpec.RequiresOneOf`
+  lists `convert_item` for a write token with one of the target rights; `RightText` names them. As before, the cover and
+  attachments are copied, not the description's embedded images, and a granting role (*Submitter*) comes as its name
+  only – the submitter follows a conversion made in the browser, not one made through MCP. Audit `mcp.item_converted`.
+- **Reports completing milestones** (`ReportTools`): `create_report`'s `completes` and `meets` resolve to ids
+  (`MilestonesOfAsync`) and go into the report's insert, so `StatusReportsTable` applies them with its rules (§11.14);
+  `list_reports` names what each completed, `get_item` (`ItemDetails`) the report that completed a milestone.
+
 **Adding a tool in a later phase** – the catalog is generic, a tool is a spec:
 
 1. Write a `ToolSpec` (name in snake case, title, description, `ToolArgs.Schema(...)`, the right it needs as `Area`/`Level`
@@ -1016,8 +1128,9 @@ with a reason and `tokens/revoke-all` with `Mcp:Manage`).
    `Requires = [(Projects, Create)]` –, `LookupTools`).
    Build mutations with `ToolWrites` (`InsertAsync`, `PatchAsync` with `old` from the row read inside the unit, `DeleteAsync`),
    read configuration through `ctx.ConfigAsync(db, ct)` (never a hidden section's fields).
-4. New item types need no new tools: add an `ItemKind` (fields as `ItemField`s with their wire key, `HasStatus`) to
-   `ItemKinds.All`; `create_idea` / `create_lead` / `create_project` appear once `ItemsTable.Creatable` contains the type, and
+4. New item types need no new tools: add an `ItemKind` (fields as `ItemField`s with their wire key, `HasStatus`; `OwnCreate`
+   for a type created otherwise, as initiatives with a form) to `ItemKinds.All`; `create_idea` / `create_lead` /
+   `create_project` appear once `ItemsTable.Creatable` contains the type, and
    `search_items`' type and status filters, `update_item`'s fields and `list_config`'s item types follow. More detail for
    `get_item` (persons, links, attachments, fields with scores, milestones) is an `ItemDetailPart` in `ItemDetails.Parts`;
    more configuration for `list_config` (statuses, sections, fields, templates) a `ConfigPart` in `ConfigParts.All`.
@@ -1392,10 +1505,12 @@ precache uses one cache with per-URL revisions.
   gate token): `id: "/"`, `start_url: "/"`, `display: "standalone"`,
   `launch_handler.client_mode: "focus-existing"`, `theme_color: "#3b59a5"`,
   icons 192/512/maskable-512/svg (generated by `tools/make-icons.py`, stdlib
-  Python, from the logo's geometry; `LogoMark.vue` draws the same), `shortcuts`
-  *New note* (`/notes?new=1`), *New idea* (`/ideas?new=1`), *Maps* (phase 7, §12.10). A global router guard
+  Python, from the logo's geometry; `LogoMark.vue` draws the same), `shortcuts` – the same for everyone, so only pages
+  every user can reach (doc 20 §5.2): *My work* (`/my-work`), *Submit an initiative* (`/initiatives?new=1`) and *Maps*
+  (until doc 20 *New note* and *New idea*, which most users couldn't use). A global router guard
   (`views/items/createRequest.ts`) takes `new=1` off a list's URL and leaves the request for the list, which opens its
-  create dialog (or says the rights don't allow it). With `focus-existing` a shortcut focuses an open window and hands
+  create dialog (or says the rights don't allow it) – the initiatives' list its *Submit an initiative*, once the forms are
+  read: the form, the chooser, or why the user can't submit; `/initiatives/new` redirects there. With `focus-existing` a shortcut focuses an open window and hands
   its URL to `window.launchQueue` (`pwa/launch.ts`, Chromium), which routes there; the launch that loaded the page is
   skipped.
   Later: `share_target` → create a note from shared text/URL (PLM `js/share.js`).
@@ -1409,7 +1524,7 @@ precache uses one cache with per-URL revisions.
 Dexie schema = data model §14 (one store per synced table + `outbox`, `conflicts`, `blobs`,
 `drafts`, `meta`). Rules from PLM `db.js`:
 
-- Additive versioned migrations only; backfills inside the upgrade transaction. The versions so far (`dbVersion` 5 in
+- Additive versioned migrations only; backfills inside the upgrade transaction. The versions so far (`dbVersion` 6 in
   `local/tables.ts`, the schema per version from the registry, `schemaVersions()`):
 
   | Version | Adds |
@@ -1419,9 +1534,11 @@ Dexie schema = data model §14 (one store per synced table + `outbox`, `conflict
   | 3 (1.1, doc 13) | the index `map_elements.personId`; the store `uploads` (a map video's upload bookkeeping, by `error`) |
   | 4 (1.3, doc 17) | `form_requests` (indexes `itemId`, `personId`) |
   | 5 (1.3, doc 16) | `report_types`, `status_reports` (indexes `itemId`, `typeId`; eviction root `report`), the index `files.reportId`, `blobs` by `held` |
+  | 6 (doc 20 §6.9) | `initiative_forms`; `initiative_form_fields`, `initiative_form_shares`, `initiative_form_groups` (index `formId`, parent `initiative_forms`; read-only config, `config(…, since 6)`) |
 
-  Field comments, the status line, levels (`sections.level`, `files.sectionId`) and `assignments.roleId` needed no version:
-  rows are stored whole and nothing new is indexed. `meta` gained `personsReconciledAt` and `personsUnknown` (§12.12).
+  Field comments, the status line, levels (`sections.level`, `files.sectionId`), `assignments.roleId` and doc 20's
+  `status_reports.completesMilestones`/`meetsCriteria`, `report_types.forMilestones`, `items.initiativeFormId` and
+  `statuses.onConvert` needed no version: rows are stored whole and nothing new is indexed. `meta` gained `personsReconciledAt` and `personsUnknown` (§12.12).
 - `onblocked` → "PGPM is open in another tab with an older version – close it";
   `versionchange` → close and reload.
 - `wipeLocalData()` on logout / user change / reset (delete DB + caches, keep
@@ -1982,9 +2099,11 @@ dialogs (inline edits commit immediately):
 
 ### 11.14 1.x synced tables and rules (as built)
 
-What the packages of doc 09 added to the sync, by table (migrations `FieldComments`, `StatusLine`, `MapPersonsVideos`,
-`GroupsAtScale`, `ReadableHistory`, `PersonsOnDevice`, `ConfidentialityLevels`, `ProjectOwners`, `FormRequests`,
-`StatusReports`; data model docs/02). Access paths and levels are in §6.4–§6.5, persons in §8.4, files in §10.4.
+What the packages of doc 09 and its second round (doc 20) added to the sync, by table (migrations `FieldComments`,
+`StatusLine`, `MapPersonsVideos`, `GroupsAtScale`, `ReadableHistory`, `PersonsOnDevice`, `ConfidentialityLevels`,
+`ProjectOwners`, `FormRequests`, `StatusReports`, and `ReportOnMilestones`, `Initiatives`, `OnConvert` – their
+hand-written seeds in docs/02 §7; data model docs/02). Access paths and levels are in §6.4–§6.5, persons in §8.4,
+files in §10.4, initiatives in §6.6.
 
 | Table | Rules |
 |---|---|
@@ -1998,6 +2117,12 @@ What the packages of doc 09 added to the sync, by table (migrations `FieldCommen
 | `report_types` [S, ro] (1.3, doc 16) | written only by `/api/v1/config/report-types` and the packages (§3.3); name 1–100, unique among live, not archived types ignoring case; `applies_to` ⊆ idea/lead/project; template ≤ 10,000 |
 | `status_reports` (1.3, doc 16) | below its item (in the item's delete batch; parent `items`), visible with the item and `level <= viewer.Clearance` (`ReportRules.Visible`). Insert: *report* on the item, a live, not archived type that applies to the item's type, a level up to the author's clearance, title 1–200 one line, summary 1–500 plain text (line breaks allowed), `status_line` only on projects; on insert the line is copied to the item with the author and now, in the same transaction (`AfterInsertAsync`), so a report-only user keeps it current. Patch: its author while they have *report*, or *manage*; everything but the item and the status line (`statusLine` is not patchable: it went to the project already); a level changed only up to the user's clearance (a manager may leave a higher one). Delete: the author within 24 hours, *manage* at any time. A level raised evicts the report from the readers no longer cleared (kind `report`); lowered, its new seq delivers it. The History keeps a deleted report's entries as long as its tombstone exists (pruned after `Sync:TombstoneDays`). |
 | `form_requests` (1.3, doc 17) | below its item, visible like the section's values (item readable, section visible). Insert: *edit* on the item and the section editable for the requester (one delegates what one could do oneself); the person assigned to the item with a user of at least *report* who sees the section; the section on the item. One open request per item, section and person (`ix_form_requests_open`): asking again overwrites its message and due date (`DuplicateMerge.PatchOverwrite`). Patch: `message`, `dueOn` by the requester (or *manage*) while open; `state` last writer wins, from `open` only – `submitted` by the requested person's user with every required field of the section filled (`validation_failed` naming those that aren't; the server sets `submitted_at/by`, `revision` – 1, 2, … per item and section – and `submitted_values`, the section's values without comments, never delivered), `cancelled` by the requester or *manage*. No client deletes (`not_supported`): a request is cancelled; one the server hasn't seen yet is dropped with its insert. The device holds a *Submit* until the request is on the server. |
+| `status_reports.completes_milestones`, `meets_criteria` (doc 20 P10) | uuid arrays, insert-only (not in `Patchable`), at most 50 and 200 (`ck_status_reports_*`), projects only. `ValidateAsync` (an insert): every id a milestone of the report's project, or a criterion of one – deleted ones included, they are stale, not foreign – else `validation_failed` on the array. `AfterInsertAsync`, after the status line: `CompleteMilestonesAsync` sets each plain milestone still planned or in progress `done` with `CompletedAt = ReportRules.CompletedOn(occurredOn, now)` – noon of that day in `TZ`, never after now; set here because `MilestonesTable.AfterPatchAsync` doesn't run for server-side changes – and each criterion still open, of a milestone still open, `done` with `StateChangedAt/By`; a gate, a milestone done, cancelled or deleted meanwhile, a criterion done or `na` are skipped; duplicates count once; the arrays are trimmed to what was applied. All in the report's operation. History: the arrays are `HistoryHidden`; the milestone's and the criteria's entries of the operation carry `byReport` (`HistoryPresenter`, for viewers who see the report; `HistoryText` adds *(by report)*). Direct writes to milestones and criteria still need *edit* (`ProjectOwnerTests`). |
+| `report_types.for_milestones` (doc 20 P10) | one live type at most (`ix_report_types_for_milestones`), only one that applies to projects (`ReportTypeService`, both package checkers); setting it, through the endpoint or an import, clears the other first (`TakeForMilestonesAsync`) |
+| `items` `initiative`, `initiative_form_id` (doc 20 P12) | `ck_items_type`, `ck_items_initiative_form` (the form exactly for initiatives), foreign key restrict, index; insert, status and share rules §6.6; `initiativeFormId` is `HistoryHidden`; the create's headline *Created initiative IN-12*. Origins by `ItemsTable.ConvertsTo` (§6.6) |
+| `statuses.on_convert` (doc 20 P12) | `ix_statuses_on_convert` (one per item type); delivered with the status; the endpoint's rules §3.3 |
+| `sections.applies_to`, `default_for` + `initiative`; `saved_views.item_type` `initiative`; `form_requests` on initiatives (doc 20 P12) | `ck_sections_applies_to` ⊆ idea, project, initiative; the forms' refusals §6.6 |
+| `initiative_forms`, `initiative_form_fields`, `initiative_form_shares`, `initiative_form_groups` [S, ro] (doc 20 P12) | written only by the forms' endpoints and the importer (§6.6, §17); delivered to everyone, the fields only where visible; a deleted group's rows in its delete batch |
 
 **Form requests end by themselves** (`FormRequestEndings`, `ended_why` `access_lost`, `section_removed`,
 `section_hidden`; a user's cancel is `cancelled`), with a History line as the system: checked at once by the shares,
@@ -2008,7 +2133,8 @@ rule asks at every write anyway (§6.4).
 
 **What *report* writes** (1.3): `status_reports`, the `state` of a request for the user, and – while a request is open –
 the requested section's `field_values` (values and comments) and embedded images. `ProjectOwnerTests` enumerates every
-other table below an item and expects `missing_access`.
+other table below an item and expects `missing_access`. Since doc 20 a report's insert also changes milestones and
+criteria – the server does, as part of accepting the report; the reporter's own writes to them stay refused.
 
 **Item insert completion** (1.2, `ItemCompletion`): §6.5.
 
@@ -2081,18 +2207,28 @@ for the tab and MCP alike; a new table's rows are filtered here too.
   uppercase labels, 34 px items, active = `--p-highlight-background`, badges, footer
   with identity/version), folds to a 56 px rail on desktop, always rail < 960 px,
   overlay < 600 px. App bar 48 px: hamburger, instance name, centred
-  `GlobalSearch` (Ctrl/⌘K), **sync indicator** (replaces PNMTD's "Updated …" +
+  `GlobalSearch` (Ctrl/⌘K), *Submit an initiative* (doc 20, §12.14), **sync indicator** (replaces PNMTD's "Updated …" +
   refresh button), theme toggle, avatar menu.
-- `layouts/navigation.ts`: `NavGroup[]` with `NavItem { label, icon, to, name, right? }`,
-  `visibleNavigation()` filters by right and drops empty groups. PGPM groups:
-  *Work* (My work – 1.3 –, Maps, Projects, Leads, Ideas, Notes, Reports – 1.3 –, Trash), *Directory* (Persons),
-  *Administration* (folded; *Report types* is a tab next to *Statuses* and *Assignment roles*).
+- `layouts/navigation.ts`: `NavGroup[]` with `NavItem { label, icon, to, name, right?, itemType?, shows? }`,
+  `visibleNavigation(allows, presence)` filters and drops empty groups. PGPM groups:
+  *Work* (My work – 1.3 –, Initiatives – doc 20 –, Maps, Projects, Leads, Ideas, Notes, Reports – 1.3 –, Trash),
+  *Directory* (Persons), *Administration* (folded; *Report types* is a tab next to *Statuses* and *Assignment roles*;
+  *Initiative forms* – doc 20 – after *Project Templates*). **By access** (doc 20 §5):
+  `entryShown(item, allows, presence)` – the entry's `right`, then an item type's list (`itemType`) with the type's
+  *Create* right from `domain/itemTypes.ts` or one of its items on the device, or the entry's own
+  `shows(presence, allows)`: *Maps* (*Maps: Create* or a map that isn't a template), *Reports* (an item of a type whose
+  page has the *Reports* tab, `itemTabs`), *Trash* (a right of `createRights`, or *manage* on an item or map).
+  `presence` is `useNavPresence()` (`local/lookups.ts`, live; empty until its first answer, so during the very first
+  sync the rights decide alone); `nothingShared(name, allows, presence)` tells a list that its entry is hidden – it then
+  says *Nothing of this kind is shared with you.* (item lists, *Maps*, *Reports*). The menu's routes take no right for
+  item lists, so they stay reachable.
 - Router: `createWebHistory`, lazy routes, `RouteMeta { layout?, public?, right?, title? }`,
   guard in `router/guard.ts`; tabs as path params (`/projects/:id/:tab(overview|reports|milestones|links|maps|history)?`,
-  `domain/itemTypes.ts` `itemTabs`: *Reports* not on notes, *Milestones* on projects only, *History* only with
-  *History: View*); a report's own route `…/reports/:rid` (`/edit`, `…/reports/new`); list state in the URL
-  (`?q&sort&…`). `/` is the route `home`, which the guard sends to *Maps*, or to *My work* for users without any
-  *Create* right (`homeRoute`, 1.3).
+  `domain/itemTypes.ts` `itemTabs`: *Reports* not on notes and initiatives, *Milestones* on projects only, *History*
+  only with *History: View*); a report's own route `…/reports/:rid` (`/edit`, `…/reports/new`); doc 20's
+  `/initiatives/new/:formId` (the submission) and `/admin/initiative-forms/new`, `…/:id` (the form editor); list state
+  in the URL (`?q&sort&…`). `/` is the route `home`, which the guard sends to *Maps*, or to *My work* for users without any
+  *Create* right (`homeRoute`, 1.3; `createRights` leaves out *Initiatives: Create*, doc 20).
 
 ### 12.3 Tables: local instead of server-side [PNMTD adapted]
 
@@ -2160,8 +2296,8 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
   purge (admin).
 - Phase 2 as built: the indicator shows *Live*, *Syncing*, *Online* (HTTP only), *Offline*,
   *Connecting*, *Signed out*, with the pending count and an orange conflict count; a click opens the
-  dialog on the conflicts when there are any. The Share dialog shows the sharing read-only below
-  *manage* and disables it offline; the owner is picked from the persons that are users. The create
+  dialog on the conflicts when there are any. The Share dialog showed the sharing read-only below
+  *manage* (since doc 20 there is no *Share* button below *manage*, §12.14) and disables it offline; the owner is picked from the persons that are users. The create
   dialog's *Share with* was preselected with the creator's groups at *edit* (docs/01 §18.2 default; since 1.1 the
   default-sharing rule of §6.3, §12.11);
   the item and its shares are one batch. Sign-out with pending changes or conflicts asks first.
@@ -2287,7 +2423,8 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
   image file of the item itself – the earlier *by reference* cover was refused). Since phase 7 (§12.10) the
   `embedded` images the description and the carried Markdown values show are copied too, and those texts'
   `/api/v1/files/{id}/…` links (attachment chips included) point at the copies. The source moves to *Selected* (ideas) /
-  *Won* (leads) when such a status exists. The client never patches `convertedToItemId` (server-owned): the server
+  *Won* (leads) when such a status exists (since doc 20 the type's status *Set on conversion*, §12.14). The client never
+  patches `convertedToItemId` (server-owned): the server
   accepts `originItemId` with read access to the origin and sets the origin's `convertedToItemId` when the user may edit
   it – the client converts only with edit (the source's status changes too); until the server's row arrives the source
   counts as converted through the local project naming it (index `originItemId`). Phase 4 adds the template, sections
@@ -2443,8 +2580,8 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
   hides toasts, tooltips and every control (PrimeVue buttons, toggles, the inline fields' pencils, `.no-print`), the
   shell hides the drawer and app bar, `PageHeader` its actions (the title wraps), `TabNav` the tabs; MarkdownView,
   CodeBlock and Mermaid keep their own print rules.
-- **PWA**: the manifest's shortcuts *New note* / *New idea* and the launch queue (§11.2); *Install app* was in the user
-  menu already.
+- **PWA**: the manifest's shortcuts *New note* / *New idea* (doc 20 replaced them, §11.2) and the launch queue (§11.2);
+  *Install app* was in the user menu already.
 - **Lists during a pull** (follow-up, docs/07 §2.3): while the engine pulls (`status.syncing`, in every tab – boot.ts
   hands it to `setLivePulling`), the `useLive` queries re-run together in bursts: a change holds a query back, and the
   held ones run at once when the last burst has been over for 500 ms – or for twice its length, if longer – and right
@@ -2576,6 +2713,97 @@ The not-synced warning is in §12.6, field comments in §12.7, maps in §13.9.
   over the revisions endpoint), and *Restore this value* on a value line (not a comment's, not a *Cleared*; a create's
   line restores *none*) where the user may edit the field – a normal field write through the outbox, asking first when
   the field changed after the entry.
+
+### 12.14 Report on, menus by access, initiatives (doc 20 client, as built)
+
+- **Report on** (P10, doc 20 §4): `ItemOverview.vue` shows *Report on this …* beside the latest report for whoever may
+  write reports – the primary button with *report* access only, a text button for editors; `StatusLineBox.vue` offers it
+  instead in a project's empty box to a report-only user (`canReport`); `ItemQuickEdit.vue` (the map's side panel) has the
+  button only. `ItemMilestones.vue` has *Report on milestones*, `MilestoneCard.vue` *Report on this milestone* (a button
+  with *report* only, the ⋯ menu for editors), the note *by report …* on a milestone a report completed and *Reported done
+  – not synced yet* while that report is in the outbox. The buttons pass `?back=<path>` (`local/reports.ts` `backPath`:
+  only the app's own paths) and, from the tab, `?milestones=1` or `?milestone=<id>`. `ReportEditView.vue` holds the block
+  (`components/reports/ReportMilestones.vue`, new reports on projects only): `milestoneChoices` (open milestones and gates
+  by due date, the user's person's first, *yours*), *completed* on plain milestones, the criteria, `overrideWarning`,
+  `milestoneType` (the live type `forMilestones`) and *<milestone> reached* for empty fields; a draft holding only the
+  type suggested on opening isn't kept; above Normal it warns that milestones are seen by every reader. The form's
+  `completes`/`meets` go through `reportRow`, `validateReport` and `keepRefusedReport` (a refused report keeps its
+  selection), and what the device knows was done or deleted meanwhile is dropped before the report goes out.
+  `components/reports/ReportOutcome.vue` (*Completed: … · Criteria met: …*, each linking to `…/milestones?milestone=<id>`,
+  which selects it) on the report card and, read-only, the edit page. `views/admin/ReportTypesView.vue` has *Suggested
+  for milestone reports* (types for projects only); `historyText.ts` adds *(by report)*.
+- **Menus by access** (P11, doc 20 §5): the drawer through `entryShown` and `useNavPresence` (§12.2) – each of its queries
+  stops at the first row: per item type the first live item through the `type` index, the first map that isn't a
+  template, and only without a *Create* right the first item or map with *manage* (deleted rows count there: the Trash
+  holds them). `ItemList.vue`, `MapsView.vue` and `ReportsView.vue` say *Nothing of this kind is shared with you.* through
+  `nothingShared`; their other empty states stay. Controls hidden below what they need: the item's and the map page's
+  *Share · …* and the side panel's *Share…* (manage); *Add to map…* on the item's *Maps* tab and as a bulk action
+  (`mayAddToMap`, `editableCanvases` in `views/maps/mapList.ts`, which the picker uses too); the maps list's row *Share…*
+  (manage) and its *Templates* tab (*Maps: Create*; without it the list has no tab bar, `?tab=templates` shows the maps);
+  the lists' selection column and bulk actions (one of the type's items on the device with *edit* or *manage*, whatever
+  the filters; a selection is cleared when the last goes); the saved views' *Shared with everybody* (*Configuration:
+  Manage*); a requested section's banner and fields once the item's access fell below *report*; an author's report
+  *Delete* once the 24 hours are over (a live clock). `FieldEditView` opens a Markdown field's editor with *report*
+  access while a request for its section is open (it refused before).
+- **Item type** (P12, doc 20 §6.2): `domain/itemTypes.ts` `initiative` (`pi-send`, `createDialog: false`, `statusRight:
+  ['Initiatives', 'Manage']`, `convertsTo: ['idea', 'project', 'note']`; every type now has `hasSections`, `hasReports`
+  and `convertsTo` instead of `convertible`); `local/rows.ts` `hasSections`, `hasReports`, the form row types, `itemKey`
+  with `IN`; maps' cards (`maps/cards.ts`: icon, colour pink, key), the filter bar's *Initiatives*, no placing tool
+  (`isItemTool`). `ItemList.vue`: the columns `form`, `owner` (*Submitted by*), `created_at` (*Submitted on*),
+  `days_in_status`, `converted_to` (`convertedKey`: the key on the device, else *Restricted*), the quick filters
+  *Submitted by me* (`mine`) and *Open* (`hideClosed`, `?open=1`), *Submit an initiative* in place of *New*.
+  `ItemView.vue`: the form's tag, *Converted to …*, *Convert…*, the banner *Submitted. … will look at it.* once after the
+  submission (dismissible, not in the URL); `ItemOverview.vue`: *Submitted by* / *Submitted on*, the status picker only
+  with `statusRight`, the *Origin* fact as a chain on every item with an origin (`originChain`, at most five steps, one
+  not on the device *Restricted*). Field-edit routes for every type with sections, report routes only for types with
+  reports.
+- **Forms on the device** (`local/initiatives.ts`): `useInitiativeForms` (the four tables with the catalogue the user
+  sees), `formsAvailableTo` / `useFormsAvailableToMe` (as `InitiativeRules.AvailableForms`; nobody without *Initiatives:
+  Create*), `formLabels`, `askedFields`, `initialValues`, `submissionErrors` (by `title`, `description`, a field id or
+  `files`, as the server checks them).
+- **Submitting** (P12, doc 20 §6.3): `views/initiatives/SubmitInitiativeButton.vue` – shown with *Initiatives: Create*
+  (admins always) and a form available, live – in the top bar (`AppLayout.vue`: `bar`, before the sync indicator;
+  `compact` below 600 px, the icon named for assistive technology), in *My work*'s header and as the Initiatives list's
+  *New*, where `request` answers `?new=1`. One form opens its page, several a dialog of links (name, the intro's first
+  line as plain text). `views/initiatives/SubmitInitiativeView.vue` (`/initiatives/new/:formId`) on `EditingPage` (the
+  whole window, *Back* / *Cancel* / *Submit* with Ctrl/⌘ S, leaving with changes asks): the intro, the title, the
+  description in the inline `MarkdownEditor` (which exposes `current()`, the visual editor's last keystrokes), the
+  fields under their sections' names through `FieldEditor`'s `form` mode (plain inputs for texts, numbers and dates,
+  yes/no as two buttons, choices, ratings and persons as on the item; a Markdown field in the inline editor; required
+  ones with \* and *(required)* for screen readers; help texts below), *Attachments* (held on the device,
+  `files.heldSink`; the editors refuse files where the form takes none, images in the texts stay allowed), *Goes to:*
+  (`views/initiatives/submit.ts`: the device's group names, edit and manage first; an unknown group *a team*) and a
+  second *Submit*. Drafts `new:initiatives:<form>:<id>` (`initiativeDraftKey`, `initiativeDrafts`) are written 800 ms
+  after a change; the newest is offered when the form opens; the fields' own defaults alone are no draft. *Submit*:
+  `submissionErrors` under the fields and *Not submitted. Missing: …* at the end; then `submitInitiative` writes one
+  batch – the item (with the form's default status for the display), the form's shares, the sections (the form's
+  fields' in their order, then those default for initiatives, `setUpItem`), the values (asked, presets, the fields'
+  own defaults), the *Submitter* assignment of the session's person (also before its row is on the device; not when
+  the device knows it deleted) and the files –, confirmed by `useNotify().saved()`. A refused submission
+  (`applyResults` → `keepRefusedInitiative`) becomes a draft of its form again with its files held and the reason – for
+  `validation_failed` its first field error –, the toast *Initiative not submitted: … It is kept as a draft on this
+  device.*; a draft of a form no longer offered stays (swept after 30 days), the page saying the form isn't offered.
+  `views/home/myWork.ts`: *your initiative* (*your project*, …) on the user's own items.
+- **Converting** (P12, doc 20 §6.7): `components/items/ConvertDialog.vue` – *Convert to project* on ideas and leads,
+  *Convert initiative* with the target first (only types the user may create), its status (none for notes) and what
+  comes along. `local/items.ts` `convertItem(repo, id, statuses, { to, title, statusId, templateId, startDate, allows })`
+  checks the target's *Create* and *Initiatives: Manage* when given `allows`; one batch as before (§12.8–§12.10) with the
+  assignments – the *Submitter* too – and, for a note, `noteContent` (the description, *From initiative IN-12*, the
+  form's fields' values by `valueText`, a value of several lines indented, embedded images copied and their links
+  rewritten). The source moves to `convertedStatus` (the type's live status `onConvert`). `convertToProject` stays a
+  wrapper (its answer keeps `project`); `convertedItem` replaced `convertedProject`. The device and MCP refuse a second
+  conversion.
+- **Administration** (P12, doc 20 §6.4): `views/admin/InitiativeFormsView.vue` (`/admin/initiative-forms`, icon
+  `pi-clipboard`: the synced forms, live, with the counts of `GET …/initiative-forms`; up/down, archive, unarchive,
+  delete) and `views/admin/forms/InitiativeFormEditView.vue` (`/admin/initiative-forms/new`, `…/:id`) with its rules in
+  `initiativeForm.ts` (the request, `InitiativeForms.Fits` for the fields offered, the checks before the server): the
+  form read through `GET …/initiative-forms/{id}` exactly as stored, which sections groups restrict through
+  `GET /api/v1/config/sections` (`section_groups` is the server's), the intro as a text area with a live Markdown
+  preview and a count, a person field never preset, a chosen field that no longer fits saying why; offline it edits nothing.
+  `StatusesView.vue` has the tab *Initiatives* and the tag *Set on conversion*, `StatusDialog.vue` the switch (ideas,
+  leads, initiatives); `SectionDialog.vue` and `FieldDialog.vue` name the forms of a 409 `used_by_initiative_form`; the
+  sections offer *initiative* in *applies to* and *default for*; the package page's dry run groups initiative forms and
+  report types under their names.
 
 ## 13. Maps [PNMTD canvas pieces + NEW editing]
 
@@ -2816,7 +3044,7 @@ a real editor and offline-first:
 - **Map page** (`views/maps/MapView.vue`, `/maps/:id`, `props: true`): holds the rail, makes the source (with the
   app's file pipeline), keys `MapCanvas`/`MatrixMap` by kind and id, and recreates the source when the id changes.
   Header: back, kind icon, name, *Template*, *Read only*, the map's conflicts (opens the sync dialog), *Library*
-  (canvas), *Matrix settings* (matrix, manage), *Share · …*. Requests (`mapRequests.ts`, `PlaceDialog.vue`): an item
+  (canvas), *Matrix settings* (matrix, manage), *Share · …* (manage, doc 20). Requests (`mapRequests.ts`, `PlaceDialog.vue`): an item
   tool → *Create new* (title, status – the type's default –, *Share with* preselected; item and shares one batch, then
   `place`) and *Add existing* (local search; items on the map marked *on the map · n×*); the milestone tool → a
   project, then its milestones and gates; the timeline tool → a project; the image tool → the pasted file or a file
@@ -2946,6 +3174,7 @@ ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
 | `Sync:Live:AckTimeoutSeconds` / `HeartbeatSeconds` | 30 / 25 | NEW |
 | `Sync:Live:RevalidateSeconds` / `HelloTimeoutSeconds` | 60 / 15 | NEW (phase 2) |
 | `Packages:SeedOnFirstStart` | `core,innovation-ai` | NEW |
+| `Initiatives:MaxPerUserPerDay` | 20 – the initiatives a user submits within a rolling 24 hours, deleted ones counted; the next is refused `daily_limit` (doc 20 §6.5, §6.6) | NEW |
 | `Mcp:Enabled` / `WriteHours` / `ReadDaysAfterOnline` | true / 12 / 7 | PNMTD |
 | `Mcp:WriteRequiresTotp` / `StrikesToBlock` | true / 3 | PNMTD (phase 6) |
 | `Mcp:CallsPerMinute` / `WritesPerMinute` | 120 / 20 | PNMTD (phase 6) |
@@ -3125,11 +3354,11 @@ it can be inspected, re-applied and changed.
   (draft 2020-12): `format: "pgpm-config-package"`, `formatVersion: 1`, `name`,
   `title`, `description`, `version`, `requires` and the collections `groups`,
   `statuses`, `sections`, `fields`, `templates`, `roles`, `reportTypes` (1.3), `savedViews`,
-  `mapTemplates`, `matrixPresets` – objects keyed by a stable **key**
+  `mapTemplates`, `matrixPresets`, `initiativeForms` (doc 20) – objects keyed by a stable **key**
   `<entity>:<slug>` (`status:idea.assessed`, `field:feasibility_index`,
   `template:ai_use_case`, `group:review_board`, `view:review_board_agenda`,
-  `maptemplate:impact_field`, `matrixpreset:prioritization`, `report_type:delay`), unique across all
-  packages.
+  `maptemplate:impact_field`, `matrixpreset:prioritization`, `report_type:delay`,
+  `initiative_form:ai_use_case_proposal`), unique across all packages.
 - **References** use keys, never ids, and resolve within the package or a package
   it `requires` (transitively). Field and map configurations are copied as they
   are and therefore name fields by their bare key, as stored (score `inputs` and
@@ -3153,7 +3382,7 @@ it can be inspected, re-applied and changed.
   ambition*, gates with checklists, groups, roles, saved views, map templates,
   matrix preset *Prioritization matrix*). `ConfigPackageSeeder` imports both on
   the first start (`Packages:SeedOnFirstStart`). Versions as of 1.3: `core` 1.3.0, `innovation-ai` 1.2.0 (1.x
-  below).
+  below); as of doc 20: `core` 1.4.0, `innovation-ai` 1.3.0.
 - **Validation**: `tools/check-packages.py` (step *packages* of `./run-tests.sh
   --only shell`) evaluates the schema and the semantic rules – unique keys,
   resolvable references, field keys `^[a-z][a-z0-9_]{1,62}$`, score inputs numeric
@@ -3173,7 +3402,7 @@ Format decisions (2026-11-27):
 | Status key | `status:<itemType>.<slug>`, matching `itemType` |
 | Child entities | template milestones, map layers and elements have a local `key`; their config key is `<parent key>/<local key>` (`template:ai_use_case/g1`). Template statuses, sections and field defaults, section access and select options are identified by their pair or option id |
 | Order | integers in the package (`sortOrder`, element `z`); the importer turns them into fractional index strings where the column is one (layers, milestones, elements) |
-| Adoption | without a `config_keys` row the importer adopts an existing entity with the same natural key instead of creating a second one: group by normalized name (Members/Viewers of the migration), status by item type + name, field by key |
+| Adoption | without a `config_keys` row the importer adopts an existing entity with the same natural key instead of creating a second one: group by normalized name (Members/Viewers of the migration), status by item type + name, field by key; since doc 20 also a role by its name and an initiative form (live, not archived, without a key) by its name ignoring case – what the migration `Initiatives` seeded |
 | Shared statuses | status names are unique per item type, so *AI ambition* uses *Draft* and *Active* of `core` plus *Closed* of `innovation-ai` |
 | Compliance approval | a section of its own (rights are per section) on ideas and projects, part of the template *AI use case* |
 | Sub-headings | optional `config.subheading` on every field type (the four feasibility areas) |
@@ -3235,6 +3464,43 @@ none).
   adds `report_type:experiment_result` (projects). Every section stays Normal and every group cleared for Normal; the
   existing roles grant nothing. An installation gets these by importing the new versions under *Configuration packages*
   (the migrations seed none of them, except the one-time *History: View* grant of §6.2).
+
+**Doc 20 (as built).** The second round's additions (the schema, `PackageSchema`, `PackageChecker` and
+`tools/check-packages.py` alike):
+
+| Entity | New members | Rules |
+|---|---|---|
+| statuses | `itemType: initiative`; `onConvert` | `onConvert` not on project statuses, at most one per item type; written only where set |
+| reportTypes | `forMilestones` | only a type that applies to projects, at most one; written only where set |
+| sections | `appliesTo` / `defaultFor` may name `initiative` | – |
+| rights | `Initiatives: Create` / `Manage` | – |
+| saved views | `itemType: initiative`; its columns (`COLUMNS`: `form`, `converted_to`, `days_in_status`, `links` besides the common ones) | status, category and field filters for initiative views too |
+| `initiativeForms` | `name`, `intro`, `titleLabel`, `descriptionLabel`, `descriptionRequired`, `allowFiles`, `defaultStatus` (required, an initiative status), `sortOrder`, `fields` (`{field, mode: ask\|require\|preset, value}`, the value for presets only and always), `goesTo` (`{group, access}`), `availableTo` (group keys) | the server's rule against the package's sections (the C# checker calls `InitiativeForms.Fits`, the script has its twin): no score, a section for initiatives, Normal, without groups; each field once; a preset that fits its field, never a person field; the groups known and once each, at least one with edit or manage; names unique ignoring case. 18 broken variants each in the self-tests |
+
+- `onConvert` and `forMilestones` are written only where set, so every other status's and report type's form and hash
+  stay as they were (as roles' `grants`); importing either takes the flag from the other entity of its type
+  (`ConfigService.TakeOnConvertAsync`, `ReportTypeService.TakeForMilestonesAsync`) instead of refusing.
+- **Forms are imported** through `InitiativeFormService.ImportAsync`, with the endpoints' checks against the sections
+  as they are here: a section kept as a local edit that no longer fits fails the import as a package problem (400
+  `invalid_package`: *initiative_form:…: fields: strategic_advantages: its section Value doesn't apply to
+  initiatives.*); overwriting the section lets it through – the dry run can't tell beforehand. A field the package moves
+  to another section must still fit the forms asking for it (409 `used_by_initiative_form`). An import unarchives a form
+  it brings, as every entity. Entities adopted in a dry run resolve within it, so an adopted form compares by the keys of
+  the statuses and groups adopted with it. The export carries the live forms that aren't archived, `availableTo` only
+  when it has groups; the dry run lists forms (and report types) under their names.
+- Seeds: `core` 1.4.0 – *Initiatives: Manage* for *Members*, *Create* for *Viewers*; the initiative statuses
+  `status:initiative.submitted` (default, 14 days), `…in_review`, `…accepted`, `…declined`, `…duplicate`; `onConvert` on
+  `status:idea.selected`, `status:lead.won` and `status:initiative.accepted`; `forMilestones` on
+  `report_type:milestone_reached`; `role:submitter` (*Submitter*, `grants: report`, `receivesRequests`); the form
+  `initiative_form:general` (*General initiative*: no fields, attachments, order 10, *Members* at edit, *Submitted*),
+  exactly the migration's. `innovation-ai` 1.3.0 – *Initiatives: Manage* for *Innovation team*, *Create* for *Review
+  board* and *Compliance*; *Use case profile*, *Value* and *Risk & responsibility* apply to initiatives; `section:triage`
+  (for and default for initiatives, order 120, editable by *Innovation team*) with `field:triage_outcome` (options
+  `becomes_idea`, `becomes_project`, `kept_as_note`, `declined`, `duplicate`, `needs_information`) and
+  `field:triage_feedback`; the `idea_source` option `initiative` (*Initiative form*, before *Other*);
+  `view:initiatives_to_triage`; `initiative_form:ai_use_case_proposal` (docs/01 §19.7, order 20). An existing
+  installation has the rights, statuses, role and *General initiative* from the migrations (§6.2, §6.6; docs/02 §7) and
+  the rest by importing the new versions.
 
 ## 18. Markdown editing [PNMTD]
 

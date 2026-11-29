@@ -1,9 +1,9 @@
 # PGPM – Build Plan
 
-> Status: v1.1 (2026-11-28) – release 1.0, and the 1.x roadmap as built
+> Status: v1.2 (2026-11-29) – release 1.0, the 1.x roadmap and its second round as built
 > Specification: [01-functional-overview.md](01-functional-overview.md) · [02-data-model.md](02-data-model.md) · [03-implementation-reference.md](03-implementation-reference.md) · [04-innovation-methodology.md](04-innovation-methodology.md)
 
-## Status (2026-11-28)
+## Status (2026-11-29)
 
 | Phase | State |
 |---|---|
@@ -16,6 +16,7 @@
 | 6 Directory and MCP | done, pulled forward after phase 2 (the dev-tenant check, P1, is by hand) |
 | 7 Hardening and release 1.0 | done (version 1.0.0): H1 MCP tools, System page, security review ([06](06-security-review.md)), performance ([07](07-performance.md)), e2e robustness · H2 client polish, accessibility (axe WCAG 2.1 A/AA green on every audited page), phone layout · H3 deploy scripts (`init`, `backup`, `restore`, `update`, `info`), the `deploy` test group, CI with caches and the image release on tags, README, [admin guide](admin-guide.md), [user guide](user-guide.md), [release notes](release-notes-1.0.md). Running in production needs P2 and P3 |
 | 1.x roadmap ([09](09-roadmap-1.x.md)) | built on main (2026-11-28): P0–P9 and field comments, each with its tests; packages `core` 1.3.0 and `innovation-ai` 1.2.0; docs 01–03 describe it (see *Later (version 1.x)* below) |
+| Second round ([20](20-initiatives-reporting-roles.md)) | built on main (2026-11-29): P10 *Report on*, P11 menus by access, P12 initiatives, each with its tests and its *Deviations*; P13 not built; packages `core` 1.4.0 and `innovation-ai` 1.3.0; docs 01–03 describe it |
 
 Open before production: P2 (host, domain, TLS, proxy) and P3 (image name, registry and its secrets).
 
@@ -261,8 +262,19 @@ ending with a *Deviations* section on what was built differently; docs 01–03 d
 
 Measurements: [07](07-performance.md) §1.1 (roles in the pull), §1.2 (persons in the first sync).
 
+**Built** (2026-11-29, on main): the second round, [20](20-initiatives-reporting-roles.md) (wishes W14–W18), one
+section of the plan per package, each with its *Deviations*:
+
+| Steps (doc 20 §10) | Package | Plan | Where described |
+|---|---|---|---|
+| 1 | P11 menus by access, the *no dead controls* end-to-end spec | 20 §5 | doc 01 §3 |
+| 2–3 | P10 *Report on*, milestones completed by a report | 20 §4 | doc 01 §4.4, §4.11, §11 |
+| 6–10 | P12 initiatives: the item type, forms, submitting, converting, the presets | 20 §6 | doc 01 §19, §5, §6 |
+| 4–5 | P13 roles that are easy to use | 20 §7 | not built: §2's answer was enough (doc 01 §17) |
+
 **Still later**: KPI tracking (F9), funnel/ambition dashboard (F10), MCP assessment drafts (F11), tags, export,
-import, presence on maps, e-mail or push notifications (P10), and the rest of doc 01 §17.
+import, presence on maps, e-mail or push notifications (doc 09 Q7), assignment roles revisited (doc 20 P13), and the
+rest of doc 01 §17.
 
 ## 4. Definition of done for every feature
 

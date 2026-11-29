@@ -1,7 +1,8 @@
 # PGPM – Innovation Methodology: Recommendation
 
 > Status: v0.2 (2026-11-26) – **R1–R8 accepted** and merged into docs 01–03 v0.2;
-> R9 (F9–F11) planned for later. Open questions of §7 resolved.
+> R9 (F9–F11) planned for later. Open questions of §7 resolved. Note of 2026-11-29: initiatives feed the *Identify*
+> step (§4.2, [20](20-initiatives-reporting-roles.md) §6.8).
 > Source: digitalswitzerland / Implement Consulting Group, *KI – konkret, erfolgreich,
 > pragmatisch. Das Handbuch*, 1st edition 2026 ([extdocs/Digital-Switzerland-AI-Playbook.pdf](../extdocs/Digital-Switzerland-AI-Playbook.pdf)),
 > cited as "playbook, p. N".
@@ -451,6 +452,17 @@ board decision*), *Compliance* (edits *Compliance approval*).
 *Use-case funnel*. **Matrix preset** (F3): *Prioritization matrix* – x
 `feasibility_index` 0–65 split at 32.5, y `impact_score` 0–100 split at 50,
 bubble size `business_value_chf`, the quadrants of §2.6.
+
+**Initiatives** (added 2026-11-29, `innovation-ai` 1.3.0, [20](20-initiatives-reporting-roles.md) §6.8, docs/01 §19):
+the *Identify* step's raw ideas (step 3, p. 32) also come from the whole organisation, not only from workshops.
+Anyone submits an initiative with the form *AI use case proposal* – the questions of the idea description a submitter
+can answer without an assessment (`problem` required, `expected_output`, `data_basis`, `impact_field`,
+`business_unit`, `strategic_advantages`, `business_value_chf`, `value_assumptions`, `personal_data`, `risk_flags`;
+`idea_source` preset to *Initiative form*), with five of the guiding questions of p. 33 in its intro. It goes to the
+*Innovation team*, which triages it in the section *Triage* (outcome, and feedback for the submitter, p. 46) and the
+view *Initiatives to triage*, and converts the promising ones into ideas: *Use case profile*, *Value* and *Risk &
+responsibility* apply to initiatives too, so the values arrive in the idea's assessment unchanged. Assessment (step 4)
+and prioritisation (step 5) follow on the idea, as before.
 
 ### 4.3 R3–R9 – new generic features
 

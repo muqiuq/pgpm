@@ -1,7 +1,8 @@
 # PGPM – Performance (release 1.0)
 
-> Status: v1.1 (2026-11-28) · phase 7 hardening, track H1; §2.3's list during a first sync: follow-up after H2; the 1.x
-> packages: roles in the pull (§1.1, P6), persons in the first sync (§1.2, P9), guards (§3)
+> Status: v1.2 (2026-11-29) · phase 7 hardening, track H1; §2.3's list during a first sync: follow-up after H2; the 1.x
+> packages: roles in the pull (§1.1, P6), persons in the first sync (§1.2, P9), guards (§3); the second round's menus by
+> access (§3, doc 20 P11)
 > Targets: [05 Build plan](05-build-plan.md) §3 phase 7 (10,000 items in lists, 1,000-element maps, 50 concurrent live
 > clients on one instance), §7 spikes S1/S2 · implementation: [03](03-implementation-reference.md) §11.6, §12.3, §13.1
 
@@ -241,3 +242,7 @@ per page without the coalescing) and checks that the held queries run together.
   opens in under 200 ms (`e2e/groups.spec.ts`, doc 12 §7); offline, a map with 50 videos opens within 10 % (and one
   frame) of the same map with 50 images, median of four opens each, and nothing is requested for the videos while it
   opens (`e2e/map-media.spec.ts`, doc 13 §2.3).
+- **Menus by access** (doc 20 P11, *Deviations – P11* #2; not measured): the drawer asks the device *whether* it holds
+  something, not how much – per item type the first live item through `items`' `type` index, the first map that isn't
+  a template, and only without a *Create* right the first item or map with *manage*. Each query stops at its first row,
+  so nothing walks every item on a change (`useNavPresence`, docs/03 §12.14).

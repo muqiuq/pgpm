@@ -1,6 +1,6 @@
 # PGPM – Data Model
 
-> Status: v0.4 (2026-11-28) – object sharing, generic statuses, sections for
+> Status: v0.5 (2026-11-29) – object sharing, generic statuses, sections for
 > ideas, rating/score fields, gates, item links, matrix maps, map templates,
 > saved views, trash, evictions, user-resolved conflicts; phases 3–5 as built
 > (assignment roles, import hashes, the file pipeline's columns); the 1.x roadmap
@@ -8,7 +8,11 @@
 > and *History: View*, group preselection, person cards and videos,
 > confidentiality levels, `person_refs`, the *report* level and roles that grant
 > access, `form_requests`, `report_types` and `status_reports`; IndexedDB versions
-> 3–5)
+> 3–5); its second round as built ([20](20-initiatives-reporting-roles.md):
+> `status_reports.completes_milestones` / `meets_criteria`, `report_types.for_milestones`,
+> initiatives – `items.initiative_form_id`, the four initiative form tables (§7.13),
+> the area `initiatives` –, `statuses.on_convert`; IndexedDB version 6; the migrations
+> `ReportOnMilestones`, `Initiatives`, `OnConvert`)
 > Related: [01-functional-overview.md](01-functional-overview.md) · [03-implementation-reference.md](03-implementation-reference.md) · [04-innovation-methodology.md](04-innovation-methodology.md) · [05-build-plan.md](05-build-plan.md)
 
 ## 1. Conventions
@@ -72,16 +76,17 @@ erDiagram
 
     items ||--o{ item_shares : ""
     groups ||--o{ item_shares : ""
-    items ||--o{ field_values : "idea, project"
-    items ||--o{ item_sections : "idea, project"
+    items ||--o{ field_values : "idea, project, initiative"
+    items ||--o{ item_sections : "idea, project, initiative"
     items ||--o{ milestones : "project"
     items ||--o{ assignments : ""
     items ||--o{ files : ""
     items ||--o{ item_links : "from / to"
     items ||--o{ status_reports : "idea, lead, project"
-    items ||--o{ form_requests : "idea, project"
-    items }o--|| statuses : "idea, lead, project"
+    items ||--o{ form_requests : "idea, project, initiative"
+    items }o--|| statuses : "idea, lead, project, initiative"
     items }o--o| project_templates : "project"
+    items }o--o| initiative_forms : "initiative"
     items }o--o| items : "origin"
 
     milestones ||--o{ dod_items : ""
@@ -93,6 +98,7 @@ erDiagram
 
     report_types ||--o{ status_reports : ""
     status_reports ||--o{ files : "attachments, images"
+    status_reports }o--o{ milestones : "completes (ids)"
 
     sections ||--o{ field_definitions : ""
     sections ||--o{ section_groups : ""
@@ -106,6 +112,13 @@ erDiagram
     project_templates ||--o{ template_sections : ""
     project_templates ||--o{ template_milestones : ""
     project_templates ||--o{ template_field_defaults : ""
+    initiative_forms }o--|| statuses : "default status"
+    initiative_forms ||--o{ initiative_form_fields : ""
+    field_definitions ||--o{ initiative_form_fields : ""
+    initiative_forms ||--o{ initiative_form_shares : "goes to"
+    groups ||--o{ initiative_form_shares : ""
+    initiative_forms ||--o{ initiative_form_groups : "available to"
+    groups ||--o{ initiative_form_groups : ""
 
     maps ||--o{ map_shares : ""
     groups ||--o{ map_shares : ""
@@ -186,14 +199,19 @@ The current user's group ids are part of `/auth/me`.
 | Column | Type | Notes |
 |---|---|---|
 | `group_id` | uuid → groups | PK part, cascade |
-| `area` | text | PK part; catalogue in doc 03 §6.2; lower-case with a CHECK (`notes`, `ideas`, `leads`, `projects`, `maps`, `history`, `persons`, `configuration`, `directory`, `mcp`, `auditlog`, `system`) |
+| `area` | text | PK part; catalogue in doc 03 §6.2; lower-case with a CHECK (`notes`, `ideas`, `leads`, `projects`, `initiatives`, `maps`, `history`, `persons`, `configuration`, `directory`, `mcp`, `auditlog`, `system`) |
 | `level` | text | ordered per area; higher includes lower; `create` \| `edit` \| `use` \| `view` \| `manage` (CHECK) |
 
 Rights are capabilities (create, configure, administer). **Visibility is decided
 by shares and roles** (§4). The area `history` (level `view`, *History: View*,
 docs/01 §4.8) only lets a user see the History of what they can read; the
 migration that added it granted it to every group with a `create` row (deleted
-groups included).
+groups included). The area `initiatives` (levels `create` < `manage`,
+docs/01 §19.4): `create` submits initiatives, `manage` also changes their status
+and converts them. The migration `Initiatives` granted `create` to every live group
+and raised it to `manage` for *Members* (its fixed id or `core`'s key) and the
+*Innovation team* (`innovation-ai`'s key only); `SeedGroups` gives a new
+database's *Members* `manage` and *Viewers* `create`.
 
 ### `mcp_tokens` (PNMTD)
 
@@ -263,7 +281,13 @@ narrow field visibility/editability further. Maps know no `report` and no roles.
   it keeps its shares.
 - **`report`** writes only `status_reports` (§6) and the values and comments of a
   section an open form request names the user's person for (§7.12); every other
-  table needs `edit`.
+  table needs `edit`. A report's insert may complete the project's milestones and
+  criteria, which the server writes then (`status_reports.completes_milestones`);
+  direct writes to `milestones` and `dod_items` still need `edit`.
+- **Initiatives** (docs/01 §19.4): the submitter owns theirs (*manage*); their
+  shares are the form's, set by the server (§6 `items`); a patch of an
+  initiative's `status_id` needs `initiatives` `manage` besides *edit*, and so
+  does a new item whose origin is an initiative.
 - MCP tokens cap the result (read token *read*, write token *edit*); write tokens
   never add, change or remove an assignment whose role grants access.
 
@@ -371,23 +395,23 @@ run is due `Directory:FullSyncDays` after it) and `last_succeeded_at`.
 
 ## 6. Items
 
-### `items` [S] – notes, ideas, leads, projects (EF Core TPH, discriminator `type`)
+### `items` [S] – notes, ideas, leads, projects, initiatives (EF Core TPH, discriminator `type`)
 
 | Column | Type | Types | Notes |
 |---|---|---|---|
 | `id` | uuid PK | all | |
-| `type` | text | all | `note` \| `idea` \| `lead` \| `project`; immutable |
+| `type` | text | all | `note` \| `idea` \| `lead` \| `project` \| `initiative`; immutable |
 | `number` | int null | all | per-type running number assigned by the server on first insert |
 | `title` | text not null | all | 1–300 chars |
 | `description` | text null | all | Markdown |
 | `color` | text null | all | null → type default color |
 | `image_file_id` | uuid null → files | all | cover image |
 | `owner_user_id` | uuid → users | all | creator; transferable (online, *manage*) |
-| `status_id` | uuid null → statuses | idea, lead, project | required for these types (`CHECK`); `statuses.item_type` must match |
-| `status_changed_at` | timestamptz null | idea, lead, project | set by the server on status change → aging (§7.1) |
+| `status_id` | uuid null → statuses | idea, lead, project, initiative | required for these types (`CHECK`); `statuses.item_type` must match |
+| `status_changed_at` | timestamptz null | idea, lead, project, initiative | set by the server on status change → aging (§7.1) |
 | `tags` | text[] default `{}` | all | later |
-| `origin_item_id` | uuid null → items | project | converted from |
-| `converted_to_item_id` | uuid null → items | idea, lead | |
+| `origin_item_id` | uuid null → items | project, idea, note | converted from (`ItemsTable.ConvertsTo`): a project's an idea, a lead or an initiative; an idea's or a note's an initiative |
+| `converted_to_item_id` | uuid null → items | idea, lead, initiative | set by the server on the conversion's insert |
 | `pinned` | bool default false | note | |
 | `lead_organisation` | text null | lead | |
 | `lead_value` | numeric(14,2) null | lead | |
@@ -402,10 +426,11 @@ run is due `Directory:FullSyncDays` after it) and `last_succeeded_at`.
 | `status_line` | text null | project | one line, 1–200 characters, no control characters (docs/01 §10.1); `CHECK (status_line IS NULL OR (type = 'project' AND char_length(status_line) BETWEEN 1 AND 200))` |
 | `status_line_changed_at` | timestamptz null | project | set by the server when `status_line` changes (push, conflict resolution, MCP, a status report); null exactly when `status_line` is |
 | `status_line_changed_by` | uuid null | project | 〃, the user (no foreign key, as `owner_user_id`) |
+| `initiative_form_id` | uuid null → initiative_forms | initiative | restrict; the form it was submitted with (§7.13): set exactly for initiatives (`ck_items_initiative_form`), at the insert, never changed; not in the History; index |
 | + synced-row columns | | | |
 | *`access`* | computed | all | §1.2 |
 
-Display key `<prefix>-<number>` with `N`, `I`, `L`, `P`; numbers from
+Display key `<prefix>-<number>` with `N`, `I`, `L`, `P`, `IN` (a prefix of one or two letters); numbers from
 `number_counters (type text PK, next_value int)`, incremented in the push
 transaction. Indexes: (`type`, `deleted`), `status_id`, `owner_user_id`,
 `GIN(tags)`, trigram on `title` (phase 3).
@@ -422,6 +447,28 @@ configuration they use (restrict), none for references a row may outlive.
 `statusLine` is insertable and patchable (its own conflict key);
 `statusLineChangedAt` and `statusLineChangedBy` are read-only and not recorded in
 the History (the entry's user and time say who and when).
+
+**Initiatives** (doc 20 §6, migration `Initiatives`; docs/01 §19). An insert of type
+`initiative` needs `initiatives` `create` and a live form (not archived) available to
+the user – one without `initiative_form_groups` rows or with one of the user's groups;
+admins every live form (an unknown or archived form is `validation_failed` on
+`initiativeFormId`, one not available `missing_access`) – and room under `Initiatives:MaxPerUserPerDay` (20 within a rolling
+24 hours, counted by `created_by`, deleted ones too; else `daily_limit`). Whatever the
+client sends, the server sets `status_id` to the form's `default_status_id` (the
+initiatives' default status while that one is archived) and inserts the form's
+`initiative_form_shares` as `item_shares` in the item's operation; a share the batch
+carries must be one of them, group and access, and merges into it, any other is
+`missing_access`. A patch of `statusId` on an initiative needs `initiatives`
+`manage` (`missing_right`). The owner is the submitter.
+
+**Conversions** (docs/01 §8, §9, §19.6): `origin_item_id` must be an item the user
+can read whose type converts into the new item's (ideas and leads → projects;
+initiatives → ideas, projects, notes); else `validation_failed` on `originItemId`. A
+new item whose origin is an initiative the user can read needs `initiatives`
+`manage` (`missing_right`). The server sets the origin's `converted_to_item_id` when
+the user may edit it, and completes every target with sections (`ItemCompletion`). It
+doesn't refuse a second conversion pushed by another device that converted offline at
+the same time: `converted_to_item_id` then names the later one.
 
 ### `assignments` [S]
 
@@ -493,12 +540,12 @@ any text of their item (or report) for 30 days are deleted by `FileCleanupTask`
 
 ### `status_reports` [S]
 
-A status report on an idea, lead or project (docs/01 §4.11).
+A status report on an idea, lead or project (docs/01 §4.11); notes and initiatives have none.
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | client-generated |
-| `item_id` | uuid → items | cascade; not a note (the server's rule) |
+| `item_id` | uuid → items | cascade; not a note or an initiative (the server's rule) |
 | `type_id` | uuid → report_types | restrict; a live, not archived type that applies to the item's type |
 | `title` | text | 1–200 characters, one line (CHECK on the length) |
 | `summary` | text | the short description: 1–500 characters, plain text, line breaks allowed |
@@ -506,9 +553,17 @@ A status report on an idea, lead or project (docs/01 §4.11).
 | `occurred_on` | date | when it happened |
 | `level` | smallint default 1 | CHECK 1–3 (§7.2); at most the author's clearance when set or changed |
 | `status_line` | text null | 1–200 characters; projects only. On insert the server copies it to the item's `status_line` (with the author and now) in the same transaction; not patchable |
+| `completes_milestones` | uuid[] not null default `{}` | projects only, at most 50 (CHECK): the plain milestones the report completes. On insert the server sets each one still `planned` or `in_progress` to `done`, `completed_at` = noon of `occurred_on` in the server's zone (`TZ`), never after now; then it keeps only those it changed. Insert-only (not patchable) |
+| `meets_criteria` | uuid[] not null default `{}` | projects only, at most 200 (CHECK): DoD criteria of the project's milestones. On insert each one still `open`, of a milestone still open, becomes `done` with `state_changed_by/at` = the reporter, now; trimmed likewise. Insert-only |
 | + synced-row columns | | `created_by` is the author |
 
-Index (`item_id`, `occurred_on` desc), `type_id`. **Written** with *report*
+Index (`item_id`, `occurred_on` desc), `type_id`. The milestones and criteria
+(doc 20 §4.4): an id that is no milestone of the report's project, or no criterion
+of one, is refused (`validation_failed`); one deleted, done or cancelled meanwhile,
+a gate, a criterion already done or `na` is skipped, not refused, so a report
+written offline doesn't bounce. The changes are in the report's operation; the
+History hides the two arrays and marks the milestone's and criteria's lines *by
+report* (for viewers who see the report). **Written** with *report*
 access: an insert by anyone with *report* on the item; a patch (`type_id`,
 `title`, `summary`, `body`, `occurred_on`, `level`) by the author while they have
 *report*, or with *manage*; a delete by the author within 24 hours, or with
@@ -531,12 +586,23 @@ All configuration tables are **[S, ro]**: edited online through admin endpoints
 (*Configuration: Manage*), synced read-only to clients (needed offline for forms,
 scores, filters, templates).
 
+Seed content comes with the configuration packages (doc 03 §17). The migrations of
+the second round (doc 20) seed only what an existing installation needs without an
+import; each seeded or changed row takes its seq from `sync_counter`, so every device
+receives it:
+
+| Migration | Generated | Hand-written |
+|---|---|---|
+| `ReportOnMilestones` | `status_reports.completes_milestones`, `meets_criteria` (CHECKs ≤ 50, ≤ 200), `report_types.for_milestones` (unique partial index) | none: `core` 1.4.0 sets the flag on *Milestone reached* |
+| `Initiatives` | `items.initiative_form_id` (FK restrict, CHECK, index), the four tables of §7.13, the CHECKs that gain `initiative` (`items.type`, `statuses.item_type`, `sections.applies_to`, `saved_views.item_type`) and `initiatives` (`group_rights.area`) | `GrantRights`: `create` for every live group, `manage` for *Members* and the *Innovation team* (§3); `SeedStatuses`: the five initiative statuses of `core` 1.4.0 with fixed ids, when there are none; `SeedRole`: *Submitter* (§7.10); `SeedForm`: *General initiative* (§7.13). They run on a new database too, where the first start's `core` import adopts them by name. Its `Down` deletes what the old CHECKs don't allow: initiatives, their forms and statuses, the right, initiative views, `initiative` in sections (a section left with nothing applies to ideas) |
+| `OnConvert` | `statuses.on_convert`, the partial unique index per type | `FlagStatuses`: sets it on the idea status *Selected*, the lead status *Won* and the initiative status *Accepted* (§7.1) |
+
 ### 7.1 `statuses` [S, ro]
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | |
-| `item_type` | text | `idea` \| `lead` \| `project` |
+| `item_type` | text | `idea` \| `lead` \| `project` \| `initiative` |
 | `name` | text | unique per `item_type` among non-archived |
 | `color` | text | |
 | `icon` | text null | PrimeIcons name |
@@ -544,8 +610,17 @@ scores, filters, templates).
 | `sort_order` | int | |
 | `is_default` | bool | one per `item_type` (partial unique index) |
 | `max_days` | int null | aging: *overdue* when `now − status_changed_at > max_days` |
+| `on_convert` | bool not null default false | *Set on conversion* (docs/01 §5): a converted idea, lead or initiative moves to it. At most one per type (partial unique index `ix_statuses_on_convert` on `item_type` where `on_convert AND NOT deleted`); never on project statuses (400); an archived status can't get it (409 `status_archived`), and one that has it isn't moved to. Setting it takes it from the type's other status |
 | `is_archived` | bool | |
 | + synced-row columns | | |
+
+It replaces the lookup of *Selected* and *Won* by name. The migration `OnConvert`
+(hand-written `FlagStatuses`) set it on the live status with `core`'s key
+(`status:idea.selected`, `status:lead.won`, `status:initiative.accepted`, renamed or
+not), else on the first live, not archived one of that name, ignoring case and
+spaces around it. The initiative statuses of `core` 1.4.0 (*Submitted* – the default,
+14 days –, *In review*, *Accepted*, *Declined*, *Duplicate*) were seeded by the
+migration `Initiatives` (`SeedStatuses`) where there were none.
 
 ### 7.2 `sections` [S, ro]
 
@@ -554,8 +629,8 @@ scores, filters, templates).
 | `id` | uuid PK | |
 | `name` | text | |
 | `description` | text null | |
-| `applies_to` | text[] | ⊆ {`idea`, `project`}, not empty |
-| `default_for` | text[] | ⊆ `applies_to`; added automatically to new items of that type (projects: only without template) |
+| `applies_to` | text[] | ⊆ {`idea`, `project`, `initiative`} (the types with sections), not empty |
+| `default_for` | text[] | ⊆ `applies_to`; added automatically to new items of that type (projects: only without template; initiatives: besides the sections of their form's fields) |
 | `sort_order` | int | |
 | `collapsed_by_default` | bool | |
 | `level` | smallint not null default 1 | the confidentiality level, CHECK 1–3: 1 *Normal*, 2 *Confidential*, 3 *Strictly confidential* (docs/01 §6.3) |
@@ -574,6 +649,13 @@ level change resets the users whose view changes (§11.5); it is refused (409
 uses its fields or a matrix map uses one of its fields above level 1 (scores may
 take inputs of their own level or lower only; matrix axes and size only fields
 of level 1). Audited `section.level_changed`.
+
+A section whose fields an initiative form asks for (§7.13) must keep applying to
+`initiative`, at level 1, without `section_groups` rows: a raised level, any group
+row (view or edit) or `initiative` left out of `applies_to` is refused – through the
+endpoints and the package import alike – with 409 `used_by_initiative_form` and the
+forms' names in `forms` (archived forms count); so is moving such a field into a
+section that doesn't fit.
 
 ### 7.3 `section_groups` (server-only)
 
@@ -653,7 +735,7 @@ are **never stored**.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | |
-| `item_id` | uuid → items | idea or project |
+| `item_id` | uuid → items | idea, project or initiative |
 | `field_id` | uuid → field_definitions | not of type `score` |
 | `value` | jsonb | see below; may be null (a cleared value, or a comment without a value) |
 | `comment` | text null | the field comment (docs/01 §6.4): one line, 1–500 characters after trimming, no control characters (U+2028/U+2029 included); only where the field's `config.allowComment` is set (else `comment_not_allowed`), clearing to null always accepted |
@@ -679,7 +761,7 @@ open form request names their person for it (§7.12).
 
 ### 7.6 `item_sections` [S]
 
-Which catalogue sections an idea or project shows.
+Which catalogue sections an idea, project or initiative shows.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -753,7 +835,7 @@ embedded images.
 |---|---|---|
 | `id` | uuid PK | |
 | `owner_user_id` | uuid → users | |
-| `item_type` | text | `note` \| `idea` \| `lead` \| `project` \| `gate` (gate-decision list) |
+| `item_type` | text | `note` \| `idea` \| `lead` \| `project` \| `initiative` \| `gate` (gate-decision list) |
 | `name` | text | |
 | `definition` | jsonb | `{search, filters, sort, columns}` (same shape as `user_settings` list state) |
 | `description` | text null | max 500, for the view picker (packages have it) |
@@ -788,8 +870,11 @@ Written by `/api/v1/config/roles` (*Configuration: Manage*). A change of
 `grants`, or deleting a role that grants access, resets the users holding it on
 an item (§11.5); deleting a role sets `assignments.role_id` null when its
 tombstone is pruned and changes no assignment's text. `core` seeds *Project
-owner* (`grants = report`, `receives_requests`); every other seeded role grants
-nothing.
+owner* and *Submitter* (both `grants = report`, `receives_requests`); every other
+seeded role grants nothing. *Submitter* (docs/01 §19.4) was also seeded by the
+migration `Initiatives` (`SeedRole`, a fixed id) unless a live role had that name,
+ignoring case and spaces around it; free-text assignments of that name stay text,
+so nobody's access changed. The importer adopts a role by its name.
 
 ### 7.11 `report_types` [S, ro]
 
@@ -808,6 +893,7 @@ The types of status reports (docs/01 §4.11), configuration packages'
 | `body_template` | text null | Markdown for an empty long description, max 10,000 |
 | `sort_order` | int | |
 | `is_archived` | bool | |
+| `for_milestones` | bool not null default false | *Suggested for milestone reports* (docs/01 §4.11): a new report on a project gets this type when a milestone is ticked. At most one live type (unique partial index `ix_report_types_for_milestones`), only one that applies to projects; setting it takes it from the other. `core` 1.4.0 sets it on *Milestone reached* |
 | + synced-row columns | | |
 
 Written by `/api/v1/config/report-types`; a type with reports (deleted ones
@@ -816,13 +902,13 @@ types) and `innovation-ai` (*Experiment result*).
 
 ### 7.12 `form_requests` [S]
 
-A request to a person on an idea or project to fill out one section (docs/01
-§6.5).
+A request to a person on an idea, project or initiative to fill out one section
+(docs/01 §6.5).
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | client-generated |
-| `item_id` | uuid → items | cascade; an idea or project |
+| `item_id` | uuid → items | cascade; an idea, project or initiative |
 | `section_id` | uuid → sections | restrict; the section must be on the item |
 | `person_id` | uuid → persons | cascade; the requested person, assigned to the item, whose user has at least *report* and sees the section |
 | `message` | text null | 1–1,000 characters, plain text |
@@ -848,6 +934,73 @@ requested person's user may write the section's `field_values` (values and
 comments) with *report* access, even where `section_groups` restricts editing.
 In the History; part of the item's delete batch.
 
+### 7.13 Initiative forms
+
+What a submitter fills in (docs/01 §19.3, doc 20 §6.4, migration `Initiatives`): written
+by `/api/v1/config/initiative-forms` (*Configuration: Manage*) and the package import
+(`initiativeForms`, doc 03 §17), every write a `SyncWrite` (source `admin`), audited
+`config.*`. Every user receives every form; the device offers those available to its
+user.
+
+### `initiative_forms` [S, ro]
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `name` | text | 1–100 characters (CHECK); unique among live, not archived forms, ignoring case |
+| `intro` | text null | Markdown shown at the top of the form, at most 2,000 characters (CHECK) |
+| `title_label` | text null | 1–100 characters; null: *Title* |
+| `description_label` | text null | 1–100 characters; null: *Description* |
+| `description_required` | bool | |
+| `allow_files` | bool | attachments may come with a submission |
+| `default_status_id` | uuid → statuses | restrict; an initiative status, not archived when set: every initiative of the form starts with it |
+| `sort_order` | int | |
+| `is_archived` | bool | not offered any more; its initiatives keep it |
+| + synced-row columns | | |
+
+A form an initiative was submitted with (deleted ones included) can't be deleted,
+only archived (409 `initiative_form_in_use`). Unarchiving checks it again: its
+fields must still fit and its default status be live (409 `initiative_form_unfit`).
+Seeded by the migration (`SeedForm`) where *Members* exists (its fixed id, `core`'s
+key or its name) and there is no form yet: *General initiative* (fixed id; intro,
+attachments, order 10, the default initiative status), going to *Members* at *edit*;
+`core` 1.4.0 adopts it by name.
+
+### `initiative_form_fields` [S, ro]
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `form_id` | uuid → initiative_forms | cascade |
+| `field_id` | uuid → field_definitions | cascade |
+| `mode` | text | `ask` \| `require` \| `preset` (CHECK) |
+| `preset_value` | jsonb null | set exactly for `preset` (CHECK), in the shape of `field_values.value` (§7.5), checked against the field; never for a `person` field |
+| `sort_order` | int | the form's order |
+| + synced-row columns | | |
+
+Unique (`form_id`, `field_id`) where not deleted; at most 100 per form. Only fields any
+submitter may fill in (`InitiativeForms.Fits`): not a score, not archived, of a section
+that is live, not archived, applies to `initiative`, at level 1 and without
+`section_groups` rows (§7.2 keeps it so). Delivered only where the field is visible to
+the user, as `template_field_defaults` – by these rules every user.
+
+### `initiative_form_shares` [S, ro]
+
+`id`, `form_id` → initiative_forms (cascade), `group_id` → groups (cascade), `access`
+`read` \| `report` \| `edit` \| `manage` (CHECK), synced-row columns; unique (`form_id`,
+`group_id`) where not deleted. *Goes to*: every initiative of the form gets exactly
+these shares (§6 `items`); at least one with `edit` or `manage`.
+
+### `initiative_form_groups` [S, ro]
+
+`id`, `form_id` → initiative_forms (cascade), `group_id` → groups (cascade), synced-row
+columns; unique (`form_id`, `group_id`) where not deleted. *Available to*: only these
+groups' members may submit with the form; none: everyone with `initiatives` `create`.
+
+Deleting a group tombstones its form shares and *available to* rows in its delete
+batch; a form whose last *available to* group goes is archived rather than opened to
+everyone.
+
 ## 8. Milestones and gates
 
 ### `milestones` [S]
@@ -861,7 +1014,7 @@ In the History; part of the item's delete batch.
 | `description` | text null | |
 | `due_date` | date null | |
 | `status` | text | `planned` \| `in_progress` \| `done` \| `cancelled` |
-| `completed_at` | timestamptz null | set by the server when the status becomes `done` |
+| `completed_at` | timestamptz null | set by the server when the status becomes `done`; by a status report, noon of its `occurred_on` (§6 `status_reports`) |
 | `decision` | text null | gates: `pending` \| `go` \| `no_go` \| `iterate` \| `pivot` \| `park` |
 | `decision_note` | text null | |
 | `decided_at` | timestamptz null | set by the server with a decision other than `pending` |
@@ -1072,7 +1225,7 @@ columns let a share insert find its item's insert in an earlier request.
 | `status_reports` | item readable **and** `level` ≤ the user's clearance |
 | `maps`, `map_shares`, `map_layers`, `map_elements`, `files` (map) | map readable, or map is a template |
 | `persons` | a `person_refs` row makes the person visible (§5): own, of a live readable item (section visible), of a live readable map |
-| `groups`, configuration tables | always (`sections`, `field_definitions`, `template_field_defaults`: only if visible) |
+| `groups`, configuration tables | always (`sections`, `field_definitions`, `template_field_defaults`, `initiative_form_fields`: only if visible) |
 | `saved_views` | own or shared |
 | `user_settings` | own |
 
@@ -1166,16 +1319,16 @@ Device-local UI state (theme, sidebar, column widths, Markdown editor modes
 ## 14. Client database (IndexedDB, Dexie)
 
 Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
-`dbVersion` 5).
+`dbVersion` 6).
 
 | Store | Key | Indexes | Content |
 |---|---|---|---|
 | one store per synced table | `id` | parent ids (`item_id`, `map_id`, `milestone_id`, `from_item_id`, `to_item_id`, `section_id`, `person_id`, `report_id`), `type`, `status_id` | server row **with pending outbox changes applied** |
 | `outbox` | `seq` autoIncrement | `table+id`, `batch` | pending mutations (§14.1) |
 | `conflicts` | `id` | `table+id`, `map_id` | held-back changes awaiting a decision (§14.2) |
-| `blobs` | file `id` | `cached_at`, `held` | file bytes (cover/map images eager, attachments on demand; 200 MB budget); `held`: the files of a status report not submitted yet, by the draft that holds them (no `files` row yet) |
+| `blobs` | file `id` | `cached_at`, `held` | file bytes (cover/map images eager, attachments on demand; 200 MB budget); `held`: the files of a status report or an initiative not submitted yet, by the draft that holds them (no `files` row yet) |
 | `uploads` | file `id` | `error` | a map video's upload bookkeeping (next chunk, refusal, waiting) beside its bytes, so progress never rewrites the video |
-| `drafts` | key | | unsaved description/create-dialog state, report drafts |
+| `drafts` | key | | unsaved description/create-dialog state, report drafts, an initiative's submission per form (`new:initiatives:<form>:<id>`, swept after 30 days) |
 | `meta` | key | | `cursor`, `accessEpoch`, `clientId`, `lastSyncAt`, `userId` (whose data it is), `resolved` (decisions not reported yet), `personsReconciledAt` and `personsUnknown` (the persons' reconcile, §11.5); the cached `/auth/me` stays in localStorage (read synchronously at start) |
 
 | Version | Adds |
@@ -1185,11 +1338,14 @@ Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
 | 3 | the index `map_elements.personId` (person cards); the store `uploads` |
 | 4 | `form_requests` (indexes `itemId`, `personId`) |
 | 5 | `report_types`; `status_reports` (indexes `itemId`, `typeId`); the index `files.reportId`; `blobs` by `held` |
+| 6 | `initiative_forms`; `initiative_form_fields`, `initiative_form_shares`, `initiative_form_groups` (index `formId`, below their form) |
 
 Rows are stored whole, so new columns without an index need no version:
 `field_values.comment`, `items.statusLine…`, `sections.level`,
 `files.sectionId`, `assignments.roleId`, `groups.preselectForNewItems` and
-`managedByEntra`. Persons the server no longer gives (`gone`) are deleted
+`managedByEntra`, and with doc 20 `status_reports.completesMilestones` /
+`meetsCriteria`, `report_types.forMilestones`, `items.initiativeFormId`,
+`statuses.onConvert`. Persons the server no longer gives (`gone`) are deleted
 locally, never pushed.
 
 ### 14.1 Outbox entry

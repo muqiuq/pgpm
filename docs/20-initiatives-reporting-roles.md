@@ -1,13 +1,15 @@
 # PGPM – Report on, menus by access, initiatives, assignment roles (plan)
 
-> Status: plan v0.2 (2026-11-29) – decisions confirmed (§11); building P10–P12, **P13 not built** (W18 answered by §2,
-> nothing to change, decided 2026-11-29) · packages **P10–P13** · wishes W14–W18 (§1) · builds on P5 ([14](14-confidentiality.md)),
+> Status: built (2026-11-29) · packages **P10–P12** built, each with its *Deviations* at the end; **P13 not built** (W18
+> answered by §2, nothing to change, decided 2026-11-29) · wishes W14–W18 (§1) · builds on P5 ([14](14-confidentiality.md)),
 > P6 ([15](15-project-owners.md)), P7 ([16](16-status-reports.md)), P8 ([17](17-form-requests.md)) and the innovation method of
 > [04](04-innovation-methodology.md)
-> Changes: [01](01-functional-overview.md) §2, §3, §4.4, §4.6, §4.11, §4.12, §5, §6.1, §8, §11, §15.3, a new § *Initiatives* ·
-> [02](02-data-model.md) `items`, `statuses`, `sections`, `status_reports`, `report_types`, `assignment_roles`, `group_rights`, new
-> tables of §8 · [03](03-implementation-reference.md) item kinds, sync tables, navigation, MCP · [06](06-security-review.md) ·
-> decisions: §11 (all as recommended, 2026-11-29)
+> Changes: [01](01-functional-overview.md) §2, §3, §4.1–§4.4, §4.6, §4.8, §4.11, §4.12, §5, §6.1–§6.5, §7–§11, §12.1–§12.7,
+> §13, §14.1–§14.3, §15.3–§15.4, §17, §18.4, §19 *Initiatives* (new) · [02](02-data-model.md) §2, §3 `group_rights`, §4.1,
+> §6 `items`, `status_reports`, §7 (the migrations), §7.1 `statuses`, §7.2 `sections`, §7.5–§7.6, §7.8, §7.10–§7.12, §7.13
+> (the form tables, new), §8 `milestones`, §11.5, §14 · [03](03-implementation-reference.md) §3.3 (endpoints), §3.5 (tests),
+> §6.2, §6.6 (initiatives, new), §7.2–§7.4 (MCP), §11.2–§11.3, §11.14 (sync tables), §12.2 (navigation), §12.14 (client,
+> new), §14, §17 (packages) · [06](06-security-review.md) · decisions: §11 (all as recommended, 2026-11-29)
 
 ## 1. The wishes
 

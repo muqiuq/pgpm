@@ -9,6 +9,8 @@
 > [16 Status reports](16-status-reports.md) · [17 Form requests](17-form-requests.md) ·
 > [18 Persons on the device](18-persons-on-device.md) · [19 Not-synced warning](19-offline-warning.md)
 > Built with wave 1: [08 Field comments](08-field-comments.md)
+> Second round (2026-11-29): [20 Report on, menus by access, initiatives](20-initiatives-reporting-roles.md) – P10–P12
+> built, P13 not built (§8)
 
 This document analyses the wish list against the code of release 1.0, cuts it into packages, orders them, and collects
 the questions that block the design. Each package has a plan of its own in the style of doc 08: behaviour, data model,
@@ -144,7 +146,7 @@ Suggested releases: **1.0.1** = P0, **1.1** = wave 1, **1.2** = wave 2, **1.3** 
 | Security | Each plan of wave 2 and 3 gets a section in [06](06-security-review.md) and adversarial tests, as S-01 did. |
 | Performance | The pull predicate gains terms in P5 and P6. Measure them with [07](07-performance.md)'s set-ups: the live feed under load (§1) and the first sync of 10,000 items (§2.3). |
 | Documentation | 01/02/03, the user and admin guides, and release notes, as in doc 08 §8. |
-| Notifications | There is no e-mail and no push yet (docs/01 §17). P7 and P8 show what is new in the app (*My work*, a badge). E-mail would be a separate package **P10** (not planned yet, Q7). |
+| Notifications | There is no e-mail and no push yet (docs/01 §17). P7 and P8 show what is new in the app (*My work*, a badge). E-mail would be a separate package **P10** (not planned yet, Q7) – a number doc 20 has since given to *Report on* (§8). |
 
 ## 6. Questions
 
@@ -187,3 +189,21 @@ that still change scope. **As built (2026-11-28):** Q9, Q12 and Q13 as recommend
 - Encrypting the browser's database. W9 and W12 are met by not delivering what a user doesn't need: data above their
   clearance (P5), persons outside their data (P9).
 - Syncing Entra security groups (Q8), and photos of persons from Microsoft Graph (doc 13 decision #3).
+
+## 8. The second round (doc 20)
+
+A second wish list (W14–W18, 2026-11-28) became [20](20-initiatives-reporting-roles.md), which numbers its packages on
+from P9. So **P10** there is *Report on*, not the e-mail notifications this roadmap called P10 (§5, Q7); those stay
+unplanned.
+
+| Package | Plan | Wishes | Size | State (2026-11-29) |
+|---|---|---|---|---|
+| **P10** Report on | 20 §4 | W14 | M | built · [01](01-functional-overview.md) §4.4, §4.11, §11 |
+| **P11** Menus by access | 20 §5 | W15 | S | built · 01 §3 |
+| **P12** Initiatives | 20 §6 | W16, W17 | L | built · 01 §19 |
+| **P13** Roles that are easy to use | 20 §7 | W18 | M | not built: doc 20 §2's explanation of assignment roles was enough (decided 2026-11-29) |
+
+Each built package ends with its *Deviations* in doc 20. Decisions: doc 20 §11, all as recommended (docs/01 §18.4). The
+built-in packages followed: `core` 1.4.0 (the initiative statuses, the role *Submitter*, the rights *Initiatives:
+Create* and *Manage*, *Set on conversion*, *Suggested for milestone reports*, the form *General initiative*),
+`innovation-ai` 1.3.0 (the form *AI use case proposal*, the section *Triage*, the view *Initiatives to triage*).
