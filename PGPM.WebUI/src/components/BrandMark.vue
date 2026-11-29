@@ -30,7 +30,10 @@ defineExpose({ name: computed(() => branding.value.text ?? 'PGPM') })
 </script>
 
 <template>
-  <span class="brand-mark" :class="[size, { rail, own: !!branding.logoUrl, lines: !!branding.text && !rail }]">
+  <span
+    class="brand-mark"
+    :class="[`bm-${size}`, { 'bm-rail': rail, 'bm-own': !!branding.logoUrl, 'bm-lines': !!branding.text && !rail }]"
+  >
     <span class="first">
       <img
         v-if="branding.logoUrl"
@@ -79,7 +82,7 @@ defineExpose({ name: computed(() => branding.value.text ?? 'PGPM') })
   letter-spacing: 0.06em;
 }
 
-.auth .wordmark {
+.bm-auth .wordmark {
   font-size: 1.5rem;
   line-height: 1.1;
 }
@@ -92,16 +95,16 @@ defineExpose({ name: computed(() => branding.value.text ?? 'PGPM') })
   object-position: left center;
 }
 
-.lines .logo {
+.bm-lines .logo {
   max-height: 30px;
 }
 
-.auth .logo {
+.bm-auth .logo {
   max-width: 300px;
   max-height: 54px;
 }
 
-.auth.lines .logo {
+.bm-auth.bm-lines .logo {
   max-height: 45px;
 }
 
@@ -119,7 +122,7 @@ defineExpose({ name: computed(() => branding.value.text ?? 'PGPM') })
   color: var(--pgpm-text);
 }
 
-.auth .second {
+.bm-auth .second {
   max-width: 300px;
 }
 </style>
