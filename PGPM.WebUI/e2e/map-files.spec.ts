@@ -116,7 +116,8 @@ test('a PDF on a map shows its first page drawn once; offline too, without pdf.j
   // A new tab with the PDF's bytes (headless Chromium has no PDF viewer: the tab doesn't keep the blob: address there).
   expect(tab).toBeTruthy()
   await tab.close()
-  await viewer.getByRole('button', { name: 'Close', exact: true }).click()
+  await ana.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
   await expect(ben.getByRole('img', { name: /^File: Business case/ })).toContainText('p. 2', { timeout: 20_000 })
 
   // Another type: its tile, no picture.
