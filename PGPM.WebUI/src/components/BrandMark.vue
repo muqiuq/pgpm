@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onMounted } from 'vue'
+import { appApi } from '@/api/app'
 import LogoMark from '@/components/LogoMark.vue'
 import { refreshBranding, useBranding } from '@/local/branding'
 import { useSession } from '@/stores/session'
@@ -14,11 +15,16 @@ import { fitBrandText, measureBrandText } from './brandFit'
 const props = withDefaults(defineProps<{ rail?: boolean; size?: 'drawer' | 'auth' }>(), { rail: false, size: 'drawer' })
 const session = useSession()
 const branding = useBranding(() => session.user !== null)
-watch(
-  () => session.info?.branding,
-  (info) => void refreshBranding(info),
-  { immediate: true },
-)
+// Signed out (the sign-in page), the branding comes from /api/v1/info – asked afresh: the session's answer may be from
+// before an admin changed it, and would undo what the synced row put into the cache.
+onMounted(() => {
+  if (session.user === null) {
+    void appApi
+      .info()
+      .then((info) => refreshBranding(info.branding))
+      .catch(() => undefined)
+  }
+})
 
 /** The room the second line has: the drawer's width less its padding (200 px), 1.5 times that on the sign-in page. */
 const textWidth = computed(() => (props.size === 'auth' ? 300 : 200))
