@@ -240,7 +240,7 @@ per page without the coalescing) and checks that the held queries run together.
   page and many dynamic columns this, not the computation, is the larger cost of a keystroke.
 - **Guards of the 1.x packages** (end-to-end checks, their numbers not kept here): with 2,000 groups the *Share* dialog
   opens in under 200 ms (`e2e/groups.spec.ts`, doc 12 §7); offline, a map with 50 videos opens within 10 % (and one
-  frame) of the same map with 50 images, median of four opens each, and nothing is requested for the videos while it
+  frame, and 1 ms per video for its overlay on slower machines such as CI's runners) of the same map with 50 images, median of four opens each, and nothing is requested for the videos while it
   opens (`e2e/map-media.spec.ts`, doc 13 §2.3).
 - **Menus by access** (doc 20 P11, *Deviations – P11* #2; not measured): the drawer asks the device *whether* it holds
   something, not how much – per item type the first live item through `items`' `type` index, the first map that isn't

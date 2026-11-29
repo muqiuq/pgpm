@@ -11,7 +11,9 @@ import { formatDuration, linkSiteName } from '../videos'
  * A video (doc 13 §2.2–§2.3), drawn like an image and never a player: its poster (a map image, from the local store) or
  * a neutral tile at once when there is none here – the site's name for a link –, a play button, the title and the
  * duration on top, and below what keeps it from playing: the upload's progress, *Uploads when online*, *Plays when
- * online*. Nothing of the video itself is asked for. Resizable, with an optional border, as images.
+ * online*. Nothing of the video itself is asked for. Resizable, with an optional border, as images – and like an image
+ * clipped only with rounded corners (or a link's site name without a poster): the poster fills its own box (`slice`), the
+ * bars and the cut title stay inside the frame.
  */
 const props = withDefaults(
   defineProps<{
@@ -33,6 +35,8 @@ const link = computed(() => !props.element.file_id)
 const title = computed(() => config.value.title?.trim() || (link.value ? linkSiteName(config.value.url) : 'Video'))
 const duration = computed(() => formatDuration(config.value.durationS))
 const far = computed(() => props.detail === 'far')
+/** Clipped with rounded corners, or when a link's site name (of any length) shows instead of a poster. */
+const clipped = computed(() => style.value.radius > 0 || (!props.posterUrl && link.value))
 
 /** The title cut to the room the bar leaves (the duration's on the right). */
 const shownTitle = computed(() => {
@@ -67,10 +71,10 @@ const label = computed(
     :transform="`translate(${frame.x} ${frame.y})`"
     :opacity="style.opacity"
   >
-    <clipPath :id="clipId">
+    <clipPath v-if="clipped" :id="clipId">
       <rect :width="frame.width" :height="frame.height" :rx="style.radius" />
     </clipPath>
-    <g :clip-path="`url(#${clipId})`">
+    <g :clip-path="clipped ? `url(#${clipId})` : undefined">
       <rect class="tile" :width="frame.width" :height="frame.height" />
       <image
         v-if="posterUrl"

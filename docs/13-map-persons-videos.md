@@ -240,5 +240,8 @@ left to the final documentation pass. Where it differs from the plan:
 - **A link's poster** is chosen in the side panel (*Poster image…*) or pasted while the link is selected.
 - **The person picker** shows the department beside the e-mail and job title (§2.1: name, e-mail, department).
 - **The no-delay check** compares the medians of four offline opens each and allows one frame (17 ms) above the 10 %,
-  the timer's grain on a fast machine.
+  the timer's grain on a fast machine, and 1 ms per video for drawing its bar, title, play button and note: GitHub's
+  small runners take that (a map with 50 videos 35–45 % slower than with 50 images there, under 10 % on a developer's
+  machine, also with its CPU throttled or limited to one core); waiting for a video's bytes would cost far more. A video
+  is clipped only with rounded corners (or a link's site name without a poster), as an image.
 
