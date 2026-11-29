@@ -9,7 +9,7 @@ import { useNotify } from '@/composables/useNotify'
 import { itemRoute } from '@/domain/itemTypes'
 import { overrideMessage, statusOptions } from '@/domain/milestones'
 import { localDb } from '@/local/db'
-import { updateMilestone } from '@/local/milestones'
+import { mayFillOutMilestones, updateMilestone } from '@/local/milestones'
 import { repo } from '@/local/repo'
 import {
   allowsAccess,
@@ -26,7 +26,8 @@ import DodChecklist from '@/views/items/milestones/DodChecklist.vue'
  * A milestone's or gate's work in the map's side panel (MapCanvas' `#milestone-panel`, docs/03 §13.7): its status –
  * *done* with an incomplete Definition of Done (or a gate without decision) after a confirmation, as on the project's
  * Milestones tab –, the Definition of Done checklist and a gate's decision with the suggested status change. The
- * project's access decides (not the map's), on the device, offline too.
+ * project's access decides (not the map's), on the device, offline too: *edit* all of it, *report* (doc 20 §4.8) a
+ * plain milestone's status and the criteria's ticks and notes.
  */
 const props = defineProps<{ milestoneId: string }>()
 const router = useRouter()
@@ -56,6 +57,8 @@ const milestone = computed(() => data.value.value?.milestone ?? null)
 const project = computed(() => data.value.value?.project ?? null)
 const dod = computed(() => data.value.value?.dod ?? [])
 const canEdit = computed(() => !!project.value && allowsAccess(project.value.access, 'edit'))
+const canFill = computed(() => mayFillOutMilestones(project.value))
+const setsStatus = computed(() => canEdit.value || (canFill.value && milestone.value?.kind !== 'gate'))
 
 async function save(status: MilestoneStatus) {
   try {
@@ -86,7 +89,7 @@ function setStatus(status: MilestoneStatus | null) {
 
 <template>
   <section v-if="milestone" class="milestone-panel" :data-testid="`map-milestone-${milestone.id}`">
-    <div v-if="canEdit" class="field">
+    <div v-if="setsStatus" class="field">
       <label :id="`map-ms-status-${milestone.id}-label`" :for="`map-ms-status-${milestone.id}`">Status</label>
       <Select
         :model-value="milestone.status"
@@ -99,7 +102,7 @@ function setStatus(status: MilestoneStatus | null) {
         @update:model-value="setStatus"
       />
     </div>
-    <DodChecklist :milestone-id="milestone.id" :items="dod" :can-edit="canEdit" />
+    <DodChecklist :milestone-id="milestone.id" :items="dod" :can-edit="canEdit" :can-check="canFill" />
     <GateDecision
       v-if="milestone.kind === 'gate' && project"
       :milestone="milestone"

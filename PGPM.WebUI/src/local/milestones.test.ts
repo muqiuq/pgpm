@@ -162,6 +162,33 @@ describe('milestones, gates and their DoD on the device (docs/01 §11)', () => {
     )
     await expect(createMilestone(repo, idea.id, { kind: 'gate', title: 'G' })).rejects.toThrow('projects')
   })
+
+  it('lets report access fill out the milestones – a plain one’s status, any criterion – but not plan them (doc 20 §4.8)', async () => {
+    const m = await createMilestone(repo, project.id, { kind: 'milestone', title: 'M', dod: ['Tested'] })
+    const g = await createMilestone(repo, project.id, { kind: 'gate', title: 'G', dod: ['Business case'] })
+    const [tested] = await dodItemsOf(db, m.id)
+    const [businessCase] = await dodItemsOf(db, g.id)
+    await db.synced('items').put({ ...project, access: 'report' })
+
+    await updateMilestone(repo, m.id, { status: 'in_progress' })
+    await setDodState(repo, tested!.id, 'done', 'Test report attached')
+    await setDodState(repo, businessCase!.id, 'na', 'Not needed for the pilot')
+    expect(await db.synced('milestones').get(m.id)).toMatchObject({ status: 'in_progress' })
+    expect(await dodItemsOf(db, g.id)).toMatchObject([{ state: 'na', note: 'Not needed for the pilot' }])
+
+    await expect(updateMilestone(repo, m.id, { status: 'done', title: 'N' })).rejects.toThrow('read')
+    await expect(updateMilestone(repo, m.id, { dueDate: '2027-01-15' })).rejects.toThrow('read')
+    await expect(updateMilestone(repo, g.id, { status: 'done' })).rejects.toThrow('read')
+    await expect(decideGate(repo, g.id, 'go', null)).rejects.toThrow('read')
+    await expect(renameDodItem(repo, tested!.id, 'Mine')).rejects.toThrow('read')
+    await expect(addDodItem(repo, m.id, 'Mine')).rejects.toThrow('read')
+    await expect(removeDodItem(repo, tested!.id)).rejects.toThrow('read')
+    await expect(createMilestone(repo, project.id, { kind: 'milestone', title: 'Mine' })).rejects.toThrow('read')
+
+    await db.synced('items').put({ ...project, access: 'read' })
+    await expect(updateMilestone(repo, m.id, { status: 'done' })).rejects.toThrow('read')
+    await expect(setDodState(repo, tested!.id, 'open')).rejects.toThrow('read')
+  })
 })
 
 describe('milestones through the sync', () => {

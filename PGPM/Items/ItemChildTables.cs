@@ -455,7 +455,8 @@ public sealed class FieldValuesTable() : SyncTable<FieldValueEntity>("field_valu
 }
 
 /// <summary>
-/// <c>milestones</c> (docs/02 §8): milestones and gates of a project, changed with edit on it. The server sets
+/// <c>milestones</c> (docs/02 §8): milestones and gates of a project, changed with edit on it – a plain milestone's status with
+/// report access too (doc 20 §4.8). The server sets
 /// <c>completedAt</c> (status done), <c>decidedAt</c>/<c>decidedBy</c> (a decision other than pending); a decision and status
 /// suggestions only for gates.
 /// </summary>
@@ -510,8 +511,15 @@ public sealed class MilestonesTable() : SyncTable<MilestoneEntity>("milestones")
         row.DecidedBy = decided ? w.Viewer.UserId : null;
     }
 
+    /// <summary>
+    /// What <i>report</i> access changes on a plain milestone (doc 20 §4.8, the project owner filling out the milestones): its
+    /// status. Everything else, and a gate's status and decision, need edit.
+    /// </summary>
+    private static readonly HashSet<string> ReportPatchable = new(StringComparer.Ordinal) { "status" };
+
     protected override Task AuthorizePatchAsync(SyncWrite w, MilestoneEntity row, IReadOnlyCollection<string> keys, CancellationToken ct) =>
-        RequireItemAccessAsync(w, row, row.ItemId, ItemAccess.Edit, ct);
+        RequireItemAccessAsync(w, row, row.ItemId,
+            row.Kind == MilestoneKind.Milestone && keys.All(ReportPatchable.Contains) ? ItemAccess.Report : ItemAccess.Edit, ct);
 
     protected override Task AfterPatchAsync(SyncWrite w, MilestoneEntity row, IReadOnlyCollection<string> applied, CancellationToken ct)
     {
@@ -555,8 +563,9 @@ public sealed class MilestonesTable() : SyncTable<MilestoneEntity>("milestones")
 }
 
 /// <summary>
-/// <c>dod_items</c> (docs/02 §8): a milestone's Definition-of-Done criteria, changed with edit on its project; <c>na</c> needs
-/// a note; the server stamps who changed the state when.
+/// <c>dod_items</c> (docs/02 §8): a milestone's Definition-of-Done criteria, changed with edit on its project – their state and
+/// note (ticking them, the evidence) with report access too (doc 20 §4.8); <c>na</c> needs a note; the server stamps who
+/// changed the state when.
 /// </summary>
 public sealed class DodItemsTable() : SyncTable<DodItemEntity>("dod_items")
 {
@@ -604,8 +613,12 @@ public sealed class DodItemsTable() : SyncTable<DodItemEntity>("dod_items")
         return Task.CompletedTask;
     }
 
+    /// <summary>What <i>report</i> access changes on a criterion (doc 20 §4.8): its state and note; its text and place need edit.</summary>
+    private static readonly HashSet<string> ReportPatchable = new(StringComparer.Ordinal) { "state", "note" };
+
     protected override async Task AuthorizePatchAsync(SyncWrite w, DodItemEntity row, IReadOnlyCollection<string> keys, CancellationToken ct) =>
-        await RequireItemAccessAsync(w, row, await ItemIdAsync(w, row, ct), ItemAccess.Edit, ct);
+        await RequireItemAccessAsync(w, row, await ItemIdAsync(w, row, ct),
+            keys.All(ReportPatchable.Contains) ? ItemAccess.Report : ItemAccess.Edit, ct);
 
     protected override Task AfterPatchAsync(SyncWrite w, DodItemEntity row, IReadOnlyCollection<string> applied, CancellationToken ct)
     {

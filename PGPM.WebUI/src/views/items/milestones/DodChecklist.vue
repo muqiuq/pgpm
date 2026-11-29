@@ -15,9 +15,16 @@ import type { DodItemRow, DodState, Stored } from '@/local/rows'
 /**
  * A milestone's Definition of Done (docs/01 §11, docs/04 F7): ordered criteria, each *open*, *done* (the checkbox) or
  * *n/a*, with an optional note – the evidence, a link or short text – that *n/a* requires (asked for inline). Progress
- * = done ÷ (all − n/a). Who changed a state and when is set by the server. Read-only without *edit*.
+ * = done ÷ (all − n/a). Who changed a state and when is set by the server. `canCheck` (*report* access, doc 20 §4.8: the
+ * project owner filling out the milestones) ticks, sets *n/a* and writes notes; the criteria themselves – their text,
+ * order, adding and removing – need *edit* (`canEdit`). Read-only without either.
  */
-const props = defineProps<{ milestoneId: string; items: readonly Stored<DodItemRow>[]; canEdit: boolean }>()
+const props = withDefaults(
+  defineProps<{ milestoneId: string; items: readonly Stored<DodItemRow>[]; canEdit: boolean; canCheck?: boolean }>(),
+  { canCheck: false },
+)
+/** Ticks, *n/a* and notes: an editor, or who fills out the milestones. */
+const checks = computed(() => props.canEdit || props.canCheck)
 const notify = useNotify()
 const people = useUserPersons()
 
@@ -106,7 +113,7 @@ const stateTitle = (item: Stored<DodItemRow>) => {
           :model-value="item.state === 'done'"
           binary
           :input-id="`dod-${item.id}`"
-          :disabled="!canEdit || item.state === 'na'"
+          :disabled="!checks || item.state === 'na'"
           :aria-label="`Done: ${item.text}`"
           @update:model-value="(v: boolean) => toggle(item, v)"
         />
@@ -138,12 +145,12 @@ const stateTitle = (item: Stored<DodItemRow>) => {
         </div>
         <span class="tools">
           <span v-if="item.state === 'na'" class="na-tag">n/a</span>
-          <template v-if="canEdit">
+          <template v-if="checks">
             <Button
               :label="item.state === 'na' ? 'Applies' : 'n/a'"
               size="small"
               text
-              :aria-label="item.state === 'na' ? `Applies again: ${item.text}` : `Not applicable: ${item.text}`"
+              :aria-label="item.state === 'na' ? `Applies again: ${item.text}` : `n/a (not applicable): ${item.text}`"
               @click="notApplicable(item)"
             />
             <Button
@@ -155,6 +162,8 @@ const stateTitle = (item: Stored<DodItemRow>) => {
               :aria-label="`Note for ${item.text}`"
               @click="askNote(item, item.state)"
             />
+          </template>
+          <template v-if="canEdit">
             <Button
               icon="pi pi-arrow-up"
               size="small"

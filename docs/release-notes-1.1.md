@@ -52,6 +52,9 @@ assignment roles as they are); each has its plan with what was built differently
   *occurred on* date, criteria stamped with the reporter; what a colleague did meanwhile is skipped. The report says
   *Completed: … · Criteria met: …*, the milestone card and the History *by report*; a pending one *Reported done – not
   synced yet*.
+- **Project owners fill out the milestones** on the Milestones tab and in a map's milestone panel, without a report:
+  with *report* access they set a milestone's status and tick the Definition of Done of milestones and gates, with
+  *n/a* and notes. Planning them – titles, dates, criteria, persons, a gate's status and decision – stays with editors.
 
 **Menus by access** (P11)
 - The sidebar shows an entry when the user may create there or when it holds something for them, live and offline: a
@@ -148,6 +151,8 @@ assignment roles as they are); each has its plan with what was built differently
   editor's, the window split in two.
 - *Add group…* (sharing, sections, an initiative form's *Goes to*) emptied itself after a pick only when something
   had been typed; a group picked straight from the list left its name and description in the field.
+- A criterion's **n/a** button was named *Not applicable: …* for screen readers, so voice control didn't find it by
+  what it shows; it is *n/a (not applicable): …* now.
 
 ## For administrators
 

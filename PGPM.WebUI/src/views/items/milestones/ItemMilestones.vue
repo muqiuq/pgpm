@@ -8,6 +8,7 @@ import { compareMilestones, countsAsDone } from '@/domain/milestones'
 import { localDb } from '@/local/db'
 import { useMarkdownFiles } from '@/local/files'
 import { today } from '@/local/items'
+import { mayFillOutMilestones } from '@/local/milestones'
 import { mayWriteReports, reportedMilestones, reportOnRoute } from '@/local/reports'
 import type { AssignmentRow, DodItemRow, ItemRow, MilestoneRow, StatusReportRow, Stored } from '@/local/rows'
 import { useLive } from '@/local/useLive'
@@ -19,7 +20,8 @@ import MilestoneTimeline from './MilestoneTimeline.vue'
 /**
  * A project's *Milestones* tab (docs/01 §11): the milestones and gates in their order with a mini timeline above
  * (gates as diamonds), *New milestone*, and per milestone its status, due date, persons, description, Definition of
- * Done and – gates – the decision. Everything is local data (offline too); read-only without *edit*. A link to the
+ * Done and – gates – the decision. Everything is local data (offline too). Planned with *edit*; with *report* (the
+ * project owner, doc 20 §4.8) filled out – a plain milestone's status, the criteria's ticks and notes. A link to the
  * *Gate decisions* of all projects. *Report on milestones* and, per open milestone, *Report on this milestone* for whoever
  * may report (doc 20 §4.2: buttons with *report* access only; editors tick milestones themselves and find the latter in
  * the ⋯ menu); a card shows the report that completed it, or one still waiting for the sync. `?milestone=<id>` selects one.
@@ -77,6 +79,7 @@ const reports = useLive(
 )
 const reported = computed(() => reportedMilestones(reports.value.value))
 const mayReport = computed(() => mayWriteReports(props.item) && !props.item.deleted)
+const mayFill = computed(() => props.canEdit || mayFillOutMilestones(props.item))
 const reportOn = (milestone: string | true) => router.push(reportOnRoute(props.item, route.fullPath, milestone))
 
 const day = computed(() => today(now.value))
@@ -162,6 +165,7 @@ watch(
       :last="i === milestones.value.value.length - 1"
       :selected="selected === m.id"
       :can-report="mayReport"
+      :can-fill="mayFill"
       :reported="reported.get(m.id) ?? null"
       @report="reportOn(m.id)"
     />

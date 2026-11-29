@@ -303,9 +303,13 @@ template's sections, milestones and gates, and a link back. Values of sections y
   **Keep the status**.
 - Setting *Done* while the DoD is incomplete (or a gate has no decision) asks first (**Mark done anyway**). The
   override is recorded in the History.
+- **As project owner** (*report* access) you fill out the milestones without planning them: set a milestone's
+  **status**, tick the **Definition of Done** of milestones and gates, mark criteria **n/a** and add their **notes**.
+  Titles, due dates, colours, descriptions, persons, the criteria themselves and a gate's status and decision stay
+  with the editors. The same works in a map's milestone panel.
 - **Report on milestones** (the tab's header) and **Report on this milestone** (each card that isn't *Done* or
-  *Cancelled*) open a new status report with its *Milestones* block (section 14): that is how you complete milestones
-  and tick criteria with only *report* access. If you may only report, they are buttons; editors find *Report on
+  *Cancelled*) open a new status report with its *Milestones* block (section 14): a report that says what was reached
+  and completes the milestones and criteria with it. If you may only report, they are buttons; editors find *Report on
   this milestone* in the card's **⋯** menu.
 - A milestone a report completed says *by report* with the report's title (a link) and date; one completed by a
   report still waiting on your device shows *Reported done – not synced yet*.
@@ -373,7 +377,7 @@ Access is decided per item and per map:
 | Access | Allows |
 |---|---|
 | **Read** | see the item and everything below it; place it on maps you can edit |
-| **Report** (items only) | also write status reports (section 14) – which may complete a project's milestones and tick their criteria – and fill out sections someone asked you to (section 15); nothing else changes |
+| **Report** (items only) | also write status reports (section 14) – which may complete a project's milestones and tick their criteria –, fill out a project's milestones (their status, the Definition of Done and its notes; section 6) and fill out sections someone asked you to (section 15); nothing else changes |
 | **Edit** | also change fields and status, assign persons, attach files, edit milestones, gates and DoD, add links |
 | **Manage** | also change sharing, transfer ownership, delete and restore |
 

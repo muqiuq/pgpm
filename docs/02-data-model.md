@@ -279,11 +279,12 @@ narrow field visibility/editability further. Maps know no `report` and no roles.
   milestones; the person is the user's through `persons.user_id`. A deleted item
   keeps the assignments deleted with it (same delete batch) as access rules, as
   it keeps its shares.
-- **`report`** writes only `status_reports` (§6) and the values and comments of a
-  section an open form request names the user's person for (§7.12); every other
-  table needs `edit`. A report's insert may complete the project's milestones and
-  criteria, which the server writes then (`status_reports.completes_milestones`);
-  direct writes to `milestones` and `dod_items` still need `edit`.
+- **`report`** writes only `status_reports` (§6), the values and comments of a
+  section an open form request names the user's person for (§7.12), and a
+  project's progress (doc 20 §4.8): a patch of only `status` on a plain milestone,
+  of only `state` and `note` on a criterion (`dod_items`); every other table and
+  write needs `edit`. A report's insert may complete the project's milestones and
+  criteria, which the server writes then (`status_reports.completes_milestones`).
 - **Initiatives** (docs/01 §19.4): the submitter owns theirs (*manage*); their
   shares are the form's, set by the server (§6 `items`); a patch of an
   initiative's `status_id` needs `initiatives` `manage` besides *edit*, and so

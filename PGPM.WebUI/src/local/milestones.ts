@@ -65,27 +65,42 @@ async function readAssignments(db: PgpmDb, milestoneId: string): Promise<Stored<
   return rows.filter((a) => !a.deleted).sort(byKey)
 }
 
-/** The project, if the user may edit it (milestones need *edit* on their project). */
-function editableProject(tx: RepoTransaction, itemId: string): Promise<Stored<ItemRow>> {
-  return inTransaction(checkProject(tx, itemId))
+/**
+ * Filling out a project's milestones (doc 20 §4.8) – a plain milestone's status, the criteria's states and notes – takes
+ * *report* access, as the server's rule; planning them (everything else, a gate's status and decision) *edit*.
+ */
+type Need = 'edit' | 'report'
+
+/** May fill out the project's milestones (doc 20 §4.8): *report* access and up, the project not deleted. */
+export function mayFillOutMilestones(project: Pick<ItemRow, 'access' | 'deleted'> | null | undefined): boolean {
+  return !!project && !project.deleted && allowsAccess(project.access, 'report')
 }
 
-async function checkProject(tx: RepoTransaction, itemId: string): Promise<Stored<ItemRow>> {
+/** The project, if the user may change its milestones so (`need`; planning them needs *edit*). */
+function editableProject(tx: RepoTransaction, itemId: string, need: Need = 'edit'): Promise<Stored<ItemRow>> {
+  return inTransaction(checkProject(tx, itemId, need))
+}
+
+async function checkProject(tx: RepoTransaction, itemId: string, need: Need): Promise<Stored<ItemRow>> {
   const item = (await tx.db.synced('items').get(itemId)) as Stored<ItemRow> | undefined
   if (!item || item.deleted) throw new Error('The project is not on this device (any more).')
   if (item.type !== 'project') throw new Error('Milestones belong to projects.')
-  if (!allowsAccess(item.access, 'edit')) throw new Error('You can read this project, not change it.')
+  if (!allowsAccess(item.access, need)) throw new Error('You can read this project, not change it.')
   return item
 }
 
-function editableMilestone(tx: RepoTransaction, milestoneId: string): Promise<Stored<MilestoneRow>> {
-  return inTransaction(checkMilestone(tx, milestoneId))
+function editableMilestone(
+  tx: RepoTransaction,
+  milestoneId: string,
+  need: Need = 'edit',
+): Promise<Stored<MilestoneRow>> {
+  return inTransaction(checkMilestone(tx, milestoneId, need))
 }
 
-async function checkMilestone(tx: RepoTransaction, milestoneId: string): Promise<Stored<MilestoneRow>> {
+async function checkMilestone(tx: RepoTransaction, milestoneId: string, need: Need): Promise<Stored<MilestoneRow>> {
   const milestone = (await tx.db.synced('milestones').get(milestoneId)) as Stored<MilestoneRow> | undefined
   if (!milestone || milestone.deleted) throw new Error('The milestone was deleted meanwhile.')
-  await editableProject(tx, milestone.itemId)
+  await editableProject(tx, milestone.itemId, milestone.kind === 'gate' ? 'edit' : need)
   return milestone
 }
 
@@ -189,8 +204,10 @@ export async function updateMilestone(repo: Repo, milestoneId: string, change: M
     if (error) throw new Error(error)
     change = { ...change, title: change.title.trim() }
   }
+  // Its status alone: filling it out (report access, a plain milestone); anything else plans it (edit).
+  const fills = Object.keys(change).every((key) => key === 'status')
   await repo.transaction(async (tx) => {
-    const milestone = await editableMilestone(tx, milestoneId)
+    const milestone = await editableMilestone(tx, milestoneId, fills ? 'report' : 'edit')
     if (milestone.kind !== 'gate' && (change.decision !== undefined || change.decisionNote !== undefined))
       throw new Error('Only gates have a decision.')
     await tx.patch('milestones', milestoneId, change as Record<string, unknown>)
@@ -285,21 +302,24 @@ export async function addDodItem(repo: Repo, milestoneId: string, text: string):
   })
 }
 
-function editableDod(tx: RepoTransaction, dodId: string): Promise<Stored<DodItemRow>> {
-  return inTransaction(checkDod(tx, dodId))
+function editableDod(tx: RepoTransaction, dodId: string, need: Need = 'edit'): Promise<Stored<DodItemRow>> {
+  return inTransaction(checkDod(tx, dodId, need))
 }
 
-async function checkDod(tx: RepoTransaction, dodId: string): Promise<Stored<DodItemRow>> {
+/** A criterion's milestone, if the user may change it so – a gate's criteria are filled out with *report* too. */
+async function checkDod(tx: RepoTransaction, dodId: string, need: Need): Promise<Stored<DodItemRow>> {
   const item = (await tx.db.synced('dod_items').get(dodId)) as Stored<DodItemRow> | undefined
   if (!item || item.deleted) throw new Error('The criterion was deleted meanwhile.')
-  await editableMilestone(tx, item.milestoneId)
+  const milestone = (await tx.db.synced('milestones').get(item.milestoneId)) as Stored<MilestoneRow> | undefined
+  if (!milestone || milestone.deleted) throw new Error('The milestone was deleted meanwhile.')
+  await editableProject(tx, milestone.itemId, need)
   return item
 }
 
-/** A criterion's state and note (*n/a* needs a note, like the server); the note may change alone. */
+/** A criterion's state and note (*n/a* needs a note, like the server); the note may change alone. *report* access does it. */
 export async function setDodState(repo: Repo, dodId: string, state: DodState, note?: string | null): Promise<void> {
   await repo.transaction(async (tx) => {
-    const item = await editableDod(tx, dodId)
+    const item = await editableDod(tx, dodId, 'report')
     const nextNote = note === undefined ? item.note : note?.trim() || null
     const error = dodStateError(state, nextNote)
     if (error) throw new Error(error)

@@ -119,7 +119,7 @@ describe('the Milestones tab (docs/01 §11)', () => {
 
     const na = wrapper
       .findAll('button')
-      .find((b) => b.attributes('aria-label') === 'Not applicable: Make or buy decided')!
+      .find((b) => b.attributes('aria-label') === 'n/a (not applicable): Make or buy decided')!
     await na.trigger('click')
     await flushPromises()
     const form = wrapper.find('form.note-edit')
@@ -161,13 +161,44 @@ describe('the Milestones tab (docs/01 §11)', () => {
     wrapper.unmount()
   })
 
-  it('is read-only without edit access', async () => {
-    const wrapper = view(false)
+  it('is read-only with read access', async () => {
+    const wrapper = view(false, 'read')
     await settle(wrapper, () => wrapper.findAll('section.milestone').length === 2, 'the milestones')
     expect(wrapper.findAll('button').some((b) => b.text().includes('New milestone'))).toBe(false)
     expect(wrapper.findAllComponents(Select)).toHaveLength(0)
     expect(wrapper.findAllComponents(Checkbox).every((c) => c.props('disabled'))).toBe(true)
     expect(wrapper.find('form.add').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('lets a project owner (report access) fill out the milestones without planning them (doc 20 §4.8)', async () => {
+    await db.synced('items').put({ ...project, access: 'report' })
+    const wrapper = view(false, 'report')
+    await settle(wrapper, () => wrapper.findAll('[data-testid^="dod-"] li').length === 2, 'the criteria')
+    const label = (b: { attributes(name: string): string | undefined; text(): string }) =>
+      b.attributes('aria-label') ?? b.text()
+    const labels = wrapper.findAll('button').map(label)
+    // Nothing that plans: no new milestone or criterion, no moving, removing, colour, description or persons.
+    expect(
+      labels.filter((l) => /New milestone|^Move |^Remove |Change the colour|Edit the description/.test(l)),
+    ).toEqual([])
+    expect(wrapper.find('form.add').exists()).toBe(false)
+    expect(wrapper.findAllComponents(MoreMenu)).toHaveLength(0)
+    // The plain milestone's status only – a gate's goes with its decision; every criterion ticks, with n/a and a note.
+    const card = (m: MilestoneRow) => wrapper.find(`[data-testid="milestone-${m.id}"]`)
+    const selects = wrapper.findAllComponents(Select)
+    expect(selects).toHaveLength(1)
+    expect(card(prototype).element.contains(selects[0]!.element)).toBe(true)
+    expect(wrapper.findAllComponents(Checkbox).every((c) => !c.props('disabled'))).toBe(true)
+    expect(labels).toContain('Note for Result documented')
+    expect(labels).toContain('n/a (not applicable): Make or buy decided')
+
+    const [result] = await dodItemsOf(db, gate.id)
+    const box = wrapper.findAllComponents(Checkbox).find((c) => c.props('inputId') === `dod-${result!.id}`)!
+    box.vm.$emit('update:modelValue', true)
+    await until(async () => (await db.synced('dod_items').get(result!.id))?.state === 'done', 'the gate’s criterion')
+    selects[0]!.vm.$emit('update:modelValue', 'in_progress')
+    await until(async () => (await db.synced('milestones').get(prototype.id))?.status === 'in_progress', 'the status')
     wrapper.unmount()
   })
 

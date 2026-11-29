@@ -43,8 +43,9 @@ import MilestonePersons from './MilestonePersons.vue'
  * One milestone or gate of a project (docs/01 §11): title, kind, status (*done* only with a complete DoD – a gate also
  * with a decision – or after the user confirms an override, which the History records as the status change), due date
  * with *overdue*, colour (default the project's), description (Markdown, edited on its own page), the persons
- * responsible, the Definition of Done and – gates – the decision. Moved up/down, deleted from the ⋯ menu. Read-only
- * without *edit*. While it is open, *Report on this milestone* (doc 20 §4.2): a button with *report* access only, a ⋯
+ * responsible, the Definition of Done and – gates – the decision. Moved up/down, deleted from the ⋯ menu. Planned with
+ * *edit*; filled out with *report* (`canFill`, doc 20 §4.8: the project owner): a plain milestone's status, the
+ * criteria's ticks, *n/a* and notes – not a gate's status or decision. Read-only otherwise. While it is open, *Report on this milestone* (doc 20 §4.2): a button with *report* access only, a ⋯
  * menu entry for editors; done by a report, it says which (*by report …*), and a report completing it that is still on
  * this device only says *Reported done – not synced yet*.
  */
@@ -61,6 +62,8 @@ const props = defineProps<{
   selected?: boolean
   /** May write reports on the project (doc 20 §4.2). */
   canReport?: boolean
+  /** May fill out the milestones (doc 20 §4.8): a plain milestone's status, the criteria – *report* access and up. */
+  canFill?: boolean
   /** The report that completed it, or one completing it that waits for the sync. */
   reported?: { report: Stored<StatusReportRow>; pending: boolean } | null
 }>()
@@ -75,6 +78,8 @@ const done = computed(() => countsAsDone(props.milestone, props.dod))
 const color = computed(() => props.milestone.color ?? props.project.color ?? null)
 const gate = computed(() => props.milestone.kind === 'gate')
 const open = computed(() => props.milestone.status !== 'done' && props.milestone.status !== 'cancelled')
+/** Its status: an editor's, a plain milestone's also whoever fills them out (a gate's goes with its decision). */
+const setsStatus = computed(() => props.canEdit || (!!props.canFill && !gate.value))
 const reportable = computed(() => !!props.canReport && open.value)
 const byReport = computed(() =>
   props.milestone.status === 'done' && props.reported && !props.reported.pending ? props.reported.report : null,
@@ -231,7 +236,7 @@ const more = computed<MenuItem[]>(() => [
         <dt>Status</dt>
         <dd>
           <Select
-            v-if="canEdit"
+            v-if="setsStatus"
             :model-value="milestone.status"
             :options="[...statusOptions]"
             option-label="label"
@@ -300,7 +305,7 @@ const more = computed<MenuItem[]>(() => [
         :assignments="assignments"
         :can-edit="canEdit"
       />
-      <DodChecklist :milestone-id="milestone.id" :items="dod" :can-edit="canEdit" />
+      <DodChecklist :milestone-id="milestone.id" :items="dod" :can-edit="canEdit" :can-check="!!canFill" />
       <GateDecision v-if="gate" :milestone="milestone" :project="project" :can-edit="canEdit" />
     </div>
     <Popover ref="colorPanel">

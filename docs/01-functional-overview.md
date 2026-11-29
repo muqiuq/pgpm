@@ -54,7 +54,7 @@ changes reach all other connected users live.
 | **Set on conversion** | The status a converted idea, lead or initiative moves to, one per type (seeded *Selected*, *Won*, *Accepted*; §5). |
 | **Owner** | The user who created an item or map (transferable). Always has *manage* access. |
 | **Share** | Grants a group *read*, *report*, *edit* or *manage* access to an item, or *read*, *edit* or *manage* to a map. |
-| **Report access** | The access level between *read* and *edit*: read, write status reports – *Report on*, which can also complete a project's milestones and meet their criteria (§4.11) –, fill out sections requested from one (§4.2). |
+| **Report access** | The access level between *read* and *edit*: read, write status reports – *Report on*, which can also complete a project's milestones and meet their criteria (§4.11) –, fill out a project's milestones (§11), fill out sections requested from one (§4.2). |
 | **Person** | An entry in the people directory (full name, e-mail). Synced from Microsoft Entra ID (whole tenant) or created manually. Every user has a person. A device holds only the persons of its user's data (§16). |
 | **Role** | The role of a person assigned to an item: a configured role (*Project owner*, *Submitter*, *Sponsor* …) or free text. A configured role can grant access to the item (§4.6). |
 | **User** | Someone who can log in. |
@@ -171,7 +171,7 @@ Access to an item is decided **per item**:
 | Access | Allows |
 |---|---|
 | **Read** | see the item and everything below it that the user's groups and clearance allow (fields, milestones, attachments, links, reports); place it on maps one can edit |
-| **Report** | + write status reports (§4.11), fill out sections requested from one (§6.5); nothing else can be changed |
+| **Report** | + write status reports (§4.11), fill out a project's milestones – their status, the DoD criteria and notes (§11) –, fill out sections requested from one (§6.5); nothing else can be changed |
 | **Edit** | + change fields, status and status line, assign persons, attach files, edit milestones, gates and DoD, add links, request sections |
 | **Manage** | + change sharing, transfer ownership, delete and restore |
 
@@ -518,8 +518,8 @@ reporting starts once one has become an idea or a project (§19.1).
   - above *Normal* the editor warns that every reader of the project sees the
     milestones change.
 - **What the report does to milestones**: the server applies it while accepting
-  the report, as it does the status line – the reporter can't change milestones
-  otherwise. Each milestone completed becomes *done*, completed on the report's
+  the report, as it does the status line (the reporter can also tick them on the
+  Milestones tab, §11). Each milestone completed becomes *done*, completed on the report's
   *occurred on* date (a report dated ahead completes it now); each criterion met
   becomes *done*, with the reporter as who checked it. What a colleague was
   faster with is **skipped, not refused**, so a report written offline doesn't
@@ -957,8 +957,14 @@ Each project has an ordered list of milestones. A milestone is either a plain
 - A milestone can be marked *done* only when its DoD is complete (or the user
   confirms an override, recorded in History). A **gate** is done when its DoD is
   complete **and** a decision other than *pending* is recorded.
-- **Done by report**: users with *report* access (a project owner, say) can't
-  edit milestones, but a status report can complete plain milestones and meet
+- **Filled out by the project owner**: users with *report* access (a project
+  owner, say) don't plan milestones, but they fill them out on the Milestones tab
+  and in a map's milestone panel: a plain milestone's status (*done* with the
+  same override confirmation), the DoD criteria of milestones and gates – *done*,
+  *n/a*, open again – and their notes. Title, due date, colour, description,
+  persons, the criteria themselves, adding, moving and deleting, and a gate's
+  status and decision stay with editors.
+- **Done by report**: a status report can complete plain milestones and meet
   criteria of any open milestone or gate (§4.11): the server marks them *done*
   when it accepts the report, the card says *by report*, and criteria left open
   give the same override warning. A gate's decision stays with its deciders.

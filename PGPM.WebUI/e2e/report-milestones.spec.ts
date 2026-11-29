@@ -262,3 +262,65 @@ test('the report editor scrolls as one page: the details, then the editor, which
   await expect.poll(async () => Math.abs((await metrics()).surfaceAt)).toBeLessThanOrEqual(1)
   expect(seen).toEqual([])
 })
+
+test('a project owner fills out the milestones on the tab – criteria with a note, the status –; a colleague sees it live', async ({
+  browser,
+  baseURL,
+}) => {
+  const stamp = Date.now().toString(36)
+  const [ana] = staff.users as [TestUser]
+  const [olga] = owners.users as [TestUser]
+  const { projectId, prototype, gate, criteria } = await project(baseURL, ana, `Filled out ${stamp}`)
+  const colleague = await device(browser, ana, `/projects/${projectId}/milestones`)
+  const theirs = colleague.getByTestId(`milestone-${prototype}`)
+  await expect(theirs.getByTestId('dod-progress')).toHaveText('0 / 3')
+
+  // Olga, the project owner (report access): she fills out, but doesn't plan – not a gate's status either.
+  const page = await device(browser, olga, `/projects/${projectId}/milestones`)
+  const seen = problems(page)
+  const card = page.getByTestId(`milestone-${prototype}`)
+  await expect(card).toContainText('Test concept')
+  await expect(page.getByRole('button', { name: 'New milestone' })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'New criterion' })).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Status of PoC decision' })).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Status of Prototype built' })).toBeVisible()
+  await audit(page, 'the Milestones tab a project owner fills out')
+
+  await card.getByRole('checkbox', { name: 'Done: Test concept' }).check()
+  await card.getByRole('button', { name: 'Note for Test concept' }).click()
+  await card.getByRole('textbox', { name: 'Note' }).fill('Concept v2 in the wiki')
+  await card.getByRole('button', { name: 'Save note' }).click()
+  await page
+    .getByTestId(`milestone-${gate}`)
+    .getByRole('checkbox', { name: 'Done: Goals and success criteria defined' })
+    .check()
+  await card.getByRole('combobox', { name: 'Status of Prototype built' }).click()
+  await page.getByRole('option', { name: 'Done', exact: true }).click()
+  await page.getByRole('button', { name: 'Mark done anyway' }).click()
+
+  // Ana's tab follows live; the server took it from Olga.
+  await expect(theirs.getByTestId('dod-progress')).toHaveText('1 / 3', { timeout: 20_000 })
+  await expect(theirs).toContainText('Concept v2 in the wiki')
+  await expect(theirs).toHaveClass(/\bdone\b/, { timeout: 20_000 })
+  await expect(colleague.getByTestId(`milestone-${gate}`).getByTestId('dod-progress')).toHaveText('1 / 1')
+  await expect
+    .poll(
+      async () => {
+        const api = await Api.create(baseURL)
+        await api.signIn(ana.username, ana.password)
+        const rows = await pullAll(api)
+        await api.dispose()
+        const criterion = (rows.dod_items ?? []).find((d) => d.id === criteria.concept)
+        return [
+          (rows.milestones ?? [])
+            .filter((m) => m.id === prototype || m.id === gate)
+            .map((m) => `${m.title} ${m.status}`)
+            .sort(),
+          `${criterion?.state} ${criterion?.note} ${criterion?.stateChangedBy}`,
+        ]
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual([['PoC decision planned', 'Prototype built done'], `done Concept v2 in the wiki ${olga.id}`])
+  expect(seen).toEqual([])
+})

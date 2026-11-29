@@ -206,7 +206,8 @@ Both are new members without indexes, so the device needs no new Dexie version.
     server-side changes.
   - It stamps `StateChangedBy` and `StateChangedAt` on the criteria.
   - It trims the arrays to what it applied.
-- `ProjectOwnerTests` stays as it is: direct writes to milestones and criteria still need *edit*.
+- `ProjectOwnerTests` stays as it is: direct writes to milestones and criteria still need *edit* (until §4.8, which
+  opens a milestone's status and a criterion's state and note to *report*).
 
 **Client**
 - `ItemOverview.vue`, `StatusLineBox.vue`, `ItemMilestones.vue`, `MilestoneCard.vue`, `ItemQuickEdit.vue`: the buttons.
@@ -238,6 +239,27 @@ Both are new members without indexes, so the device needs no new Dexie version.
     offline;
   - back online, a colleague's Milestones tab shows the milestone done live, *by report*;
   - axe audit of the block.
+
+### 4.8 Filling out the milestones (added 2026-11-29)
+
+A project owner – *report* access, through the *Project owner* role or a report share – **fills out** the project's
+milestones on the Milestones tab (and in a map's milestone panel), as an editor does, without **planning** them:
+
+| May (report and up) | Stays the editors' (edit) |
+|---|---|
+| a plain milestone's **status**, *done* with the override confirmation when its DoD is incomplete | title, due date, colour, description, persons; adding, moving, deleting milestones |
+| a criterion's **state** – *done*, *n/a* (with its note), open again – of a milestone or a gate | a criterion's text and place; adding and removing criteria |
+| a criterion's **note**, the evidence | a gate's status and decision (decision #3: the decision stays with its deciders) |
+
+- *Report on milestones* stays: the formal way, a report saying what was reached. Ticking on the tab is the quick way,
+  recorded in the History under the project owner's name like any change.
+- **The server enforces it** (`MilestonesTable`, `DodItemsTable`): a patch of a plain milestone that changes only
+  `status`, and of a criterion that changes only `state` and `note`, needs *report*; any other key in the same patch,
+  inserts and deletes need *edit*. The device checks the same (`local/milestones.ts`, `mayFillOutMilestones`).
+- **Tests:** `ProjectOwnerTests.ReportFillsOutTheMilestones` (the role and a report share; every planning change refused;
+  *read* changes nothing), `local/milestones.test.ts`, `ItemMilestones.test.ts`, the browser's `report-milestones.spec.ts`
+  (a project owner ticks, notes and marks done; a colleague sees it live) and `no-dead-controls.spec.ts` (the planning
+  controls stay hidden from her).
 
 ---
 

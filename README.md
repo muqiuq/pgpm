@@ -102,9 +102,9 @@ digitalswitzerland AI playbook comes built in. One-page overview: [docs/00-summa
 - **Status reports** on ideas, leads and projects: configurable types (*Delay*, *Blocker*, *Decision needed* …), a
   Markdown text with documents, a *Reports* tab, a cross-item list and badges on map cards. A report can complete a
   project's milestones and tick their criteria (*Report on this milestone*).
-- **Project owners:** a *report* access level (read, report, fill out what is asked), **form requests** that ask a
-  person to fill out a section – with revisions in the History – and **My work** with what is yours and asked of you.
-  Menus and buttons show only what a user can use.
+- **Project owners:** a *report* access level (read, report, fill out the milestones and what is asked), **form
+  requests** that ask a person to fill out a section – with revisions in the History – and **My work** with what is
+  yours and asked of you. Menus and buttons show only what a user can use.
 - **Initiatives:** anyone submits a proposal with a configurable form (the AI use case proposal comes built in); a
   triage team sets its status, gives feedback and converts it into an idea, a project or a note.
 - **Lists:** search, filters, sort, columns, bulk actions and saved views (personal and shared). Detail pages edit

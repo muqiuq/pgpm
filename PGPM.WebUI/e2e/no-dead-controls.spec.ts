@@ -19,12 +19,13 @@ type Scope = (page: Page) => Page | Locator
 const whole: Scope = (page) => page
 /** An enabled control by its accessible name: a text names it exactly, a pattern as it says. */
 const role =
-  (kind: 'button' | 'menuitem' | 'combobox', name: string | RegExp, within: Scope = whole): Find =>
+  (kind: 'button' | 'menuitem' | 'combobox' | 'textbox', name: string | RegExp, within: Scope = whole): Find =>
   (page) =>
     within(page).getByRole(kind, { name, exact: typeof name === 'string', disabled: false })
 const button = (name: string | RegExp, within?: Scope) => role('button', name, within)
 const menuItem = (name: string | RegExp) => role('menuitem', name)
 const combobox = (name: string | RegExp, within?: Scope) => role('combobox', name, within)
+const textbox = (name: string | RegExp, within?: Scope) => role('textbox', name, within)
 const testId =
   (id: string): Find =>
   (page) =>
@@ -71,19 +72,22 @@ const EDIT = {
     button('Pin'),
   ],
   reports: [button('New report'), button('Continue')],
+  /** Planning milestones – a project owner (report) fills them out, the status and the criteria (doc 20 §4.8). */
   milestones: [
     button('New milestone'),
     button(/^Move .* (up|down)$/),
     button(/^More actions for /),
-    combobox(/^Status of /),
     button(/^Change the colour of /),
     button(/^Edit the description of /),
     button(/^Edit Title of /),
     button(/^Edit Due date of /),
     button('Assign person'),
     button('Add decider'),
-    (page: Page) => page.getByRole('checkbox', { disabled: false }),
+    button(/^Remove /),
+    textbox('New criterion'),
   ],
+  /** Filling them out (doc 20 §4.8): editors and project owners. */
+  milestoneProgress: [combobox(/^Status of /), (page: Page) => page.getByRole('checkbox', { disabled: false })],
   links: [button('Add link…'), button(/^Remove the link to /), combobox('Relation')],
   itemMaps: [button('Add to map…')],
   maps: [
@@ -416,6 +420,8 @@ test('a report-only project owner sees My work, Projects, Reports and Persons, a
   await expect(page.getByText(`Prototype built ${stamp}`)).toBeVisible()
   await expect(page.getByText('Test data ready')).toBeVisible()
   await noDeadControls(page, 'the project’s Milestones', EDIT.milestones)
+  // …but she fills them out (doc 20 §4.8): the milestone's status, the criterion with its note.
+  await present(page, 'the project’s Milestones', ...EDIT.milestoneProgress, button('Note for Test data ready'))
   await tab(page, 'Links')
   await noDeadControls(page, 'the project’s Links', EDIT.links)
   await tab(page, 'Maps')

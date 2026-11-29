@@ -443,7 +443,7 @@ grant anything. The upgrade linked existing assignments to the configured role o
 role then granted *None*, so nobody's access changed.
 
 **Setting up project owners, step by step.** Project owners are internal staff who see only their projects, and only
-parts of them, edit nothing, report on them and fill out what is asked of them.
+parts of them, report on them, fill out their milestones and what is asked of them, and edit nothing else.
 1. **Group.** *Groups & Rights → New group*, e.g. *Project owners*, with no rights (no *Create*, so they land on *My
    work*; add *History: View* only if they should see the History, *MCP: Use* if they may use an assistant).
    Clearance *Normal*. Bind it to an Entra app role (e.g. `PGPM.PROJECT_OWNERS`, section 3) or add the members. Keep
@@ -459,9 +459,10 @@ parts of them, edit nothing, report on them and fill out what is asked of them.
    their first sign-in.
 6. **Check.** The project's *Share* dialog lists them under *Access through roles*. Signed in, they land on *My work*,
    see the project read-only with *Read and report* in its header, its sections up to *Normal*, the *Reports* tab with
-   *New report*, and the sections requested from them. *Report on this project* on the Overview and *Report on this
-   milestone* on the Milestones tab let them complete milestones and tick criteria through a report (user guide
-   section 14); their sidebar shows *My work, Projects, Reports, Persons* (and *Initiatives* if their group may
+   *New report*, and the sections requested from them. On the Milestones tab they set a milestone's status and tick
+   the Definition of Done with notes (not a gate's status or decision, nothing of the plan); *Report on this project*
+   on the Overview and *Report on this milestone* do the same through a report (user guide sections 6 and 14); their
+   sidebar shows *My work, Projects, Reports, Persons* (and *Initiatives* if their group may
    submit).
 
 **Setting up initiatives, step by step.** Users submit initiatives with a form; the groups the form goes to triage them,

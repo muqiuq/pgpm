@@ -154,7 +154,8 @@ public sealed class ProjectOwnerTests
     }
 
     /// <summary>
-    /// What <i>report</i> may write (doc 15 §4): nothing yet but what P7 and P8 bring – status reports and requested sections. A
+    /// What <i>report</i> may write (doc 15 §4): nothing yet but what P7 and P8 bring – status reports and requested sections –,
+    /// and a project's progress (doc 20 §4.8: a milestone's status, a criterion's state and note, <see cref="ReportFillsOutTheMilestones"/>). A
     /// project owner (a role granting report) and a group with a report share push an insert, a patch and a delete to every
     /// table below an item; each is refused, nothing of the owner's changes. Every table of <see cref="SyncTables.All"/> is
     /// either covered here, or not below an item (its rules don't ask for an item's access: <see cref="SyncSecurityTests"/>), or
@@ -241,7 +242,7 @@ public sealed class ProjectOwnerTests
             (PatchOf("milestones", milestone, "status", "planned", "done"), "missing_access"),
             (DeleteOf("milestones", milestone), "missing_access"),
             (Insert("dod_items", Ids.New(), Row(("milestoneId", milestone.ToString()), ("text", "X"), ("sortOrder", "a1"))), "missing_access"),
-            (PatchOf("dod_items", dod, "state", "open", "done"), "missing_access"),
+            (PatchOf("dod_items", dod, "text", "Proof", "Mine"), "missing_access"),
             (DeleteOf("dod_items", dod), "missing_access"),
             (Insert("assignments", Ids.New(), Row(("milestoneId", milestone.ToString()), ("personId", reporterPerson.ToString()), ("sortOrder", "a1"))),
                 "missing_access"),
@@ -274,6 +275,115 @@ public sealed class ProjectOwnerTests
         Assert.AreEqual("accepted", asked.Arr("results")[0].Str("status"), asked["results"]!.ToJsonString());
         var requested = await reporterClient.SyncAllAsync([PatchOf("field_values", value, "value", "owner's", "mine"), PatchOf("items", project, "statusLine", null, "All fine")]);
         Assert.AreEqual(("accepted", "missing_access"), (Result(requested), Result(requested, 1)));
+    }
+
+    /// <summary>
+    /// A project owner fills out the milestones (doc 20 §4.8) without changing them: with <i>report</i> access – a role, or a report
+    /// share – they set a plain milestone's status (done stamps it) and a criterion's state and note, of a gate's criteria too. A
+    /// milestone's title, due date or colour, a status patched with them, a gate's status and decision, a criterion's text and place,
+    /// adding and removing stay refused; <i>read</i> changes nothing.
+    /// </summary>
+    [TestMethod]
+    public async Task ReportFillsOutTheMilestones()
+    {
+        var reporters = await GroupAsync(app, "po-fill-reporters");
+        var readers = await GroupAsync(app, "po-fill-readers");
+        var owner = await UserAsync(app, "po-fill-owner");
+        var ownerClient = new SyncClient(app.ClientFor(owner, Projects));
+        var projectOwner = await UserAsync(app, "po-fill-po");
+        var sharer = await UserAsync(app, "po-fill-sharer", reporters);
+        var reader = await UserAsync(app, "po-fill-reader", readers);
+        var role = await RoleAsync(app, ItemAccess.Report);
+        var status = await StatusAsync(app, ItemType.Project);
+        var (project, milestone, gate, criterion, gateCriterion, other) = (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
+        var batch = Ids.New();
+        var created = await ownerClient.SyncAllAsync(
+        [
+            Insert("items", project, Item("project", "Filled out", status), batch),
+            Insert("item_shares", Ids.New(), Share(project, reporters, "report"), batch),
+            Insert("item_shares", Ids.New(), Share(project, readers, "read"), batch),
+            Insert("assignments", Ids.New(), Assignment(project, await PersonOfAsync(app, projectOwner), role)),
+            Insert("milestones", milestone, Row(("itemId", project.ToString()), ("kind", "milestone"), ("title", "Pilot"), ("sortOrder", "a0"))),
+            Insert("milestones", gate, Row(("itemId", project.ToString()), ("kind", "gate"), ("title", "G1"), ("sortOrder", "a1"))),
+            Insert("dod_items", criterion, Row(("milestoneId", milestone.ToString()), ("text", "Test data"), ("sortOrder", "a0"))),
+            Insert("dod_items", other, Row(("milestoneId", milestone.ToString()), ("text", "Evaluation"), ("sortOrder", "a1"))),
+            Insert("dod_items", gateCriterion, Row(("milestoneId", gate.ToString()), ("text", "Business case"), ("sortOrder", "a0"))),
+        ]);
+        Assert.IsTrue(created.Arr("results").All(r => r.Str("status") == "accepted"), created["results"]!.ToJsonString());
+
+        foreach (var (user, how) in new[] { (projectOwner, "the role"), (sharer, "the share") })
+        {
+            var client = new SyncClient(app.ClientFor(user, ""));
+            await client.SyncAllAsync();
+            Assert.AreEqual("report", client.Row("items", project).Str("access"), how);
+            JsonObject PatchOf(string table, Guid id, params (string Key, JsonNode? Old, JsonNode? New)[] changes) =>
+                Patch(table, id, client.Row(table, id).Int("rev"), changes);
+            var current = (string table, Guid id, string key) => client.Row(table, id)![key]?.DeepClone();
+            var refused = new List<(JsonObject Mutation, string What)>
+            {
+                (PatchOf("milestones", milestone, ("title", "Pilot", "Mine")), "a milestone's title"),
+                (PatchOf("milestones", milestone, ("dueDate", null, "2027-01-15")), "its due date"),
+                (PatchOf("milestones", milestone, ("color", null, "#ff0000")), "its colour"),
+                (PatchOf("milestones", milestone, ("status", current("milestones", milestone, "status"), "cancelled"),
+                    ("description", null, "Mine")), "its status with its description"),
+                (PatchOf("milestones", gate, ("status", "planned", "done")), "a gate's status"),
+                (PatchOf("milestones", gate, ("decision", null, "go")), "a gate's decision"),
+                (PatchOf("dod_items", criterion, ("text", "Test data", "Mine")), "a criterion's text"),
+                (PatchOf("dod_items", criterion, ("sortOrder", "a0", "a2")), "its place"),
+                (PatchOf("dod_items", criterion, ("state", current("dod_items", criterion, "state"), "done"), ("text", "Test data", "Mine")),
+                    "its state with its text"),
+                (Insert("dod_items", Ids.New(), Row(("milestoneId", milestone.ToString()), ("text", "Mine"), ("sortOrder", "a2"))), "a new criterion"),
+                (Delete("dod_items", other, 1, force: true), "removing one"),
+                (Insert("milestones", Ids.New(), Row(("itemId", project.ToString()), ("kind", "milestone"), ("title", "Mine"), ("sortOrder", "a2"))),
+                    "a new milestone"),
+            };
+            var answer = await client.SyncAllAsync(refused.Select(r => r.Mutation));
+            var wrong = refused.Select((r, i) => (r.What, Code: Result(answer, i))).Where(x => x.Code != "missing_access").ToList();
+            Assert.AreEqual(0, wrong.Count, $"{how}: {string.Join(", ", wrong)}");
+
+            var filled = await client.SyncAllAsync(
+            [
+                PatchOf("milestones", milestone, ("status", current("milestones", milestone, "status"), "in_progress")),
+                PatchOf("dod_items", criterion, ("state", current("dod_items", criterion, "state"), "done"),
+                    ("note", current("dod_items", criterion, "note"), $"Loaded by {how}")),
+                PatchOf("dod_items", gateCriterion, ("state", current("dod_items", gateCriterion, "state"), "na"),
+                    ("note", current("dod_items", gateCriterion, "note"), "Not needed for the pilot")),
+            ]);
+            Assert.IsTrue(filled.Arr("results").All(r => r.Str("status") == "accepted"), $"{how}: {filled["results"]!.ToJsonString()}");
+            await client.SyncAllAsync();
+            var done = await client.SyncAllAsync([PatchOf("milestones", milestone, ("status", "in_progress", "done"))]);
+            Assert.AreEqual("accepted", Result(done), how);
+            await using var db = app.NewDb();
+            var stored = await db.Milestones.SingleAsync(m => m.Id == milestone);
+            Assert.AreEqual((MilestoneStatus.Done, true, "Pilot"), (stored.Status, stored.CompletedAt is not null, stored.Title), how);
+            var ticked = await db.DodItems.SingleAsync(d => d.Id == criterion);
+            Assert.AreEqual((DodState.Done, (string?)$"Loaded by {how}", (Guid?)user, "Test data"),
+                (ticked.State, ticked.Note, ticked.StateChangedBy, ticked.Text), how);
+            var na = await db.DodItems.SingleAsync(d => d.Id == gateCriterion);
+            Assert.AreEqual((DodState.Na, (Guid?)user), (na.State, na.StateChangedBy), how);
+            var untouched = await db.Milestones.SingleAsync(m => m.Id == gate);
+            Assert.AreEqual((MilestoneStatus.Planned, (GateDecision?)null), (untouched.Status, untouched.Decision), how);
+            // Back to where the next one starts.
+            await ownerClient.SyncAllAsync();
+            var ownerRev = (Guid id, string table) => ownerClient.Row(table, id)!.Int("rev");
+            var back = await ownerClient.SyncAllAsync(
+            [
+                Patch("milestones", milestone, ownerRev(milestone, "milestones"), ("status", "done", "planned")),
+                Patch("dod_items", criterion, ownerRev(criterion, "dod_items"), ("state", "done", "open"), ("note", $"Loaded by {how}", null)),
+                Patch("dod_items", gateCriterion, ownerRev(gateCriterion, "dod_items"), ("state", "na", "open"), ("note", "Not needed for the pilot", null)),
+            ]);
+            Assert.IsTrue(back.Arr("results").All(r => r.Str("status") == "accepted"), back["results"]!.ToJsonString());
+        }
+
+        var readerClient = new SyncClient(app.ClientFor(reader, ""));
+        await readerClient.SyncAllAsync();
+        Assert.AreEqual("read", readerClient.Row("items", project).Str("access"));
+        var read = await readerClient.SyncAllAsync(
+        [
+            Patch("milestones", milestone, readerClient.Row("milestones", milestone).Int("rev"), ("status", "planned", "in_progress")),
+            Patch("dod_items", criterion, readerClient.Row("dod_items", criterion).Int("rev"), ("state", "open", "done")),
+        ]);
+        Assert.AreEqual(("missing_access", "missing_access"), (Result(read), Result(read, 1)), "read changes nothing");
     }
 
     /// <summary>The rows below two items, as stored: (table, id, rev, deleted).</summary>

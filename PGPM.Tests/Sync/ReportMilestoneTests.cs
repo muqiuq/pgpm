@@ -212,7 +212,7 @@ public sealed class ReportMilestoneTests
     }
 
     [TestMethod]
-    public async Task ForeignIdsAreRefusedTheArraysAreInsertOnlyAndMilestonesStayEditorsToWrite()
+    public async Task ForeignIdsAreRefusedTheArraysAreInsertOnlyAndMilestonesStayEditorsToPlan()
     {
         var s = await SetupAsync("rm-foreign");
         var other = await SetupAsync("rm-foreign-other");
@@ -249,12 +249,15 @@ public sealed class ReportMilestoneTests
         Assert.AreEqual("accepted", Outcome(await OneAsync(s.Reporter, Insert("status_reports", report, With(s.Project, "meetsCriteria", s.Criteria[0])))));
         var patch = await OneAsync(s.Reporter, Patch("status_reports", report, 1, ("meetsCriteria", IdList(s.Criteria[0]), IdList(s.Criteria[0], s.Criteria[1]))));
         Assert.AreEqual("not_patchable", Outcome(patch));
-        // The reporter still can't write the milestones themselves: report access stays limited to the report rows.
+        // The reporter fills out the milestones (their status, the criteria's states and notes: ProjectOwnerTests), but doesn't plan
+        // them: a milestone's title or a criterion's text stay the editors' (doc 20 §4.8).
         await s.Reporter.SyncAllAsync();
         var milestone = s.Reporter.Row("milestones", s.Mvp)!;
-        Assert.AreEqual("missing_access", Outcome(await OneAsync(s.Reporter, Patch("milestones", s.Mvp, milestone.Int("rev"), ("status", "planned", "done")))));
+        Assert.AreEqual("missing_access", Outcome(await OneAsync(s.Reporter, Patch("milestones", s.Mvp, milestone.Int("rev"),
+            ("title", milestone["title"]!.DeepClone(), "Mine")))));
         var criterion = s.Reporter.Row("dod_items", s.Criteria[1])!;
-        Assert.AreEqual("missing_access", Outcome(await OneAsync(s.Reporter, Patch("dod_items", s.Criteria[1], criterion.Int("rev"), ("state", "open", "done")))));
+        Assert.AreEqual("missing_access", Outcome(await OneAsync(s.Reporter, Patch("dod_items", s.Criteria[1], criterion.Int("rev"),
+            ("text", criterion["text"]!.DeepClone(), "Mine")))));
         // Deleting the report reopens nothing.
         Assert.AreEqual("accepted", Outcome(await OneAsync(s.Reporter, Delete("status_reports", report, null))));
         await using (var db = app.NewDb())
