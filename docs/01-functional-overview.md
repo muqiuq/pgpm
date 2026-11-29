@@ -689,7 +689,8 @@ project) possible.
   *default for initiatives* (§19.2).
 - Users with *edit* access can **add** further sections (that apply to the type)
   or **remove** a section from an item (values are kept but hidden until it is
-  re-added).
+  re-added) – a section editable only by some groups only if they are in one
+  (doc 20 §9, docs/06 S-40).
 - **Conversion** (idea → project, initiative → idea or project) carries all
   sections that apply to the target type and their values and comments (same
   field = same value).
