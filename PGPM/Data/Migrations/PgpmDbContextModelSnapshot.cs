@@ -2887,7 +2887,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("map_elements", null, t =>
                         {
-                            t.HasCheckConstraint("ck_map_elements_kind", "kind IN ('item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image', 'person', 'video')");
+                            t.HasCheckConstraint("ck_map_elements_kind", "kind IN ('item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image', 'person', 'video', 'icon')");
 
                             t.HasCheckConstraint("ck_map_elements_position", "x BETWEEN -1000000 AND 1000000 AND y BETWEEN -1000000 AND 1000000 AND width > 0 AND height > 0");
 

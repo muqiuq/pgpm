@@ -79,6 +79,7 @@ import {
   type VideoChoice,
   type VideoRequest,
 } from './tools'
+import { chosenIcon } from './icons'
 import type { ElementRow, LayerRow, MapFilter, MapViewSettings } from './types'
 import { DEFAULT_VIDEO_SITES, isVideoFile, videoSiteOf } from './videos'
 
@@ -711,8 +712,10 @@ function onPointerMove(e: PointerEvent) {
       band.value = { from: band.value!.from, to: pan.toWorld(e) }
       break
     case 'resize': {
+      // An icon stays square (doc 21 §7.2).
+      const id = gesture.id
       const next = resizeFrame(gesture.start, gesture.handle, pan.toWorld(e), {
-        keepRatio: e.shiftKey,
+        keepRatio: e.shiftKey || model.elementsById.value.get(id)?.kind === 'icon',
         grid: snapOn.value ? gridSize.value : 0,
       })
       resized.value = new Map([[gesture.id, next]])
@@ -885,6 +888,9 @@ function finishDraw() {
     )
   } else if (t === 'video') {
     emit('requestVideo', videoRequest(at, { file: null, url: null }))
+  } else if (t === 'icon') {
+    // doc 21 §7.2: the icon the toolbar's palette chose.
+    placed(editor.add({ kind: 'icon', config: { icon: chosenIcon.value }, ...centred(SIZES.icon) }))
   } else if (t === 'text') {
     const id = editor.add({ kind: 'text', text: null, ...centred(SIZES.text) })
     placed(id)

@@ -1,0 +1,36 @@
+﻿using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace PGPM.Data.Migrations
+{
+    /// <inheritdoc />
+    public partial class MapIcons : Migration
+    {
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropCheckConstraint(
+                name: "ck_map_elements_kind",
+                table: "map_elements");
+
+            migrationBuilder.AddCheckConstraint(
+                name: "ck_map_elements_kind",
+                table: "map_elements",
+                sql: "kind IN ('item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image', 'person', 'video', 'icon')");
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropCheckConstraint(
+                name: "ck_map_elements_kind",
+                table: "map_elements");
+
+            migrationBuilder.AddCheckConstraint(
+                name: "ck_map_elements_kind",
+                table: "map_elements",
+                sql: "kind IN ('item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image', 'person', 'video')");
+        }
+    }
+}

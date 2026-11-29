@@ -354,6 +354,33 @@ public sealed class MapElementsTable() : SyncTable<MapElementEntity>("map_elemen
         {
             ValidateVideo(row, v);
         }
+        if (row.Kind == ElementKind.Icon)
+        {
+            ValidateIcon(row, v);
+        }
+    }
+
+    /// <summary>The icons a map takes (doc 21 §7.1): <c>PGPM.WebUI/src/maps/icons.ts</c> draws them.</summary>
+    public static readonly IReadOnlySet<string> IconKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "good", "bad", "to_review", "accepted", "declined", "check", "pending", "happy", "funny", "heart", "laughter",
+    };
+
+    /// <summary>An icon (doc 21 §7.4): one of <see cref="IconKeys"/> in <c>config.icon</c>, a caption of at most 60 characters.</summary>
+    private static void ValidateIcon(MapElementEntity row, ApiValidator v)
+    {
+        string? icon = null;
+        try
+        {
+            icon = row.Config is { } json && System.Text.Json.Nodes.JsonNode.Parse(json)?["icon"] is System.Text.Json.Nodes.JsonValue value
+                && value.TryGetValue<string>(out var text) ? text : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Not an object: the general check says so.
+        }
+        v.Check(icon is not null && IconKeys.Contains(icon), "config.icon", $"One of {string.Join(", ", IconKeys)}.")
+            .Check(row.Text is null || row.Text.Length <= 60, "text", "A caption of at most 60 characters.");
     }
 
     /// <summary>

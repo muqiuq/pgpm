@@ -11,7 +11,7 @@ import type { MatrixConfig, Quadrant } from './matrixLayout'
 export type ItemType = 'note' | 'idea' | 'lead' | 'project' | 'initiative'
 export type Access = 'read' | 'edit' | 'manage'
 export type ElementKind =
-  'item' | 'milestone' | 'timeline' | 'rect' | 'ellipse' | 'line' | 'text' | 'image' | 'person' | 'video'
+  'item' | 'milestone' | 'timeline' | 'rect' | 'ellipse' | 'line' | 'text' | 'image' | 'person' | 'video' | 'icon'
 
 export const ITEM_TYPES: readonly ItemType[] = ['note', 'idea', 'lead', 'project', 'initiative']
 
@@ -107,6 +107,8 @@ export interface ElementConfig {
   posterFileId?: string | null
   durationS?: number | null
   title?: string | null
+  /** icon (doc 21 §7): one of icons.ts' keys */
+  icon?: string | null
   [member: string]: unknown
 }
 

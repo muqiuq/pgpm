@@ -109,6 +109,41 @@ public sealed class MapTests
         Assert.AreEqual("missing_right", Codes(await client.SyncAllAsync([Insert("maps", Ids.New(), template)]))[0]);
     }
 
+    /// <summary>Icons (doc 21 §7.4): one of the eleven keys, a caption of at most 60 characters, no file; the device gets them.</summary>
+    [TestMethod]
+    public async Task AnIconIsOneOfTheElevenWithAShortCaption()
+    {
+        var client = new SyncClient(app.ClientFor(await UserAsync(app, "iconist"), Rights));
+        var (map, layer, accepted) = (Ids.New(), Ids.New(), Ids.New());
+        JsonObject Icon(string? key, string? text = null, JsonObject? more = null)
+        {
+            var row = Element(map, layer, "icon", more: more);
+            row["width"] = 48;
+            row["height"] = 48;
+            row["config"] = key is null ? null : new JsonObject { ["icon"] = key };
+            row["text"] = text;
+            return row;
+        }
+        var answer = await client.SyncAllAsync(
+        [
+            Insert("maps", map, Map("Votes")),
+            Insert("map_layers", layer, Layer(map, "Base")),
+            Insert("map_elements", accepted, Icon("accepted", "Approved by the CFO")),
+            Insert("map_elements", Ids.New(), Icon("laughter")),
+            Insert("map_elements", Ids.New(), Icon("thumbs_sideways")),
+            Insert("map_elements", Ids.New(), Icon(null)),
+            Insert("map_elements", Ids.New(), Icon("good", new string('x', 61))),
+        ]);
+        CollectionAssert.AreEqual(new[] { "accepted", "accepted", "accepted", "accepted", "validation_failed", "validation_failed", "validation_failed" },
+            Codes(answer), answer["results"]!.ToJsonString());
+        Assert.AreEqual("accepted", client.Row("map_elements", accepted)!["config"]!.Str("icon"));
+        // Changed to another icon: a patch of its config.
+        var changed = await client.SyncAllAsync([Patch("map_elements", accepted, 1, ("config.icon", "accepted", "declined"))]);
+        Assert.AreEqual("accepted", Codes(changed)[0], changed["results"]!.ToJsonString());
+        var wrong = await client.SyncAllAsync([Patch("map_elements", accepted, 2, ("config.icon", "declined", "nope"))]);
+        Assert.AreEqual("validation_failed", Codes(wrong)[0]);
+    }
+
     [TestMethod]
     public async Task SharingAMapDeliversItAndUnsharingEvictsIt()
     {

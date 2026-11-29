@@ -186,6 +186,11 @@ public static class MapTools
                 {
                     element["video"] = VideoJson(ctx, e, e.FileId is { } f ? videoFiles.GetValueOrDefault(f) : null);
                 }
+                if (e.Kind == ElementKind.Icon && e.Config is { } config)
+                {
+                    // doc 21 §7: which icon – accepted, declined, to_review …
+                    element["icon"] = JsonNode.Parse(config)?["icon"]?.DeepClone();
+                }
                 if (e.Text is { Length: > 0 } text)
                 {
                     element["text"] = text.Length > 500 ? text[..500] + "…" : text;

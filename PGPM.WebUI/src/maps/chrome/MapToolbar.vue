@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
+import Popover from 'primevue/popover'
 import { computed, ref } from 'vue'
+import { chosenIcon, ICONS, iconOf, type IconKey } from '../icons'
 import { TOOL_INFO, type Tool } from '../tools'
+import IconSymbol from './IconSymbol.vue'
 
 /**
  * The tools on the left (doc 01 §12.4), with undo and redo, the layer panel and the map's properties below. A toolbar
@@ -42,6 +45,18 @@ function onKey(e: KeyboardEvent) {
   buttons[next]!.focus()
 }
 const mod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+
+// doc 21 §7.2: the *Icon* tool opens a palette of the eleven; the one picked is placed with the next click.
+const palette = ref<InstanceType<typeof Popover> | null>(null)
+function pick(event: Event, t: Tool) {
+  if (t === 'icon') palette.value?.toggle(event)
+  else tool.value = t
+}
+function choose(key: IconKey) {
+  chosenIcon.value = key
+  tool.value = 'icon'
+  palette.value?.hide()
+}
 </script>
 
 <template>
@@ -56,16 +71,35 @@ const mod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
     <Button
       v-for="t in shown"
       :key="t.tool"
-      v-tooltip.right="t.label"
+      v-tooltip.right="t.tool === 'icon' ? `Icon: ${iconOf(chosenIcon).label}` : t.label"
       :icon="t.icon"
       size="small"
       :text="tool !== t.tool"
       :severity="tool === t.tool ? undefined : 'secondary'"
-      :aria-label="t.label"
+      :aria-label="t.tool === 'icon' ? 'Icon…' : t.label"
       :aria-pressed="tool === t.tool"
+      :aria-haspopup="t.tool === 'icon' ? 'true' : undefined"
       :data-tool="t.tool"
-      @click="tool = t.tool"
+      @click="(e: Event) => pick(e, t.tool)"
     />
+    <Popover ref="palette">
+      <div class="palette" role="group" aria-label="Icons" data-testid="icon-palette">
+        <button
+          v-for="i in ICONS"
+          :key="i.key"
+          v-tooltip.bottom="i.label"
+          type="button"
+          class="choice"
+          :class="{ chosen: i.key === chosenIcon }"
+          :aria-label="i.label"
+          :aria-pressed="i.key === chosenIcon"
+          :data-icon="i.key"
+          @click="choose(i.key)"
+        >
+          <IconSymbol :icon="i.key" :size="28" />
+        </button>
+      </div>
+    </Popover>
     <span class="separator" />
     <template v-if="canEdit">
       <Button
@@ -121,6 +155,32 @@ const mod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
   box-shadow: 0 2px 10px rgb(0 0 0 / 10%);
   max-height: 100%;
   overflow-y: auto;
+}
+
+.palette {
+  display: grid;
+  grid-template-columns: repeat(4, 40px);
+  gap: var(--pgpm-space-1);
+}
+
+.choice {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid transparent;
+  border-radius: var(--p-border-radius-md);
+  background: none;
+  cursor: pointer;
+}
+
+.choice:hover,
+.choice:focus-visible {
+  background: var(--p-content-hover-background);
+}
+
+.choice.chosen {
+  border-color: var(--p-primary-color);
 }
 
 .separator {

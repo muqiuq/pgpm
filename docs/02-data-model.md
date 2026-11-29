@@ -1109,7 +1109,7 @@ Every map has at least one layer.
 | `id` | uuid PK | |
 | `map_id` | uuid → maps | |
 | `layer_id` | uuid → map_layers | |
-| `kind` | text | `item` \| `milestone` \| `timeline` \| `rect` \| `ellipse` \| `line` \| `text` \| `image` \| `person` \| `video` |
+| `kind` | text | `item` \| `milestone` \| `timeline` \| `rect` \| `ellipse` \| `line` \| `text` \| `image` \| `person` \| `video` \| `icon` (doc 21 §7) |
 | `z` | text | fractional index within the layer |
 | `x`, `y` | double precision | finite, within ±1,000,000, rounded to 2 decimals |
 | `width`, `height` | double precision | > 0 |
@@ -1152,6 +1152,9 @@ CHECKs: each reference column is set exactly for its kind (`item_id` for `item`,
 { "orientation": "horizontal", "spacing": "even", "milestoneIds": null, "showDates": true, "showLabels": true }
 // person – expanded unless compact
 { "size": "compact" }
+// icon (doc 21 §7) – one of good, bad, to_review, accepted, declined, check, pending, happy, funny, heart, laughter;
+// `text` is its caption (≤ 60), `style` fill and opacity
+{ "icon": "accepted" }
 // video – an upload (file_id) or a link; the poster is a map_image of the map
 { "source": "file" | "link", "url": "https://…",   // link: https, a site of Maps:VideoSites, ≤ 2,000 characters
   "posterFileId": "…" | null, "durationS": 222, "title": "Customer pitch – v2" }

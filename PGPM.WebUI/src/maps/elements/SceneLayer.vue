@@ -4,6 +4,7 @@ import type { LineGeometry } from '../scene'
 import type { Detail } from '../culling'
 import type { SceneLookups } from '../sceneTypes'
 import type { ElementRow, LayerRow, MilestoneRow } from '../types'
+import IconElement from './IconElement.vue'
 import ImageElement from './ImageElement.vue'
 import ItemCard from './ItemCard.vue'
 import LineElement from './LineElement.vue'
@@ -108,6 +109,7 @@ const NO_MILESTONES: readonly MilestoneRow[] = []
         :upload="el.file_id ? (scene.videos.get(el.file_id) ?? null) : null"
         :online="scene.online"
       />
+      <IconElement v-else-if="el.kind === 'icon'" :element="el" :frame="frames.get(el.id)!" :detail="detail" />
     </template>
   </g>
 </template>

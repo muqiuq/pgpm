@@ -23,6 +23,7 @@ export const DEFAULT_STYLES: Readonly<Partial<Record<ElementKind, ElementStyle>>
   text: { fontSize: 16, opacity: 1, align: 'left', bold: false, italic: false },
   image: { strokeWidth: 0, opacity: 1, radius: 0 },
   video: { strokeWidth: 0, opacity: 1, radius: 6 },
+  icon: { opacity: 1 },
 }
 
 const DEFAULT_PAINT: Readonly<Partial<Record<ElementKind, { fill: string; stroke: string; text: string }>>> = {
@@ -112,6 +113,8 @@ export const STYLE_KEYS: Readonly<Partial<Record<ElementKind, readonly (keyof El
   text: ['fill', 'fontSize', 'bold', 'italic', 'textColor', 'align', 'opacity'],
   image: ['stroke', 'strokeWidth', 'radius', 'opacity'],
   video: ['stroke', 'strokeWidth', 'radius', 'opacity'],
+  // doc 21 §7.2: the colour over its own, the opacity.
+  icon: ['fill', 'opacity'],
 }
 
 /** The keys all of the kinds offer (a multi-selection's common style). */

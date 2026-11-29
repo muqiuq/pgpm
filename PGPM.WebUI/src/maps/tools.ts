@@ -19,6 +19,7 @@ export type Tool =
   | 'image'
   | 'person'
   | 'video'
+  | 'icon'
 
 export interface ToolInfo {
   tool: Tool
@@ -42,6 +43,7 @@ export const TOOL_INFO: readonly ToolInfo[] = [
   { tool: 'image', label: 'Image', icon: 'pi pi-image' },
   { tool: 'person', label: 'Person', icon: 'pi pi-user' },
   { tool: 'video', label: 'Video', icon: 'pi pi-video' },
+  { tool: 'icon', label: 'Icon', icon: 'pi pi-face-smile' },
 ]
 
 export const CANVAS_TOOLS: readonly Tool[] = TOOL_INFO.map((t) => t.tool)
@@ -56,6 +58,7 @@ export const MATRIX_TOOLS: readonly Tool[] = [
   'image',
   'person',
   'video',
+  'icon',
 ]
 
 /** A tool that places an item card (initiatives are submitted with a form, doc 20 §6.3: no tool). */
@@ -120,4 +123,5 @@ export const SIZES = {
   person: { width: 240, height: 76 },
   personCompact: { width: 200, height: 44 },
   video: { width: 320, height: 180 },
+  icon: { width: 48, height: 48 },
 } as const

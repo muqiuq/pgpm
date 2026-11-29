@@ -20,6 +20,8 @@ import ItemSummary from './ItemSummary.vue'
 import MapProperties from './MapProperties.vue'
 import MilestoneSummary from './MilestoneSummary.vue'
 import PersonSummary from './PersonSummary.vue'
+import { ICONS } from '../icons'
+import IconSymbol from './IconSymbol.vue'
 import StyleEditor from './StyleEditor.vue'
 import VideoPlayer from './VideoPlayer.vue'
 
@@ -97,6 +99,7 @@ const KIND_LABELS: Record<ElementKind, string> = {
   image: 'Image',
   person: 'Person',
   video: 'Video',
+  icon: 'Icon',
 }
 const KIND_ICONS: Record<ElementKind, string> = {
   item: 'pi pi-id-card',
@@ -109,8 +112,9 @@ const KIND_ICONS: Record<ElementKind, string> = {
   image: 'pi pi-image',
   person: 'pi pi-user',
   video: 'pi pi-video',
+  icon: 'pi pi-face-smile',
 }
-const DRAWINGS: readonly ElementKind[] = ['rect', 'ellipse', 'line', 'text', 'image', 'video']
+const DRAWINGS: readonly ElementKind[] = ['rect', 'ellipse', 'line', 'text', 'image', 'video', 'icon']
 
 const elements = computed<ElementRow[]>(() =>
   props.content?.kind === 'elements'
@@ -576,9 +580,37 @@ const spacings = [
               <span>Dates</span>
             </label>
           </section>
-          <section v-if="single && ['rect', 'ellipse', 'line', 'text'].includes(single.kind)" class="form">
-            <h3>Text</h3>
-            <Textarea v-model="text" rows="2" auto-resize :disabled="!canChange" aria-label="Text" @blur="commitText" />
+          <section v-if="single?.kind === 'icon'" class="form" data-testid="icon-section">
+            <h3>Icon</h3>
+            <div class="icon-choices" role="group" aria-label="Change icon">
+              <button
+                v-for="i in ICONS"
+                :key="i.key"
+                v-tooltip.bottom="i.label"
+                type="button"
+                class="icon-choice"
+                :class="{ chosen: i.key === single.config?.icon }"
+                :aria-label="i.label"
+                :aria-pressed="i.key === single.config?.icon"
+                :disabled="!canChange"
+                :data-icon="i.key"
+                @click="editor.setConfig([single!.id], { icon: i.key })"
+              >
+                <IconSymbol :icon="i.key" :size="24" />
+              </button>
+            </div>
+          </section>
+          <section v-if="single && ['rect', 'ellipse', 'line', 'text', 'icon'].includes(single.kind)" class="form">
+            <h3>{{ single.kind === 'icon' ? 'Caption' : 'Text' }}</h3>
+            <Textarea
+              v-model="text"
+              rows="2"
+              auto-resize
+              :disabled="!canChange"
+              :maxlength="single.kind === 'icon' ? 60 : undefined"
+              :aria-label="single.kind === 'icon' ? 'Caption' : 'Text'"
+              @blur="commitText"
+            />
           </section>
           <section v-if="drawings.length && drawings.length === stored.length">
             <h3>Style</h3>
@@ -749,6 +781,32 @@ h2 {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+}
+
+.icon-choices {
+  display: grid;
+  grid-template-columns: repeat(6, 34px);
+  gap: var(--pgpm-space-1);
+}
+
+.icon-choice {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: var(--p-border-radius-md);
+  background: none;
+  cursor: pointer;
+}
+
+.icon-choice:hover:not(:disabled),
+.icon-choice:focus-visible {
+  background: var(--p-content-hover-background);
+}
+
+.icon-choice.chosen {
+  border-color: var(--p-primary-color);
 }
 </style>
 

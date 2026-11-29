@@ -460,7 +460,7 @@ also **Mark as template**. Built-in workshop templates: *Impact field canvas* (t
 
 **The canvas.** There is no save button: PGPM saves every operation at once. Others see the change live.
 - **Toolbar** (left): *Select*, *Hand (pan)*, *Note*, *Idea*, *Lead*, *Project*, *Milestone or gate*,
-  *Milestone timeline*, *Rectangle*, *Ellipse*, *Line / arrow*, *Text*, *Image*, *Person*, *Video*, then **Undo**,
+  *Milestone timeline*, *Rectangle*, *Ellipse*, *Line / arrow*, *Text*, *Image*, *Person*, *Video*, *Icon*, then **Undo**,
   **Redo**, **Layers** and **Map properties** (cog).
 - **Add items:** pick an item tool and click on the canvas. **Create new** asks for a title, status and sharing.
   **Add existing** searches your items and marks those already *on the map · n×*. An item can be on a map any number
@@ -556,6 +556,9 @@ swaps the content.
   to the map.
 - *Milestone or gate:* status, Definition of Done and gate decision.
 - *Person* and *Video:* see above.
+- *Icon:* **Icon** shows the eleven (*Good*, *Bad*, *To review*, *Accepted*, *Declined*, *Check*, *Pending*, *Happy*,
+  *Funny*, *Heart*, *Laughter*) – click one to change it –, a **Caption** under it, and its colour and opacity. To place
+  one, click the *Icon* tool, pick an icon in its palette, then click on the canvas. An icon stays square.
 - *Shapes, lines, text, images:* style (fill, stroke, text, alignment).
 - *Nothing selected* (or the cog): map properties – name, description, background, grid, snap, grid size,
   *Badges on cards*, *Show status lines on cards* – and the map's sharing, with **Share…** if you have *manage* (as

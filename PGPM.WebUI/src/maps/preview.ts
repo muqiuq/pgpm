@@ -1,4 +1,5 @@
 import { compareKeyThenId } from '@/domain/fractional'
+import { iconOf } from './icons'
 import { toBase64 } from '@/local/images'
 import { NOTE_COLORS, TYPE_COLORS } from './cards'
 import { boundsOf, padBox, type Box, type Rect } from './geometry'
@@ -146,6 +147,15 @@ export function previewScene(input: PreviewInput): PreviewScene {
         break
       case 'person':
         shapes.push({ kind: 'rect', ...frame, fill: '#f1f5f9', stroke: '#a855f7' })
+        break
+      case 'icon':
+        // doc 21 §7: its coloured disc.
+        shapes.push({
+          kind: 'ellipse',
+          ...frame,
+          fill: previewColor(style.fill, iconOf(e.config?.icon).color),
+          stroke: null,
+        })
         break
       case 'milestone':
         shapes.push({ kind: 'ellipse', ...frame, width: frame.height, fill: '#a5b4fc', stroke: '#6366f1' })
