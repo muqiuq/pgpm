@@ -13,8 +13,9 @@ import SyncDialog from './SyncDialog.vue'
  * phones *3 not synced*, never folded away. Turning red is announced once, each further change saved pulses it once,
  * and when the changes are through a toast confirms them (*3 changes synced*).
  *
- * Its name says the counts in words (*Sync: Live, 2 pending*); the bare numbers beside the label are hidden from assistive
- * technology, so the visible label stays part of the name (WCAG 2.5.3) – *Live* and *2* would read *Live2*.
+ * The button holds the label (or the red note) and says the counts in words in its name (*Sync: Live, 2 pending*); the
+ * bare numbers are badges beside it in the same pill, hidden from assistive technology, and the button's click area
+ * covers them. So its visible text is its label, part of its name (WCAG 2.5.3) – the numbers inside would read *Live2*.
  */
 const sync = useSyncStore()
 const notify = useNotify()
@@ -52,6 +53,12 @@ const ariaLabel = computed(() => {
 const announcement = ref('')
 /** Counts the further changes saved while red: the class flips between two animations, so each one starts over. */
 const pulses = ref(0)
+/** The state as classes – of the pill (its look) and of the button (what the tests and the page read). */
+const stateClasses = computed(() => [
+  sync.state,
+  { conflicts: sync.conflictCount > 0, 'not-synced': sync.notSynced },
+  pulses.value ? `pulse-${pulses.value % 2}` : '',
+])
 /** The most changes waiting while red; confirmed once they are all through (docs/19 §3.4). */
 let stuckChanges = 0
 
@@ -85,65 +92,89 @@ watch(
 </script>
 
 <template>
-  <button
-    v-tooltip.bottom="tooltip"
-    type="button"
-    class="sync-indicator"
-    :class="[
-      sync.state,
-      { conflicts: sync.conflictCount > 0, 'not-synced': sync.notSynced },
-      pulses ? `pulse-${pulses % 2}` : '',
-    ]"
-    :aria-label="ariaLabel"
-    aria-haspopup="dialog"
-    data-testid="sync-indicator"
-    @click="sync.openDialog(sync.conflictCount ? 'conflicts' : 'status')"
-  >
-    <template v-if="sync.notSynced">
-      <i class="pi pi-exclamation-triangle" aria-hidden="true" />
-      <span class="note"
-        ><span class="reason">{{ sync.stuckLabel }} · </span
-        ><span data-testid="sync-pending">{{ sync.pendingCount }}</span
-        ><span class="noun">{{ sync.pendingCount === 1 ? ' change' : ' changes' }}</span> not synced</span
-      >
-    </template>
-    <template v-else>
-      <span class="dot" aria-hidden="true" />
-      <span class="label">{{ label }}</span>
-      <span v-if="sync.pendingCount" class="count" aria-hidden="true" data-testid="sync-pending">{{
-        sync.pendingCount
-      }}</span>
-    </template>
+  <span class="sync" :class="stateClasses">
+    <button
+      v-tooltip.bottom="tooltip"
+      type="button"
+      class="sync-indicator"
+      :class="stateClasses"
+      :aria-label="ariaLabel"
+      aria-haspopup="dialog"
+      data-testid="sync-indicator"
+      @click="sync.openDialog(sync.conflictCount ? 'conflicts' : 'status')"
+    >
+      <template v-if="sync.notSynced">
+        <i class="pi pi-exclamation-triangle" aria-hidden="true" />
+        <span class="note"
+          ><span class="reason">{{ sync.stuckLabel }} · </span
+          ><span data-testid="sync-pending">{{ sync.pendingCount }}</span
+          ><span class="noun">{{ sync.pendingCount === 1 ? ' change' : ' changes' }}</span> not synced</span
+        >
+      </template>
+      <template v-else>
+        <span class="dot" aria-hidden="true" />
+        <span class="label">{{ label }}</span>
+      </template>
+    </button>
+    <span v-if="!sync.notSynced && sync.pendingCount" class="count" aria-hidden="true" data-testid="sync-pending">{{
+      sync.pendingCount
+    }}</span>
     <span v-if="sync.conflictCount" class="count conflict" aria-hidden="true" data-testid="sync-conflicts">
       <i class="pi pi-exclamation-triangle" aria-hidden="true" />{{ sync.conflictCount }}
     </span>
-  </button>
+  </span>
   <span class="sr-only" role="status" data-testid="sync-announcement">{{ announcement }}</span>
   <SyncDialog />
 </template>
 
 <style scoped>
-.sync-indicator {
+/* The pill: its look by the state; the button inside it is the label, its click area the whole pill (the badges too). */
+.sync {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--pgpm-space-2);
   padding: 0 var(--pgpm-space-2);
   height: 28px;
-  border: none;
   border-radius: 999px;
-  background: transparent;
-  font: inherit;
   font-size: 0.857rem;
   color: var(--pgpm-muted);
   white-space: nowrap;
   cursor: pointer;
 }
 
-.sync-indicator:hover {
+/* Above the states' own grounds (offline), as the red note's own hover is. */
+.sync:not(.not-synced):hover {
   background: var(--p-content-hover-background);
 }
 
+.sync-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pgpm-space-2);
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sync-indicator::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
 .sync-indicator:focus-visible {
+  outline: none;
+}
+
+.sync:has(.sync-indicator:focus-visible) {
   outline: 2px solid var(--p-primary-color);
   outline-offset: 1px;
 }
@@ -169,8 +200,8 @@ watch(
   animation: pulse 1s ease-in-out infinite;
 }
 
-.offline,
-.signed-out {
+.sync.offline,
+.sync.signed-out {
   background: var(--pgpm-none-soft, transparent);
 }
 
@@ -204,7 +235,7 @@ watch(
 
 /* The red note (docs/19 §3.2): taller and bolder than the rest of the bar, and not the colour alone – the icon and the
    words say it too. White on red 600 is 4.8:1 in both themes (AA). */
-.sync-indicator.not-synced {
+.sync.not-synced {
   height: 36px;
   padding: 0 var(--pgpm-space-3);
   border-radius: 6px;
@@ -214,7 +245,7 @@ watch(
   font-weight: 700;
 }
 
-.sync-indicator.not-synced:hover {
+.sync.not-synced:hover {
   background: var(--p-red-700);
 }
 
@@ -224,11 +255,11 @@ watch(
 }
 
 /* A further change saved while red: one pulse (none with prefers-reduced-motion, base.css). */
-.not-synced.pulse-0 {
+.sync.not-synced.pulse-0 {
   animation: pulse-once-0 0.6s ease-out;
 }
 
-.not-synced.pulse-1 {
+.sync.not-synced.pulse-1 {
   animation: pulse-once-1 0.6s ease-out;
 }
 
@@ -268,7 +299,7 @@ watch(
     display: none;
   }
 
-  .sync-indicator.not-synced {
+  .sync.not-synced {
     padding: 0 var(--pgpm-space-2);
   }
 }
