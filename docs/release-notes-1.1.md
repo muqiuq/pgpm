@@ -15,10 +15,12 @@ was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-s
 
 **1.1.1** is the first published 1.1 image: 1.1.0 was tagged, but its image wasn't published (the release's checks
 failed on GitHub's runners). Against 1.1.0 it changes:
-- The sync indicator's name contains what it shows while changes are pending (*Live*, the count read out as
-  *2 pending*), so voice control finds it by its visible label (WCAG 2.5.3).
+- The sync indicator's name contains what it shows while changes are pending, so voice control finds it by its
+  visible label (WCAG 2.5.3): the counts are badges beside the label, read out in its name (*Sync: Live, 2 pending*).
+- A caption or a shape's text typed right after another change of the element (an icon picked, a move) is kept and
+  saved; before, the side panel emptied the field when that change arrived. The same for a video's title.
 - A video on a map is clipped only with rounded corners, as an image – less to draw on maps with many videos.
-- Tests that depended on the order of the others in a shared database.
+- Tests that depended on the order of the others in a shared database or on the machine's speed.
 
 ## For users
 
