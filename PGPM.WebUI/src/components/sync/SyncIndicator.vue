@@ -12,6 +12,9 @@ import SyncDialog from './SyncDialog.vue'
  * Changes waiting that don't get through (docs/19 §3): a red note instead – *Offline · 3 changes not synced*, on
  * phones *3 not synced*, never folded away. Turning red is announced once, each further change saved pulses it once,
  * and when the changes are through a toast confirms them (*3 changes synced*).
+ *
+ * Its name says the counts in words (*Sync: Live, 2 pending*); the bare numbers beside the label are hidden from assistive
+ * technology, so the visible label stays part of the name (WCAG 2.5.3) – *Live* and *2* would read *Live2*.
  */
 const sync = useSyncStore()
 const notify = useNotify()
@@ -107,9 +110,11 @@ watch(
     <template v-else>
       <span class="dot" aria-hidden="true" />
       <span class="label">{{ label }}</span>
-      <span v-if="sync.pendingCount" class="count" data-testid="sync-pending">{{ sync.pendingCount }}</span>
+      <span v-if="sync.pendingCount" class="count" aria-hidden="true" data-testid="sync-pending">{{
+        sync.pendingCount
+      }}</span>
     </template>
-    <span v-if="sync.conflictCount" class="count conflict" data-testid="sync-conflicts">
+    <span v-if="sync.conflictCount" class="count conflict" aria-hidden="true" data-testid="sync-conflicts">
       <i class="pi pi-exclamation-triangle" aria-hidden="true" />{{ sync.conflictCount }}
     </span>
   </button>

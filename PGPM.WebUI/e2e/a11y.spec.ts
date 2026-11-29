@@ -278,3 +278,24 @@ test('the installed app’s shortcuts lead where everyone may go; a list’s `?n
   // The list's URL doesn't keep it: a reload doesn't open it again.
   expect(new URL(page.url()).searchParams.has('new')).toBe(false)
 })
+
+test('the sync indicator with a change on its way: its visible label is part of its name (WCAG 2.5.3)', async ({
+  page,
+}) => {
+  await signedIn(page, '/ideas')
+  // The push is held, as on a slow connection right after an edit: the indicator shows its count beside the label.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/v1/sync', async (route) => {
+    if (/"mutations":\[\{/.test(route.request().postData() ?? '')) await held
+    // The engine gives up on a push after its timeout and sends it again: the given-up one can't go on.
+    await route.continue().catch(() => undefined)
+  })
+  await newIdea(page, `Idea on its way ${Date.now().toString(36)}`)
+  const indicator = page.getByTestId('sync-indicator')
+  await expect(indicator.getByTestId('sync-pending')).toBeVisible()
+  const result = await new AxeBuilder({ page }).include('[data-testid="sync-indicator"]').withTags(TAGS).analyze()
+  expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([])
+  release()
+  await expect(indicator.getByTestId('sync-pending')).toHaveCount(0, { timeout: 20_000 })
+})

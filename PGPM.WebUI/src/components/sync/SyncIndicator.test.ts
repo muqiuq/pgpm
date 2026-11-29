@@ -72,6 +72,9 @@ describe('the sync indicator (docs/03 §12.6)', () => {
     await until(() => wrapper.find('[data-testid="sync-pending"]').exists(), 'the pending count')
     expect(wrapper.get('[data-testid="sync-pending"]').text()).toBe('2')
     expect(button().attributes('aria-label')).toBe('Sync: Live, 2 pending')
+    // The bare number is in the name in words: hidden from assistive technology, so the visible label (Live, not Live2) is
+    // part of the name (axe's label-content-name-mismatch, WCAG 2.5.3).
+    expect(wrapper.get('[data-testid="sync-pending"]').attributes('aria-hidden')).toBe('true')
     expect(button().classes()).not.toContain('not-synced')
     await db.outbox.clear()
     engine.status.connection = 'offline'
@@ -82,6 +85,7 @@ describe('the sync indicator (docs/03 §12.6)', () => {
     await db.conflicts.add(conflict)
     await until(() => wrapper.find('[data-testid="sync-conflicts"]').exists(), 'the conflict count')
     expect(button().attributes('aria-label')).toBe('Sync: Offline, 1 conflict')
+    expect(wrapper.get('[data-testid="sync-conflicts"]').attributes('aria-hidden')).toBe('true')
 
     await button().trigger('click')
     const sync = useSyncStore(pinia)
