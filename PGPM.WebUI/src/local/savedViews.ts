@@ -1,5 +1,5 @@
 import type { ViewState } from '@/composables/useLocalTable'
-import { jsonEqual } from './outbox'
+import { jsonEqual, plainJson } from './outbox'
 import type { Repo } from './repo'
 import type { ItemType, SavedViewRow } from './rows'
 
@@ -39,14 +39,17 @@ export function viewNameError(name: string): string | null {
   return !text ? 'A name is needed.' : text.length > 100 ? 'At most 100 characters.' : null
 }
 
-/** The definition as stored: search, filters, sort and columns, nothing empty left undefined. */
+/**
+ * The definition as stored: search, filters, sort and columns, nothing empty left undefined – a plain copy, since the
+ * list's state is Vue's (a status filter's list is a proxy, which IndexedDB can't store).
+ */
 export function definitionOf(state: ViewState): Required<ViewState> {
-  return {
+  return plainJson({
     search: (state.search ?? '').trim(),
     filters: { ...(state.filters ?? {}) },
     sort: [...(state.sort ?? [])],
     columns: [...(state.columns ?? [])],
-  }
+  })
 }
 
 /** Whether the list shows what the view keeps (else it is *modified*). Columns count only if the view has any. */

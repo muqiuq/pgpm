@@ -1,6 +1,7 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { localDb, type PgpmDb } from '@/local/db'
+import { plainJson } from '@/local/outbox'
 import { repo as appRepo, type Repo } from '@/local/repo'
 import { useLive } from '@/local/useLive'
 import type { TableSource } from './tableSource'
@@ -414,7 +415,8 @@ function rememberState<T>(
       clearTimeout(timer)
       timer = setTimeout(async () => {
         try {
-          const value = current()
+          // A plain copy: the filters' lists come out of Vue's state as proxies, which IndexedDB can't store.
+          const value = plainJson(current())
           const row = await find()
           if (!row) await repo.create('user_settings', { key, value })
           else if (JSON.stringify(row.value) !== JSON.stringify(value))

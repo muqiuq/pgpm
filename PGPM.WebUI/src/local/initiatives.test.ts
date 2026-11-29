@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { isProxy, reactive, ref } from 'vue'
 import { FakeSyncServer } from '@/test/fakeSyncServer'
 import {
   fields,
@@ -210,6 +211,33 @@ describe('submitting an initiative (doc 20 §6.3)', () => {
       .equals(item.id)
       .toArray()) as unknown as AssignmentRow[]
     expect(assignments).toMatchObject([{ personId: PERSON, role: 'Submitter', roleId: 'role-submitter' }])
+  })
+
+  it('stores the page’s reactive values as plain ones: an asked and a preset multiselect', async () => {
+    // The page keeps its values and the forms in refs, so a list arrives as Vue's proxy, which IndexedDB can't clone
+    // (DataCloneError on the AI use case proposal's *Strategic advantages*, found end to end).
+    await seedInitiatives(db)
+    const unit = initiativeFields.find((f) => f.key === 'business_unit')!
+    const config = { options: ['efficiency', 'quality', 'legal'].map((id) => ({ id, label: id })) }
+    await db.synced('field_definitions').bulkPut([
+      { ...unit, id: 'f-advantages', key: 'advantages', label: 'Advantages', type: 'multiselect', config },
+      { ...unit, id: 'f-risks', key: 'risks', label: 'Risks', type: 'multiselect', config },
+    ] as never)
+    const asked = initiativeFormFields.find((f) => f.id === 'ff-unit')!
+    await db.synced('initiative_form_fields').bulkPut([
+      { ...asked, id: 'ff-advantages', fieldId: 'f-advantages', sortOrder: 60 },
+      { ...asked, id: 'ff-risks', fieldId: 'f-risks', mode: 'preset', presetValue: ['legal'], sortOrder: 70 },
+    ] as never)
+    const form = reactive(await formOf('form-ai'))
+    const values = ref<Record<string, unknown>>({ 'f-problem': 'We type every invoice.' })
+    values.value = { ...values.value, 'f-advantages': ['efficiency', 'quality'] }
+    expect(isProxy(values.value['f-advantages'])).toBe(true)
+    const item = await submitInitiative({ repo, files }, form as InitiativeForm, { ...filled, values: values.value })
+    const catalogue = await loadCatalogue(db)
+    const stored = Object.fromEntries(
+      (await fieldValuesOf(db, item.id)).map((v) => [catalogue.fieldById.get(v.fieldId)!.key, v.value]),
+    )
+    expect(stored).toMatchObject({ advantages: ['efficiency', 'quality'], risks: ['legal'] })
   })
 
   it('leaves an asked field the submitter emptied empty, without its default', async () => {

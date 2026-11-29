@@ -5,7 +5,7 @@ import { loadCatalogue, useCatalogue, type Catalogue } from './catalogue'
 import { localDb, type PgpmDb, type StoredRow } from './db'
 import type { FilePipeline, HeldFile } from './files'
 import { assignPerson, createItem, fileIdsIn, titleError } from './items'
-import type { OutboxEntry } from './outbox'
+import { plainJson, type OutboxEntry } from './outbox'
 import { inTransaction, type Repo, type RepoTransaction } from './repo'
 import { loadRoles, roleNamed } from './roles'
 import type {
@@ -322,11 +322,12 @@ async function write(
     values: { description, color: null, initiativeFormId: form.form.id },
   })
 
-  // The asked values as given (an empty one stays empty: no default instead), the presets as the form sets them.
+  // The asked values as given (an empty one stays empty: no default instead), the presets as the form sets them – as
+  // plain copies: the page holds both in Vue's state, whose proxies (a multiselect's list) IndexedDB can't store.
   const values = new Map<string, unknown>()
   for (const { row, field } of form.fields) {
     const value = row.mode === 'preset' ? row.presetValue : input.values?.[field.id]
-    values.set(field.id, isEmptyValue(value) ? null : value)
+    values.set(field.id, isEmptyValue(value) ? null : plainJson(value))
   }
   await setUpItem(tx, item, await loadCatalogue(tx.db), {
     formSectionIds: form.fields.map((f) => f.section.id),

@@ -60,6 +60,14 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
   return keys.length === other.length && keys.every((k) => Object.hasOwn(b, k) && jsonEqual(a[k], b[k]))
 }
 
+/**
+ * A JSON value as a plain copy, for writing it to the local database: a list or an object read out of Vue's state (a
+ * ref's) is a proxy, which IndexedDB can't store (DataCloneError). Members that are undefined are left out.
+ */
+export function plainJson<T>(value: T): T {
+  return value !== null && typeof value === 'object' ? (JSON.parse(JSON.stringify(value)) as T) : value
+}
+
 function partsOf(path: string): string[] {
   const parts = path.split('.')
   if (parts.some((p) => p === '' || p === '__proto__')) throw new Error(`Not a patch key: ${path}`)

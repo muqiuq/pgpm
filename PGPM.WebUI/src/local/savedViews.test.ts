@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { reactive } from 'vue'
 import { memoryDb } from '@/test/memoryDb'
 import type { PgpmDb } from './db'
 import { Repo } from './repo'
@@ -104,6 +105,28 @@ describe('saved views (docs/01 §4.3, data model §7.8)', () => {
     expect(await db.synced('saved_views').get(created.id)).toBeUndefined()
     expect(await db.outbox.count()).toBe(0)
     await expect(deleteView(repo, view('shared', { isShared: true }), ana)).rejects.toThrow(/Configuration: Manage/)
+  })
+
+  it('stores a list’s state out of Vue’s reactive state as plain values: a status filter, a view’s columns', async () => {
+    // The list's filters live in a ref, so their lists come as proxies, which IndexedDB can't store (DataCloneError).
+    const filters = reactive({ statusIds: ['s-submitted', 's-review'], hasLink: { relation: 'learning_of' } })
+    const columns = reactive(['key', 'title'])
+    const created = await createView(
+      repo,
+      { type: 'initiative', name: 'To triage', state: { filters, sort: ['created_at'], columns }, shared: false },
+      ana,
+      [],
+    )
+    const stored = (await db.synced('saved_views').get(created.id)) as unknown as SavedViewRow
+    expect(stored.definition).toEqual({
+      search: '',
+      filters: { statusIds: ['s-submitted', 's-review'], hasLink: { relation: 'learning_of' } },
+      sort: ['created_at'],
+      columns: ['key', 'title'],
+    })
+    await updateView(repo, stored, { filters: reactive({ statusIds: ['s-review'] }) }, ana)
+    const updated = (await db.synced('saved_views').get(created.id)) as unknown as SavedViewRow
+    expect(updated.definition.filters).toEqual({ statusIds: ['s-review'] })
   })
 
   it('compares definitions: the same state is not modified; columns only if the view has them', () => {

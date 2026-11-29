@@ -39,7 +39,7 @@ import { repo } from '@/local/repo'
 import type { FieldDefinitionRow } from '@/local/rows'
 import { uuidv7 } from '@/local/uuid'
 import { useSession } from '@/stores/session'
-import { fieldGroups, goesToNames, submittedBanner, submittedText } from './submit'
+import { fieldGroups, goesToNames, submittedBanner, submittedText, triageShares } from './submit'
 
 /**
  * Submitting an initiative (doc 20 §6.3, `/initiatives/new/<form>`), the whole window like the report editor's: the
@@ -51,8 +51,9 @@ import { fieldGroups, goesToNames, submittedBanner, submittedText } from './subm
  * held with it) and offered again when the page opens; it goes on submitting, *Discard*, or leaving with the changes
  * dropped. *Submit* names the required ones left empty (`submissionErrors`), then writes the whole initiative in one
  * batch – offline too, confirmed as saved on this device while the changes can't get through – and opens its page with
- * *Submitted. … will look at it.* A submission the server refuses (the daily limit, the form archived meanwhile) comes
- * back here as a draft with the reason (local/initiatives.ts `keepRefusedInitiative`).
+ * *Submitted. … will look at it.*, naming the groups that work on it (not those that only read it). A submission the
+ * server refuses (the daily limit, the form archived meanwhile) comes back here as a draft with the reason
+ * (local/initiatives.ts `keepRefusedInitiative`).
  */
 const props = defineProps<{ formId: string }>()
 const router = useRouter()
@@ -66,6 +67,8 @@ const form = computed(() => forms.value.find((f) => f.form.id === props.formId) 
 const labels = computed(() => formLabels(form.value?.form ?? { titleLabel: null, descriptionLabel: null }))
 const sections = computed(() => (form.value ? fieldGroups(form.value) : []))
 const goesTo = computed(() => (form.value ? goesToNames(form.value.shares, groups.value) : []))
+// Who will look at it (the banner): the groups that work on it, not those that only read it.
+const triagers = computed(() => (form.value ? goesToNames(triageShares(form.value.shares), groups.value) : []))
 const context = computed(() => ({ personName: (id: string) => persons.byId.value.get(id)?.displayName }))
 const unavailable = computed(() =>
   session.isAdmin || session.allows(['Initiatives', 'Create'])
@@ -298,7 +301,7 @@ async function submit() {
     await appFiles.dropHeld(draftKey.value)
     // Nothing unsaved any more: leaving doesn't ask.
     openedWith.value = snapshot(current())
-    submittedBanner.value = { itemId: item.id, text: submittedText(goesTo.value) }
+    submittedBanner.value = { itemId: item.id, text: submittedText(triagers.value) }
     notify.saved('Initiative submitted', online.value ? undefined : 'It is sent when the connection is back.')
     await router.replace(itemRoute(item))
   } catch (e) {

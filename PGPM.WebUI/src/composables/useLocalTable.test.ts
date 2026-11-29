@@ -127,6 +127,46 @@ describe('useLocalTable (docs/03 §12.3): synced rows, searched, filtered, sorte
     await until(() => next.sort.value === '-title' && next.search.value === 'b', 'the restored state')
   })
 
+  it('remembers filters kept in Vue’s state – a status filter’s list – and the view, and restores them', async () => {
+    // As the item lists keep them (a ref): read back, the list is a proxy, which IndexedDB can't store. The view
+    // *Initiatives to triage* (a status filter) was forgotten on leaving the list, found end to end (doc 20 §6.8).
+    const scope = effectScope()
+    scopes.push(scope)
+    const make = () => {
+      const filters = ref<Record<string, unknown>>({})
+      const viewId = ref<string | null>(null)
+      const t = scope.run(() =>
+        useLocalTable<Note>({
+          rows: () => db.synced('items').toArray() as unknown as Promise<Note[]>,
+          text: (n) => n.title,
+          filters,
+          defaultSort: '-updatedAt',
+          settingsKey: 'list:initiative',
+          remember: () => ({ ...filters.value }),
+          restore: (f) => (filters.value = { ...f }),
+          viewId,
+          db: () => db,
+          repo,
+        }),
+      )!
+      return { t, filters, viewId }
+    }
+    const first = make()
+    await until(() => first.t.restored.value && first.t.loaded.value, 'the rows')
+    first.filters.value = { statusIds: ['s-submitted', 's-review'] }
+    first.viewId.value = 'v-triage'
+    const remembered = async () =>
+      (await db.synced('user_settings').where('key').equals('list:initiative').first())?.value as
+        { viewId?: string; filters?: Record<string, unknown> } | undefined
+    await until(async () => (await remembered())?.viewId === 'v-triage', 'the remembered view', 4000)
+    expect((await remembered())!.filters).toEqual({ statusIds: ['s-submitted', 's-review'] })
+
+    const next = make()
+    await until(() => next.t.restored.value, 'the restored state')
+    expect(next.viewId.value).toBe('v-triage')
+    expect(next.filters.value).toEqual({ statusIds: ['s-submitted', 's-review'] })
+  })
+
   /** A list with several sort columns, shown columns, a saved view and a filter. */
   function viewTable() {
     const scope = effectScope()

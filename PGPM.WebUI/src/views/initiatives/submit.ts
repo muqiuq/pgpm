@@ -57,13 +57,23 @@ export function goesToNames(shares: readonly InitiativeFormShareRow[], groups: r
   return [...known, unknown === 1 ? 'another team' : `${unknown} other teams`]
 }
 
+/**
+ * The shares of the groups that will look at a form's initiatives (the banner after submitting): those of its *goes to*
+ * that work on them – *edit* or *manage*, a form has one at least (doc 20 §6.4) –, not those that only read them (the AI
+ * use case proposal's *Review board*: *Submitted. Innovation team will look at it.*, §6.3). All of them where none does.
+ */
+export function triageShares<T extends Pick<InitiativeFormShareRow, 'access'>>(shares: readonly T[]): T[] {
+  const working = shares.filter((s) => s.access === 'edit' || s.access === 'manage')
+  return working.length ? working : [...shares]
+}
+
 /** Names as one phrase: *A*, *A and B*, *A, B and C*. */
 export function joinNames(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? ''
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
-/** *Submitted. Innovation team and Review board will look at it.* (the new initiative's page). */
+/** *Submitted. Innovation team will look at it.* (the new initiative's page): the names of `triageShares`' groups. */
 export function submittedText(names: readonly string[]): string {
   const who = joinNames(names) || 'The team'
   return `Submitted. ${who.charAt(0).toUpperCase()}${who.slice(1)} will look at it.`

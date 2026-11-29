@@ -882,3 +882,26 @@ it differs from the plan, or adds to it:
 | 10 | §6.3: the submission assigns *Submitter* to the user's person. | Also when the person's row isn't on the device yet – a user without data has none there (the device keeps the persons its data names, docs/18); the person is the session's, which the server knows, and the reconcile brings the row once the pull names it. Part 1 assigned only a person on the device, so a first submitter never had the role. A person the device knows was deleted isn't assigned. |
 | 11 | §6.3: the submitter finds it in *My work → My items* under *Submitter*. | Grouped so; on the user's own item the line says *your initiative* (*your project*, …) instead of the role's *report access*: its owner has more than any role gives (§6.5). |
 | 12 | §6.2: *Request from submitter…* | Works as built (the role receives requests; the dialog preselects the submitter), checked by a test. |
+
+## Deviations – P12 end to end
+
+The scenario of §6.11, as built in `e2e/initiative-flow.spec.ts` with the configuration the stack seeds on its first
+start (`innovation-ai` 1.3.0's form, groups, *Triage* section and view, no form or group of its own): a user whose only
+right is *Initiatives: Create* submits the *AI use case proposal* offline (the preset *Source of the idea* not asked, the
+red not-synced note); a member of *Innovation team*, added through the admin API, sees it arrive live in *Initiatives to
+triage*, sets *In review*, writes the triage outcome and feedback, converts it into an idea – the values, the preset
+too, in its *Use case profile* and *Value*; the initiative *Accepted*, *Converted to I-…*, out of the view. The submitter
+sees status and feedback live, gets neither the status nor the Triage section to edit (and the server refuses both from
+his device), and follows the idea through *Submitter* (report access, in *My work → My items*); a *Review board* member
+reads it only; a colleague of an unrelated group never receives it. axe checks the submission page, the view, the
+initiative with its Triage section (the triager's and the submitter's) and the convert dialog. The view's filter, the
+Triage section's rights, the carried role and the labels were as planned. It found:
+
+| # | Plan | As built |
+|---|---|---|
+| 1 | §6.3: afterwards *Submitted. The Innovation team will look at it.* | The banner named every group of the form's *Goes to*, the review board's read share too (*Innovation team and Review board will look at it.*). It names those with *edit* or *manage* now (`triageShares` in `views/initiatives/submit.ts`; every group on a form without one); *Goes to:* still lists them all. |
+| 2 | §6.3, §6.8: the form's *Strategic advantages* and *Exceptional risks* (multiselects). | Submitting with one of them filled failed on the device (*Not submitted. … could not be cloned*, IndexedDB's DataCloneError): the page keeps its values – and the forms, with their presets – in Vue's state, whose lists are proxies. `submitInitiative` writes plain copies of the asked and preset values (`plainJson`, `local/outbox.ts`). |
+| 3 | §6.8: the shared view *Initiatives to triage*. | Choosing it worked, but the list forgot it once left: an item list remembers its state (`user_settings` `list:<type>`), and that write failed silently whenever a filter held a list – a status filter, as this view has – for the same reason. *Save as new view…* and *Update* with such a filter failed alike (*View not saved*). The remembered state and a view's definition are written as plain copies (`useLocalTable`, `savedViews.definitionOf`). |
+
+Unit tests for each: `views/initiatives/submit.test.ts`, `local/initiatives.test.ts`, `composables/useLocalTable.test.ts`,
+`local/savedViews.test.ts`.

@@ -14,7 +14,7 @@ import {
   initiativeSections,
   sections,
 } from '@/test/configFixture'
-import { fieldGroups, firstLine, goesToNames, joinNames, submitRoute, submittedText } from './submit'
+import { fieldGroups, firstLine, goesToNames, joinNames, submitRoute, submittedText, triageShares } from './submit'
 
 const group = (id: string, name: string, deleted = false) => ({ id, name, description: null, deleted }) as GroupRow
 const share = (groupId: string) =>
@@ -55,6 +55,25 @@ describe('submitting an initiative: what the button, the chooser and the page sh
       'Submitted. Innovation team and Review board will look at it.',
     )
     expect(submittedText(['a team'])).toBe('Submitted. A team will look at it.')
+  })
+
+  it('names in the banner the groups that work on the initiatives, not those that only read them (doc 20 §6.3)', () => {
+    const groups = [group(G_TEAM, 'Innovation team'), group(G_BOARD, 'Review board')]
+    const shares = initiativeFormShares.filter((s) => s.formId === 'form-ai')
+    expect(shares.map((s) => s.access)).toEqual(['edit', 'read'])
+    expect(goesToNames(shares, groups)).toEqual(['Innovation team', 'Review board'])
+    expect(submittedText(goesToNames(triageShares(shares), groups))).toBe('Submitted. Innovation team will look at it.')
+    type Access = InitiativeFormShareRow['access']
+    const access = (a: Access, b: Access) =>
+      triageShares([
+        { ...share('a'), access: a },
+        { ...share('b'), access: b },
+      ]).map((s) => s.groupId)
+    expect(access('manage', 'report')).toEqual(['a'])
+    expect(access('edit', 'manage')).toEqual(['a', 'b'])
+    // Only readers (a form needs one with edit; an old one may lack it): all of them rather than nobody.
+    expect(access('read', 'report')).toEqual(['a', 'b'])
+    expect(triageShares([])).toEqual([])
   })
 
   it('groups the asked fields under their sections in the form’s order, presets left out', () => {

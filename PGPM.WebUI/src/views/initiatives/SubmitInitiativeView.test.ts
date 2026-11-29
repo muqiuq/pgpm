@@ -182,7 +182,7 @@ describe('submitting an initiative (doc 20 §6.3)', () => {
     expect(replace).toHaveBeenCalledWith({ name: 'initiative', params: { id: outbox[0]!.id } })
     expect(submittedBanner.value).toEqual({
       itemId: outbox[0]!.id,
-      text: 'Submitted. Innovation team and Review board will look at it.',
+      text: 'Submitted. Innovation team will look at it.',
     })
     expect(await db.drafts.count()).toBe(0)
   })
