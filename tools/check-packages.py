@@ -10,7 +10,10 @@
    or a package it requires; score inputs exist, have a numeric value and no cycles; rescale/normalise maxima are
    derivable; exactly one default status per item type; template default status among the allowed statuses; section
    defaultFor ⊆ appliesTo; gate status suggestions are project statuses the template allows; map elements on existing
-   layers; saved views, matrix presets and field defaults fit the fields they name; icons exist in PrimeIcons.
+   layers; saved views, matrix presets and field defaults fit the fields they name; icons exist in PrimeIcons;
+   initiative forms ask only for what every submitter may fill in (doc 20 §6.4: sections that apply to initiatives, at
+   level Normal, without groups; no scores), start with an initiative status, preset values that fit their fields and
+   go to someone who triages.
 3. Self-test: broken variants of the packages (a score cycle, a dangling reference, two default statuses, …) must each
    be rejected with the expected message – so the checks above can't rot into no-ops.
 
@@ -307,10 +310,10 @@ def join(path, name):
 # --- Semantics -------------------------------------------------------------------------------------------------------
 
 COLLECTIONS = ["groups", "statuses", "sections", "fields", "templates", "roles", "reportTypes", "savedViews", "mapTemplates",
-               "matrixPresets"]
+               "matrixPresets", "initiativeForms"]
 ENTITY = {"groups": "group", "statuses": "status", "sections": "section", "fields": "field", "templates": "template",
           "roles": "role", "reportTypes": "report type", "savedViews": "view", "mapTemplates": "map template",
-          "matrixPresets": "matrix preset"}
+          "matrixPresets": "matrix preset", "initiativeForms": "initiative form"}
 
 
 class Checker:
@@ -396,6 +399,7 @@ class Checker:
         self.check_views()
         self.check_map_templates()
         self.check_matrix_presets()
+        self.check_initiative_forms()
         return self.problems
 
     def check_packages(self):
@@ -854,6 +858,67 @@ class Checker:
             for i, g in enumerate(fl.get("groups", [])):
                 self.get("groups", g, "%s.filter.groups[%d]" % (p, i))
 
+    def unfit(self, field):
+        """Why a form may not ask for the field (None: it may) – the server's InitiativeForms.Fits, on the field's section as
+        the packages have it."""
+        section = self.section_of(field) or {}
+        name = section.get("name", field["section"])
+        if field["type"] == "score":
+            return "scores are computed, never asked"
+        if "initiative" not in section.get("appliesTo", []):
+            return "its section %s doesn't apply to initiatives" % name
+        if section.get("level", 1) != 1:
+            return "its section %s isn't at level Normal" % name
+        if section.get("access"):
+            return "groups restrict who sees or edits its section %s" % name
+        return None
+
+    def check_initiative_forms(self):
+        """Initiative forms (doc 20 §6.4): names unique, ignoring case; an initiative status to start with; each field once,
+        one every submitter may fill in, a preset with a value that fits it (never of a person field); the groups it goes to
+        and is available to known, each once, at least one with edit or manage."""
+        self.check_unique_names("initiativeForms", "initiative form name")
+        for key, form, path in self.each("initiativeForms"):
+            status = form["defaultStatus"]
+            s = self.get("statuses", status, path + ".defaultStatus")
+            if s is not None and s["itemType"] != "initiative":
+                self.err(path + ".defaultStatus", "%r is a status of %ss, not of initiatives" % (status, s["itemType"]))
+            fields = set()
+            for i, entry in enumerate(form.get("fields", [])):
+                fp = "%s.fields[%d]" % (path, i)
+                ref = entry["field"]
+                if ref in fields:
+                    self.err(fp + ".field", "field %r listed twice" % ref)
+                    continue
+                fields.add(ref)
+                f = self.get("fields", ref, fp + ".field")
+                if f is None:
+                    continue
+                why = self.unfit(f)
+                if why:
+                    self.err(fp + ".field", "%r can't be on a form: %s" % (ref, why))
+                    continue
+                if entry["mode"] != "preset":
+                    continue
+                value = entry["value"]
+                if f["type"] == "person":
+                    self.err(fp + ".value", "person fields aren't preset")
+                elif isinstance(value, str) and not value.strip() or value == []:
+                    self.err(fp + ".value", "a preset has a value")
+                else:
+                    self.check_value(f, value, fp + ".value")
+            groups, triaged = set(), False
+            for i, share in enumerate(form.get("goesTo", [])):
+                self.get("groups", share["group"], "%s.goesTo[%d].group" % (path, i))
+                if share["group"] in groups:
+                    self.err("%s.goesTo[%d]" % (path, i), "group %r listed twice" % share["group"])
+                groups.add(share["group"])
+                triaged = triaged or share["access"] in ("edit", "manage")
+            if not triaged:
+                self.err(path + ".goesTo", "at least one group with edit or manage: someone triages")
+            for i, g in enumerate(form.get("availableTo", [])):
+                self.get("groups", g, "%s.availableTo[%d]" % (path, i))
+
 
 # --- Running ---------------------------------------------------------------------------------------------------------
 
@@ -894,6 +959,9 @@ def summary(data):
         "%d map templates (%d elements)" % (
             len(data.get("mapTemplates", {})), sum(len(m["elements"]) for m in data.get("mapTemplates", {}).values())),
         "%d matrix presets" % len(data.get("matrixPresets", {})),
+        "%d initiative forms (%d fields)" % (
+            len(data.get("initiativeForms", {})),
+            sum(len(f.get("fields", [])) for f in data.get("initiativeForms", {}).values())),
     ]
     return "%s %s: %s" % (data["name"], data["version"], ", ".join(parts))
 
@@ -904,6 +972,9 @@ def self_test(schema, packages):
 
     def f(pkg_data, key):
         return pkg_data["fields"][key]
+
+    def form(p):
+        return p[ai]["initiativeForms"]["initiative_form:ai_use_case_proposal"]
 
     cases = [
         ("score cycle", lambda p: (f(p[ai], "field:feasibility_index")["config"]["inputs"].append("impact_score"),
@@ -999,6 +1070,37 @@ def self_test(schema, packages):
             forMilestones=True), "is suggested for milestone reports already: one type at most"),
         ("report type for milestones not for projects", lambda p: p[core]["reportTypes"]["report_type:milestone_reached"]
          .update(appliesTo=["idea"]), "a type suggested for milestone reports applies to projects"),
+        ("form field of a restricted section", lambda p: form(p)["fields"].append(
+            {"field": "field:triage_feedback", "mode": "ask"}), "groups restrict who sees or edits its section Triage"),
+        ("form field of a section not for initiatives", lambda p: form(p)["fields"].append(
+            {"field": "field:feas_infra", "mode": "ask"}), "its section Feasibility doesn't apply to initiatives"),
+        ("form field above Normal", lambda p: p[ai]["sections"]["section:value"].update(level=2),
+         "its section Value isn't at level Normal"),
+        ("form asking for a score", lambda p: form(p)["fields"].append({"field": "field:impact_score", "mode": "ask"}),
+         "scores are computed, never asked"),
+        ("form preset not an option", lambda p: form(p)["fields"][5].update(value="nope"),
+         "\"nope\" is not an option of the field"),
+        ("form preset without a value", lambda p: form(p)["fields"][5].pop("value"), "missing required property 'value'"),
+        ("form preset blank", lambda p: form(p)["fields"][4].update(mode="preset", value=" "), "a preset has a value"),
+        ("form preset of a person", lambda p: (p[ai]["sections"]["section:data_platform"]["appliesTo"].append("initiative"),
+                                               form(p)["fields"].append({"field": "field:data_owner", "mode": "preset",
+                                                                         "value": "x"})),
+         "person fields aren't preset"),
+        ("form value of an asked field", lambda p: form(p)["fields"][0].update(value="Paper"), "is not allowed in this shape"),
+        ("form mode unknown", lambda p: form(p)["fields"][0].update(mode="optional"), "is not one of"),
+        ("form field listed twice", lambda p: form(p)["fields"].append({"field": "field:problem", "mode": "ask"}),
+         "field 'field:problem' listed twice"),
+        ("form status of another type", lambda p: form(p).update(defaultStatus="status:idea.new"),
+         "is a status of ideas, not of initiatives"),
+        ("form nobody triages", lambda p: form(p).update(goesTo=[{"group": "group:review_board", "access": "read"}]),
+         "at least one group with edit or manage: someone triages"),
+        ("form group listed twice", lambda p: form(p)["goesTo"].append({"group": "group:review_board", "access": "edit"}),
+         "group 'group:review_board' listed twice"),
+        ("form for an unknown group", lambda p: form(p).update(availableTo=["group:nope"]), "unknown group 'group:nope'"),
+        ("form name twice", lambda p: p[core]["initiativeForms"]["initiative_form:general"].update(name="ai use case proposal"),
+         "initiative form name 'AI use case proposal' is already used"),
+        ("form intro too long", lambda p: form(p).update(intro="x" * 2001), "must have at most 2000 characters"),
+        ("form key bad", lambda p: p[ai]["initiativeForms"].update({"initiative_form:Bad": dict(form(p))}), "does not match"),
     ]
     failures = []
     base = check(schema, packages)

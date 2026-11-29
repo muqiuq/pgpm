@@ -7,6 +7,7 @@ using PGPM.Auth;
 using PGPM.Auth.Rights;
 using PGPM.Config;
 using PGPM.Data;
+using PGPM.Initiatives;
 using PGPM.Items;
 using PGPM.Maps;
 using PGPM.Packages;
@@ -46,6 +47,13 @@ public sealed class PackageCheckTests
     private static JsonObject Ai(Dictionary<string, (string File, JsonObject Data)> p) => p["innovation-ai"].Data;
 
     private static JsonObject Core(Dictionary<string, (string File, JsonObject Data)> p) => p["core"].Data;
+
+    private static JsonObject Form(Dictionary<string, (string File, JsonObject Data)> p) =>
+        Ai(p)["initiativeForms"]!["initiative_form:ai_use_case_proposal"]!.AsObject();
+
+    private static JsonArray FormFields(Dictionary<string, (string File, JsonObject Data)> p) => Form(p)["fields"]!.AsArray();
+
+    private static JsonObject Asked(string field) => new() { ["field"] = field, ["mode"] = "ask" };
 
     /// <summary>tools/check-packages.py's self_test, case by case.</summary>
     [TestMethod]
@@ -135,6 +143,36 @@ public sealed class PackageCheckTests
                 "is suggested for milestone reports already: one type at most"),
             ("report type for milestones not for projects", p => Core(p)["reportTypes"]!["report_type:milestone_reached"]!["appliesTo"] = new JsonArray("idea"),
                 "a type suggested for milestone reports applies to projects"),
+            ("form field of a restricted section", p => FormFields(p).Add(Asked("field:triage_feedback")), "groups restrict who sees or edits its section Triage"),
+            ("form field of a section not for initiatives", p => FormFields(p).Add(Asked("field:feas_infra")),
+                "its section Feasibility doesn't apply to initiatives"),
+            ("form field above Normal", p => Ai(p)["sections"]!["section:value"]!["level"] = 2, "its section Value isn't at level Normal"),
+            ("form asking for a score", p => FormFields(p).Add(Asked("field:impact_score")), "scores are computed, never asked"),
+            ("form preset not an option", p => FormFields(p)[5]!["value"] = "nope", "\"nope\" is not an option of the field"),
+            ("form preset without a value", p => FormFields(p)[5]!.AsObject().Remove("value"), "missing required property 'value'"),
+            ("form preset blank", p =>
+            {
+                FormFields(p)[4]!["mode"] = "preset";
+                FormFields(p)[4]!["value"] = " ";
+            }, "a preset has a value"),
+            ("form preset of a person", p =>
+            {
+                Ai(p)["sections"]!["section:data_platform"]!["appliesTo"]!.AsArray().Add("initiative");
+                FormFields(p).Add(new JsonObject { ["field"] = "field:data_owner", ["mode"] = "preset", ["value"] = "x" });
+            }, "person fields aren't preset"),
+            ("form value of an asked field", p => FormFields(p)[0]!["value"] = "Paper", "is not allowed in this shape"),
+            ("form mode unknown", p => FormFields(p)[0]!["mode"] = "optional", "is not one of"),
+            ("form field listed twice", p => FormFields(p).Add(Asked("field:problem")), "field 'field:problem' listed twice"),
+            ("form status of another type", p => Form(p)["defaultStatus"] = "status:idea.new", "is a status of ideas, not of initiatives"),
+            ("form nobody triages", p => Form(p)["goesTo"] = new JsonArray(new JsonObject { ["group"] = "group:review_board", ["access"] = "read" }),
+                "at least one group with edit or manage: someone triages"),
+            ("form group listed twice", p => Form(p)["goesTo"]!.AsArray().Add(new JsonObject { ["group"] = "group:review_board", ["access"] = "edit" }),
+                "group 'group:review_board' listed twice"),
+            ("form for an unknown group", p => Form(p)["availableTo"] = new JsonArray("group:nope"), "unknown group 'group:nope'"),
+            ("form name twice", p => Core(p)["initiativeForms"]!["initiative_form:general"]!["name"] = "ai use case proposal",
+                "initiative form name 'AI use case proposal' is already used"),
+            ("form intro too long", p => Form(p)["intro"] = new string('x', 2001), "must have at most 2000 characters"),
+            ("form key bad", p => Ai(p)["initiativeForms"]!["initiative_form:Bad"] = Form(p).DeepClone(), "does not match"),
         };
         var failures = new List<string>();
         foreach (var (name, mutate, expected) in cases)
@@ -465,6 +503,103 @@ public sealed class PackageImportTests
         await PostAsync(Admin(), "/api/v1/config/packages/apply", new JsonObject { ["builtIn"] = "innovation-ai", ["overwrite"] = new JsonArray("section:charter") });
         var back = await (await Admin().GetAsync("/api/v1/config/packages/export?package=innovation-ai")).JsonAsync();
         Assert.IsFalse(back["sections"]!["section:charter"]!.AsObject().ContainsKey("level"));
+    }
+
+    /// <summary>
+    /// Initiative forms (doc 20 §6.4, §6.8): core's General initiative and innovation-ai's AI use case proposal arrive with the first
+    /// start – their fields in order, asked, required or preset, where they go, their status –, the sections the proposal asks from
+    /// apply to initiatives and Triage is the innovation team's; the export imports again without a change; a local edit of a form is a
+    /// conflict, kept unless overwritten; a form asking for what not every submitter may fill in is refused.
+    /// </summary>
+    [TestMethod]
+    public async Task InitiativeFormsArePartOfThePackages()
+    {
+        Guid formId;
+        await using (var db = app.NewDb())
+        {
+            var forms = await db.InitiativeForms.AsNoTracking().Where(f => !f.Deleted).OrderBy(f => f.SortOrder).ToListAsync();
+            CollectionAssert.AreEqual(new[] { "General initiative", "AI use case proposal" }, forms.Select(f => f.Name).ToArray());
+            var (general, ai) = (forms[0], forms[1]);
+            formId = ai.Id;
+            var submitted = await db.Statuses.Where(s => s.ItemType == ItemType.Initiative && s.IsDefault).Select(s => s.Id).SingleAsync();
+            Assert.AreEqual(("Name of the use case", "What should AI do? (in your words)", false, true, submitted),
+                (ai.TitleLabel, ai.DescriptionLabel, ai.DescriptionRequired, ai.AllowFiles, ai.DefaultStatusId));
+            StringAssert.StartsWith(ai.Intro, "Describe a task where AI could help.");
+            Assert.Contains("- Which decisions are made on gut feeling?", ai.Intro!);
+            var fields = await db.InitiativeFormFields.AsNoTracking().Where(f => f.FormId == ai.Id && !f.Deleted).OrderBy(f => f.SortOrder)
+                .Join(db.FieldDefinitions, f => f.FieldId, d => d.Id, (f, d) => new { d.Key, f.Mode, f.PresetValue }).ToListAsync();
+            CollectionAssert.AreEqual(new[]
+            {
+                "problem require", "expected_output ask", "data_basis ask", "impact_field ask", "business_unit ask", "idea_source preset \"initiative\"",
+                "strategic_advantages ask", "business_value_chf ask", "value_assumptions ask", "personal_data ask", "risk_flags ask",
+            }, fields.Select(f => $"{f.Key} {EnumText.Of(f.Mode)}{(f.PresetValue is null ? "" : " " + f.PresetValue)}").ToArray());
+            async Task<string[]> SharesAsync(Guid form) => [.. (await db.InitiativeFormShares.AsNoTracking().Where(s => s.FormId == form && !s.Deleted)
+                .Join(db.Groups, s => s.GroupId, g => g.Id, (s, g) => new { g.Name, s.Access }).ToListAsync()).Select(s => $"{s.Name} {EnumText.Of(s.Access)}").Order()];
+            CollectionAssert.AreEqual(new[] { "Innovation team edit", "Review board read" }, await SharesAsync(ai.Id));
+            CollectionAssert.AreEqual(new[] { "Members edit" }, await SharesAsync(general.Id));
+            Assert.AreEqual((true, submitted, 0), (general.AllowFiles, general.DefaultStatusId, await db.InitiativeFormFields.CountAsync(f => f.FormId == general.Id)));
+            Assert.IsFalse(await db.InitiativeFormGroups.AnyAsync(), "both for everyone who may submit");
+
+            foreach (var name in new[] { "Use case profile", "Value", "Risk & responsibility" })
+            {
+                CollectionAssert.AreEqual(new[] { "idea", "project", "initiative" }, (await db.Sections.SingleAsync(s => s.Name == name)).AppliesTo, name);
+            }
+            var triage = await db.Sections.SingleAsync(s => s.Name == "Triage");
+            Assert.AreEqual(("initiative", "initiative"), (triage.AppliesTo.Single(), triage.DefaultFor.Single()));
+            var team = await db.Groups.Include(g => g.Rights).SingleAsync(g => g.Name == "Innovation team");
+            var access = await db.SectionGroups.AsNoTracking().SingleAsync(g => g.SectionId == triage.Id);
+            Assert.AreEqual((team.Id, SectionAccess.Edit), (access.GroupId, access.Access), "only the innovation team edits Triage");
+            Assert.AreEqual(Level.Manage, team.Rights.Single(r => r.Area == Area.Initiatives).Level, "the innovation team triages");
+            Assert.AreEqual(Level.Create, await db.GroupRights.Where(r => r.Area == Area.Initiatives && db.Groups.Any(g => g.Id == r.GroupId && g.Name == "Review board"))
+                .Select(r => r.Level).SingleAsync(), "everyone may submit (decision #8)");
+            Assert.AreEqual(ViewItemType.Initiative, await db.SavedViews.Where(v => v.Name == "Initiatives to triage").Select(v => v.ItemType).SingleAsync());
+        }
+
+        // Exported, the forms import again without a change.
+        var export = await (await Admin().GetAsync("/api/v1/config/packages/export?package=innovation-ai")).JsonAsync();
+        Assert.AreEqual("initiative", export["initiativeForms"]!["initiative_form:ai_use_case_proposal"]!["fields"]![5]!.Str("value"));
+        export["name"] = "innovation-ai";
+        export["requires"] = new JsonArray("core");
+        var back = await PostAsync(Admin(), "/api/v1/config/packages/dry-run", new JsonObject { ["package"] = export });
+        Assert.AreEqual("", string.Join("\n", back.Arr("entries").Where(e => e.Str("action") != "unchanged").Select(e => $"{e.Str("key")} {e.Str("action")}")));
+
+        // A local edit is a conflict, kept unless overwritten.
+        var stored = await (await Admin().GetAsync($"/api/v1/config/initiative-forms/{formId}")).JsonAsync();
+        var edit = new JsonObject
+        {
+            ["name"] = stored.Str("name"), ["intro"] = "Tell us about it.", ["titleLabel"] = stored.Str("titleLabel"), ["descriptionLabel"] = stored.Str("descriptionLabel"),
+            ["descriptionRequired"] = false, ["allowFiles"] = true, ["defaultStatusId"] = stored.Str("defaultStatusId"),
+            ["fields"] = new JsonArray([.. stored.Arr("fields").Select(f => (JsonNode)new JsonObject
+            {
+                ["fieldId"] = f.Str("fieldId"), ["mode"] = f.Str("mode"), ["presetValue"] = f!["presetValue"]?.DeepClone(),
+            })]),
+            ["goesTo"] = new JsonArray([.. stored.Arr("goesTo").Select(g => (JsonNode)new JsonObject { ["groupId"] = g.Str("groupId"), ["access"] = g.Str("access") })]),
+            ["availableTo"] = new JsonArray(),
+        };
+        using (var put = await Admin().PutJsonAsync($"/api/v1/config/initiative-forms/{formId}", edit))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, put.StatusCode, await put.Content.ReadAsStringAsync());
+        }
+        var diff = await PostAsync(Admin(), "/api/v1/config/packages/dry-run", new JsonObject { ["builtIn"] = "innovation-ai" });
+        var entry = diff.Arr("entries").Single(e => e.Str("key") == "initiative_form:ai_use_case_proposal")!;
+        Assert.AreEqual(("conflict", "initiative form", "AI use case proposal"), (entry.Str("action"), entry.Str("entity"), entry.Str("name")));
+        CollectionAssert.AreEqual(new[] { "intro" }, entry.Arr("changed").Select(c => c!.GetValue<string>()).ToArray());
+        var overwritten = await PostAsync(Admin(), "/api/v1/config/packages/apply",
+            new JsonObject { ["builtIn"] = "innovation-ai", ["overwrite"] = new JsonArray("initiative_form:ai_use_case_proposal") });
+        Assert.AreEqual((1, 0), (overwritten.Int("updated"), overwritten.Int("skipped")));
+        await using (var db = app.NewDb())
+        {
+            StringAssert.StartsWith((await db.InitiativeForms.SingleAsync(f => f.Id == formId)).Intro, "Describe a task where AI could help.");
+        }
+
+        // Only what every submitter may fill in: Triage is the innovation team's.
+        var broken = BuiltInPackages.Load("innovation-ai");
+        broken["initiativeForms"]!["initiative_form:ai_use_case_proposal"]!["fields"]!.AsArray()
+            .Add(new JsonObject { ["field"] = "field:triage_feedback", ["mode"] = "ask" });
+        using var refused = await Admin().PostJsonNodeAsync("/api/v1/config/packages/dry-run", new JsonObject { ["package"] = broken });
+        Assert.AreEqual(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("'field:triage_feedback' can't be on a form: groups restrict who sees or edits its section Triage",
+            await refused.Content.ReadAsStringAsync());
     }
 
     [TestMethod]

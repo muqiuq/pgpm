@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using PGPM.Config;
+using PGPM.Data;
+using PGPM.Initiatives;
 
 namespace PGPM.Packages;
 
@@ -11,17 +14,19 @@ namespace PGPM.Packages;
 /// maxima, default statuses, template statuses, section <c>defaultFor</c> ⊆ <c>appliesTo</c>, gate suggestions, map elements
 /// on existing layers, views, matrix presets and field defaults fitting their fields, icons in PrimeIcons, report type names and the
 /// one type suggested for milestone reports; score inputs of no higher confidentiality level than the score, matrix axes of Normal
-/// sections (docs/14 §2.4).
+/// sections (docs/14 §2.4); initiative forms asking only for what every submitter may fill in (doc 20 §6.4,
+/// <see cref="InitiativeForms.Fits"/>), with an initiative status, presets fitting their fields and someone to triage.
 /// </summary>
 public sealed partial class PackageChecker
 {
     public static readonly string[] Collections =
-        ["groups", "statuses", "sections", "fields", "templates", "roles", "reportTypes", "savedViews", "mapTemplates", "matrixPresets"];
+        ["groups", "statuses", "sections", "fields", "templates", "roles", "reportTypes", "savedViews", "mapTemplates", "matrixPresets", "initiativeForms"];
 
     private static readonly Dictionary<string, string> Entity = new()
     {
         ["groups"] = "group", ["statuses"] = "status", ["sections"] = "section", ["fields"] = "field", ["templates"] = "template", ["roles"] = "role",
         ["reportTypes"] = "report type", ["savedViews"] = "view", ["mapTemplates"] = "map template", ["matrixPresets"] = "matrix preset",
+        ["initiativeForms"] = "initiative form",
     };
 
     private static readonly HashSet<string> NumericTypes = ["number", "rating", "select", "multiselect", "score"];
@@ -180,6 +185,7 @@ public sealed partial class PackageChecker
         CheckViews();
         CheckMapTemplates();
         CheckMatrixPresets();
+        CheckInitiativeForms();
         return Problems;
     }
 
@@ -999,6 +1005,101 @@ public sealed partial class PackageChecker
                 Get("groups", g!.GetValue<string>(), $"{p}.filter.groups[{i++}]");
             }
         }
+    }
+
+    /// <summary>
+    /// Initiative forms (doc 20 §6.4): names unique, ignoring case; an initiative status to start with; each field once, one
+    /// every submitter may fill in (<see cref="InitiativeForms.Fits"/>, as the server checks a form: a section that applies to
+    /// initiatives, at level Normal, without groups; no score), a preset with a value that fits it (never of a person field);
+    /// the groups it goes to and is available to known, each once, at least one with edit or manage.
+    /// </summary>
+    private void CheckInitiativeForms()
+    {
+        CheckUniqueNames("initiativeForms", "initiative form name");
+        foreach (var (_, form, path) in Each("initiativeForms"))
+        {
+            var status = Str(form, "defaultStatus")!;
+            if (Get("statuses", status, path + ".defaultStatus") is { } s && Str(s, "itemType") != "initiative")
+            {
+                Err(path + ".defaultStatus", $"'{status}' is a status of {Str(s, "itemType")}s, not of initiatives");
+            }
+            var fields = new HashSet<string>();
+            var i = 0;
+            foreach (var entry in Arr(form, "fields"))
+            {
+                var fp = $"{path}.fields[{i++}]";
+                var reference = Str(entry, "field")!;
+                if (!fields.Add(reference))
+                {
+                    Err(fp + ".field", $"field '{reference}' listed twice");
+                    continue;
+                }
+                if (Get("fields", reference, fp + ".field") is not { } f)
+                {
+                    continue;
+                }
+                if (Unfit(f) is { } why)
+                {
+                    Err(fp + ".field", $"'{reference}' can't be on a form: {why}");
+                    continue;
+                }
+                if (Str(entry, "mode") != "preset")
+                {
+                    continue;
+                }
+                var value = entry!["value"];
+                if (Str(f, "type") == "person")
+                {
+                    Err(fp + ".value", "person fields aren't preset");
+                }
+                else if (value is JsonValue text && text.GetValueKind() == JsonValueKind.String && text.GetValue<string>().Trim().Length == 0
+                         || value is JsonArray { Count: 0 })
+                {
+                    Err(fp + ".value", "a preset has a value");
+                }
+                else
+                {
+                    CheckValue(f, value, fp + ".value");
+                }
+            }
+            var groups = new HashSet<string>();
+            var triaged = false;
+            i = 0;
+            foreach (var share in Arr(form, "goesTo"))
+            {
+                var group = Str(share, "group")!;
+                Get("groups", group, $"{path}.goesTo[{i}].group");
+                if (!groups.Add(group))
+                {
+                    Err($"{path}.goesTo[{i}]", $"group '{group}' listed twice");
+                }
+                triaged |= Str(share, "access") is "edit" or "manage";
+                i++;
+            }
+            if (!triaged)
+            {
+                Err(path + ".goesTo", "at least one group with edit or manage: someone triages");
+            }
+            i = 0;
+            foreach (var group in Arr(form, "availableTo"))
+            {
+                Get("groups", group!.GetValue<string>(), $"{path}.availableTo[{i++}]");
+            }
+        }
+    }
+
+    /// <summary>Why a form may not ask for the field (null: it may): the server's rule, on the field's section as the packages have it.</summary>
+    private string? Unfit(JsonObject field)
+    {
+        var section = SectionOf(field);
+        var entity = new FieldDefinitionEntity { Key = "", Type = EnumText.Parse<FieldType>(Str(field, "type")!) };
+        var sectionEntity = new SectionEntity
+        {
+            Name = Str(section, "name") ?? Str(field, "section")!,
+            AppliesTo = [.. Arr(section, "appliesTo").Select(x => x!.GetValue<string>())],
+            Level = (short)LevelOf(field),
+        };
+        return InitiativeForms.Fits(entity, sectionEntity, Arr(section, "access").Count > 0)?.TrimEnd('.');
     }
 
     [GeneratedRegex(@"^[0-9]{4}-[0-9]{2}-[0-9]{2}\z")]

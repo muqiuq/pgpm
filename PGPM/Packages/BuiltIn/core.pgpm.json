@@ -390,5 +390,16 @@
         "columns": ["key", "title", "links", "owner", "updated_at"]
       }
     }
+  },
+  "initiativeForms": {
+    "initiative_form:general": {
+      "name": "General initiative",
+      "intro": "Propose an idea, or describe a problem worth solving. Your initiative goes to the members, who look at it and tell you what happens next.",
+      "allowFiles": true,
+      "defaultStatus": "status:initiative.submitted",
+      "sortOrder": 10,
+      "fields": [],
+      "goesTo": [{ "group": "group:members", "access": "edit" }]
+    }
   }
 }

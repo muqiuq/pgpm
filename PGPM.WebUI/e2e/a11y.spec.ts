@@ -200,6 +200,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         '/admin/roles',
         '/admin/sections',
         '/admin/templates',
+        '/admin/initiative-forms',
+        '/admin/initiative-forms/new',
         '/admin/packages',
         '/admin/microsoft',
         '/admin/audit-log',

@@ -46,6 +46,7 @@ const views: Record<string, () => Promise<RouteComponent>> = {
   statuses: () => import('@/views/admin/StatusesView.vue'),
   sections: () => import('@/views/admin/sections/SectionsView.vue'),
   templates: () => import('@/views/admin/templates/TemplatesView.vue'),
+  'initiative-forms': () => import('@/views/admin/InitiativeFormsView.vue'),
   packages: () => import('@/views/admin/packages/PackagesView.vue'),
   maps: () => import('@/views/maps/MapsView.vue'),
   system: () => import('@/views/admin/SystemView.vue'),
@@ -174,6 +175,19 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/views/admin/templates/TemplateEditView.vue'),
     props: true,
     meta: { title: 'Project template', right: configuration, icon: 'pi pi-clone', crumbs: adminCrumbs },
+  },
+  {
+    path: '/admin/initiative-forms/new',
+    name: 'initiative-form-new',
+    component: () => import('@/views/admin/forms/InitiativeFormEditView.vue'),
+    meta: { title: 'New initiative form', right: configuration, icon: 'pi pi-clipboard', crumbs: adminCrumbs },
+  },
+  {
+    path: '/admin/initiative-forms/:id',
+    name: 'initiative-form',
+    component: () => import('@/views/admin/forms/InitiativeFormEditView.vue'),
+    props: true,
+    meta: { title: 'Initiative form', right: configuration, icon: 'pi pi-clipboard', crumbs: adminCrumbs },
   },
   {
     path: '/admin/roles',

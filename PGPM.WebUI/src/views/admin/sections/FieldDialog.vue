@@ -15,6 +15,7 @@ import { levelOf } from '@/domain/confidentiality'
 import { valueError } from '@/domain/fields/fieldWidget'
 import { validateScoreConfig, type FieldDef, type FieldType, type ScoreConfigError } from '@/domain/score'
 import type { FieldDefinitionRow, SectionRow } from '@/local/rows'
+import { formsRefusal } from '../forms/initiativeForm'
 import FieldValueInput from './FieldValueInput.vue'
 import OptionsEditor from './OptionsEditor.vue'
 import ScoreEditor from './ScoreEditor.vue'
@@ -180,7 +181,10 @@ async function save() {
     visible.value = false
     emit('saved')
   } catch (e) {
-    if (e instanceof ApiError && (Object.keys(e.errors).length || e.code === 'duplicate_key')) {
+    if (e instanceof ApiError && formsRefusal(e, 'it')) {
+      // Moved to a section the initiative forms asking for it can't follow (doc 20 §6.4).
+      errors.value = { sectionId: formsRefusal(e, 'it')! }
+    } else if (e instanceof ApiError && (Object.keys(e.errors).length || e.code === 'duplicate_key')) {
       const serverConfig = e.errors.config ?? []
       errors.value = {
         sectionId: e.field('sectionId'),

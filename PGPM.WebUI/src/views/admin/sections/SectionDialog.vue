@@ -16,6 +16,7 @@ import { useNotify } from '@/composables/useNotify'
 import { confidentialityLevels, levelName, levelOf, type ConfidentialityLevel } from '@/domain/confidentiality'
 import type { GroupRow, SectionItemType, SectionRow } from '@/local/rows'
 import { useSession } from '@/stores/session'
+import { formsRefusal } from '../forms/initiativeForm'
 
 /**
  * A section's settings (docs/01 §6.1, data model §7.2–§7.3): name, description, the types it applies to and is a default
@@ -24,7 +25,8 @@ import { useSession } from '@/stores/session'
  * not in the synced rows (`section_groups` is server-only): they are read through
  * `GET /api/v1/config/sections/{id}`; when that fails, the groups stay unchanged unless they are replaced here. Its
  * *Confidentiality* (docs/14 §2.1) adds to the groups: only users cleared for the level see it. A change of it the
- * scores or matrix maps can't follow is refused by the server, which names them – shown here.
+ * scores or matrix maps can't follow is refused by the server, which names them – shown here; so is a change the initiative
+ * forms asking for its fields can't follow (doc 20 §6.4: a level above Normal, groups, initiatives left out).
  */
 const props = withDefaults(
   defineProps<{ section: SectionRow | null; groups: readonly GroupRow[]; disabled?: boolean }>(),
@@ -53,6 +55,8 @@ const collapsed = ref(false)
 const level = ref<ConfidentialityLevel>(1)
 /** A refusal of the level (scores, matrix maps that use the section's fields), as the server explained it. */
 const levelError = ref<string | null>(null)
+/** A refusal because initiative forms ask for the section's fields (doc 20 §6.4), naming them. */
+const formsError = ref<string | null>(null)
 const access = ref<GroupAccessEntry[]>([])
 /** `known`: the groups were read (or it is a new section); `unknown`: the server didn't say. */
 const accessState = ref<'loading' | 'known' | 'unknown'>('known')
@@ -72,6 +76,7 @@ watch(
     collapsed.value = s?.collapsedByDefault ?? false
     level.value = levelOf(s)
     levelError.value = null
+    formsError.value = null
     access.value = []
     replaceAccess.value = false
     errors.value = {}
@@ -150,6 +155,7 @@ async function save() {
     level: level.value,
   }
   levelError.value = null
+  formsError.value = null
   try {
     const saved = props.section ? await sectionsApi.update(props.section.id, body) : await sectionsApi.create(body)
     notify.success(props.section ? 'Section saved' : 'Section created')
@@ -158,6 +164,8 @@ async function save() {
   } catch (e) {
     if (e instanceof ApiError && levelRefusal(e)) {
       levelError.value = levelRefusal(e)
+    } else if (e instanceof ApiError && formsRefusal(e)) {
+      formsError.value = formsRefusal(e)
     } else if (e instanceof ApiError && (Object.keys(e.errors).length || e.code === 'section_in_template')) {
       errors.value = {
         name: e.field('name'),
@@ -277,6 +285,9 @@ async function save() {
         </template>
         <small v-if="errors.access" class="field-error">{{ errors.access }}</small>
       </fieldset>
+      <Message v-if="formsError" severity="error" :closable="false" data-testid="section-forms-error">{{
+        formsError
+      }}</Message>
     </form>
     <template #footer>
       <Button label="Cancel" severity="secondary" text @click="visible = false" />

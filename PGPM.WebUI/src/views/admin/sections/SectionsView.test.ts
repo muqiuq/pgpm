@@ -265,6 +265,32 @@ describe('Administration → Sections & Fields (docs/01 §6)', () => {
     wrapper.unmount()
   })
 
+  it('names the initiative forms when they can’t follow a section’s change (doc 20 §6.4)', async () => {
+    await db.synced('sections').put({ ...profile, appliesTo: ['idea', 'project', 'initiative'] })
+    api.sections.get.mockResolvedValue({ ...profile, appliesTo: ['idea', 'project', 'initiative'], access: [] })
+    const { ApiError } = await import('@/api/client')
+    api.sections.update.mockRejectedValueOnce(
+      new ApiError(409, {
+        code: 'used_by_initiative_form',
+        detail: 'Initiative forms ask for its fields.',
+        forms: ['AI use case proposal', 'General initiative'],
+      }),
+    )
+    const wrapper = mount(SectionsView, { attachTo: document.body, global: global() })
+    await until(() => names(wrapper).length === 3, 'the sections')
+    await wrapper.get('[aria-label="Edit Use case profile"]').trigger('click')
+    await until(() => !!dialog()?.querySelector('#sc-applies-initiative'), 'the dialog')
+    ;(dialog()!.querySelector('#sc-applies-initiative') as HTMLInputElement).click()
+    buttonIn(dialog()!, 'Save')!.click()
+    await until(() => !!dialog()?.querySelector('[data-testid="section-forms-error"]'), 'the refusal')
+    expect(api.sections.update.mock.calls[0]![1].appliesTo).toEqual(['idea', 'project'])
+    expect(dialog()!.querySelector('[data-testid="section-forms-error"]')!.textContent).toContain(
+      'Initiative forms ask for its fields: AI use case proposal, General initiative.',
+    )
+    expect(dialog(), 'the dialog stays open').not.toBeNull()
+    wrapper.unmount()
+  })
+
   it('lists only the groups with a level; another is added by search at the level used most, one removed', async () => {
     api.sections.get.mockResolvedValue({
       ...board,

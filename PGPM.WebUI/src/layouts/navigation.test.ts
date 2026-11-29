@@ -39,6 +39,7 @@ describe('the menu (docs/01 §3)', () => {
       'Statuses',
       'Sections & Fields',
       'Project Templates',
+      'Initiative forms',
       'Configuration packages',
       'Microsoft integration',
       'Audit log',
@@ -182,7 +183,9 @@ describe('the menu (docs/01 §3)', () => {
 
   it('opens the configuration pages with Configuration: Manage, and users and groups to admins only', () => {
     const configurator = names(visibleNavigation(holding({ Configuration: 'Manage' })))
-    expect(configurator).toEqual(expect.arrayContaining(['statuses', 'sections', 'templates', 'packages']))
+    expect(configurator).toEqual(
+      expect.arrayContaining(['statuses', 'sections', 'templates', 'initiative-forms', 'packages']),
+    )
     expect(configurator).not.toContain('users')
     expect(configurator).not.toContain('microsoft')
     expect(names(visibleNavigation((r) => meets(r, true, () => true)))).toContain('users')
@@ -211,6 +214,7 @@ describe('the menu (docs/01 §3)', () => {
       'statuses',
       'sections',
       'templates',
+      'initiative-forms',
       'packages',
       'admin-mcp',
       'microsoft',

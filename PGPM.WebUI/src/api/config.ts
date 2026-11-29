@@ -1,4 +1,4 @@
-import type { SectionItemType, StatusCategory } from '@/local/rows'
+import type { InitiativeFieldMode, SectionItemType, StatusCategory } from '@/local/rows'
 import { call, client, fetchApi, type Schemas } from './client'
 
 /**
@@ -198,6 +198,55 @@ export const reportTypesApi = {
     call<ReportTypeItem>(client.POST('/api/v1/config/report-types/{id}/unarchive', id(typeId))),
   order: (ids: string[]) => call<ReportTypeItem[]>(client.PUT('/api/v1/config/report-types/order', { body: { ids } })),
   remove: (typeId: string) => call(client.DELETE('/api/v1/config/report-types/{id}', id(typeId))),
+}
+
+/**
+ * Initiative forms (doc 20 §6.4, *Administration → Initiative forms*): the list with how many initiatives each has, and the
+ * changes. 400 `validation_failed` by member – `fields` names the fields and why (`problem: its section … isn't at level
+ * Normal.`); 409 `duplicate_name`, `initiative_form_in_use` (delete: archive it instead) and `initiative_form_unfit`
+ * (unarchive: its fields or its status no longer fit).
+ */
+export type InitiativeFormItem = Schemas['InitiativeFormItem']
+
+/** `POST`/`PUT /api/v1/config/initiative-forms`: the whole form, every list complete, the fields in order. */
+export interface InitiativeFormInput {
+  name: string
+  /** Short Markdown (at most 2,000 characters); null: none. */
+  intro: string | null
+  /** Null: *Title*. */
+  titleLabel: string | null
+  /** Null: *Description*. */
+  descriptionLabel: string | null
+  descriptionRequired: boolean
+  allowFiles: boolean
+  defaultStatusId: string
+  /** A preset's value in the shape of `field_values.value`; null for the other modes. */
+  fields: { fieldId: string; mode: InitiativeFieldMode; presetValue: unknown }[]
+  /** *Goes to*: at least one group with edit or manage. */
+  goesTo: { groupId: string; access: 'read' | 'report' | 'edit' | 'manage' }[]
+  /** *Available to*; empty: everyone with *Initiatives: Create*. */
+  availableTo: string[]
+}
+
+const formRequest = (body: InitiativeFormInput) => body as unknown as Schemas['InitiativeFormRequest']
+
+export const initiativeFormsApi = {
+  list: () => call<InitiativeFormItem[]>(client.GET('/api/v1/config/initiative-forms')),
+  get: (formId: string) => call<InitiativeFormItem>(client.GET('/api/v1/config/initiative-forms/{id}', id(formId))),
+  create: (body: InitiativeFormInput) =>
+    call<InitiativeFormItem>(client.POST('/api/v1/config/initiative-forms', { body: formRequest(body) })),
+  update: (formId: string, body: InitiativeFormInput) =>
+    call<InitiativeFormItem>(
+      client.PUT('/api/v1/config/initiative-forms/{id}', { ...id(formId), body: formRequest(body) }),
+    ),
+  archive: (formId: string) =>
+    call<InitiativeFormItem>(client.POST('/api/v1/config/initiative-forms/{id}/archive', id(formId))),
+  unarchive: (formId: string) =>
+    call<InitiativeFormItem>(client.POST('/api/v1/config/initiative-forms/{id}/unarchive', id(formId))),
+  /** Every form's id in the new order (archived ones too): sort orders 10, 20, … */
+  order: (ids: string[]) =>
+    call<InitiativeFormItem[]>(client.PUT('/api/v1/config/initiative-forms/order', { body: { ids } })),
+  remove: (formId: string) => call(client.DELETE('/api/v1/config/initiative-forms/{id}', id(formId))),
 }
 
 export const packagesApi = {

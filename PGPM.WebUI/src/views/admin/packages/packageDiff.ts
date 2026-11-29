@@ -10,7 +10,7 @@ export type DiffAction = 'create' | 'update' | 'unchanged' | 'conflict'
 
 /**
  * The entities in the importer's dependency order, with their names on the page: a diff entry's `entity` is the
- * package collection's singular (PackageImporter `Labels`: `group`, `status`, … `matrix preset`).
+ * package collection's singular (PackageImporter `Labels`: `group`, `status`, … `matrix preset`, `initiative form`).
  */
 export const entityLabels: readonly { entity: string; label: string }[] = [
   { entity: 'group', label: 'Groups' },
@@ -19,9 +19,11 @@ export const entityLabels: readonly { entity: string; label: string }[] = [
   { entity: 'field', label: 'Fields' },
   { entity: 'template', label: 'Project templates' },
   { entity: 'role', label: 'Assignment roles' },
+  { entity: 'report type', label: 'Report types' },
   { entity: 'view', label: 'Saved views' },
   { entity: 'map template', label: 'Map templates' },
   { entity: 'matrix preset', label: 'Matrix presets' },
+  { entity: 'initiative form', label: 'Initiative forms' },
 ]
 
 export const actionLabels: Record<DiffAction, string> = {

@@ -44,7 +44,7 @@ export interface NavGroup {
   items: NavItem[]
 }
 
-/** Configuration: Manage – statuses, sections and fields, templates, configuration packages (docs/03 §6.2). */
+/** Configuration: Manage – statuses, sections and fields, templates, initiative forms, configuration packages (docs/03 §6.2). */
 const configuration: Right = ['Configuration', 'Manage']
 
 /** The item types with status reports (their pages' *Reports* tab, doc 16 §2.1): the *Reports* list's. */
@@ -123,6 +123,14 @@ export const navigation: NavGroup[] = [
         icon: 'pi pi-clone',
         to: '/admin/templates',
         name: 'templates',
+        right: configuration,
+      },
+      // doc 20 §6.4: what a submitter fills in.
+      {
+        label: 'Initiative forms',
+        icon: 'pi pi-clipboard',
+        to: '/admin/initiative-forms',
+        name: 'initiative-forms',
         right: configuration,
       },
       {

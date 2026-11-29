@@ -145,6 +145,31 @@ public sealed class InitiativeFormService(PgpmDbContext db, SyncWriter writer, I
         await write.CommitAsync(ct);
     }
 
+    /// <summary>
+    /// A configuration package's form (<c>PackageImporter</c>, docs/03 §17), in the import's write: checked as a request here is –
+    /// its fields against the sections as they are, a section kept as a local edit included –, created with the package's id or
+    /// updated, at the package's order, and offered again (an import unarchives what it brings). 400 and 409 as the endpoints; the
+    /// import's audit entry names the package.
+    /// </summary>
+    internal async Task ImportAsync(SyncWrite write, Guid id, bool create, InitiativeFormRequest r, int sortOrder, CancellationToken ct)
+    {
+        var form = create ? null : await db.InitiativeForms.FirstAsync(f => f.Id == id && !f.Deleted, ct);
+        var plan = await ValidateAsync(write, r, form, ct);
+        if (form is null)
+        {
+            form = new InitiativeFormEntity { Id = id };
+            db.InitiativeForms.Add(form);
+        }
+        else if (form.IsArchived)
+        {
+            await RequireUniqueNameAsync(r.Name!, id, ct);
+        }
+        form.SortOrder = sortOrder;
+        form.IsArchived = false;
+        await ApplyAsync(write, form, r, plan, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
     private sealed record Plan(List<(Guid FieldId, InitiativeFieldMode Mode, string? Preset)> Fields, List<(Guid GroupId, ItemAccess Access)> Shares,
         List<Guid> Groups);
 

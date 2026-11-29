@@ -8,6 +8,7 @@ using PGPM.Auth;
 using PGPM.Auth.Rights;
 using PGPM.Config;
 using PGPM.Data;
+using PGPM.Initiatives;
 using PGPM.Items;
 using PGPM.Lib.Helper;
 using PGPM.Maps;
@@ -24,17 +25,20 @@ namespace PGPM.Packages;
 /// exports the configuration as a package.
 /// <list type="bullet">
 /// <item>Entities are found by <c>config_keys</c>; without a key the importer adopts one with the same natural key (a group
-///   by its seeded id or normalized name, a status by item type and name, a field by key, a role or a report type by name)
-///   instead of making a second.</item>
+///   by its seeded id or normalized name, a status by item type and name, a field by key, a role, a report type or an
+///   initiative form by name) instead of making a second.</item>
 /// <item>An entity is compared in its package form (keys instead of ids, children in order, integer orders as ranks):
 ///   equal is <i>unchanged</i>; different is an <i>update</i> when the database still holds what was imported last
 ///   (<c>config_keys.hash</c>), else a <i>conflict</i> – a local edit, which wins unless <c>overwrite</c> names the key.</item>
 /// <item>Integer <c>sortOrder</c>/<c>z</c> become fractional keys where the column is one; matrix presets become matrix map
-///   templates with one layer; saved views are shared views owned by the importing user; groups and rights need an admin.</item>
+///   templates with one layer; saved views are shared views owned by the importing user; initiative forms are checked as
+///   the administration checks them (<see cref="InitiativeFormService"/>), against the sections as they are here; groups and
+///   rights need an admin.</item>
 /// <item>A second import of the same package changes nothing.</item>
 /// </list>
 /// </summary>
-public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigService config, SessionCache sessions, IHttpContextAccessor accessor)
+public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigService config, InitiativeFormService forms, SessionCache sessions,
+    IHttpContextAccessor accessor)
 {
     public const string StatePrefix = "package:";
 
@@ -42,20 +46,21 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
     private string? importing;
 
     private static readonly string[] Order =
-        ["groups", "statuses", "sections", "fields", "templates", "roles", "reportTypes", "savedViews", "mapTemplates", "matrixPresets"];
+        ["groups", "statuses", "sections", "fields", "templates", "roles", "reportTypes", "savedViews", "mapTemplates", "matrixPresets", "initiativeForms"];
 
     /// <summary>The <c>config_keys.entity</c> of a package collection (its table's wire name).</summary>
     private static readonly Dictionary<string, string> Tables = new()
     {
         ["groups"] = "groups", ["statuses"] = "statuses", ["sections"] = "sections", ["fields"] = "field_definitions", ["templates"] = "project_templates",
         ["roles"] = "assignment_roles", ["reportTypes"] = "report_types", ["savedViews"] = "saved_views", ["mapTemplates"] = "maps",
-        ["matrixPresets"] = "maps",
+        ["matrixPresets"] = "maps", ["initiativeForms"] = "initiative_forms",
     };
 
     private static readonly Dictionary<string, string> Labels = new()
     {
         ["groups"] = "group", ["statuses"] = "status", ["sections"] = "section", ["fields"] = "field", ["templates"] = "template", ["roles"] = "role",
         ["reportTypes"] = "report type", ["savedViews"] = "view", ["mapTemplates"] = "map template", ["matrixPresets"] = "matrix preset",
+        ["initiativeForms"] = "initiative form",
     };
 
     // --- the list ----------------------------------------------------------------------------------------------------
@@ -194,6 +199,11 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 var wanted = Normalize(collection, entry);
                 var table = Tables[collection];
                 var (id, adopted) = keys.Find(table, key) is { } known ? (known, false) : (await AdoptAsync(collection, key, entry, ct), true);
+                if (adopted && id is { } adoptedId)
+                {
+                    // What later entries name resolves to it already, as it will once applied (a form's status, adopted with it).
+                    keys.Set(table, key, adoptedId);
+                }
                 if (id is null)
                 {
                     plans.Add(new Plan(collection, key, entry, wanted, null, false, PackageActions.Create, [], false));
@@ -260,6 +270,11 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
             case "fields":
                 var fieldKey = key["field:".Length..];
                 return await db.FieldDefinitions.Where(f => f.Key == fieldKey && !f.Deleted && !keyed.Contains(f.Id)).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
+            case "initiativeForms":
+                // The migration's General initiative (doc 20 §6.8), or one made by hand: names are unique among the live forms.
+                var formName = Str(entry, "name")!.Trim().ToLower();
+                return await db.InitiativeForms.Where(f => !f.Deleted && !f.IsArchived && f.Name.ToLower() == formName && !keyed.Contains(f.Id))
+                    .Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
             default:
                 return null;
         }
@@ -369,6 +384,17 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                             x["config"]?.DeepClone()))]),
                 };
             }
+            case "initiativeForms":
+                return new JsonObject
+                {
+                    ["name"] = Opt("name"), ["intro"] = Opt("intro"), ["titleLabel"] = Opt("titleLabel"), ["descriptionLabel"] = Opt("descriptionLabel"),
+                    ["descriptionRequired"] = Bool(e, "descriptionRequired"), ["allowFiles"] = Bool(e, "allowFiles"), ["defaultStatus"] = Opt("defaultStatus"),
+                    ["sortOrder"] = Opt("sortOrder") ?? 0,
+                    ["fields"] = new JsonArray([.. Arr(e, "fields").Select(f => (JsonNode)FormField(Str(f, "field")!, Str(f, "mode")!, f!["value"]?.DeepClone()))]),
+                    ["goesTo"] = new JsonArray([.. Arr(e, "goesTo").Select(s => (JsonNode)new JsonObject { ["group"] = Opt2(s, "group"), ["access"] = Opt2(s, "access") })
+                        .OrderBy(s => Str(s, "group"), StringComparer.Ordinal)]),
+                    ["availableTo"] = SortedStrings(Arr(e, "availableTo")),
+                };
             default: // matrixPresets
                 return new JsonObject
                 {
@@ -394,6 +420,17 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
 
     /// <summary>An entry's level or clearance: 1 (Normal) when it has none.</summary>
     private static short LevelOf(JsonNode? node, string key) => Num(node, key) is { } n ? (short)n : Confidentiality.Normal;
+
+    /// <summary>A form's field in the package form: its value only for a preset (doc 20 §6.4).</summary>
+    private static JsonObject FormField(string field, string mode, JsonNode? value)
+    {
+        var form = new JsonObject { ["field"] = field, ["mode"] = mode };
+        if (mode == EnumText.Of(InitiativeFieldMode.Preset))
+        {
+            form["value"] = value;
+        }
+        return form;
+    }
 
     private static JsonObject ElementForm(string key, string kind, string layer, decimal x, decimal y, decimal width, decimal height, string? text,
         JsonNode? points, JsonNode? style, JsonNode? config) => new()
@@ -560,6 +597,29 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                     ["elements"] = new JsonArray([.. elements.Select(x => (JsonNode)ElementForm(ChildKey(keys.KeyOf("map_elements", x.Id), mapKey), EnumText.Of(x.Kind),
                         ChildKey(keys.KeyOf("map_layers", x.LayerId), mapKey), (decimal)x.X, (decimal)x.Y, (decimal)x.Width, (decimal)x.Height, x.Text,
                         x.Points is null ? null : JsonNode.Parse(x.Points), JsonNode.Parse(x.Style), x.Config is null ? null : JsonNode.Parse(x.Config)))]),
+                };
+            }
+            case "initiativeForms":
+            {
+                var f = await db.InitiativeForms.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && !x.Deleted, ct);
+                if (f is null)
+                {
+                    return null;
+                }
+                var fields = await db.InitiativeFormFields.AsNoTracking().Where(x => x.FormId == id && !x.Deleted).OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
+                    .ToListAsync(ct);
+                var shares = await db.InitiativeFormShares.AsNoTracking().Where(x => x.FormId == id && !x.Deleted).ToListAsync(ct);
+                var groups = await db.InitiativeFormGroups.AsNoTracking().Where(x => x.FormId == id && !x.Deleted).Select(x => x.GroupId).ToListAsync(ct);
+                return new JsonObject
+                {
+                    ["name"] = f.Name, ["intro"] = f.Intro, ["titleLabel"] = f.TitleLabel, ["descriptionLabel"] = f.DescriptionLabel,
+                    ["descriptionRequired"] = f.DescriptionRequired, ["allowFiles"] = f.AllowFiles, ["defaultStatus"] = keys.KeyOf("statuses", f.DefaultStatusId),
+                    ["sortOrder"] = f.SortOrder,
+                    ["fields"] = new JsonArray([.. fields.Select(x => (JsonNode)FormField(keys.KeyOf("field_definitions", x.FieldId), EnumText.Of(x.Mode),
+                        x.PresetValue is null ? null : JsonNode.Parse(x.PresetValue)))]),
+                    ["goesTo"] = new JsonArray([.. shares.Select(s => (JsonNode)new JsonObject { ["group"] = keys.KeyOf("groups", s.GroupId), ["access"] = EnumText.Of(s.Access) })
+                        .OrderBy(s => Str(s, "group"), StringComparer.Ordinal)]),
+                    ["availableTo"] = Strings(groups.Select(g => keys.KeyOf("groups", g)).Order(StringComparer.Ordinal)),
                 };
             }
             default:
@@ -810,7 +870,13 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
             case "fields":
             {
                 var field = create ? new FieldDefinitionEntity { Id = id, Key = plan.Key["field:".Length..] } : await db.FieldDefinitions.FirstAsync(f => f.Id == id, ct);
-                field.SectionId = Ref("sections", Str(e, "section")!);
+                var sectionId = Ref("sections", Str(e, "section")!);
+                if (!create && field.SectionId != sectionId)
+                {
+                    // Moved: the initiative forms that ask for it must still fit (doc 20 §6.4, 409 used_by_initiative_form).
+                    await InitiativeForms.RequireFieldFitsAsync(db, field, await db.Sections.AsNoTracking().FirstAsync(s => s.Id == sectionId, ct), ct);
+                }
+                field.SectionId = sectionId;
                 field.Label = Str(e, "label")!.Trim();
                 field.HelpText = Str(e, "helpText");
                 field.Type = EnumText.Parse<FieldType>(Str(e, "type")!);
@@ -897,9 +963,47 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
             case "mapTemplates":
                 await WriteMapTemplateAsync(write, viewer, plan, id, create, keys, ct);
                 break;
+            case "initiativeForms":
+                await WriteInitiativeFormAsync(write, plan, id, create, keys, ct);
+                break;
             default:
                 await WriteMatrixPresetAsync(write, viewer, plan, id, create, keys, ct);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// An initiative form (doc 20 §6.4) through <see cref="InitiativeFormService"/>, so that it holds what an admin's form holds: its
+    /// fields fit the sections as they are here – a section kept as a local edit included. What the service refuses is a
+    /// problem of the package (400 <c>invalid_package</c>), naming the form.
+    /// </summary>
+    private async Task WriteInitiativeFormAsync(SyncWrite write, Plan plan, Guid id, bool create, KeyMap keys, CancellationToken ct)
+    {
+        var e = plan.Entry;
+        Guid Ref(string table, string key) => keys.Find(table, key) ?? throw Invalid([$"{plan.Key}: '{key}' is not known here"]);
+        var request = new InitiativeFormRequest
+        {
+            Name = Str(e, "name"), Intro = Str(e, "intro"), TitleLabel = Str(e, "titleLabel"), DescriptionLabel = Str(e, "descriptionLabel"),
+            DescriptionRequired = Bool(e, "descriptionRequired"), AllowFiles = Bool(e, "allowFiles"), DefaultStatusId = Ref("statuses", Str(e, "defaultStatus")!),
+            Fields = [.. Arr(e, "fields").Select(f => new InitiativeFormFieldRequest
+            {
+                FieldId = Ref("field_definitions", Str(f, "field")!), Mode = EnumText.Parse<InitiativeFieldMode>(Str(f, "mode")!), PresetValue = f!["value"]?.DeepClone(),
+            })],
+            GoesTo = [.. Arr(e, "goesTo").Select(s => new InitiativeFormShareRequest
+            {
+                GroupId = Ref("groups", Str(s, "group")!), Access = EnumText.Parse<ItemAccess>(Str(s, "access")!),
+            })],
+            AvailableTo = [.. Arr(e, "availableTo").Select(g => Ref("groups", g!.GetValue<string>()))],
+        };
+        try
+        {
+            await forms.ImportAsync(write, id, create, request, (int)(Num(e, "sortOrder") ?? 0), ct);
+        }
+        catch (ApiException x) when (x.Status is StatusCodes.Status400BadRequest or StatusCodes.Status409Conflict)
+        {
+            throw Invalid(x.Errors is { Count: > 0 } errors
+                ? [.. errors.SelectMany(p => p.Value.Select(m => $"{plan.Key}: {p.Key}: {m}"))]
+                : [$"{plan.Key}: {x.Message}"]);
         }
     }
 
@@ -1178,6 +1282,10 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
         {
             keys.Ensure("maps", m.Id, (m.Kind == MapKind.Matrix ? "matrixpreset:" : "maptemplate:") + Slug(m.Name));
         }
+        foreach (var f in await db.InitiativeForms.AsNoTracking().Where(f => !f.Deleted).ToListAsync(ct))
+        {
+            keys.Ensure("initiative_forms", f.Id, "initiative_form:" + Slug(f.Name));
+        }
         var templateIds = templates.Select(m => m.Id).ToList();
         foreach (var l in await db.MapLayers.AsNoTracking().Where(l => templateIds.Contains(l.MapId) && !l.Deleted).ToListAsync(ct))
         {
@@ -1223,6 +1331,8 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
             .ToListAsync(ct));
         await AddAsync("mapTemplates", templates.Where(m => m.Kind == MapKind.Canvas).Select(m => m.Id));
         await AddAsync("matrixPresets", templates.Where(m => m.Kind == MapKind.Matrix).Select(m => m.Id));
+        await AddAsync("initiativeForms", await db.InitiativeForms.AsNoTracking().Where(f => !f.Deleted && !f.IsArchived).OrderBy(f => f.SortOrder)
+            .ThenBy(f => f.Name).Select(f => f.Id).ToListAsync(ct));
         return result;
     }
 
@@ -1241,6 +1351,9 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
         {
             case "sections" when e["access"] is JsonArray { Count: 0 }:
                 e.Remove("access");
+                break;
+            case "initiativeForms" when e["availableTo"] is JsonArray { Count: 0 }:
+                e.Remove("availableTo");
                 break;
             case "templates":
                 var i = 0;
