@@ -744,6 +744,41 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         return await TemplateAsync(id, ct);
     }
 
+    /// <summary>
+    /// A copy of the template (doc 23 §4.2): its settings, allowed statuses, sections, every field default – those of sections the
+    /// manager can't see too, which their device never had – and its milestones and gates with new ids. <i>Copy of …</i>,
+    /// disabled, after the last template, without a package key: a local template.
+    /// </summary>
+    public async Task<TemplateDetail> DuplicateTemplateAsync(Viewer viewer, Guid id, CancellationToken ct)
+    {
+        await using var write = await BeginAsync(viewer, ct);
+        using var _ = ChangeContext.Use(write.Context());
+        var source = await db.ProjectTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id && !t.Deleted, ct) ?? throw ApiException.NotFound("Template");
+        var copy = new ProjectTemplateEntity
+        {
+            Id = Ids.New(), Name = CopyNames.Of(source.Name, 100), Description = source.Description, Color = source.Color, Icon = source.Icon,
+            DefaultStatusId = source.DefaultStatusId, DefaultShares = source.DefaultShares, IsArchived = true,
+            SortOrder = (await db.ProjectTemplates.Where(t => !t.Deleted).MaxAsync(t => (int?)t.SortOrder, ct) ?? 0) + 10,
+        };
+        db.ProjectTemplates.Add(copy);
+        db.TemplateStatuses.AddRange((await db.TemplateStatuses.AsNoTracking().Where(s => s.TemplateId == id && !s.Deleted).OrderBy(s => s.Seq).ToListAsync(ct))
+            .Select(s => new TemplateStatusEntity { Id = Ids.New(), TemplateId = copy.Id, StatusId = s.StatusId }));
+        db.TemplateSections.AddRange((await db.TemplateSections.AsNoTracking().Where(s => s.TemplateId == id && !s.Deleted).ToListAsync(ct))
+            .Select(s => new TemplateSectionEntity { Id = Ids.New(), TemplateId = copy.Id, SectionId = s.SectionId, SortOrder = s.SortOrder }));
+        db.TemplateFieldDefaults.AddRange((await db.TemplateFieldDefaults.AsNoTracking().Where(d => d.TemplateId == id && !d.Deleted).OrderBy(d => d.Seq).ToListAsync(ct))
+            .Select(d => new TemplateFieldDefaultEntity { Id = Ids.New(), TemplateId = copy.Id, FieldId = d.FieldId, Value = d.Value }));
+        db.TemplateMilestones.AddRange((await db.TemplateMilestones.AsNoTracking().Where(m => m.TemplateId == id && !m.Deleted).ToListAsync(ct))
+            .Select(m => new TemplateMilestoneEntity
+            {
+                Id = Ids.New(), TemplateId = copy.Id, Kind = m.Kind, Title = m.Title, Description = m.Description, OffsetDays = m.OffsetDays, Dod = m.Dod,
+                OnGoStatusId = m.OnGoStatusId, OnNoGoStatusId = m.OnNoGoStatusId, SortOrder = m.SortOrder,
+            }));
+        Audit("Template", copy.Id, copy.Name, $"duplicated from {source.Name}");
+        await db.SaveChangesAsync(ct);
+        await write.CommitAsync(ct);
+        return await TemplateAsync(copy.Id, ct);
+    }
+
     public async Task<IReadOnlyList<TemplateDetail>> OrderTemplatesAsync(Viewer viewer, OrderRequest r, CancellationToken ct)
     {
         await using var write = await BeginAsync(viewer, ct);
@@ -831,6 +866,11 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
         {
             ["groupId"] = s.GroupId!.Value.ToString(), ["access"] = EnumText.Of(s.Access!.Value),
         })]).ToJsonString(WireJson.Options);
+        if (r.Enabled is { } enabled)
+        {
+            // Disabled is archived (doc 23 decision #1): not offered for new projects.
+            template.IsArchived = !enabled;
+        }
         await db.SaveChangesAsync(ct);
 
         DeleteBatchEntity? batch = null;

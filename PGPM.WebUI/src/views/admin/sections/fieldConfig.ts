@@ -60,6 +60,20 @@ export function keyFromLabel(label: string): string {
   return key.slice(0, 63).replace(/_+$/, '')
 }
 
+/**
+ * The key a copy of a field suggests (doc 23 §8), unique among `taken`: `scope` → `scope_2`, a copy of `scope_2` →
+ * `scope_3`; cut to fit the key's 63 characters.
+ */
+export function copyKey(key: string, taken: Iterable<string>): string {
+  const used = new Set(taken)
+  const base = key.replace(/_\d+$/, '') || key
+  for (let n = 2; ; n++) {
+    const suffix = `_${n}`
+    const candidate = `${base.slice(0, 63 - suffix.length).replace(/_+$/, '')}${suffix}`
+    if (!used.has(candidate)) return candidate
+  }
+}
+
 /** An option id from its label, unique among `taken`: "< 3 months" → `3_months`, then `3_months_2`. */
 export function optionIdFromLabel(label: string, taken: Iterable<string>): string {
   const used = new Set(taken)

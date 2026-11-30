@@ -159,8 +159,11 @@ describe('the initiative form editor’s rules (doc 20 §6.4)', () => {
       ],
       goesTo: [{ groupId: 'g-team', access: 'edit' }],
       availableTo: ['g-staff'],
+      enabled: true,
     })
     expect(initiativeFormInput({ ...form, intro: '  \n' }).intro).toBeNull()
+    // Disabled is archived (doc 23 §5).
+    expect(formFromItem({ ...item, isArchived: true }).enabled).toBe(false)
   })
 
   it('checks before the server: a name, the intro’s length, a status, someone to triage, presets with a value', () => {

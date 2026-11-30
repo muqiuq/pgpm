@@ -423,7 +423,7 @@ run is due `Directory:FullSyncDays` after it) and `last_succeeded_at`.
 | `lead_next_action` | text null | lead | |
 | `lead_next_action_due` | date null | lead | |
 | `lead_source` | text null | lead | |
-| `project_template_id` | uuid null → project_templates | project | |
+| `project_template_id` | uuid null → project_templates | project | on insert a live template, enabled or not (doc 23 decision #4: a disabled one isn't offered, but a project made offline before, or a copy, keeps it); a deleted one is `validation_failed` |
 | `project_start_date`, `project_end_date` | date null | project | |
 | `status_line` | text null | project | one line, 1–200 characters, no control characters (docs/01 §10.1); `CHECK (status_line IS NULL OR (type = 'project' AND char_length(status_line) BETWEEN 1 AND 200))` |
 | `status_line_changed_at` | timestamptz null | project | set by the server when `status_line` changes (push, conflict resolution, MCP, a status report); null exactly when `status_line` is |
@@ -801,8 +801,12 @@ Removing a section tombstones the row; `field_values` stay.
 | `default_status_id` | uuid null → statuses | must be allowed |
 | `default_shares` | jsonb | `[{"groupId": "…", "access": "edit"}]` (`read` \| `report` \| `edit` \| `manage`) – preselected in the create dialog |
 | `sort_order` | int | |
-| `is_archived` | bool | |
+| `is_archived` | bool | *disabled* in the UI (doc 23 §4.1): not offered for new projects; set by the switch, the request's `enabled`, a duplicate (always disabled); a package update leaves it |
 | + synced-row columns | | |
+
+Templates aren't deleted. `POST /api/v1/config/templates/{id}/duplicate` copies one
+with its statuses, sections, field defaults (all of them) and milestones, new
+ids, *Copy of …*, disabled, without a `config_keys` row.
 
 ### `template_statuses` [S, ro]
 
@@ -969,7 +973,7 @@ user.
 | `allow_files` | bool | attachments may come with a submission |
 | `default_status_id` | uuid → statuses | restrict; an initiative status, not archived when set: every initiative of the form starts with it |
 | `sort_order` | int | |
-| `is_archived` | bool | not offered any more; its initiatives keep it |
+| `is_archived` | bool | *disabled* in the UI (doc 23 §5): not offered any more; its initiatives keep it. Set by the switch or the request's `enabled`; a duplicate (`POST …/{id}/duplicate`) starts disabled |
 | + synced-row columns | | |
 
 A form an initiative was submitted with (deleted ones included) can't be deleted,

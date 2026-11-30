@@ -13,6 +13,19 @@ ship together (P13 of doc 20 was not built: its §2 explains assignment roles as
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
 
+**Next release** (not released yet). Against 1.1.4 it changes:
+- **Duplicating** ([doc 23](23-duplicating-and-disabling-templates.md)). *Duplicate* copies a project template or an
+  initiative form with everything below it – made on the server, so it keeps the defaults of sections you can't see –
+  as a disabled *Copy of …* and opens it. *Duplicate…* on a note, idea, lead or project makes a copy on the device,
+  offline too: its sections and values, files, for a project its milestones starting over (a new start date moves every
+  due date), and as chosen its persons and links; reports and the History stay with the original. Also: a milestone or
+  gate (on a project and in the template editor), a field (a new key), a report type, a map template.
+- **Templates and forms are switched on and off**: an *Enabled* switch in each row of *Project Templates* and
+  *Initiative forms*, and in their editors, replaces *Archive* and *Show archived*; a disabled one stays in the list,
+  dimmed. **A package update no longer re-enables a template you disabled.** A project that names a disabled template is
+  accepted now (one made offline before it was disabled, or a copy); *New project*, the convert dialog and MCP still
+  offer only enabled templates. No migration, no reset.
+
 **1.1.4** changes, against 1.1.3:
 - **Browsing the directory needs a right** ([doc 22](22-persons-view-right.md)). The new level *Persons: View*
   (*Persons: Edit* includes it) gives the Persons page and a person's page. **After the upgrade only admins and holders

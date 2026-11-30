@@ -292,8 +292,9 @@ with `errors` by field.
 | `GET /api/v1/config/fields/{id}/usage` | 〃 | → `{id, key, values, items, scores: [keys], templates}` |
 | `DELETE /api/v1/config/fields/{id}?confirm=<values>` | 〃 | → 204; the field, its values and template defaults tombstoned in one `other` batch; 409 `confirmation_required` (+ `values`) without the right count, 409 `used_by_score` |
 | `PUT /api/v1/config/fields/order` | 〃 | `{sectionId, ids}` → `[FieldItem]` |
-| `POST /api/v1/config/templates` · `PUT …/{id}` | 〃 | `{name, description?, color?, icon?, defaultStatusId?, statusIds: [], sectionIds: [] (in order), fieldDefaults: [{fieldId, value}], defaultShares: [{groupId, access}], milestones: [{id?, kind, title, description?, offsetDays?, dod: [""], onGoStatusId?, onNoGoStatusId?}] (in order)}` – every list complete → `TemplateDetail` (the same with ids and the milestones' fractional `sortOrder`); a milestone with the id of an existing one is updated, others created, missing ones tombstoned |
-| `POST /api/v1/config/templates/{id}/archive` · `/unarchive`, `PUT …/templates/order {ids}` | 〃 | → `TemplateDetail` / `[TemplateDetail]` |
+| `POST /api/v1/config/templates` · `PUT …/{id}` | 〃 | `{name, description?, color?, icon?, defaultStatusId?, statusIds: [], sectionIds: [] (in order), fieldDefaults: [{fieldId, value}], defaultShares: [{groupId, access}], milestones: [{id?, kind, title, description?, offsetDays?, dod: [""], onGoStatusId?, onNoGoStatusId?}] (in order), enabled?}` – every list complete; `enabled` (doc 23 §4.1) is stored as not archived (null: enabled when created, unchanged when updated) → `TemplateDetail` (the same with ids and the milestones' fractional `sortOrder`); a milestone with the id of an existing one is updated, others created, missing ones tombstoned |
+| `POST /api/v1/config/templates/{id}/archive` · `/unarchive`, `PUT …/templates/order {ids}` | 〃 | → `TemplateDetail` / `[TemplateDetail]`; archived is *disabled* in the UI |
+| `POST /api/v1/config/templates/{id}/duplicate` | 〃 | doc 23 §4.2: a copy with its statuses, sections, every field default (those of sections the manager can't see too) and milestones, new ids, `Copy of …` (≤ 100), disabled, after the last, no `config_keys` row, in one `SyncWrite`; audited `config.created` (*duplicated from …*) → the copy's `TemplateDetail`; 404 for an unknown or deleted id |
 | `POST /api/v1/config/roles` · `PUT …/{id}` · `DELETE …/{id}` | 〃 | `{name, description?, sortOrder?, grants?: none\|read\|report\|edit\|manage, receivesRequests?}` (1.3; null: none/false on create, unchanged on update) → `RoleItem {id, name, description, sortOrder, isArchived, rev, grants, receivesRequests}` / 204; 409 `duplicate_name`; a change of `grants`, and deleting a role that grants access, resets the users holding it on an item (§6.4) |
 | `GET /api/v1/config/packages` | 〃 | → `[{name, title, description, version, builtIn, imported: {version, importedAt, importedBy, importedByName} \| null}]` |
 | `POST /api/v1/config/packages/dry-run` | 〃 | `{package: {…} \| builtIn: "core", overwrite?: [keys]}` → `{name, version, entries: [{key, entity, name, action: create\|update\|unchanged\|conflict, adopted, changed: [members]}], counts {create, update, unchanged, conflict}, needsAdmin, isAdmin}`; 400 `invalid_package` with `problems: [""]` |
@@ -351,7 +352,8 @@ round trip and a map's sharing round trip (`ConfigContractTests`, `MapsContractT
 | Endpoint | Needs | Body → answer |
 |---|---|---|
 | `GET /api/v1/config/initiative-forms` · `GET …/{id}` | Configuration: Manage | → `[InitiativeFormItem]` (archived ones too, in order) / one, exactly as stored: `{id, name, intro, titleLabel, descriptionLabel, descriptionRequired, allowFiles, defaultStatusId, fields: [{fieldId, mode: ask\|require\|preset, presetValue}] (in order), goesTo: [{groupId, groupName, access}], availableTo: [{groupId, groupName}], sortOrder, isArchived, rev, initiatives}` – `initiatives`: how many live initiatives were submitted with it; 404 for an unknown id |
-| `POST /api/v1/config/initiative-forms` · `PUT …/{id}` | 〃 | `{name (1–100), intro? (≤ 2,000), titleLabel?, descriptionLabel? (≤ 100 each; none: *Title*, *Description*), descriptionRequired?, allowFiles?, defaultStatusId (an initiative status, not archived), fields: [{fieldId, mode, presetValue?}] (in order, each once, ≤ 100), goesTo: [{groupId, access: read\|report\|edit\|manage}] (each once, ≤ 100, at least one edit or manage), availableTo: [groupId] (≤ 100; none: everyone with *Initiatives: Create*)}` – every list complete, replacing the stored one → `InitiativeFormItem`; 400 `validation_failed` (`errors.fields`: *<key>: <why>* from `InitiativeForms.Fits`, a field unknown, archived or not visible to the editor, a value on a non-preset, a preset without a value, one its field refuses or of a person field), 409 `duplicate_name` (live, not archived forms, ignoring case) |
+| `POST /api/v1/config/initiative-forms` · `PUT …/{id}` | 〃 | `{name (1–100), intro? (≤ 2,000), titleLabel?, descriptionLabel? (≤ 100 each; none: *Title*, *Description*), descriptionRequired?, allowFiles?, defaultStatusId (an initiative status, not archived), fields: [{fieldId, mode, presetValue?}] (in order, each once, ≤ 100), goesTo: [{groupId, access: read\|report\|edit\|manage}] (each once, ≤ 100, at least one edit or manage), availableTo: [groupId] (≤ 100; none: everyone with *Initiatives: Create*), enabled?}` – every list complete, replacing the stored one; `enabled` (doc 23 §5) is stored as not archived (null: enabled when created, unchanged when updated), and the name must be free among the enabled forms only when the form is or becomes enabled → `InitiativeFormItem`; 400 `validation_failed` (`errors.fields`: *<key>: <why>* from `InitiativeForms.Fits`, a field unknown, archived or not visible to the editor, a value on a non-preset, a preset without a value, one its field refuses or of a person field), 409 `duplicate_name` (live, not archived forms, ignoring case) |
+| `POST …/initiative-forms/{id}/duplicate` | 〃 | doc 23 §5: a copy with its fields (modes, presets), *Goes to* and *Available to*, `Copy of …`, disabled, after the last, no `config_keys` row → the copy's `InitiativeFormItem`; 404 for an unknown id |
 | `POST …/initiative-forms/{id}/archive` · `/unarchive` · `PUT …/initiative-forms/order {ids}` · `DELETE …/{id}` | 〃 | → `InitiativeFormItem` / `[InitiativeFormItem]` (sort orders 10, 20, …) / 204; 409 `initiative_form_unfit` to unarchive a form whose fields no longer fit or whose default status is archived, 409 `initiative_form_in_use` to delete one initiatives were submitted with (deleted ones included) |
 | `POST /api/v1/config/statuses` · `PUT …/{id}` | 〃 | `itemType` also `initiative`; `onConvert?` (*Set on conversion*: ideas, leads, initiatives – 400 on a project status; setting it takes it from the type's other status; 409 `status_archived` on an archived one; null on update: unchanged) → `StatusItem` with `onConvert`; `PUT …/statuses/order` takes `initiative` too |
 | `POST /api/v1/config/report-types` · `PUT …/{id}` | 〃 | `forMilestones?` (*Suggested for milestone reports*: only a type that applies to projects, else 400; setting it takes it from the other type) → `ReportTypeItem` with `forMilestones` |
@@ -2501,6 +2503,12 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
 - **Conversion** asks for a template too (and its start date when it has milestones); the project gets, besides phase
   3's, the source's sections that apply to projects and the values of every field whose section applies to projects
   (shown or hidden; same field = same value, overriding template defaults), except in sections the user may not edit.
+- **Duplicating** (doc 23 §6, `duplicateItem` in `local/items.ts`, `DuplicateItemDialog`): the same type in one batch,
+  offline – the original's sections in order (`setUpItem` with `onlyCarried`), its values and comments (the empty ones
+  carried as empty, so no default fills them), its files as conversions copy them, a project's template reference and
+  dates (moved with another start), its milestones through `copyMilestoneTo` (planned, pending, criteria open; `shiftDays`)
+  and, as chosen, its persons and outgoing links; no `originItemId`. *Duplicate* on a milestone card is
+  `duplicateMilestone` (*Copy of …* after it, with its persons).
 - **Lists**: a `field:<key>` column for every field of the sections that apply to the type (scores too; `FieldValue`
   cells, a timebox date passed marked), sorted by `sortValueOf` (select: option order, rating *n/a* below 0, incomplete
   scores last); field values are searched (texts, option labels, person names); `fields` filters applied (`eq`, `in`,
@@ -2817,8 +2825,8 @@ The not-synced warning is in §12.6, field comments in §12.7, maps in §13.9.
   wrapper (its answer keeps `project`); `convertedItem` replaced `convertedProject`. The device and MCP refuse a second
   conversion.
 - **Administration** (P12, doc 20 §6.4): `views/admin/InitiativeFormsView.vue` (`/admin/initiative-forms`, icon
-  `pi-clipboard`: the synced forms, live, with the counts of `GET …/initiative-forms`; up/down, archive, unarchive,
-  delete) and `views/admin/forms/InitiativeFormEditView.vue` (`/admin/initiative-forms/new`, `…/:id`) with its rules in
+  `pi-clipboard`: the synced forms, live, with the counts of `GET …/initiative-forms`; up/down, the *Enabled* switch –
+  archive, unarchive, drawn again with the stored state when refused –, *Duplicate* and delete, doc 23 §5) and `views/admin/forms/InitiativeFormEditView.vue` (`/admin/initiative-forms/new`, `…/:id`) with its rules in
   `initiativeForm.ts` (the request, `InitiativeForms.Fits` for the fields offered, the checks before the server): the
   form read through `GET …/initiative-forms/{id}` exactly as stored, which sections groups restrict through
   `GET /api/v1/config/sections` (`section_groups` is the server's), the intro as a text area with a live Markdown
@@ -3458,11 +3466,13 @@ none).
   matrix presets are matrix map templates with one layer `Base` (`<key>/base`); saved views and map templates belong to
   the importing user (the seeder: the first admin); section access through the same code as the endpoint (resets);
   changed group rights forget the members' sessions. Conflicts are kept unless `overwrite` names their keys; the first
-  start overwrites everything (the migration's seed groups become core's).
+  start overwrites everything (the migration's seed groups become core's). A template a package creates is enabled; an
+  update leaves a disabled one disabled (doc 23 decision #5: the package form has no `archived`, so the dry run shows it as
+  any update), as it leaves an initiative form's `is_archived`.
 - The request wraps the package (`{package}` or `{builtIn}`) so that `overwrite` can sit next to it; a package that creates
   or changes groups (rights) needs an admin (403 `admin_required`).
 - **Export**: every live, non-archived configuration entity (shared views, map templates) under its key, or a key made up
-  from its name where it has none; `?package=` limits it to what a package brought. The export passes the checker.
+  from its name where it has none (a duplicate's – doc 23 – too); a disabled template or form is left out; `?package=` limits it to what a package brought. The export passes the checker.
 
 **1.x (as built).** What the packages of doc 09 added to the format (`spec/config-package.schema.json`, `PackageSchema`,
 `PackageChecker`, `tools/check-packages.py` alike), the importer's diff showing each like any member:

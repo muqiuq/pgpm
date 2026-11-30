@@ -198,7 +198,16 @@ case proposal*), *Pinned*, *Converted to P-…*, *Read only*, *Read and report* 
 reports on it, section 9), *Conflict* (click to resolve it), *Not synced yet*, and *"Name" is editing* when someone
 else is editing the text. On the right are the actions: the pin (notes), **Convert to project** (ideas and leads),
 **Convert…** (initiatives, section 16), **Share · groups** (or *Share · Private*; only with *manage*) and **⋯** with
-**Delete…**. The owner is shown under *Details* and in the Share dialog.
+**Duplicate…** and **Delete…**. The owner is shown under *Details* and in the Share dialog.
+
+**Duplicate…** (notes, ideas, leads and projects; with *edit* and the right to create the type) makes a copy on your
+device, offline too, and opens it. You choose the **Title** (*Copy of …*), **Share with** (the original's sharing),
+for a project the **Start date** – another one moves the end date and every due date by as many days – and what comes
+along: **Milestones and gates, starting over** (planned, undecided, every criterion open again), **Assigned persons and
+their roles** (off by default: a role may give them access to the copy) and **Links to other items**. The copy always
+gets the description with its images, the colour, the cover and attachments, the sections with the values you see, and
+starts in the default status with you as its owner. Reports, requests, map cards and the History stay with the
+original.
 
 **Tabs** (each has its own link, e.g. `/projects/<id>/milestones`):
 
@@ -296,6 +305,8 @@ template's sections, milestones and gates, and a link back. Values of sections y
   and the **Definition of Done**.
 - *Definition of Done:* tick a criterion when it's done, or mark it **n/a** (PGPM then asks *Why doesn't it apply?*).
   Add evidence with the note icon (*a link or short text*). Progress counts done ÷ (all − n/a).
+- A card's **⋯** → **Duplicate** puts *Copy of …* right after it, with its criteria (open again) and persons; edit its
+  title and due date on the card.
 - *Gates* also have a **Decision**: *Pending*, *Go*, *No-go*, *Iterate*, *Pivot* or *Park*, a **Decision note** and
   **Record decision**. After *Go* or *No-go*, PGPM may offer **Move project to …** (the template's suggestion) or
   **Keep the status**.
@@ -455,7 +466,7 @@ lists the maps only). Each map shows a preview, its kind, owner and the last cha
 template…** (copies a template's layers and drawings, not its item or person cards). Give it a **Name**, check
 **Share with**, click **Create map**. Each map's menu offers **Open**, **Rename…**, **Duplicate…**, **Share…** (with
 *manage*), **Delete…** (to the Trash) and, on templates, **New map from this template**; with *Configuration: Manage*
-also **Mark as template**. Built-in workshop templates: *Impact field canvas* (the playbook's 2×2), *Crazy 8s*,
+also **Mark as template**, and **Duplicate…** on a template copies it as a template. Built-in workshop templates: *Impact field canvas* (the playbook's 2×2), *Crazy 8s*,
 *Customer journey*, *Use-case funnel*.
 
 **The canvas.** There is no save button: PGPM saves every operation at once. Others see the change live.

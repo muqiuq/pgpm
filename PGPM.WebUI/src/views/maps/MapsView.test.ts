@@ -164,6 +164,31 @@ describe('the map list (doc 01 §12.1)', () => {
     expect(made!.matrix).toMatchObject({ x: { field: 'feas' } })
   })
 
+  it('duplicates a template as a template, without sharing – with Configuration: Manage only (doc 23 §8)', async () => {
+    route.query = { tab: 'templates' }
+    const wrapper = open()
+    await until(() => wrapper.text().includes('Crazy 8s'), 'the templates')
+    await actionsOf('Crazy 8s')
+    await choose('Duplicate…')
+    await until(() => !!button('Duplicate'), 'the dialog')
+    expect(document.body.textContent).toContain('Duplicate map template')
+    expect(document.body.textContent).not.toContain('Share with')
+    button('Duplicate')!.click()
+    await until(() => push.mock.calls.length > 0, 'the copy')
+    const [copy] = await created()
+    expect(copy).toMatchObject({ name: 'Copy of Crazy 8s', isTemplate: true })
+    expect(await db.synced('map_elements').where('mapId').equals(copy!.id).count()).toBe(1)
+    expect(await db.synced('map_shares').where('mapId').equals(copy!.id).count()).toBe(0)
+    wrapper.unmount()
+
+    const maker = open({ rights: { Maps: 'Create' }, groupIds: ['g1'] })
+    await until(() => maker.text().includes('Crazy 8s'), 'the templates')
+    await actionsOf('Crazy 8s')
+    expect(menuItem('Duplicate…')).toBeUndefined()
+    expect(menuItem('New map from this template')).toBeDefined()
+    route.query = {}
+  })
+
   it('duplicates a map, marks one as a template, and deletes one to the Trash', async () => {
     const wrapper = open()
     await actionsOf('Workshop board')

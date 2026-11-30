@@ -60,6 +60,8 @@ public sealed class InitiativeFormService(PgpmDbContext db, SyncWriter writer, I
             SortOrder = (await db.InitiativeForms.Where(f => !f.Deleted).MaxAsync(f => (int?)f.SortOrder, ct) ?? 0) + 10,
         };
         db.InitiativeForms.Add(form);
+        // Before the values: a disabled form may share an enabled one's name, which the unique index allows only once it is disabled.
+        form.IsArchived = r.Enabled == false;
         await ApplyAsync(write, form, r, plan, ct);
         Audit(form.Id, form.Name, "created");
         await db.SaveChangesAsync(ct);
@@ -73,6 +75,12 @@ public sealed class InitiativeFormService(PgpmDbContext db, SyncWriter writer, I
         using var _ = ChangeContext.Use(write.Context());
         var form = await db.InitiativeForms.FirstOrDefaultAsync(f => f.Id == id && !f.Deleted, ct) ?? throw ApiException.NotFound("Initiative form");
         var plan = await ValidateAsync(write, r, form, ct);
+        if (r.Enabled is { } enabled)
+        {
+            // Before the values (the unique index, as when creating). Enabling needs no more checks than the request's: its fields
+            // fit, its default status is live and its name free (validated).
+            form.IsArchived = !enabled;
+        }
         await ApplyAsync(write, form, r, plan, ct);
         Audit(form.Id, form.Name, "updated");
         await db.SaveChangesAsync(ct);
@@ -107,6 +115,39 @@ public sealed class InitiativeFormService(PgpmDbContext db, SyncWriter writer, I
         await db.SaveChangesAsync(ct);
         await write.CommitAsync(ct);
         return await GetAsync(id, ct);
+    }
+
+    /// <summary>
+    /// A copy of the form (doc 23 §5): intro, labels, flags, default status, its fields with modes and presets, <i>Goes to</i> and
+    /// <i>Available to</i>. <i>Copy of …</i>, disabled – so its name needn't be unique until it is enabled –, after the last form,
+    /// without a package key.
+    /// </summary>
+    public async Task<InitiativeFormItem> DuplicateAsync(Viewer viewer, Guid id, CancellationToken ct)
+    {
+        await using var write = await BeginAsync(viewer, ct);
+        using var _ = ChangeContext.Use(write.Context());
+        var source = await db.InitiativeForms.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id && !f.Deleted, ct) ?? throw ApiException.NotFound("Initiative form");
+        var copy = new InitiativeFormEntity
+        {
+            Id = Ids.New(), Name = CopyNames.Of(source.Name, 100), Intro = source.Intro, TitleLabel = source.TitleLabel,
+            DescriptionLabel = source.DescriptionLabel, DescriptionRequired = source.DescriptionRequired, AllowFiles = source.AllowFiles,
+            DefaultStatusId = source.DefaultStatusId, IsArchived = true,
+            SortOrder = (await db.InitiativeForms.Where(f => !f.Deleted).MaxAsync(f => (int?)f.SortOrder, ct) ?? 0) + 10,
+        };
+        db.InitiativeForms.Add(copy);
+        db.InitiativeFormFields.AddRange((await db.InitiativeFormFields.AsNoTracking().Where(f => f.FormId == id && !f.Deleted).OrderBy(f => f.SortOrder).ToListAsync(ct))
+            .Select(f => new InitiativeFormFieldEntity
+            {
+                Id = Ids.New(), FormId = copy.Id, FieldId = f.FieldId, Mode = f.Mode, PresetValue = f.PresetValue, SortOrder = f.SortOrder,
+            }));
+        db.InitiativeFormShares.AddRange((await db.InitiativeFormShares.AsNoTracking().Where(s => s.FormId == id && !s.Deleted).ToListAsync(ct))
+            .Select(s => new InitiativeFormShareEntity { Id = Ids.New(), FormId = copy.Id, GroupId = s.GroupId, Access = s.Access }));
+        db.InitiativeFormGroups.AddRange((await db.InitiativeFormGroups.AsNoTracking().Where(g => g.FormId == id && !g.Deleted).ToListAsync(ct))
+            .Select(g => new InitiativeFormGroupEntity { Id = Ids.New(), FormId = copy.Id, GroupId = g.GroupId }));
+        Audit(copy.Id, copy.Name, $"duplicated from {source.Name}");
+        await db.SaveChangesAsync(ct);
+        await write.CommitAsync(ct);
+        return await GetAsync(copy.Id, ct);
     }
 
     /// <summary>All forms in their new order: sort orders 10, 20, 30 …</summary>
@@ -239,7 +280,8 @@ public sealed class InitiativeFormService(PgpmDbContext db, SyncWriter writer, I
             plan.Add((x.Field.Id, InitiativeFieldMode.Preset, preset?.ToJsonString(WireJson.Options)));
         }
         v.ThrowIfInvalid();
-        if (form is null || !form.IsArchived)
+        // Unique among the enabled forms: checked when the form is (or becomes) enabled.
+        if (r.Enabled ?? (form is null || !form.IsArchived))
         {
             await RequireUniqueNameAsync(r.Name!, form?.Id, ct);
         }

@@ -113,6 +113,8 @@ const headers: Record<NewMapMode, string> = {
   template: 'New map from template',
   duplicate: 'Duplicate map',
 }
+/** A template's copy is a template (doc 23 §8): for everybody, so without *Share with*. */
+const templateCopy = computed(() => props.mode === 'duplicate' && !!props.original?.isTemplate)
 
 watch(
   visible,
@@ -162,7 +164,13 @@ async function create() {
     if (props.mode === 'duplicate') {
       const content = props.original ? await mapContent(db, props.original.id) : null
       if (!content) throw new Error('The map is not on this device any more.')
-      map = await repo.transaction((tx) => duplicateMap(tx, content, { name: name.value, shares: shares.value }))
+      map = await repo.transaction((tx) =>
+        duplicateMap(tx, content, {
+          name: name.value,
+          shares: templateCopy.value ? [] : shares.value,
+          template: templateCopy.value,
+        }),
+      )
     } else if (props.mode === 'template' || (props.mode === 'matrix' && matrixFrom.value === 'preset')) {
       const id = props.mode === 'template' ? templateId.value! : presetId.value!
       const template = await mapContent(db, id)
@@ -191,7 +199,12 @@ async function create() {
 </script>
 
 <template>
-  <Dialog v-model:visible="visible" :header="headers[mode]" modal :style="{ width: 'min(32rem, 100vw)' }">
+  <Dialog
+    v-model:visible="visible"
+    :header="templateCopy ? 'Duplicate map template' : headers[mode]"
+    modal
+    :style="{ width: 'min(32rem, 100vw)' }"
+  >
     <form id="new-map" class="form" novalidate @submit.prevent="create">
       <FirstSyncNotice v-if="sync.firstSync && mode !== 'duplicate'" compact />
       <div v-if="mode === 'template'" class="field">
@@ -277,7 +290,8 @@ async function create() {
         <InputText id="new-map-name" v-model="name" autofocus maxlength="200" :invalid="!!error" />
         <small v-if="error" class="field-error">{{ error }}</small>
       </div>
-      <div class="field">
+      <p v-if="templateCopy" class="field-hint">A template is for everybody who may make maps.</p>
+      <div v-else class="field">
         <span class="label">Share with</span>
         <ShareEditor v-model="shares" :groups="groups" map id-prefix="new-map-share" />
         <small class="field-hint">

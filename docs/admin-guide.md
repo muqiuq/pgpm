@@ -503,10 +503,13 @@ set their status and convert them into an idea, a project or a note (user guide 
      e.g. *Source of the idea* = *Initiative form*. The arrows order them; the form shows them under their sections'
      names, with the fields' own labels and help texts. Without fields it asks for the title and the description only.
    - **Create form** or **Save**. Changes apply to new initiatives; the editor says how many were submitted with it.
-5. **Order and retire.** The list orders the forms (arrows) and counts their initiatives. **⋯** → **Archive** takes a
-   form out of use – its initiatives keep it – and **Unarchive** offers it again after checking it once more (its fields
-   still fit, its default status is live; else 409 `initiative_form_unfit`). Only a form without initiatives can be
-   deleted (**Delete…**). **Show archived** lists the archived ones.
+5. **Order, switch off, copy.** The list orders the forms (arrows) and counts their initiatives. Each row's **Enabled**
+   switch (and *Offered for new initiatives* in the editor) takes a form out of use – its initiatives keep it, the row
+   stays, dimmed and tagged *Disabled* – and offers it again after checking it once more (its fields still fit, its
+   default status is live, no enabled form has its name; else 409 `initiative_form_unfit` or `duplicate_name`, and the
+   switch goes back). **⋯** → **Duplicate** makes a disabled *Copy of …* with its fields, *Goes to* and *Available to*,
+   and opens it: a second form for another audience without starting over. Only a form without initiatives can be
+   deleted (**Delete…**).
 6. **Check.** As a submitter: **Submit an initiative** in the top bar opens the form (with several, the chooser),
    *Goes to:* names the right groups. The triage team finds the initiative under *Initiatives* – with `innovation-ai`
    in the view *Initiatives to triage* – sets its status and converts it with **Convert…**.
@@ -521,8 +524,18 @@ user submits within 24 hours (section 5).
 
 ## 8. Configuration packages
 
-**Configured in the UI** (*Configuration: Manage*, online), besides statuses, sections, templates, initiative forms
-(section 7) and map templates:
+**Configured in the UI** (*Configuration: Manage*, online), besides statuses, sections, initiative forms (section 7)
+and map templates:
+- **Project templates** – *Administration → Project Templates*: **New template**, or click one, for its statuses,
+  sections, field defaults, default shares and milestones and gates (a row's copy button duplicates one). Each row's
+  **Enabled** switch (and *Offered for new projects* in the editor) decides whether *New project*, the convert dialog
+  and MCP offer it; a disabled template stays in the list, dimmed and tagged, and its projects keep it. **⋯** →
+  **Duplicate** (or *Duplicate* in the editor) copies a template with everything below it – also the defaults of
+  sections you can't see – as a disabled *Copy of …* and opens it: rename it, change it, then switch it on. Templates
+  aren't deleted; switch off the ones you no longer want.
+- **Copies elsewhere** – *Sections & Fields → <field> → ⋯ → Duplicate…* opens a new field with everything of it but the
+  key (a free `<key>_2` is suggested; keys can't change later); *Report types → ⋯ → Duplicate…* the same for a type
+  (not *Suggested for milestone reports*); *Maps → Templates → ⋯ → Duplicate…* copies a map template as a template.
 - **Report types** – *Administration → Statuses → Report types*: **New type** with *Name*, *Description* (the help in
   the type picker), *Colour*, *Icon* (a PrimeIcons name), the item types it applies to (*Ideas*, *Leads*,
   *Projects*), **Needs attention** (highlighted, counted and filterable: delays, risks, blockers) and a *Template for
@@ -565,7 +578,9 @@ or changes groups needs an admin):
    installation or for review.
 
 Re-importing an unchanged package changes nothing. Entities keep their key (`status:idea.assessed`) when edited in the
-UI, so a later import updates instead of duplicating. `tools/check-packages.py` validates a package file offline.
+UI, so a later import updates instead of duplicating. A template or form you disabled stays disabled when a package
+updates it; a duplicate has no key, so imports never touch it, and the export names it after itself (disabled templates
+and forms aren't exported). `tools/check-packages.py` validates a package file offline.
 
 **The built-in packages of 1.1** are `core` 1.4.0 and `innovation-ai` 1.3.0 (section 2). A new installation imports
 them at its first start. An existing one doesn't: the list shows *1.4.0 available* next to a package imported in an

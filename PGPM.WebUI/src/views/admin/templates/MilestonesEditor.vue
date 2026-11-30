@@ -6,12 +6,12 @@ import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Textarea from 'primevue/textarea'
 import type { MilestoneKind, StatusRow } from '@/local/rows'
-import { newMilestone, offsetText, type MilestoneForm } from './templateForm'
+import { copyMilestone, newMilestone, offsetText, type MilestoneForm } from './templateForm'
 
 /**
  * A template's milestones and gates (docs/01 §10.2, §11): in order, each with kind, title, due date relative to the
  * project start (in days, shown as "+8 weeks"), description, the Definition of Done criteria and – for gates – the
- * statuses to suggest on *go* and *no-go*. v-model is the list.
+ * statuses to suggest on *go* and *no-go*. *Duplicate* puts a copy after the row (doc 23 §7). v-model is the list.
  */
 const props = withDefaults(
   defineProps<{ statuses: readonly StatusRow[]; errors?: Record<string, string>; disabled?: boolean }>(),
@@ -42,6 +42,12 @@ function add(kind: MilestoneKind) {
 }
 
 const remove = (i: number) => (milestones.value = milestones.value.filter((_, j) => j !== i))
+
+function duplicate(i: number) {
+  const list = [...milestones.value]
+  list.splice(i + 1, 0, copyMilestone(list[i]!))
+  milestones.value = list
+}
 
 function setDod(i: number, list: string[]) {
   update(i, { dod: list })
@@ -128,6 +134,15 @@ const statusOptions = () => [
             />
             <small class="muted">{{ offsetText(m.offsetDays) }}</small>
           </div>
+          <Button
+            icon="pi pi-copy"
+            text
+            size="small"
+            severity="secondary"
+            :disabled="disabled"
+            :aria-label="`Duplicate ${m.title || `milestone ${i + 1}`}`"
+            @click="duplicate(i)"
+          />
           <Button
             icon="pi pi-trash"
             text

@@ -64,7 +64,9 @@ pending / conflicts; red "not synced" note) · theme · user menu
   groups only and have a **confidentiality level** (*Normal*, *Confidential*,
   *Strictly confidential*), seen only by users whose groups are cleared for it.
 - **Project templates**: allowed statuses, sections, defaults, default shares,
-  milestones and gates relative to the start date.
+  milestones and gates relative to the start date; switched on and off, and
+  duplicated – as are initiative forms, fields, report types, map templates,
+  milestones and items (notes, ideas, leads, projects).
 - **Milestones and gates**: DoD checklist (done / n/a + evidence), gate decision
   go / no-go / iterate / pivot / park → suggested status change.
 - **Links** between items: contributes to · learning of · depends on · related.

@@ -152,6 +152,12 @@ public sealed class ConfigTemplatesController(ConfigService config) : V1Controll
     public async Task<TemplateDetail> Unarchive(Guid id, CancellationToken ct) =>
         await config.ArchiveTemplateAsync(await Viewer.OfAsync(HttpContext, ct), id, false, ct);
 
+    /// <summary>A copy of the template with everything below it (doc 23 §4.2): <i>Copy of …</i>, disabled. Returns the copy.</summary>
+    [HttpPost("{id:guid}/duplicate")]
+    [Audit(AuditEvents.ConfigCreated)]
+    public async Task<TemplateDetail> Duplicate(Guid id, CancellationToken ct) =>
+        await config.DuplicateTemplateAsync(await Viewer.OfAsync(HttpContext, ct), id, ct);
+
     [HttpPut("order")]
     [Audit(AuditEvents.ConfigReordered)]
     public async Task<IReadOnlyList<TemplateDetail>> Order(OrderRequest request, CancellationToken ct) =>

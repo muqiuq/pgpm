@@ -42,6 +42,11 @@ public sealed class InitiativeFormsController(InitiativeFormService forms) : V1C
     public async Task<InitiativeFormItem> Unarchive(Guid id, CancellationToken ct) =>
         await forms.ArchiveAsync(await Viewer.OfAsync(HttpContext, ct), id, false, ct);
 
+    /// <summary>A copy of the form with its fields, <i>Goes to</i> and <i>Available to</i> (doc 23 §5): <i>Copy of …</i>, disabled.</summary>
+    [HttpPost("{id:guid}/duplicate")]
+    [Audit(AuditEvents.ConfigCreated)]
+    public async Task<InitiativeFormItem> Duplicate(Guid id, CancellationToken ct) => await forms.DuplicateAsync(await Viewer.OfAsync(HttpContext, ct), id, ct);
+
     /// <summary>Every form's id in the new order.</summary>
     [HttpPut("order")]
     [Audit(AuditEvents.ConfigReordered)]

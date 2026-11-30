@@ -124,6 +124,7 @@ function menu(t: ReportTypeRow): MenuItem[] {
           command: () => void call(() => reportTypesApi.archive(t.id), `${t.name} is archived`, 'Not archived'),
         },
   ]
+  items.push({ label: 'Duplicate…', icon: 'pi pi-copy', disabled, command: () => openDialog(null, t) })
   // A type with reports can only be archived (doc 16 §2.3).
   if (!countOf(t)) items.push({ label: 'Delete…', icon: 'pi pi-trash', disabled, command: () => askRemove(t) })
   return items
@@ -142,7 +143,15 @@ const forMilestones = ref(false)
 const bodyTemplate = ref('')
 const errors = ref<Record<string, string | undefined>>({})
 const saving = ref(false)
-const title = computed(() => (edited.value ? `Edit report type ${edited.value.name}` : 'New report type'))
+/** The type a new one copies (doc 23 §8), if any. */
+const copied = ref<ReportTypeRow | null>(null)
+const title = computed(() =>
+  edited.value
+    ? `Edit report type ${edited.value.name}`
+    : copied.value
+      ? `Duplicate report type ${copied.value.name}`
+      : 'New report type',
+)
 /** The type suggested for milestone reports now, when this one would take it over. */
 const milestonesElsewhere = computed(() =>
   forMilestones.value ? types.value.value.find((t) => t.forMilestones && t.id !== edited.value?.id) : undefined,
@@ -152,16 +161,22 @@ const iconClass = computed(() => {
   return value && /^pi-[a-z0-9-]+$/.test(value) ? `pi ${value}` : null
 })
 
-function openDialog(type: ReportTypeRow | null) {
+/**
+ * The dialog for a type (`type`), a new one, or a new one copying `copyOf` (doc 23 §8): *Copy of …* with everything but
+ * *Suggested for milestone reports*, which only one type has.
+ */
+function openDialog(type: ReportTypeRow | null, copyOf: ReportTypeRow | null = null) {
   edited.value = type
-  name.value = type?.name ?? ''
-  description.value = type?.description ?? ''
-  icon.value = type?.icon ?? ''
-  color.value = type?.color ?? '#64748b'
-  appliesTo.value = type ? [...type.appliesTo] : itemTypes.map((i) => i.value)
-  needsAttention.value = type?.needsAttention ?? false
+  copied.value = type ? null : copyOf
+  const from = type ?? copyOf
+  name.value = type ? type.name : copyOf ? `Copy of ${copyOf.name}`.slice(0, 100) : ''
+  description.value = from?.description ?? ''
+  icon.value = from?.icon ?? ''
+  color.value = from?.color ?? '#64748b'
+  appliesTo.value = from ? [...from.appliesTo] : itemTypes.map((i) => i.value)
+  needsAttention.value = from?.needsAttention ?? false
   forMilestones.value = type?.forMilestones ?? false
-  bodyTemplate.value = type?.bodyTemplate ?? ''
+  bodyTemplate.value = from?.bodyTemplate ?? ''
   errors.value = {}
   open.value = true
 }

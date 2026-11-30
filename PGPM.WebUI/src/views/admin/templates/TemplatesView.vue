@@ -18,19 +18,18 @@ import type { ProjectTemplateRow } from '@/local/rows'
 import { offsetText } from './templateForm'
 
 /**
- * *Administration → Project Templates* (docs/01 §10.2, *Configuration: Manage*): the templates in their order with
- * colour, icon, description, the number of sections and milestones/gates, archived ones on request. Move up/down,
- * archive/unarchive through the templates endpoints (online only); *New* and a click open the editor page.
+ * *Administration → Project Templates* (docs/01 §10.2, *Configuration: Manage*): every template in its order with
+ * colour, icon, description, the number of sections and milestones/gates. Each row's *Enabled* switch offers it for new
+ * projects or not (doc 23 §4.1: stored as archived, through the archive/unarchive endpoints); a disabled one is dimmed and
+ * tagged. Move up/down, *Duplicate* (the server copies it, disabled, and the copy's editor opens) – online only; *New*
+ * and a click open the editor page.
  */
 const router = useRouter()
 const notify = useNotify()
 const online = useOnline()
 const { templates, loaded } = useTemplates()
 
-const showArchived = ref(false)
 const all = computed(() => templates.value.templates)
-const shown = computed(() => all.value.filter((t) => showArchived.value || !t.isArchived))
-const archivedCount = computed(() => all.value.filter((t) => t.isArchived).length)
 
 function summary(t: ProjectTemplateRow): string {
   const parts = templates.value.byId.get(t.id)
@@ -50,22 +49,24 @@ function summary(t: ProjectTemplateRow): string {
 }
 
 const busy = ref(false)
-async function call(action: () => Promise<unknown>, success: string, failure: string) {
+async function call(action: () => Promise<unknown>, success: string, failure: string): Promise<boolean> {
   busy.value = true
   try {
     await action()
     notify.success(success)
     void engine.syncNow()
+    return true
   } catch (e) {
     notify.error(e, failure)
+    return false
   } finally {
     busy.value = false
   }
 }
 
 function move(t: ProjectTemplateRow, step: -1 | 1) {
-  const at = shown.value.findIndex((x) => x.id === t.id)
-  const other = shown.value[at + step]
+  const at = all.value.findIndex((x) => x.id === t.id)
+  const other = all.value[at + step]
   if (!other) return
   const ids = all.value.map((x) => x.id)
   const a = ids.indexOf(t.id)
@@ -75,22 +76,34 @@ function move(t: ProjectTemplateRow, step: -1 | 1) {
   void call(() => templatesApi.order(ids), 'Order saved', 'Order not saved')
 }
 
+/** Bumped when a switch isn't saved: the switches are drawn again with the templates' state. */
+const resets = ref(0)
+async function setEnabled(t: ProjectTemplateRow, enabled: boolean) {
+  const ok = await call(
+    () => (enabled ? templatesApi.unarchive(t.id) : templatesApi.archive(t.id)),
+    enabled ? `${t.name} is offered again` : `${t.name} is no longer offered for new projects`,
+    'Not changed',
+  )
+  if (!ok) resets.value++
+}
+
+async function duplicate(t: ProjectTemplateRow) {
+  busy.value = true
+  try {
+    const copy = await templatesApi.duplicate(t.id)
+    notify.success(`${copy.name} created`, 'Disabled until you enable it.')
+    await engine.syncNow()
+    await router.push({ name: 'template', params: { id: copy.id } })
+  } catch (e) {
+    notify.error(e, 'Not duplicated')
+  } finally {
+    busy.value = false
+  }
+}
+
 function menu(t: ProjectTemplateRow): MenuItem[] {
-  const disabled = !online.value || busy.value
   return [
-    t.isArchived
-      ? {
-          label: 'Unarchive',
-          icon: 'pi pi-replay',
-          disabled,
-          command: () => void call(() => templatesApi.unarchive(t.id), `${t.name} is offered again`, 'Not changed'),
-        }
-      : {
-          label: 'Archive',
-          icon: 'pi pi-folder',
-          disabled,
-          command: () => void call(() => templatesApi.archive(t.id), `${t.name} is archived`, 'Not archived'),
-        },
+    { label: 'Duplicate', icon: 'pi pi-copy', disabled: !online.value || busy.value, command: () => void duplicate(t) },
   ]
 }
 
@@ -113,21 +126,15 @@ const open = (t: ProjectTemplateRow) => router.push({ name: 'template', params: 
     <Message v-if="!online" severity="secondary" :closable="false" data-testid="offline-hint">
       Available online only: templates can be changed with a connection.
     </Message>
-    <div v-if="archivedCount" class="toolbar">
-      <span class="switch">
-        <ToggleSwitch v-model="showArchived" input-id="tp-archived" />
-        <label for="tp-archived">Show archived ({{ archivedCount }})</label>
-      </span>
-    </div>
     <section class="panel" aria-label="Project templates">
       <EmptyState
-        v-if="loaded && !shown.length"
+        v-if="loaded && !all.length"
         icon="pi pi-clone"
         title="No project templates yet."
         text="A template brings statuses, sections, defaults, milestones and gates to new projects."
       />
       <ol v-else class="rows">
-        <li v-for="(t, i) in shown" :key="t.id" :class="{ archived: t.isArchived }" :data-testid="`template-${t.id}`">
+        <li v-for="(t, i) in all" :key="t.id" :class="{ disabled: t.isArchived }" :data-testid="`template-${t.id}`">
           <span class="order">
             <Button
               icon="pi pi-angle-up"
@@ -143,7 +150,7 @@ const open = (t: ProjectTemplateRow) => router.push({ name: 'template', params: 
               text
               size="small"
               severity="secondary"
-              :disabled="!online || busy || i === shown.length - 1"
+              :disabled="!online || busy || i === all.length - 1"
               :aria-label="`Move ${t.name} down`"
               @click="move(t, 1)"
             />
@@ -158,7 +165,15 @@ const open = (t: ProjectTemplateRow) => router.push({ name: 'template', params: 
             <small class="muted ellipsis">{{ summary(t) }}</small>
             <small v-if="t.description" class="muted ellipsis">{{ t.description }}</small>
           </button>
-          <Tag v-if="t.isArchived" value="Archived" severity="secondary" />
+          <Tag v-if="t.isArchived" value="Disabled" severity="secondary" />
+          <ToggleSwitch
+            :key="`${t.isArchived}-${resets}`"
+            :model-value="!t.isArchived"
+            :disabled="!online || busy"
+            :aria-label="`Enabled: ${t.name}`"
+            :data-testid="`enabled-${t.id}`"
+            @update:model-value="(on: boolean) => void setEnabled(t, on)"
+          />
           <span class="actions">
             <MoreMenu :items="menu(t)" :label="`More actions for ${t.name}`" />
           </span>
@@ -169,17 +184,6 @@ const open = (t: ProjectTemplateRow) => router.push({ name: 'template', params: 
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-}
-
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--pgpm-space-2);
-}
-
 .rows {
   list-style: none;
   margin: 0;
@@ -199,7 +203,8 @@ const open = (t: ProjectTemplateRow) => router.push({ name: 'template', params: 
   border-bottom: none;
 }
 
-.rows li.archived {
+.rows li.disabled .badge,
+.rows li.disabled .pick {
   opacity: 0.6;
 }
 

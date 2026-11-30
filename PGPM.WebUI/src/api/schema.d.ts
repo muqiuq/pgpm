@@ -1435,6 +1435,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config/templates/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TemplateDetail"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config/templates/order": {
         parameters: {
             query?: never;
@@ -2533,6 +2570,43 @@ export interface paths {
         trace?: never;
     };
     "/api/v1/config/initiative-forms/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InitiativeFormItem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/initiative-forms/{id}/duplicate": {
         parameters: {
             query?: never;
             header?: never;
@@ -5205,6 +5279,7 @@ export interface components {
             fields?: null | components["schemas"]["InitiativeFormFieldRequest"][];
             goesTo?: null | components["schemas"]["InitiativeFormShareRequest"][];
             availableTo?: null | string[];
+            enabled?: null | boolean;
         };
         InitiativeFormShareItem: {
             /** Format: uuid */
@@ -6066,6 +6141,7 @@ export interface components {
             fieldDefaults?: null | components["schemas"]["TemplateFieldDefaultRequest"][];
             defaultShares?: null | components["schemas"]["TemplateShareRequest"][];
             milestones?: null | components["schemas"]["TemplateMilestoneRequest"][];
+            enabled?: null | boolean;
         };
         TemplateShareItem: {
             /** Format: uuid */

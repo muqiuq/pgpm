@@ -1318,6 +1318,36 @@
         }
       }
     },
+    "/api/v1/config/templates/{id}/duplicate": {
+      "post": {
+        "tags": [
+          "ConfigTemplates"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config/templates/order": {
       "put": {
         "tags": [
@@ -2479,6 +2509,36 @@
       }
     },
     "/api/v1/config/initiative-forms/{id}/unarchive": {
+      "post": {
+        "tags": [
+          "InitiativeForms"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitiativeFormItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config/initiative-forms/{id}/duplicate": {
       "post": {
         "tags": [
           "InitiativeForms"
@@ -6689,6 +6749,12 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -10127,6 +10193,12 @@
             "items": {
               "$ref": "#/components/schemas/TemplateMilestoneRequest"
             }
+          },
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

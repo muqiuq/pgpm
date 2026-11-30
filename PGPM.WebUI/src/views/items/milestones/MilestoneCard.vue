@@ -24,7 +24,13 @@ import {
   statusOptions,
 } from '@/domain/milestones'
 import { reportRoute } from '@/domain/itemTypes'
-import { deleteMilestone, moveMilestone, updateMilestone, type MilestoneChange } from '@/local/milestones'
+import {
+  deleteMilestone,
+  duplicateMilestone,
+  moveMilestone,
+  updateMilestone,
+  type MilestoneChange,
+} from '@/local/milestones'
 import type { ReportedMilestone } from '@/local/reports'
 import { repo } from '@/local/repo'
 import type { AssignmentRow, DodItemRow, ItemRow, MilestoneRow, MilestoneStatus, Stored } from '@/local/rows'
@@ -36,7 +42,8 @@ import MilestonePersons from './MilestonePersons.vue'
  * One milestone or gate of a project (docs/01 §11): title, kind, status (*done* only with a complete DoD – a gate also
  * with a decision – or after the user confirms an override, which the History records as the status change), due date
  * with *overdue*, colour (default the project's), description (Markdown, edited on its own page), the persons
- * responsible, the Definition of Done and – gates – the decision. Moved up/down, deleted from the ⋯ menu. Planned with
+ * responsible, the Definition of Done and – gates – the decision. Moved up/down, duplicated (doc 23 §7: *Copy of …* after it,
+ * starting over; the list shows the copy) and deleted from the ⋯ menu. Planned with
  * *edit*; filled out with *report* (`canFill`, doc 20 §4.8: the project owner): a plain milestone's status, the
  * criteria's ticks, *n/a* and notes – not a gate's status or decision. Read-only otherwise. While it is open, *Report on this milestone* (doc 20 §4.2): a button with *report* access only, a ⋯
  * menu entry for editors; done by a report, it says which (*by report …*), and a report completing it that is still on
@@ -61,7 +68,7 @@ const props = defineProps<{
   /** What a report says of it (doc 20 §4.2, doc 21 §4.5): done by its review, or reported done and awaiting it. */
   reported?: ReportedMilestone | null
 }>()
-const emit = defineEmits<{ report: [] }>()
+const emit = defineEmits<{ report: []; duplicated: [id: string] }>()
 const router = useRouter()
 const notify = useNotify()
 const confirm = useConfirm()
@@ -146,10 +153,20 @@ async function move(step: -1 | 1) {
   }
 }
 
+async function duplicate() {
+  try {
+    const copy = await duplicateMilestone(repo, props.milestone.id)
+    emit('duplicated', copy.id)
+  } catch (e) {
+    notify.error(e, 'Not duplicated')
+  }
+}
+
 const more = computed<MenuItem[]>(() => [
   ...(reportable.value
     ? [{ label: 'Report on this milestone', icon: 'pi pi-megaphone', command: () => emit('report') }]
     : []),
+  { label: 'Duplicate', icon: 'pi pi-copy', command: () => void duplicate() },
   { label: gate.value ? 'Delete gate…' : 'Delete milestone…', icon: 'pi pi-trash', command: remove },
 ])
 </script>

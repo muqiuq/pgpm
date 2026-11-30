@@ -1045,9 +1045,10 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
         {
             ["groupId"] = Ref("groups", Str(s, "group")!).ToString(), ["access"] = Str(s, "access"),
         })]).ToJsonString(WireJson.Options);
-        template.IsArchived = false;
         if (create)
         {
+            // An update keeps an admin's choice (doc 23 decision #5): a package has no enabled state, so it doesn't re-enable one.
+            template.IsArchived = false;
             db.ProjectTemplates.Add(template);
         }
         await db.SaveChangesAsync(ct);

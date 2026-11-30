@@ -35,6 +35,8 @@ export interface InitiativeFormForm {
   goesTo: { groupId: string; level: string }[]
   /** *Available to*; empty: everyone with *Initiatives: Create*. */
   availableTo: string[]
+  /** Offered for new initiatives (doc 23 §5): stored as not archived. */
+  enabled: boolean
 }
 
 export const MAX_INTRO = 2000
@@ -64,6 +66,7 @@ export function emptyInitiativeForm(defaultStatusId: string | null): InitiativeF
     fields: [],
     goesTo: [],
     availableTo: [],
+    enabled: true,
   }
 }
 
@@ -79,6 +82,7 @@ export function formFromItem(item: InitiativeFormItem): InitiativeFormForm {
     fields: item.fields.map((f) => ({ fieldId: f.fieldId, mode: f.mode, presetValue: f.presetValue ?? null })),
     goesTo: item.goesTo.map((s) => ({ groupId: s.groupId, level: s.access })),
     availableTo: item.availableTo.map((g) => g.groupId),
+    enabled: !item.isArchived,
   }
 }
 
@@ -99,6 +103,7 @@ export function initiativeFormInput(form: InitiativeFormForm): InitiativeFormInp
     })),
     goesTo: form.goesTo.map((s) => ({ groupId: s.groupId, access: s.level as ShareAccess })),
     availableTo: [...form.availableTo],
+    enabled: form.enabled,
   }
 }
 

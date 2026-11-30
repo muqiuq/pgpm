@@ -1,5 +1,5 @@
 import { compareKeyThenId, keyBetween, keysForOrder } from '@/domain/fractional'
-import { compareMilestones, dodStateError } from '@/domain/milestones'
+import { addDays, compareMilestones, dodStateError } from '@/domain/milestones'
 import type { PgpmDb } from './db'
 import { inTransaction, type Repo, type RepoTransaction } from './repo'
 import { loadRoles, roleNamed } from './roles'
@@ -175,6 +175,81 @@ async function add(tx: RepoTransaction, itemId: string, input: NewMilestone): Pr
     })
   }
   return milestone
+}
+
+export interface MilestoneCopyOptions {
+  /** The copy's title; default the original's. */
+  title?: string
+  /** The days its due date moves (a project copy's other start); default 0. */
+  shiftDays?: number
+  /** Its persons come along, with their roles. */
+  persons?: boolean
+  /** The milestone it goes after; undefined: at the end. */
+  after?: string | null
+}
+
+/**
+ * A copy of a milestone or gate on a project, inside the caller's transaction (doc 23 §6, §7): kind, title, description,
+ * due date (moved by `shiftDays`), colour, the statuses suggested on *go* and *no-go*, its DoD criteria – which start over, open and
+ * without notes – and, with `persons`, the persons on it. The copy starts over too: planned, a gate's decision pending.
+ */
+export function copyMilestoneTo(
+  tx: RepoTransaction,
+  source: MilestoneRow,
+  itemId: string,
+  options: MilestoneCopyOptions = {},
+): Promise<Stored<MilestoneRow>> {
+  return inTransaction(copyTo(tx, source, itemId, options))
+}
+
+async function copyTo(
+  tx: RepoTransaction,
+  source: MilestoneRow,
+  itemId: string,
+  options: MilestoneCopyOptions,
+): Promise<Stored<MilestoneRow>> {
+  const shift = options.shiftDays ?? 0
+  const copy = await add(tx, itemId, {
+    kind: source.kind,
+    title: (options.title ?? source.title).slice(0, 300),
+    description: source.description,
+    dueDate: source.dueDate ? (shift ? addDays(source.dueDate, shift) : source.dueDate) : null,
+    color: source.color,
+    after: options.after,
+    dod: (await dodItemsOf(tx.db, source.id)).map((d) => d.text),
+    onGoStatusId: source.onGoStatusId,
+    onNoGoStatusId: source.onNoGoStatusId,
+  })
+  if (options.persons) {
+    let last: string | null = null
+    for (const a of await milestoneAssignmentsOf(tx.db, source.id)) {
+      last = keyBetween(last, null)
+      await tx.create<AssignmentRow>('assignments', {
+        itemId: null,
+        milestoneId: copy.id,
+        personId: a.personId,
+        role: a.role,
+        roleId: a.roleId ?? null,
+        sortOrder: last,
+      })
+    }
+  }
+  return copy
+}
+
+/**
+ * *Duplicate* on a milestone or gate (doc 23 §7), offline: *Copy of …* right after it, with its criteria and persons –
+ * planning, so *edit* on the project. Answers the copy.
+ */
+export async function duplicateMilestone(repo: Repo, milestoneId: string): Promise<Stored<MilestoneRow>> {
+  return repo.transaction(async (tx) => {
+    const source = await editableMilestone(tx, milestoneId)
+    return copyMilestoneTo(tx, source, source.itemId, {
+      title: `Copy of ${source.title}`,
+      after: source.id,
+      persons: true,
+    })
+  })
 }
 
 /** Adds a milestone in a batch of its own. */

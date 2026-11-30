@@ -258,12 +258,12 @@ describe('Administration → Report types (doc 16 §2.3)', () => {
     await until(() => row(wrapper, 't1').text().includes('12 reports'), 'the counts')
 
     const used = await menuItems(wrapper, 'Progress update')
-    expect(used.map((m) => m.textContent?.trim())).toEqual(['Archive'])
+    expect(used.map((m) => m.textContent?.trim())).toEqual(['Archive', 'Duplicate…'])
     await wrapper.get('[aria-label="More actions for Progress update"]').trigger('click')
     await until(() => !document.body.querySelector('[role="menuitem"]'), 'the menu closed')
 
     const unused = await menuItems(wrapper, 'Delay')
-    expect(unused.map((m) => m.textContent?.trim())).toEqual(['Archive', 'Delete…'])
+    expect(unused.map((m) => m.textContent?.trim())).toEqual(['Archive', 'Duplicate…', 'Delete…'])
     choose(unused.find((m) => m.textContent?.includes('Delete'))!)
     await until(() => !!dialog()?.textContent?.includes('Delete Delay?'), 'the confirmation')
     buttonIn(dialog()!, 'Delete')!.click()
@@ -274,6 +274,30 @@ describe('Administration → Report types (doc 16 §2.3)', () => {
     await until(() => reportTypesApi.archive.mock.calls.length === 1, 'the archive')
     expect(reportTypesApi.archive).toHaveBeenCalledWith('t2')
     await until(() => !dialog(), 'the dialog closed')
+    wrapper.unmount()
+  })
+
+  it('duplicates a type: *Copy of …* with everything but the milestone suggestion (doc 23 §8)', async () => {
+    await db.synced('report_types').put({ ...rows[0]!, forMilestones: true, bodyTemplate: '## Why\n' })
+    reportTypesApi.create.mockResolvedValueOnce({})
+    const wrapper = view()
+    await until(() => wrapper.findAll('[data-testid^="report-type-"]').length === 3, 'the types')
+    await until(() => row(wrapper, 't2').text().includes('For milestone reports'), 'the flag')
+    choose((await menuItems(wrapper, 'Delay')).find((m) => m.textContent?.trim() === 'Duplicate…')!)
+    await until(() => !!dialog()?.textContent?.includes('Duplicate report type Delay'), 'the dialog')
+    expect(dialog()!.querySelector<HTMLInputElement>('#rt-name')!.value).toBe('Copy of Delay')
+    buttonIn(dialog()!, 'Create type')!.click()
+    await until(() => reportTypesApi.create.mock.calls.length === 1, 'the call')
+    expect(reportTypesApi.create.mock.calls[0]![0]).toEqual({
+      name: 'Copy of Delay',
+      description: 'A milestone or deliverable is late.',
+      icon: 'pi-clock',
+      color: '#dc2626',
+      appliesTo: ['project'],
+      needsAttention: true,
+      bodyTemplate: '## Why\n',
+      forMilestones: false,
+    })
     wrapper.unmount()
   })
 

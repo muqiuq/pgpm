@@ -187,6 +187,9 @@ public sealed class TemplateRequest
     public List<TemplateShareRequest>? DefaultShares { get; set; }
 
     public List<TemplateMilestoneRequest>? Milestones { get; set; }
+
+    /// <summary>Offered for new projects (doc 23 §4.1); stored as not archived. Null: enabled when created, unchanged when updated.</summary>
+    public bool? Enabled { get; set; }
 }
 
 public sealed record TemplateFieldDefaultItem(Guid FieldId, JsonNode? Value);

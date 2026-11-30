@@ -398,6 +398,41 @@ public sealed class PackageImportTests
     }
 
     /// <summary>
+    /// An update keeps a template an admin disabled disabled (doc 23 decision #5): a package has no enabled state, so the dry run
+    /// shows the update as usual and the import changes the template, not whether it is offered.
+    /// </summary>
+    [TestMethod]
+    public async Task AnUpdateKeepsADisabledTemplateDisabled()
+    {
+        var admin = Admin();
+        Guid id;
+        await using (var db = app.NewDb())
+        {
+            id = await db.ProjectTemplates.Where(t => t.Name == "General project" && !t.Deleted).Select(t => t.Id).SingleAsync();
+        }
+        Assert.IsTrue((await PostAsync(admin, $"/api/v1/config/templates/{id}/archive", new JsonObject())).Bool("isArchived"));
+        try
+        {
+            var package = BuiltInPackages.Load("core");
+            package["version"] = "1.4.1";
+            package["templates"]!["template:general_project"]!["description"] = "Changed by the package.";
+            var diff = await PostAsync(admin, "/api/v1/config/packages/dry-run", new JsonObject { ["package"] = package.DeepClone() });
+            Assert.AreEqual("update", diff.Arr("entries").Single(e => e.Str("key") == "template:general_project")!.Str("action"));
+            var applied = await PostAsync(admin, "/api/v1/config/packages/apply", new JsonObject { ["package"] = package.DeepClone() });
+            Assert.AreEqual(1, applied.Int("updated"));
+            await using var db = app.NewDb();
+            var template = await db.ProjectTemplates.AsNoTracking().SingleAsync(t => t.Id == id);
+            Assert.AreEqual(("Changed by the package.", true), (template.Description, template.IsArchived));
+        }
+        finally
+        {
+            // Back to the built-in version, enabled, for the other tests.
+            await PostAsync(admin, "/api/v1/config/packages/apply", new JsonObject { ["builtIn"] = "core" });
+            await PostAsync(admin, $"/api/v1/config/templates/{id}/unarchive", new JsonObject());
+        }
+    }
+
+    /// <summary>
     /// <i>Set on conversion</i> (doc 20 §6.7) travels with the statuses, written only where set: a package moving it from Selected to
     /// Watch changes those two – the dry run says so, the import takes it from Selected (one per type) –, the export carries it.
     /// </summary>

@@ -153,6 +153,15 @@ export function addDays(date: string, days: number): string {
   return next.toISOString().slice(0, 10)
 }
 
+/** The days from one ISO date to another (`2027-01-10` → `2027-01-24`: 14), in UTC so no zone shifts it. */
+export function daysBetween(from: string, to: string): number {
+  const utc = (date: string) => {
+    const [y, m, d] = date.split('-').map(Number)
+    return Date.UTC(y!, m! - 1, d!)
+  }
+  return Math.round((utc(to) - utc(from)) / 86_400_000)
+}
+
 /**
  * The project status a gate decision suggests (docs/01 §11): *go* → `onGoStatusId`, *no-go* → `onNoGoStatusId`, none
  * for the others; only a known, not archived status of projects that the project's template allows (`allowedIds`

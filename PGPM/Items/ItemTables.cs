@@ -202,10 +202,12 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
                 v.Add("statusId", "The project's template doesn't allow this status.");
             }
         }
+        // A disabled template too (doc 23 decision #4): disabled means not offered, and the device applied it already – offline
+        // before it was disabled, or as the original's when duplicating a project.
         if (changed is null && row.ProjectTemplateId is { } template
-            && !await w.Db.ProjectTemplates.AnyAsync(p => p.Id == template && !p.Deleted && !p.IsArchived, ct))
+            && !await w.Db.ProjectTemplates.AnyAsync(p => p.Id == template && !p.Deleted, ct))
         {
-            v.Add("projectTemplateId", "No such template (or archived).");
+            v.Add("projectTemplateId", "No such template.");
         }
         if (row.ImageFileId is { } fileId && (changed is null || changed.Contains("imageFileId"))
             && !await w.Db.Files.AnyAsync(f => f.Id == fileId && f.ItemId == row.Id && !f.Deleted && f.ContentType.StartsWith("image/"), ct))

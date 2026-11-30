@@ -35,7 +35,8 @@ import NewMapDialog from './NewMapDialog.vue'
  * *Work → Maps* (doc 01 §12.1, §12.9): the tabs *Maps* (every map the user can see) and *Templates* (canvas templates
  * and matrix presets; with Maps: Create, which makes maps from them, doc 20 §5.2) – name, kind, preview, owner, last
  * change – from the device, offline too. *New map* (Maps: Create): a canvas, a matrix map, or one from a template. Per
- * map: open, rename, duplicate, share (with manage access), mark or unmark as a template (Configuration: Manage), delete
+ * map: open, rename, duplicate (a template as a template, with Configuration: Manage too: doc 23 §8), share (with manage
+ * access), mark or unmark as a template (Configuration: Manage), delete
  * (to the Trash, with manage access). Below 600 px a list of two-line rows.
  */
 const route = useRoute()
@@ -159,7 +160,7 @@ function actions(map: MapRecord): MenuItem[] {
     out.push({ label: 'New map from this template', icon: 'pi pi-clone', command: () => newFrom(map) })
   }
   if (canEdit(map)) out.push({ label: 'Rename…', icon: 'pi pi-pencil', command: () => startRename(map) })
-  if (canCreate.value && !map.isTemplate) {
+  if (canCreate.value && (!map.isTemplate || canManageTemplates.value)) {
     out.push({ label: 'Duplicate…', icon: 'pi pi-copy', command: () => openNew('duplicate', null, map) })
   }
   if (map.access === 'manage') out.push({ label: 'Share…', icon: 'pi pi-users', command: () => (sharing.value = map) })

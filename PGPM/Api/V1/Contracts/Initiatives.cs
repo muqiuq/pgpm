@@ -59,6 +59,12 @@ public sealed class InitiativeFormRequest
 
     /// <summary><i>Available to</i>: the groups whose members may use it; none: everyone with <i>Initiatives: Create</i>.</summary>
     public List<Guid>? AvailableTo { get; set; }
+
+    /// <summary>
+    /// Offered for new initiatives (doc 23 §5); stored as not archived. Null: enabled when created, unchanged when updated. An
+    /// enabled form's name is unique among the enabled ones.
+    /// </summary>
+    public bool? Enabled { get; set; }
 }
 
 public sealed record InitiativeFormFieldItem(Guid FieldId, InitiativeFieldMode Mode, JsonNode? PresetValue);

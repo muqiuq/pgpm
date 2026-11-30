@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using PGPM.Audit;
 using PGPM.Auth;
 using PGPM.Data;
 using PGPM.Lib.Helper;
@@ -308,6 +309,91 @@ public sealed class ConfigEndpointTests
         await SendAsync(m, HttpMethod.Put, $"/api/v1/config/templates/{id}", Template(suggesting), HttpStatusCode.BadRequest);
         var archived = await SendAsync(m, HttpMethod.Post, $"/api/v1/config/templates/{id}/archive");
         Assert.IsTrue(archived.Bool("isArchived"));
+    }
+
+    /// <summary>
+    /// Enabled and disabled (doc 23 §4.1) are the template's archived state: a new one is enabled unless the request says otherwise,
+    /// an update without <c>enabled</c> leaves it, with it sets it.
+    /// </summary>
+    [TestMethod]
+    public async Task ATemplateIsEnabledAndDisabledWithItsRequest()
+    {
+        var m = Manager();
+        var plain = await SendAsync(m, HttpMethod.Post, "/api/v1/config/templates", new JsonObject { ["name"] = $"Plain {Tag()}" });
+        Assert.IsFalse(plain.Bool("isArchived"), "enabled when created");
+        var draft = await SendAsync(m, HttpMethod.Post, "/api/v1/config/templates", new JsonObject { ["name"] = $"Draft {Tag()}", ["enabled"] = false });
+        Assert.IsTrue(draft.Bool("isArchived"));
+        var id = draft.Str("id")!;
+        var kept = await SendAsync(m, HttpMethod.Put, $"/api/v1/config/templates/{id}", new JsonObject { ["name"] = "Draft, renamed" });
+        Assert.IsTrue(kept.Bool("isArchived"), "unchanged without enabled");
+        var enabled = await SendAsync(m, HttpMethod.Put, $"/api/v1/config/templates/{id}", new JsonObject { ["name"] = "Ready", ["enabled"] = true });
+        Assert.IsFalse(enabled.Bool("isArchived"));
+    }
+
+    /// <summary>
+    /// A duplicate (doc 23 §4.2): everything below the template with new ids, <i>Copy of …</i>, disabled, last, without a package key, on
+    /// every device; audited. Only for <i>Configuration: Manage</i>, and not of a template that isn't there.
+    /// </summary>
+    [TestMethod]
+    public async Task ATemplateIsDuplicatedDisabledWithEverythingBelowIt()
+    {
+        var m = Manager();
+        var go = Guid.Parse((await SendAsync(m, HttpMethod.Post, "/api/v1/config/statuses", Status("project", $"Running {Tag()}"))).Str("id")!);
+        var stop = Guid.Parse((await SendAsync(m, HttpMethod.Post, "/api/v1/config/statuses", Status("project", $"Stopped {Tag()}"))).Str("id")!);
+        var section = await SectionAsync();
+        var field = await SendAsync(m, HttpMethod.Post, "/api/v1/config/fields", Field(section, $"d_{Tag()}", "bool"));
+        var name = $"Use case {Tag()}";
+        var original = await SendAsync(m, HttpMethod.Post, "/api/v1/config/templates", new JsonObject
+        {
+            ["name"] = name, ["description"] = "The full one.", ["color"] = "#8b5cf6", ["icon"] = "pi-microchip-ai", ["defaultStatusId"] = go.ToString(),
+            ["statusIds"] = new JsonArray(go.ToString(), stop.ToString()), ["sectionIds"] = new JsonArray(section.ToString()),
+            ["fieldDefaults"] = new JsonArray(new JsonObject { ["fieldId"] = field.Str("id"), ["value"] = true }),
+            ["defaultShares"] = new JsonArray(new JsonObject { ["groupId"] = GroupEntity.MembersId.ToString(), ["access"] = "edit" }),
+            ["milestones"] = new JsonArray(
+                new JsonObject { ["kind"] = "milestone", ["title"] = "Kick-off", ["offsetDays"] = 0, ["dod"] = new JsonArray("Team named") },
+                new JsonObject
+                {
+                    ["kind"] = "gate", ["title"] = "PoC decision", ["description"] = "Go or stop.", ["offsetDays"] = 56,
+                    ["dod"] = new JsonArray("Goals defined", "Result documented"), ["onGoStatusId"] = go.ToString(), ["onNoGoStatusId"] = stop.ToString(),
+                }),
+        });
+        var id = original.Str("id")!;
+
+        var copy = await SendAsync(m, HttpMethod.Post, $"/api/v1/config/templates/{id}/duplicate");
+        var copyId = copy.Str("id")!;
+        Assert.AreNotEqual(id, copyId);
+        Assert.AreEqual(($"Copy of {name}", "The full one.", "#8b5cf6", "pi-microchip-ai", go.ToString(), true),
+            (copy.Str("name"), copy.Str("description"), copy.Str("color"), copy.Str("icon"), copy.Str("defaultStatusId"), copy.Bool("isArchived")));
+        foreach (var list in new[] { "statusIds", "sectionIds", "fieldDefaults", "defaultShares" })
+        {
+            Assert.AreEqual(original[list]!.ToJsonString(), copy[list]!.ToJsonString(), list);
+        }
+        string Milestones(JsonObject t) => string.Join("|", t.Arr("milestones").Select(x =>
+            $"{x.Str("kind")} {x.Str("title")} {x.Str("description")} {x.Int("offsetDays")} {x!["dod"]!.ToJsonString()} {x.Str("onGoStatusId")} {x.Str("onNoGoStatusId")} {x.Str("sortOrder")}"));
+        Assert.AreEqual(Milestones(original), Milestones(copy));
+        CollectionAssert.AreNotEqual(original.Arr("milestones").Select(x => x.Str("id")).ToList(), copy.Arr("milestones").Select(x => x.Str("id")).ToList());
+        Assert.IsGreaterThan(original.Int("sortOrder"), copy.Int("sortOrder"), "after the others");
+
+        await using (var db = app.NewDb())
+        {
+            Assert.IsFalse(await db.ConfigKeys.AnyAsync(k => k.Id == Guid.Parse(copyId)), "a local template");
+            var audit = await db.AuditLog.AsNoTracking().Where(l => l.SubjectId == Guid.Parse(copyId)).ToListAsync();
+            Assert.IsTrue(audit.Any(l => AuditLog.ReadDetail(l.Detail).Summary == $"Template Copy of {name}: duplicated from {name}"),
+                string.Join("; ", audit.Select(l => AuditLog.ReadDetail(l.Detail).Summary)));
+        }
+        var device = new SyncClient(app.Client(TestUsers.Member));
+        await device.SyncAllAsync();
+        Assert.IsTrue(device.Row("project_templates", Guid.Parse(copyId))!.Bool("isArchived"));
+        Assert.AreEqual(2, device.Rows("template_milestones").Count(r => r.Str("templateId") == copyId));
+        Assert.AreEqual(2, device.Rows("template_statuses").Count(r => r.Str("templateId") == copyId));
+
+        // Copying a copy: its name grows, cut to the limit of 100 characters.
+        var renamed = await SendAsync(m, HttpMethod.Put, $"/api/v1/config/templates/{copyId}", new JsonObject { ["name"] = new string('x', 100) });
+        Assert.AreEqual(100, renamed.Str("name")!.Length);
+        Assert.AreEqual($"Copy of {new string('x', 92)}", (await SendAsync(m, HttpMethod.Post, $"/api/v1/config/templates/{copyId}/duplicate")).Str("name"));
+
+        await SendAsync(app.ClientWithRights("Projects:Create"), HttpMethod.Post, $"/api/v1/config/templates/{id}/duplicate", expected: HttpStatusCode.Forbidden);
+        await SendAsync(m, HttpMethod.Post, $"/api/v1/config/templates/{Ids.New()}/duplicate", expected: HttpStatusCode.NotFound);
     }
 
     [TestMethod]

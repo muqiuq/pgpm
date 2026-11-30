@@ -8,7 +8,7 @@ import InitiativeFormEditView from './InitiativeFormEditView.vue'
 const { syncNow, status, initiativeFormsApi, sectionsApi, router } = vi.hoisted(() => ({
   syncNow: vi.fn(),
   status: { connection: 'live', syncing: false },
-  initiativeFormsApi: { get: vi.fn(), create: vi.fn(), update: vi.fn() },
+  initiativeFormsApi: { get: vi.fn(), create: vi.fn(), update: vi.fn(), duplicate: vi.fn() },
   sectionsApi: { list: vi.fn() },
   router: { push: vi.fn(), replace: vi.fn() },
 }))
@@ -247,6 +247,7 @@ describe('the initiative form editor (doc 20 §6.4)', () => {
       ],
       goesTo: [{ groupId: 'g-team', access: 'edit' }],
       availableTo: ['g-staff'],
+      enabled: true,
     })
     await until(() => router.replace.mock.calls.length === 1, 'the form’s page')
     expect(router.replace).toHaveBeenCalledWith({ name: 'initiative-form', params: { id: 'f-new' } })
@@ -307,6 +308,44 @@ describe('the initiative form editor (doc 20 §6.4)', () => {
     expect(initiativeFormsApi.update.mock.calls[1]![1].fields).toEqual([
       { fieldId: 'problem', mode: 'require', presetValue: null },
     ])
+    wrapper.unmount()
+  })
+
+  it('enables a disabled form with the rest, and duplicates it after saving the changes when asked (doc 23 §5)', async () => {
+    const stored = {
+      id: 'f-ai',
+      name: 'AI use case proposal',
+      intro: null,
+      titleLabel: null,
+      descriptionLabel: null,
+      descriptionRequired: false,
+      allowFiles: true,
+      defaultStatusId: 's-submitted',
+      fields: [{ fieldId: 'problem', mode: 'require', presetValue: null }],
+      goesTo: [{ groupId: 'g-team', groupName: 'Innovation team', access: 'edit' }],
+      availableTo: [],
+      sortOrder: 20,
+      isArchived: true,
+      rev: 2,
+      initiatives: 0,
+    }
+    initiativeFormsApi.get.mockResolvedValue(stored)
+    initiativeFormsApi.update.mockResolvedValue({ ...stored, isArchived: false, rev: 3 })
+    initiativeFormsApi.duplicate.mockResolvedValue({ ...stored, id: 'f-copy', name: 'Copy of AI use case proposal' })
+    const wrapper = view({ id: 'f-ai' })
+    await until(() => fieldRows().length === 1, 'the stored form')
+    const enabled = document.body.querySelector<HTMLInputElement>('#if-enabled')!
+    expect(enabled.checked).toBe(false)
+    enabled.click()
+    await until(() => enabled.checked, 'switched on')
+
+    button('Duplicate')!.click()
+    await until(() => !!button('Save and duplicate'), 'the question')
+    button('Save and duplicate')!.click()
+    await until(() => router.push.mock.calls.length === 1, 'the copy')
+    expect(initiativeFormsApi.update.mock.calls[0]![1].enabled).toBe(true)
+    expect(initiativeFormsApi.duplicate).toHaveBeenCalledWith('f-ai')
+    expect(router.push).toHaveBeenCalledWith({ name: 'initiative-form', params: { id: 'f-copy' } })
     wrapper.unmount()
   })
 

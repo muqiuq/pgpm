@@ -73,6 +73,29 @@ public sealed class ItemContentTests
         Assert.AreEqual("missing_right", Codes(refusedAnswer)[0]);
     }
 
+    /// <summary>
+    /// A disabled template (doc 23 decision #4) isn't offered, but a project naming it is accepted – created offline before it was
+    /// disabled, or a copy of a project made from it; a deleted one is refused.
+    /// </summary>
+    [TestMethod]
+    public async Task AProjectMayNameADisabledTemplate()
+    {
+        var (_, _, _, client, _) = await TeamAsync();
+        var status = await StatusAsync(app, ItemType.Project);
+        var (disabled, deleted) = (await TemplateAsync(app, status), await TemplateAsync(app, status));
+        await using (var db = app.NewDb())
+        {
+            await db.ProjectTemplates.Where(t => t.Id == disabled).ExecuteUpdateAsync(t => t.SetProperty(x => x.IsArchived, true));
+            await db.ProjectTemplates.Where(t => t.Id == deleted).ExecuteUpdateAsync(t => t.SetProperty(x => x.Deleted, true));
+        }
+        var answer = await client.SyncAllAsync(
+        [
+            Insert("items", Ids.New(), Item("project", "From a disabled template", status, new JsonObject { ["projectTemplateId"] = disabled.ToString() })),
+            Insert("items", Ids.New(), Item("project", "From a deleted template", status, new JsonObject { ["projectTemplateId"] = deleted.ToString() })),
+        ]);
+        CollectionAssert.AreEqual(new[] { "accepted", "validation_failed" }, Codes(answer), answer["results"]!.ToJsonString());
+    }
+
     [TestMethod]
     public async Task AConversionMarksItsOrigin()
     {

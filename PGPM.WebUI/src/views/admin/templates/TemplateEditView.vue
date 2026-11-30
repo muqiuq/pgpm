@@ -6,6 +6,8 @@ import MultiSelect from 'primevue/multiselect'
 import ProgressSpinner from 'primevue/progressspinner'
 import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
+import ToggleSwitch from 'primevue/toggleswitch'
+import { useConfirm } from 'primevue/useconfirm'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
@@ -34,11 +36,14 @@ import {
  * allowed project statuses (none: all) and the default status, the sections in order (those applying to projects),
  * default values of their fields, the default shares of the create dialog, and the milestones and gates with their
  * offsets, DoD criteria and status suggestions. Saved as one complete request (`POST`/`PUT /api/v1/config/templates`,
- * existing milestones keep their ids); later changes don't alter projects made from it. Online only.
+ * existing milestones keep their ids); later changes don't alter projects made from it. *Offered for new projects* is the
+ * enabled switch (doc 23 §4.1), saved with the rest; *Duplicate* has the server copy the saved template – after saving the
+ * changes, if asked – and opens the copy. Online only.
  */
 const props = defineProps<{ id?: string }>()
 const router = useRouter()
 const notify = useNotify()
+const confirm = useConfirm()
 const online = useOnline()
 const groups = useGroups()
 const statuses = useStatuses()
@@ -52,11 +57,25 @@ const serverError = ref<string | null>(null)
 const saving = ref(false)
 
 const parts = computed(() => (props.id ? templates.value.byId.get(props.id) : undefined))
+/** The request as last loaded or saved: what tells unsaved changes. */
+const savedState = ref<string | null>(null)
+const snapshot = () => JSON.stringify(templateInput(form.value))
+const dirty = computed(() => savedState.value !== null && snapshot() !== savedState.value)
+/** The template the form shows: another one (a copy opened from here, same page) is loaded afresh. */
+let shownId = props.id
 watch(
-  [parts, loaded],
+  [() => props.id, parts, loaded],
   () => {
+    if (shownId && props.id !== shownId) {
+      ready.value = !props.id
+      errors.value = {}
+      serverError.value = null
+      savedState.value = null
+    }
+    shownId = props.id
     if (ready.value || !parts.value) return
     form.value = formFromParts(parts.value)
+    savedState.value = snapshot()
     ready.value = true
   },
   { immediate: true },
@@ -147,16 +166,22 @@ function validate(): boolean {
   return !Object.keys(errors.value).length
 }
 
-async function save() {
+/** Whether it was saved. */
+async function save(): Promise<boolean> {
   serverError.value = null
-  if (!online.value || !validate()) return
+  if (!online.value || !validate()) return false
   saving.value = true
   try {
     const body = templateInput(form.value)
     const saved = props.id ? await templatesApi.update(props.id, body) : await templatesApi.create(body)
     notify.success(props.id ? 'Template saved' : 'Template created')
+    savedState.value = JSON.stringify(body)
     void engine.syncNow()
-    if (!props.id) await router.replace({ name: 'template', params: { id: saved.id } })
+    if (!props.id) {
+      shownId = saved.id
+      await router.replace({ name: 'template', params: { id: saved.id } })
+    }
+    return true
   } catch (e) {
     if (e instanceof ApiError && Object.keys(e.errors).length) {
       const next: Record<string, string> = {}
@@ -169,8 +194,40 @@ async function save() {
     } else {
       notify.error(e, 'Not saved')
     }
+    return false
   } finally {
     saving.value = false
+  }
+}
+
+const saveFirst = () =>
+  new Promise<boolean>((resolve) =>
+    confirm.require({
+      header: 'Save your changes first?',
+      message: 'The copy is made of the saved template. Save your changes, then duplicate it?',
+      icon: 'pi pi-copy',
+      acceptProps: { label: 'Save and duplicate' },
+      rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+      accept: () => resolve(true),
+      reject: () => resolve(false),
+      onHide: () => resolve(false),
+    }),
+  )
+
+const duplicating = ref(false)
+async function duplicate() {
+  if (!props.id || !online.value) return
+  if (dirty.value && !((await saveFirst()) && (await save()))) return
+  duplicating.value = true
+  try {
+    const copy = await templatesApi.duplicate(props.id)
+    notify.success(`${copy.name} created`, 'Disabled until you enable it.')
+    await engine.syncNow()
+    await router.push({ name: 'template', params: { id: copy.id } })
+  } catch (e) {
+    notify.error(e, 'Not duplicated')
+  } finally {
+    duplicating.value = false
   }
 }
 </script>
@@ -183,6 +240,16 @@ async function save() {
     >
       <template #actions>
         <Button label="Back" severity="secondary" text size="small" @click="router.push({ name: 'templates' })" />
+        <Button
+          v-if="id"
+          label="Duplicate"
+          icon="pi pi-copy"
+          severity="secondary"
+          size="small"
+          :loading="duplicating"
+          :disabled="!online || !ready || saving"
+          @click="duplicate"
+        />
         <Button
           :label="id ? 'Save' : 'Create template'"
           icon="pi pi-check"
@@ -236,6 +303,15 @@ async function save() {
                 />
               </div>
               <small v-if="errors.icon" class="field-error">{{ errors.icon }}</small>
+            </div>
+            <div class="field">
+              <span class="switch-row">
+                <ToggleSwitch v-model="form.enabled" input-id="tp-enabled" />
+                <label for="tp-enabled">Offered for new projects</label>
+              </span>
+              <small class="field-hint"
+                >Disabled, it isn't offered in <em>New project</em> or when converting; its projects keep it.</small
+              >
             </div>
           </div>
         </section>
@@ -409,6 +485,12 @@ async function save() {
 
 .label {
   font-weight: 500;
+}
+
+.switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pgpm-space-2);
 }
 
 .with-preview,

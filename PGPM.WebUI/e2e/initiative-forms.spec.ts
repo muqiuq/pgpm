@@ -5,7 +5,7 @@ import { createTeam, problems, signInAsAdmin, transitionsOver, type Team } from 
 /**
  * *Administration → Initiative forms* (doc 20 §6.4) against the e2e stack: an admin makes a form in the editor – two fields of
  * a section of its own (for initiatives, Normal, without groups), one required, one preset, going to a triage group – and
- * finds it in the list; a change of that section the form can't follow is refused, naming the form; the form is archived.
+ * finds it in the list; a change of that section the form can't follow is refused, naming the form; the form is disabled.
  * axe-core's WCAG 2.1 A and AA rules check the list and the editor. The stack's first start imported `innovation-ai` 1.3.0:
  * its *AI use case proposal* is there, with the fields of doc 20 §6.8. Nothing of the packages' configuration changes here
  * (funnel.spec.ts re-imports them).
@@ -56,7 +56,7 @@ test.afterEach(async () => {
   await triage.admin.dispose()
 })
 
-test('an admin makes a form in the editor, a section change it can’t follow is refused naming it, the form is archived', async ({
+test('an admin makes a form in the editor, a section change it can’t follow is refused naming it, the form is disabled', async ({
   page,
 }) => {
   const stamp = Date.now().toString(36)
@@ -155,15 +155,15 @@ test('an admin makes a form in the editor, a section change it can’t follow is
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
 
-  // Archived: gone from the list until asked for, still there for the initiatives that have it.
+  // Disabled by its switch (doc 23 §5): still listed, tagged, still there for the initiatives that have it.
   await page.goto('/admin/initiative-forms')
-  await page.getByRole('button', { name: `More actions for ${formName}` }).click()
-  await page.getByRole('menuitem', { name: 'Archive' }).click()
-  await expect(page.getByText(`${formName} is archived`)).toBeVisible()
-  await expect(list.getByRole('button', { name: new RegExp(`^Open ${formName}`) })).toHaveCount(0)
-  await page.locator('label[for="if-archived"]').click()
+  const enabled = page.getByRole('switch', { name: `Enabled: ${formName}` })
+  await expect(enabled).toBeChecked()
+  await enabled.click()
+  await expect(page.getByText(`${formName} is no longer offered for new initiatives`)).toBeVisible()
   const row = list.getByRole('listitem').filter({ hasText: formName })
-  await expect(row).toContainText('Archived')
+  await expect(row).toContainText('Disabled')
+  await expect(enabled).not.toBeChecked()
   expect((await admin.call<FormItem>('GET', `/api/v1/config/initiative-forms/${id}`)).isArchived).toBe(true)
 
   // The refused section change is the one 409 the browser reports.

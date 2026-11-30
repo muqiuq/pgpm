@@ -589,7 +589,9 @@ reporting starts once one has become an idea or a project (§19.1).
   filterable), **Suggested for milestone reports** (one type at most, for
   projects; setting it takes it from the other; seeded on *Milestone reached*),
   a template for the long description (Markdown), order, archived.
-  A type in use can only be archived. Seeded: *Progress update*, *Milestone
+  A type in use can only be archived. *Duplicate…* opens the dialog with a
+  copy: *Copy of …* and everything but *Suggested for milestone reports* (doc
+  23 §8). Seeded: *Progress update*, *Milestone
   reached*, *Delay*, *Risk identified*, *Blocker – help needed*, *Scope change*,
   *Budget or cost change*, *Staffing change*, *Decision needed*, *External
   change*, *Quality problem or incident*, *Stakeholder feedback*, *Customer
@@ -644,6 +646,33 @@ doc 21) and everyone's landing page. From the top:
 
 A badge on the sidebar entry counts the open requests for the user. Everything
 comes from the local data – the settings too, synced – and works offline.
+
+### 4.13 Duplicating an item
+
+An item's ⋯ menu has **Duplicate…** for notes, ideas, leads and projects (not
+initiatives: a submission is its submitter's), with *edit* on the item and the
+type's *Create* right (doc 23 §6). The copy is made on the device, offline too,
+in one batch, and its page opens.
+
+| Asked | |
+|---|---|
+| Title | *Copy of …* |
+| Share with | the original's shares, preselected |
+| Start date (projects) | the original's; another one moves the end date and every due date by as many days |
+| Take along | *Milestones and gates, starting over* (projects, on), *Assigned persons and their roles* (off: roles may give access), *Links to other items* (on) |
+
+- **Always copied**: description, colour, the type's own columns (a project's
+  template and dates, a lead's figures, a note's pin), the sections in their
+  order with the values and comments the user sees and may edit (an empty field
+  stays empty), the cover, attachments and embedded images (copies sharing the
+  stored bytes, the texts pointed at them).
+- **Starting over**: the type's (or the template's) default status, no status
+  line, the user as owner, a new number; milestones *planned*, gates *pending*,
+  every criterion open without notes.
+- **Not copied**: status reports, form requests, the History, the conversion
+  origin, map cards. Sections the user can't see aren't on the device: a
+  project's template brings its hidden sections with their defaults, as for any
+  new project from it.
 
 ## 5. Statuses (ideas, leads, projects, initiatives)
 
@@ -728,6 +757,10 @@ project) possible.
   filterable, can be list columns and matrix axes. They are never typed in.
 - Fields can be **archived** (hidden from forms, values kept); deleting a field
   with values requires a confirmation that lists the affected item count.
+- *Duplicate…* on a field opens a new field in its section with everything of
+  it – *Copy of …*, type, help text, options, scale, score inputs, required,
+  default – but the key, which is new (keys are unique and immutable): the first
+  free `<key>_2`, `<key>_3`, … until the label changes (doc 23 §8).
 - Changing configuration needs a connection; the result reaches all devices
   through the sync.
 - A section whose fields an **initiative form** asks for (§19.3) stays as forms
@@ -978,7 +1011,19 @@ Users with *Configuration: Manage* maintain templates:
   in the create dialog).
 - **Milestones and gates**: title, description, kind (milestone/gate), DoD items,
   due date **relative to the project start** (e.g. "+8 weeks"), order; for gates
-  optionally the status to suggest on *go* and on *no-go*.
+  optionally the status to suggest on *go* and on *no-go*. A row's *Duplicate*
+  puts a copy after it.
+- **Enabled / disabled** (doc 23 §4.1): a switch in each row of the list and
+  *Offered for new projects* in the editor. A disabled template is dimmed and
+  tagged in the list and not offered in *New project*, the convert dialog or
+  MCP; its projects keep it, and a project naming it is still accepted (made
+  offline before it was disabled, or a copy, §4.13). A new template starts
+  enabled. A package update leaves a disabled template disabled; the export
+  leaves it out.
+- **Duplicate** (the row's ⋯ menu, the editor's header): the server copies the
+  template with everything below it – also the defaults of sections the manager
+  can't see – as *Copy of …*, **disabled**, last in the order, and its editor
+  opens. With unsaved changes the editor asks to save them first.
 
 *New project* asks for a template (or "blank"). The template is applied once,
 also offline (the server adds what the creator can't see, §6.2); later template
@@ -1020,6 +1065,9 @@ Each project has an ordered list of milestones. A milestone is either a plain
   criteria of any open milestone or gate (§4.11): the server marks them *done*
   when it accepts the report, the card says *by report*, and criteria left open
   give the same override warning. A gate's decision stays with its deciders.
+- **Duplicate** (a card's ⋯ menu, *edit*, offline): *Copy of …* right after
+  it, with its description, due date, colour, suggestions, criteria (open again)
+  and persons; *planned*, a gate *pending* (doc 23 §7). The list shows the copy.
 - Recording a gate decision offers the template's suggested status change (e.g.
   *go* at "PoC decision" → *MVP / pilot*; *no-go* → *Stopped*); the user confirms.
 - A list *Gate decisions* across all projects shows the stop/go/scale record.
@@ -1197,6 +1245,9 @@ prioritization matrix of doc 04 §2.6, but usable for any pair of fields.
   templates appear in the *Templates* tab.
 - *New map from template* copies layers and drawing elements (videos included),
   not item cards or person cards.
+- *Duplicate…* on a template (*Configuration: Manage* and *Maps: Create*) makes
+  a template of the copy, without *Share with* – templates are for everybody
+  (doc 23 §8).
 - Seeded: **Impact field canvas** (2×2 of doc 04 §2.3), **Crazy 8s**, **Customer
   journey**, **Use-case funnel** (columns per idea status).
 
@@ -1729,7 +1780,7 @@ initiatives were submitted with it – and an editor page per form.
 | Default status | the initiative status its initiatives start with |
 | Fields | chosen from the catalogue, in an order, each **asked**, **required** or **preset** (set to a value without asking, e.g. *Source of the idea* = *Initiative form*; never a person field) |
 | Attachments | allowed or not |
-| Order, archived | a form initiatives were submitted with can only be archived; unarchiving checks that it still fits |
+| Order, enabled | the row's switch and *Offered for new initiatives* in the editor (doc 23 §5: stored as archived): a disabled form takes no initiatives, its initiatives keep it; one initiatives were submitted with can only be disabled, not deleted; enabling checks that it still fits and that no enabled form has its name |
 
 - **Only fields any submitter may fill in**: fields of sections that apply to
   initiatives, are at *Normal* and have no groups for viewing or editing; no
@@ -1742,6 +1793,9 @@ initiatives were submitted with it – and an editor page per form.
 - A form shows the fields' own labels; their help texts ask the questions.
 - A deleted group leaves the forms' *Goes to* and *Available to*; a form whose
   last *Available to* group goes is archived rather than opened to everyone.
+- **Duplicate** (the row's ⋯ menu, the editor's header): the server copies the
+  form – intro, labels, fields with modes and presets, *Goes to*, *Available to*
+  – as *Copy of …*, **disabled**, and its editor opens (doc 23 §5).
 - Forms travel in configuration packages, like templates (doc 03 §17).
 
 ### 19.4 Who may do what

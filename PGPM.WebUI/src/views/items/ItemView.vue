@@ -8,6 +8,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import EmptyState from '@/components/EmptyState.vue'
 import ConvertDialog from '@/components/items/ConvertDialog.vue'
+import DuplicateItemDialog from '@/components/items/DuplicateItemDialog.vue'
 import StatusBadge from '@/components/items/StatusBadge.vue'
 import MoreMenu from '@/components/MoreMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -17,7 +18,7 @@ import { useActions } from '@/composables/useActions'
 import { useNow } from '@/composables/useNow'
 import { itemRoute, itemTabs, itemTypes, type ItemTab } from '@/domain/itemTypes'
 import { timeboxReason } from '@/domain/fields/renderValue'
-import { overdueReason, today } from '@/local/items'
+import { duplicable, overdueReason, today } from '@/local/items'
 import { useGroups, useStatuses } from '@/local/lookups'
 import { useEditors } from '@/local/presence'
 import { repo } from '@/local/repo'
@@ -41,7 +42,8 @@ import { useItemFields } from './useItemFields'
  * An item's page (docs/01 §4.4): the header line with type icon, key, title, status (with *overdue*), *Share* (with
  * manage, doc 20 §5.2) and the ⋯ menu (delete); the tabs Overview · Reports (ideas, leads, projects: ItemReports, with their number; doc 16) ·
  * Milestones (projects: ItemMilestones) · Links · Maps · History (with *History: View*), each with its own route
- * (`/<list>/:id/<tab>`; a report's `…/reports/<id>`). Ideas and leads offer *Convert to project*, initiatives
+ * (`/<list>/:id/<tab>`; a report's `…/reports/<id>`). The ⋯ menu has *Duplicate…* (doc 23 §6: notes, ideas, leads and
+ * projects, with *edit* and the type's *Create*) and *Delete*. Ideas and leads offer *Convert to project*, initiatives
  * *Convert…* into an idea, a project or a note (doc 20 §6.7: with *Initiatives: Manage*, into a type the user may
  * create); once converted, the header says *Converted to I-43*. An initiative's header names the form it was submitted
  * with (doc 20 §6.2); just submitted, it says who will look at it (§6.3) until that is dismissed or the page left.
@@ -67,6 +69,7 @@ const info = computed(() => itemTypes[props.type])
 
 const sharing = ref(false)
 const converting = ref(false)
+const duplicating = ref(false)
 const tabLabels: Record<ItemTab, string> = {
   overview: 'Overview',
   reports: 'Reports',
@@ -174,11 +177,17 @@ async function remove() {
   }
 }
 
-const more = computed<MenuItem[]>(() =>
-  canManage.value && !item.value?.deleted
-    ? [{ label: `Delete ${info.value.label}…`, icon: 'pi pi-trash', command: remove }]
-    : [],
+const canDuplicate = computed(
+  () => duplicable.includes(props.type) && canEdit.value && session.allows(info.value.create) && !item.value?.deleted,
 )
+const more = computed<MenuItem[]>(() => [
+  ...(canDuplicate.value
+    ? [{ label: 'Duplicate…', icon: 'pi pi-copy', command: () => (duplicating.value = true) }]
+    : []),
+  ...(canManage.value && !item.value?.deleted
+    ? [{ label: `Delete ${info.value.label}…`, icon: 'pi pi-trash', command: remove }]
+    : []),
+])
 </script>
 
 <template>
@@ -305,6 +314,7 @@ const more = computed<MenuItem[]>(() =>
         :access="item.access"
       />
       <ConvertDialog v-if="info.convertsTo.length" v-model:visible="converting" :source="item" :targets="targets" />
+      <DuplicateItemDialog v-if="canDuplicate" v-model:visible="duplicating" :source="item" :original-shares="shares" />
     </template>
   </div>
 </template>

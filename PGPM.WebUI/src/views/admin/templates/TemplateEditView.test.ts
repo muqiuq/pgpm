@@ -8,11 +8,20 @@ import { useDatabase } from '@/local/db'
 import { memoryDb, until } from '@/test/memoryDb'
 import TemplateEditView from './TemplateEditView.vue'
 
-const { syncNow, status, templatesApi, router } = vi.hoisted(() => ({
+const { syncNow, status, templatesApi, router, confirmed } = vi.hoisted(() => ({
   syncNow: vi.fn(),
   status: { connection: 'live', syncing: false },
-  templatesApi: { create: vi.fn(), update: vi.fn(), archive: vi.fn(), unarchive: vi.fn(), order: vi.fn() },
+  templatesApi: {
+    create: vi.fn(),
+    update: vi.fn(),
+    archive: vi.fn(),
+    unarchive: vi.fn(),
+    duplicate: vi.fn(),
+    order: vi.fn(),
+  },
   router: { push: vi.fn(), replace: vi.fn() },
+  /** What the confirmation answers; its headers in `asked`. */
+  confirmed: { answer: true, asked: [] as string[] },
 }))
 vi.mock('@/local/boot', async () => {
   const { reactive: r } = await import('vue')
@@ -20,6 +29,15 @@ vi.mock('@/local/boot', async () => {
 })
 vi.mock('@/api/config', () => ({ templatesApi }))
 vi.mock('vue-router', () => ({ useRouter: () => router, useRoute: () => ({ query: {} }) }))
+vi.mock('primevue/useconfirm', () => ({
+  useConfirm: () => ({
+    require: (o: { header: string; accept: () => void; reject: () => void }) => {
+      confirmed.asked.push(o.header)
+      if (confirmed.answer) o.accept()
+      else o.reject()
+    },
+  }),
+}))
 
 const synced = {
   seq: 1,
@@ -76,6 +94,8 @@ describe('the project template editor (docs/01 §10.2)', () => {
     db = memoryDb()
     useDatabase(db)
     for (const fn of [syncNow, ...Object.values(templatesApi), ...Object.values(router)]) fn.mockReset()
+    confirmed.answer = true
+    confirmed.asked = []
     await db
       .synced('statuses')
       .bulkPut([statusRow('s-prep', 'Preparing test', 10), statusRow('s-poc', 'Prototype / PoC', 20)])
@@ -199,9 +219,73 @@ describe('the project template editor (docs/01 §10.2)', () => {
             onNoGoStatusId: null,
           },
         ],
+        enabled: true,
       },
     ])
     await until(() => syncNow.mock.calls.length === 1, 'the sync')
+    wrapper.unmount()
+  })
+
+  it('switches a template off with the rest of the form (doc 23 §4.1)', async () => {
+    templatesApi.update.mockResolvedValue({ id: 't1' })
+    const wrapper = mount(TemplateEditView, { attachTo: document.body, props: { id: 't1' }, global: global() })
+    await until(() => wrapper.find<HTMLInputElement>('#tp-enabled').exists(), 'the switch')
+    const enabled = wrapper.get<HTMLInputElement>('#tp-enabled')
+    expect(enabled.element.checked).toBe(true)
+    await enabled.setValue(false)
+    buttonIn(wrapper.element, 'Save')!.click()
+    await until(() => templatesApi.update.mock.calls.length === 1, 'the call')
+    expect(templatesApi.update.mock.calls[0]![1]).toMatchObject({ name: 'AI use case', enabled: false })
+    wrapper.unmount()
+  })
+
+  it('duplicates the saved template and opens the copy; unsaved changes are saved first when asked (doc 23 §4.2)', async () => {
+    templatesApi.duplicate.mockResolvedValue({ id: 't-copy', name: 'Copy of AI use case' })
+    templatesApi.update.mockResolvedValue({ id: 't1' })
+    const wrapper = mount(TemplateEditView, { attachTo: document.body, props: { id: 't1' }, global: global() })
+    await until(() => wrapper.find('#tp-name').exists(), 'the form')
+    buttonIn(wrapper.element, 'Duplicate')!.click()
+    await until(() => router.push.mock.calls.length === 1, 'the copy')
+    expect(confirmed.asked).toEqual([])
+    expect(templatesApi.duplicate).toHaveBeenCalledWith('t1')
+    expect(templatesApi.update).not.toHaveBeenCalled()
+    expect(router.push).toHaveBeenCalledWith({ name: 'template', params: { id: 't-copy' } })
+
+    // Changed: asked; declined, nothing happens.
+    type(wrapper.get<HTMLInputElement>('#tp-name').element, 'AI use case (v2)')
+    confirmed.answer = false
+    buttonIn(wrapper.element, 'Duplicate')!.click()
+    await until(() => confirmed.asked.length === 1, 'the question')
+    await flushPromises()
+    expect(templatesApi.duplicate).toHaveBeenCalledTimes(1)
+    // Accepted: saved, then copied.
+    confirmed.answer = true
+    buttonIn(wrapper.element, 'Duplicate')!.click()
+    await until(() => templatesApi.duplicate.mock.calls.length === 2, 'the second copy')
+    expect(templatesApi.update.mock.calls[0]![1]).toMatchObject({ name: 'AI use case (v2)' })
+    wrapper.unmount()
+  })
+
+  it('duplicates a milestone after it, without its id (doc 23 §7)', async () => {
+    templatesApi.update.mockResolvedValue({ id: 't1' })
+    const wrapper = mount(TemplateEditView, { attachTo: document.body, props: { id: 't1' }, global: global() })
+    await until(() => wrapper.find('[data-testid="milestone-0"]').exists(), 'the milestone')
+    await wrapper.get('[aria-label="Duplicate Ready for test"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('#ms-title-1').element.value).toBe('Copy of Ready for test')
+    buttonIn(wrapper.element, 'Save')!.click()
+    await until(() => templatesApi.update.mock.calls.length === 1, 'the call')
+    const milestones = templatesApi.update.mock.calls[0]![1].milestones
+    expect(milestones).toHaveLength(2)
+    expect(milestones[1]).toEqual({
+      kind: 'gate',
+      title: 'Copy of Ready for test',
+      description: null,
+      offsetDays: 0,
+      dod: ['Charter written'],
+      onGoStatusId: 's-poc',
+      onNoGoStatusId: null,
+    })
     wrapper.unmount()
   })
 

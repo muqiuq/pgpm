@@ -24,8 +24,10 @@ import { fieldsSummary } from './forms/initiativeForm'
 /**
  * *Administration → Initiative forms* (doc 20 §6.4, *Configuration: Manage*): the forms a submitter fills in, in their order
  * – what each asks (its fields, how many required or preset), where its initiatives go, who may use it, how many initiatives
- * were submitted with it (`GET /api/v1/config/initiative-forms`, online) – archived ones on request. Move up/down,
- * archive/unarchive and delete (only a form no initiative was submitted with: 409 `initiative_form_in_use` otherwise) go
+ * were submitted with it (`GET /api/v1/config/initiative-forms`, online) – every form, a disabled one dimmed and tagged.
+ * Each row's *Enabled* switch offers it for new initiatives or not (doc 23 §5: stored as archived; enabling checks the form
+ * again, and a refusal puts the switch back). Move up/down, *Duplicate* (the server copies it, disabled, and the copy's
+ * editor opens) and delete (only a form no initiative was submitted with: 409 `initiative_form_in_use` otherwise) go
  * through the forms' endpoints (online only); *New form* and a click open the editor page. The rows are synced read-only
  * configuration and come back through the sync.
  */
@@ -41,10 +43,7 @@ const fieldRows = useLive(
   [] as InitiativeFormFieldRow[],
 )
 
-const showArchived = ref(false)
 const all = computed(() => [...forms.value.byId.values()])
-const shown = computed(() => all.value.filter((f) => showArchived.value || !f.form.isArchived))
-const archivedCount = computed(() => all.value.filter((f) => f.form.isArchived).length)
 
 const groupName = (id: string) => groups.value.find((g) => g.id === id)?.name ?? 'Unknown group'
 
@@ -103,10 +102,10 @@ async function call(action: () => Promise<unknown>, success: string, failure: st
   }
 }
 
-/** Swaps a form with its shown neighbour; the order of every form (archived ones too) goes to the server. */
+/** Swaps a form with its neighbour; the order of every form goes to the server. */
 function move(f: InitiativeForm, step: -1 | 1) {
-  const at = shown.value.findIndex((x) => x.form.id === f.form.id)
-  const other = shown.value[at + step]
+  const at = all.value.findIndex((x) => x.form.id === f.form.id)
+  const other = all.value[at + step]
   if (!other) return
   const ids = all.value.map((x) => x.form.id)
   const a = ids.indexOf(f.form.id)
@@ -116,25 +115,36 @@ function move(f: InitiativeForm, step: -1 | 1) {
   void call(() => initiativeFormsApi.order(ids), 'Order saved', 'Order not saved')
 }
 
+/** Bumped when the server refuses a switch: the switches are drawn again with the forms' state. */
+const resets = ref(0)
+async function setEnabled(f: InitiativeForm, enabled: boolean) {
+  const { id, name } = f.form
+  const ok = await call(
+    () => (enabled ? initiativeFormsApi.unarchive(id) : initiativeFormsApi.archive(id)),
+    enabled ? `${name} is offered again` : `${name} is no longer offered for new initiatives`,
+    'Not changed',
+  )
+  if (!ok) resets.value++
+}
+
+async function duplicate(f: InitiativeForm) {
+  busy.value = true
+  try {
+    const copy = await initiativeFormsApi.duplicate(f.form.id)
+    notify.success(`${copy.name} created`, 'Disabled until you enable it.')
+    await engine.syncNow()
+    await router.push({ name: 'initiative-form', params: { id: copy.id } })
+  } catch (e) {
+    notify.error(e, 'Not duplicated')
+  } finally {
+    busy.value = false
+  }
+}
+
 function menu(f: InitiativeForm): MenuItem[] {
   const disabled = !online.value || busy.value
-  const { id, name, isArchived } = f.form
-  const items: MenuItem[] = [
-    isArchived
-      ? {
-          label: 'Unarchive',
-          icon: 'pi pi-replay',
-          disabled,
-          command: () => void call(() => initiativeFormsApi.unarchive(id), `${name} is offered again`, 'Not changed'),
-        }
-      : {
-          label: 'Archive',
-          icon: 'pi pi-folder',
-          disabled,
-          command: () => void call(() => initiativeFormsApi.archive(id), `${name} is archived`, 'Not archived'),
-        },
-  ]
-  // A form initiatives were submitted with can only be archived (doc 20 §6.4).
+  const items: MenuItem[] = [{ label: 'Duplicate', icon: 'pi pi-copy', disabled, command: () => void duplicate(f) }]
+  // A form initiatives were submitted with can only be disabled (doc 20 §6.4).
   if (countOf(f) === 0) items.push({ label: 'Delete…', icon: 'pi pi-trash', disabled, command: () => askRemove(f) })
   return items
 }
@@ -175,9 +185,16 @@ async function remove() {
   }
 }
 
-async function archiveInstead() {
+async function disableInstead() {
   const f = removing.value
-  if (f && (await call(() => initiativeFormsApi.archive(f.form.id), `${f.form.name} is archived`, 'Not archived')))
+  if (
+    f &&
+    (await call(
+      () => initiativeFormsApi.archive(f.form.id),
+      `${f.form.name} is no longer offered for new initiatives`,
+      'Not disabled',
+    ))
+  )
     removeOpen.value = false
 }
 </script>
@@ -198,24 +215,18 @@ async function archiveInstead() {
     <Message v-if="!online" severity="secondary" :closable="false" data-testid="offline-hint">
       Available online only: initiative forms can be changed with a connection.
     </Message>
-    <div v-if="archivedCount" class="toolbar">
-      <span class="switch">
-        <ToggleSwitch v-model="showArchived" input-id="if-archived" />
-        <label for="if-archived">Show archived ({{ archivedCount }})</label>
-      </span>
-    </div>
     <section class="panel" aria-label="Initiative forms">
       <EmptyState
-        v-if="loaded && !shown.length"
+        v-if="loaded && !all.length"
         icon="pi pi-clipboard"
         title="No initiative forms yet."
         text="A form says what a submitter fills in, and where the initiative goes."
       />
       <ol v-else class="rows">
         <li
-          v-for="(f, i) in shown"
+          v-for="(f, i) in all"
           :key="f.form.id"
-          :class="{ archived: f.form.isArchived }"
+          :class="{ disabled: f.form.isArchived }"
           :data-testid="`initiative-form-${f.form.id}`"
         >
           <span class="order">
@@ -233,7 +244,7 @@ async function archiveInstead() {
               text
               size="small"
               severity="secondary"
-              :disabled="!online || busy || i === shown.length - 1"
+              :disabled="!online || busy || i === all.length - 1"
               :aria-label="`Move ${f.form.name} down`"
               @click="move(f, 1)"
             />
@@ -244,8 +255,16 @@ async function archiveInstead() {
             <span class="name strong ellipsis">{{ f.form.name }}</span>
             <small class="muted ellipsis" data-testid="form-summary">{{ summary(f) }}</small>
           </button>
-          <Tag v-if="f.form.isArchived" value="Archived" severity="secondary" />
+          <Tag v-if="f.form.isArchived" value="Disabled" severity="secondary" />
           <span class="count muted" data-testid="initiative-count">{{ countText(f) }}</span>
+          <ToggleSwitch
+            :key="`${f.form.isArchived}-${resets}`"
+            :model-value="!f.form.isArchived"
+            :disabled="!online || busy"
+            :aria-label="`Enabled: ${f.form.name}`"
+            :data-testid="`enabled-${f.form.id}`"
+            @update:model-value="(on: boolean) => void setEnabled(f, on)"
+          />
           <span class="actions">
             <MoreMenu :items="menu(f)" :label="`More actions for ${f.form.name}`" />
           </span>
@@ -260,11 +279,11 @@ async function archiveInstead() {
     >
       <p v-if="!inUse">No initiative was submitted with it: it is gone for good.</p>
       <Message v-else severity="warn" :closable="false" data-testid="form-in-use">
-        Initiatives were submitted with it meanwhile: archive it instead – they keep it, new ones can’t use it.
+        Initiatives were submitted with it meanwhile: disable it instead – they keep it, new ones can’t use it.
       </Message>
       <template #footer>
         <Button label="Cancel" severity="secondary" text @click="removeOpen = false" />
-        <Button v-if="inUse" label="Archive" :loading="busy" :disabled="!online" @click="archiveInstead" />
+        <Button v-if="inUse" label="Disable" :loading="busy" :disabled="!online" @click="disableInstead" />
         <Button
           v-else
           label="Delete"
@@ -280,17 +299,6 @@ async function archiveInstead() {
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-}
-
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--pgpm-space-2);
-}
-
 .rows {
   list-style: none;
   margin: 0;
@@ -310,7 +318,7 @@ async function archiveInstead() {
   border-bottom: none;
 }
 
-.rows li.archived {
+.rows li.disabled .pick {
   opacity: 0.6;
 }
 

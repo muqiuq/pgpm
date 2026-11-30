@@ -106,6 +106,8 @@ export interface TemplateInput {
   fieldDefaults: { fieldId: string; value: unknown }[]
   defaultShares: { groupId: string; access: 'read' | 'report' | 'edit' | 'manage' }[]
   milestones: TemplateMilestoneInput[]
+  /** Offered for new projects (doc 23 §4.1); left out: enabled when created, unchanged when updated. */
+  enabled?: boolean
 }
 
 export interface RoleInput {
@@ -165,6 +167,8 @@ export const templatesApi = {
     ),
   archive: (templateId: string) => call(client.POST('/api/v1/config/templates/{id}/archive', id(templateId))),
   unarchive: (templateId: string) => call(client.POST('/api/v1/config/templates/{id}/unarchive', id(templateId))),
+  /** A copy with everything below it, made on the server (doc 23 §4.2): *Copy of …*, disabled. Answers the copy. */
+  duplicate: (templateId: string) => call(client.POST('/api/v1/config/templates/{id}/duplicate', id(templateId))),
   order: (ids: string[]) => call(client.PUT('/api/v1/config/templates/order', { body: { ids } })),
 }
 
@@ -232,6 +236,8 @@ export interface InitiativeFormInput {
   goesTo: { groupId: string; access: 'read' | 'report' | 'edit' | 'manage' }[]
   /** *Available to*; empty: everyone with *Initiatives: Create*. */
   availableTo: string[]
+  /** Offered for new initiatives (doc 23 §5); left out: enabled when created, unchanged when updated. */
+  enabled?: boolean
 }
 
 const formRequest = (body: InitiativeFormInput) => body as unknown as Schemas['InitiativeFormRequest']
@@ -249,6 +255,9 @@ export const initiativeFormsApi = {
     call<InitiativeFormItem>(client.POST('/api/v1/config/initiative-forms/{id}/archive', id(formId))),
   unarchive: (formId: string) =>
     call<InitiativeFormItem>(client.POST('/api/v1/config/initiative-forms/{id}/unarchive', id(formId))),
+  /** A copy of the form with its fields and groups (doc 23 §5): *Copy of …*, disabled. Answers the copy. */
+  duplicate: (formId: string) =>
+    call<InitiativeFormItem>(client.POST('/api/v1/config/initiative-forms/{id}/duplicate', id(formId))),
   /** Every form's id in the new order (archived ones too): sort orders 10, 20, … */
   order: (ids: string[]) =>
     call<InitiativeFormItem[]>(client.PUT('/api/v1/config/initiative-forms/order', { body: { ids } })),

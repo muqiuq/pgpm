@@ -140,6 +140,7 @@ function fieldMenu(f: FieldDefinitionRow): MenuItem[] {
           disabled,
           command: () => void call(() => fieldsApi.archive(f.id), `${f.label} is archived`, 'Not archived'),
         },
+    { label: 'Duplicate…', icon: 'pi pi-copy', disabled, command: () => openField(null, f) },
     { label: 'Delete…', icon: 'pi pi-trash', disabled, command: () => void askDelete(f) },
   ]
 }
@@ -158,8 +159,11 @@ function sectionSaved(s: SectionItem) {
 
 const fieldDialog = ref(false)
 const editedField = ref<FieldDefinitionRow | null>(null)
-function openField(f: FieldDefinitionRow | null) {
+/** A new field as a copy of this one (doc 23 §8). */
+const copiedField = ref<FieldDefinitionRow | null>(null)
+function openField(f: FieldDefinitionRow | null, copyOf: FieldDefinitionRow | null = null) {
   editedField.value = f
+  copiedField.value = copyOf
   fieldDialog.value = true
 }
 
@@ -373,6 +377,7 @@ async function confirmDelete() {
     <FieldDialog
       v-model:visible="fieldDialog"
       :field="editedField"
+      :copy-of="copiedField"
       :section-id="selectedId"
       :sections="sections"
       :fields="catalogue.fields"

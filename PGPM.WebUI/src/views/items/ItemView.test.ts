@@ -259,6 +259,41 @@ describe('an item’s page (docs/01 §4.4)', () => {
     expect(wrapper.exists()).toBe(true)
   })
 
+  it('duplicates the lead from the ⋯ menu – with edit and Leads: Create only – and opens the copy (doc 23 §6)', async () => {
+    const menuItems = async () => {
+      button('More lead actions')!.click()
+      await until(() => !!document.body.querySelector('[role="menuitem"]'), 'the menu')
+      return [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    }
+    // Without Leads: Create, nothing to duplicate (and with edit only, nothing to delete): no menu.
+    const without = open({ type: 'lead', id: 'l1' }, { Projects: 'Create' })
+    await until(() => document.body.textContent!.includes('ACME deal'), 'the lead')
+    expect(button('More lead actions')).toBeUndefined()
+    without.unmount()
+
+    open({ type: 'lead', id: 'l1' }, { Leads: 'Create' })
+    await until(() => !!button('More lead actions'), 'the menu button')
+    const entry = (await menuItems()).find((m) => m.textContent?.trim() === 'Duplicate…')!
+    ;(entry.querySelector('a, div') as HTMLElement | null)?.click()
+    await until(() => !!document.body.querySelector<HTMLInputElement>('#duplicate-title'), 'the dialog')
+    expect(document.body.querySelector<HTMLInputElement>('#duplicate-title')!.value).toBe('Copy of ACME deal')
+    expect(document.body.querySelector('#duplicate-milestones')).toBeNull()
+    expect(document.body.querySelector<HTMLInputElement>('#duplicate-persons')!.checked).toBe(false)
+    button('Duplicate')!.click()
+    await until(() => push.mock.calls.length > 0, 'the copy’s page')
+    const target = push.mock.calls[0]![0] as { name: string; params: { id: string } }
+    expect(target.name).toBe('lead')
+    expect(await db.synced('items').get(target.params.id)).toMatchObject({
+      type: 'lead',
+      title: 'Copy of ACME deal',
+      leadOrganisation: 'ACME AG',
+      statusId: 's-lead-new',
+      originItemId: null,
+    })
+    expect(await db.synced('assignments').where('itemId').equals(target.params.id).count()).toBe(0)
+    expect(await db.synced('item_links').where('fromItemId').equals(target.params.id).count()).toBe(2)
+  })
+
   it('shows an initiative with its form, who submitted it when, no Reports and Milestones, its status by Manage only', async () => {
     await db.synced('statuses').put(status('s-sub', 'initiative', 'Submitted', { isDefault: true, maxDays: 14 }))
     await db

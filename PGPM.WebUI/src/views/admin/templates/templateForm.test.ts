@@ -8,6 +8,7 @@ import type {
   TemplateStatusRow,
 } from '@/local/rows'
 import {
+  copyMilestone,
   emptyTemplateForm,
   formFromParts,
   newMilestone,
@@ -129,7 +130,23 @@ describe('the template editor (docs/01 §10.2, docs/03 §3.3)', () => {
           onNoGoStatusId: 's-stopped',
         },
       ],
+      enabled: true,
     })
+  })
+
+  it('is enabled unless archived, and a new one is (doc 23 §4.1)', () => {
+    expect(emptyTemplateForm().enabled).toBe(true)
+    const disabled = { ...parts, template: { ...parts.template, isArchived: true } }
+    expect(templateInput(formFromParts(disabled)).enabled).toBe(false)
+  })
+
+  it('copies a milestone as a new one: no id, a key of its own, its criteria apart from the original’s (doc 23 §7)', () => {
+    const original = formFromParts(parts).milestones[1]!
+    const copy = copyMilestone(original)
+    expect(copy).toMatchObject({ id: null, title: 'Copy of PoC decision', offsetDays: 56, onNoGoStatusId: 's-stopped' })
+    expect(copy.uid).not.toBe(original.uid)
+    copy.dod.push('More')
+    expect(original.dod).toEqual(['Result documented'])
   })
 
   it('sends new milestones without an id, trims texts, drops empty criteria, suggestions for gates only', () => {

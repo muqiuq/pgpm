@@ -168,6 +168,7 @@ watch(
       :can-fill="mayFill"
       :reported="reported.get(m.id) ?? null"
       @report="reportOn(m.id)"
+      @duplicated="select"
     />
     <MilestoneDialog v-model:visible="creating" :item-id="item.id" @created="(m) => select(m.id)" />
   </div>

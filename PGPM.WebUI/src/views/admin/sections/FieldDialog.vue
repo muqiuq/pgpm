@@ -23,6 +23,7 @@ import {
   configErrors,
   configForm,
   configOf,
+  copyKey,
   FIELD_KEY_PATTERN,
   fieldTypes,
   keyFromLabel,
@@ -37,18 +38,21 @@ import {
  * value (every type but score, with an optional placeholder; docs/08 §2.1) and the type's configuration:
  * text length and placeholder, number decimals/min/max/unit, the timebox flag of dates, select options with colours and
  * points, multiple persons, the rating scale, the score editor. A score is validated with `validateScoreConfig` (docs/03
- * §16) before it is sent; the server checks again (`errors.config`).
+ * §16) before it is sent; the server checks again (`errors.config`). `copyOf` starts a new field as a copy of another (doc 23
+ * §8): *Copy of …*, everything but the key, which is new – the first free `<key>_2`, `<key>_3`, … until the label changes.
  */
 const props = withDefaults(
   defineProps<{
     field: FieldDefinitionRow | null
+    /** A new field as a copy of this one (doc 23 §8); only without `field`. */
+    copyOf?: FieldDefinitionRow | null
     sectionId: string | null
     sections: readonly SectionRow[]
     /** Every field of the catalogue (score inputs, keys taken). */
     fields: readonly FieldDefinitionRow[]
     disabled?: boolean
   }>(),
-  { disabled: false },
+  { disabled: false, copyOf: null },
 )
 const visible = defineModel<boolean>('visible', { default: false })
 const emit = defineEmits<{ saved: [] }>()
@@ -67,15 +71,27 @@ const errors = ref<Record<string, string | undefined>>({})
 const scoreErrors = ref<ScoreConfigError[]>([])
 const saving = ref(false)
 
+/** A copy's prefilled label and type: the key follows only the user's own label, the default stays with the copied type. */
+const copied = computed(() =>
+  !props.field && props.copyOf
+    ? { label: `Copy of ${props.copyOf.label}`.slice(0, 200), type: props.copyOf.type }
+    : null,
+)
 watch(
   visible,
   (open) => {
     if (!open) return
-    const f = props.field
+    const copy = props.field ? null : props.copyOf
+    const f = props.field ?? copy
     section.value = f?.sectionId ?? props.sectionId
-    label.value = f?.label ?? ''
-    key.value = f?.key ?? ''
-    keyTouched.value = !!f
+    label.value = copy ? copied.value!.label : (f?.label ?? '')
+    key.value = copy
+      ? copyKey(
+          copy.key,
+          props.fields.map((x) => x.key),
+        )
+      : (f?.key ?? '')
+    keyTouched.value = !!props.field
     helpText.value = f?.helpText ?? ''
     type.value = f?.type ?? 'text'
     required.value = f?.required ?? false
@@ -88,10 +104,10 @@ watch(
 )
 
 watch(label, (text) => {
-  if (!props.field && !keyTouched.value) key.value = keyFromLabel(text)
+  if (!props.field && !keyTouched.value && text !== copied.value?.label) key.value = keyFromLabel(text)
 })
-watch(type, () => {
-  if (!props.field) defaultValue.value = null
+watch(type, (now) => {
+  if (!props.field && now !== copied.value?.type) defaultValue.value = null
 })
 
 const sectionOptions = computed(() =>
@@ -100,7 +116,13 @@ const sectionOptions = computed(() =>
 const typeOptions = fieldTypes.map((t) => ({ value: t.value, label: t.label }))
 /** A section's confidentiality level (docs/14 §2.1): a score's inputs come from its own level or lower. */
 const levelOfSection = (id: string | null) => levelOf(props.sections.find((s) => s.id === id))
-const title = computed(() => (props.field ? `Edit field ${props.field.label}` : 'New field'))
+const title = computed(() =>
+  props.field
+    ? `Edit field ${props.field.label}`
+    : props.copyOf
+      ? `Duplicate field ${props.copyOf.label}`
+      : 'New field',
+)
 const ownKey = computed(() => props.field?.key ?? key.value)
 const labelOf = (k: string) => props.fields.find((f) => f.key === k)?.label ?? k
 const hasDefault = computed(() => !['score', 'person'].includes(type.value))

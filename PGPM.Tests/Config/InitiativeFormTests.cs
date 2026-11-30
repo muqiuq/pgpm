@@ -160,6 +160,72 @@ public sealed class InitiativeFormTests
     }
 
     /// <summary>
+    /// A duplicate (doc 23 §5): everything of the form – fields with modes and presets, <i>Goes to</i>, <i>Available to</i> – as a
+    /// new, disabled form <i>Copy of …</i> without initiatives, on every device; audited. Its name needn't be unique while it is
+    /// disabled: enabling it checks, by the switch and by the request's <c>enabled</c>.
+    /// </summary>
+    [TestMethod]
+    public async Task AFormIsDuplicatedDisabled()
+    {
+        var (_, text, select) = await CatalogueAsync();
+        var triage = await GroupAsync(app, "if-dup-triage");
+        var staff = await GroupAsync(app, "if-dup-staff");
+        var status = await StatusAsync(app, ItemType.Initiative);
+        var name = $"Proposal {Tag()}";
+        var (_, form) = await SendAsync(Admin, HttpMethod.Post, Url, Request(status, [(triage, "edit")],
+            [Field(text, "require"), Field(select, "preset", "workshop")], [staff], name));
+        var id = form.Str("id")!;
+
+        var (duplicated, copy) = await SendAsync(Admin, HttpMethod.Post, $"{Url}/{id}/duplicate");
+        Assert.AreEqual(HttpStatusCode.OK, duplicated, Errors(copy));
+        var copyId = Guid.Parse(copy.Str("id")!);
+        Assert.AreEqual(($"Copy of {name}", true, 0), (copy.Str("name"), copy.Bool("isArchived"), copy.Int("initiatives")));
+        foreach (var key in new[] { "intro", "titleLabel", "descriptionLabel", "descriptionRequired", "allowFiles", "defaultStatusId", "fields", "goesTo", "availableTo" })
+        {
+            Assert.AreEqual(form[key]?.ToJsonString(), copy[key]?.ToJsonString(), key);
+        }
+        Assert.IsGreaterThan(form.Int("sortOrder"), copy.Int("sortOrder"));
+        await using (var db = app.NewDb())
+        {
+            Assert.IsTrue(await db.AuditLog.AnyAsync(l => l.Event == "config.created" && l.SubjectId == copyId));
+        }
+        var plain = new SyncClient(app.ClientFor(await UserAsync(app, "if-dup-plain"), ""));
+        await plain.SyncAllAsync();
+        Assert.IsTrue(plain.Row("initiative_forms", copyId).Bool("isArchived"));
+        Assert.AreEqual(2, plain.Rows("initiative_form_fields").Count(r => r.Str("formId") == copyId.ToString()));
+
+        // A disabled form may share an enabled one's name; enabling it then is refused, by the switch and by the request.
+        var same = Request(status, [(triage, "edit")], [Field(text, "ask")], name: name);
+        same["enabled"] = false;
+        Assert.AreEqual(HttpStatusCode.OK, (await SendAsync(Admin, HttpMethod.Put, $"{Url}/{copyId}", same)).Status, "disabled: the name may be taken");
+        Assert.AreEqual((HttpStatusCode.Conflict, "duplicate_name"), await CodeAsync(HttpMethod.Post, $"{Url}/{copyId}/unarchive"));
+        same["enabled"] = true;
+        Assert.AreEqual((HttpStatusCode.Conflict, "duplicate_name"), await CodeAsync(HttpMethod.Put, $"{Url}/{copyId}", same));
+        same["name"] = $"Proposal for the board {Tag()}";
+        var (enabled, ready) = await SendAsync(Admin, HttpMethod.Put, $"{Url}/{copyId}", same);
+        Assert.AreEqual(HttpStatusCode.OK, enabled, Errors(ready));
+        Assert.IsFalse(ready.Bool("isArchived"));
+        same.Remove("enabled");
+        Assert.IsFalse((await SendAsync(Admin, HttpMethod.Put, $"{Url}/{copyId}", same)).Body.Bool("isArchived"), "unchanged without enabled");
+
+        // A new form created disabled.
+        var draft = Request(status, [(triage, "edit")], name: name);
+        draft["enabled"] = false;
+        var (createdDraft, drafted) = await SendAsync(Admin, HttpMethod.Post, Url, draft);
+        Assert.AreEqual(HttpStatusCode.OK, createdDraft, Errors(drafted));
+        Assert.IsTrue(drafted.Bool("isArchived"));
+
+        Assert.AreEqual(HttpStatusCode.Forbidden, (await SendAsync(app.ClientWithRights("Initiatives:Manage"), HttpMethod.Post, $"{Url}/{id}/duplicate")).Status);
+        Assert.AreEqual(HttpStatusCode.NotFound, (await SendAsync(Admin, HttpMethod.Post, $"{Url}/{Ids.New()}/duplicate")).Status);
+
+        static async Task<(HttpStatusCode, string?)> CodeAsync(HttpMethod method, string url, JsonNode? body = null)
+        {
+            var (status, answer) = await SendAsync(Admin, method, url, body);
+            return (status, answer.Str("code"));
+        }
+    }
+
+    /// <summary>
     /// doc 20 §6.4, W16: a form asks only what every submitter may see and fill – fields of sections that apply to initiatives, at
     /// Normal, without groups for viewing or editing; no scores, no archived fields, none the editor can't see; presets with a valid
     /// value; at least one group that edits; an initiative status; a name of its own.

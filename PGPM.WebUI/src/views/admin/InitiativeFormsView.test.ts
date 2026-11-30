@@ -19,6 +19,7 @@ const { syncNow, status, initiativeFormsApi, router } = vi.hoisted(() => ({
     update: vi.fn(),
     archive: vi.fn(),
     unarchive: vi.fn(),
+    duplicate: vi.fn(),
     order: vi.fn(),
     remove: vi.fn(),
   },
@@ -144,8 +145,12 @@ describe('Administration → Initiative forms (doc 20 §6.4)', () => {
 
   it('lists the forms in order with what they ask, where they go, for whom, and their initiatives', async () => {
     const wrapper = view()
-    await until(() => rows(wrapper).length === 2 && wrapper.text().includes('3 initiatives'), 'the forms')
-    expect(rows(wrapper).map((r) => r.find('.name').text())).toEqual(['General initiative', 'AI use case proposal'])
+    await until(() => rows(wrapper).length === 3 && wrapper.text().includes('3 initiatives'), 'the forms')
+    expect(rows(wrapper).map((r) => r.find('.name').text())).toEqual([
+      'General initiative',
+      'AI use case proposal',
+      'Old form',
+    ])
     const ai = wrapper.get('[data-testid="initiative-form-f-ai"]')
     expect(ai.get('[data-testid="form-summary"]').text()).toBe(
       '3 fields · 1 required · 1 preset · goes to Innovation team (edit), Review board (read) · for Staff',
@@ -157,11 +162,10 @@ describe('Administration → Initiative forms (doc 20 §6.4)', () => {
     )
     expect(general.get('[data-testid="initiative-count"]').text()).toBe('No initiatives')
 
-    // Archived ones on request.
-    expect(wrapper.text()).toContain('Show archived (1)')
-    await wrapper.get('#if-archived').trigger('click')
-    await until(() => rows(wrapper).length === 3, 'the archived form')
-    expect(wrapper.get('[data-testid="initiative-form-f-old"]').text()).toContain('Archived')
+    // Disabled ones too, tagged, with the switch off (doc 23 §5).
+    expect(wrapper.get('[data-testid="initiative-form-f-old"]').text()).toContain('Disabled')
+    expect(wrapper.get<HTMLInputElement>('[aria-label="Enabled: Old form"]').element.checked).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('[aria-label="Enabled: General initiative"]').element.checked).toBe(true)
 
     // A click opens the editor; New form the empty one.
     await ai.get('button.pick').trigger('click')
@@ -171,49 +175,76 @@ describe('Administration → Initiative forms (doc 20 §6.4)', () => {
     wrapper.unmount()
   })
 
-  it('moves a form down with every form’s order, archives one in use and deletes only an unused one', async () => {
+  it('moves a form down with every form’s order, disables one in use and deletes only an unused one', async () => {
     initiativeFormsApi.order.mockResolvedValue([])
     initiativeFormsApi.archive.mockResolvedValue({})
     const wrapper = view()
-    await until(() => rows(wrapper).length === 2 && wrapper.text().includes('3 initiatives'), 'the forms')
+    await until(() => rows(wrapper).length === 3 && wrapper.text().includes('3 initiatives'), 'the forms')
     await wrapper.get('[aria-label="Move General initiative down"]').trigger('click')
     await until(() => initiativeFormsApi.order.mock.calls.length === 1, 'the order')
     expect(initiativeFormsApi.order).toHaveBeenCalledWith(['f-ai', 'f-general', 'f-old'])
 
-    // In use: archive only.
+    // In use: no delete; the switch disables it.
     const used = await menuItems(wrapper, 'AI use case proposal')
-    expect(used.map((m) => m.textContent?.trim())).toEqual(['Archive'])
-    choose(used[0]!)
-    await until(() => initiativeFormsApi.archive.mock.calls.length === 1, 'archived')
+    expect(used.map((m) => m.textContent?.trim())).toEqual(['Duplicate'])
+    await wrapper.get('[aria-label="Enabled: AI use case proposal"]').setValue(false)
+    await until(() => initiativeFormsApi.archive.mock.calls.length === 1, 'disabled')
     expect(initiativeFormsApi.archive).toHaveBeenCalledWith('f-ai')
     expect(syncNow).toHaveBeenCalled()
     wrapper.unmount()
   })
 
-  it('deletes an unused form after asking, and offers to archive it when initiatives came meanwhile', async () => {
+  it('deletes an unused form after asking, and offers to disable it when initiatives came meanwhile', async () => {
     initiativeFormsApi.remove.mockRejectedValueOnce(
       new ApiError(409, { code: 'initiative_form_in_use', detail: 'Initiatives were submitted with it.' }),
     )
     initiativeFormsApi.archive.mockResolvedValue({})
     const wrapper = view()
-    await until(() => rows(wrapper).length === 2 && wrapper.text().includes('No initiatives'), 'the forms')
+    await until(() => rows(wrapper).length === 3 && wrapper.text().includes('No initiatives'), 'the forms')
     const unused = await menuItems(wrapper, 'General initiative')
-    expect(unused.map((m) => m.textContent?.trim())).toEqual(['Archive', 'Delete…'])
+    expect(unused.map((m) => m.textContent?.trim())).toEqual(['Duplicate', 'Delete…'])
     choose(unused[1]!)
     await until(() => !!dialog()?.textContent?.includes('gone for good'), 'the question')
     expect(dialog()!.textContent).toContain('Delete General initiative?')
     ;(dialog()!.querySelector('[data-testid="confirm-delete"]') as HTMLButtonElement).click()
     await until(() => !!dialog()?.querySelector('[data-testid="form-in-use"]'), 'the refusal')
-    buttonIn(dialog()!, 'Archive')!.click()
-    await until(() => initiativeFormsApi.archive.mock.calls.length === 1 && !dialog(), 'archived instead')
+    buttonIn(dialog()!, 'Disable')!.click()
+    await until(() => initiativeFormsApi.archive.mock.calls.length === 1 && !dialog(), 'disabled instead')
     expect(initiativeFormsApi.archive).toHaveBeenCalledWith('f-general')
+    wrapper.unmount()
+  })
+
+  it('enables a form, and puts the switch back when the server refuses (doc 23 §5)', async () => {
+    initiativeFormsApi.unarchive.mockRejectedValueOnce(
+      new ApiError(409, { code: 'duplicate_name', detail: 'Another initiative form has this name.' }),
+    )
+    const wrapper = view()
+    await until(() => rows(wrapper).length === 3, 'the forms')
+    await wrapper.get('[aria-label="Enabled: Old form"]').setValue(true)
+    await until(() => initiativeFormsApi.unarchive.mock.calls.length === 1, 'the call')
+    await until(
+      () => !wrapper.get<HTMLInputElement>('[aria-label="Enabled: Old form"]').element.checked,
+      'the switch back off',
+    )
+    wrapper.unmount()
+  })
+
+  it('duplicates a form and opens the copy (doc 23 §5)', async () => {
+    initiativeFormsApi.duplicate.mockResolvedValue({ id: 'f-copy', name: 'Copy of AI use case proposal' })
+    const wrapper = view()
+    await until(() => rows(wrapper).length === 3, 'the forms')
+    choose((await menuItems(wrapper, 'AI use case proposal'))[0]!)
+    await until(() => router.push.mock.calls.length === 1, 'the copy')
+    expect(initiativeFormsApi.duplicate).toHaveBeenCalledWith('f-ai')
+    expect(syncNow).toHaveBeenCalled()
+    expect(router.push).toHaveBeenCalledWith({ name: 'initiative-form', params: { id: 'f-copy' } })
     wrapper.unmount()
   })
 
   it('changes nothing offline: the reason, the actions disabled', async () => {
     status.connection = 'offline'
     const wrapper = view()
-    await until(() => rows(wrapper).length === 2, 'the forms')
+    await until(() => rows(wrapper).length === 3, 'the forms')
     expect(wrapper.find('[data-testid="offline-hint"]').exists()).toBe(true)
     expect(buttonIn(wrapper.element, 'New form')!.disabled).toBe(true)
     expect(initiativeFormsApi.list).not.toHaveBeenCalled()

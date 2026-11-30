@@ -115,6 +115,26 @@ describe('the Milestones tab (docs/01 §11)', () => {
     wrapper.unmount()
   })
 
+  it('duplicates a gate from its ⋯ menu: *Copy of …* right after it, its criteria open (doc 23 §7)', async () => {
+    const wrapper = view()
+    await settle(wrapper, () => wrapper.findAll('section.milestone').length === 2, 'the milestones')
+    const menu = wrapper.findAllComponents(MoreMenu)[1]!
+    const entry = (menu.props('items') as { label: string; command: () => void }[]).find(
+      (i) => i.label === 'Duplicate',
+    )!
+    entry.command()
+    await settle(wrapper, () => wrapper.findAll('section.milestone').length === 3, 'the copy')
+    expect(wrapper.findAll('section.milestone').map((s) => s.find('.title').text())).toEqual([
+      'Prototype built',
+      'PoC decision',
+      'Copy of PoC decision',
+    ])
+    const progress = () => wrapper.findAll('section.milestone')[2]!.find('[data-testid="dod-progress"]')
+    await settle(wrapper, () => progress().exists(), 'its DoD')
+    expect(progress().text()).toBe('0 / 2')
+    wrapper.unmount()
+  })
+
   it('asks for a note before n/a, ticks a criterion and confirms done as an override', async () => {
     const wrapper = view()
     await settle(wrapper, () => wrapper.findAll('[data-testid^="dod-"] li').length === 2, 'the criteria')
@@ -260,7 +280,10 @@ describe('the Milestones tab (docs/01 §11)', () => {
       await settle(editor, () => editor.findAll('section.milestone').length === 2, 'the milestones')
       expect(editor.find('[data-testid="report-on-milestones"]').exists()).toBe(true)
       expect(cardButtons(editor)).toHaveLength(0)
-      expect(menuLabels(editor)).toEqual([['Delete milestone…'], ['Report on this milestone', 'Delete gate…']])
+      expect(menuLabels(editor)).toEqual([
+        ['Duplicate', 'Delete milestone…'],
+        ['Report on this milestone', 'Duplicate', 'Delete gate…'],
+      ])
       editor.unmount()
 
       const reader = view(false, 'read')

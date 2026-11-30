@@ -3,11 +3,13 @@ import type { ShareSpec } from '@/api/sync'
 import type { FieldLike } from '@/domain/fields/fieldWidget'
 import { renderValue } from '@/domain/fields/renderValue'
 import { keyBetween } from '@/domain/fractional'
+import { addDays, daysBetween } from '@/domain/milestones'
 import { itemTypes, type ConversionTarget } from '@/domain/itemTypes'
 import { loadCatalogue, loadTemplates } from './catalogue'
 import { withoutLocal, type PgpmDb } from './db'
 import { allowsComment, fieldValuesOf, itemSectionsOf } from './fields'
 import { loadInitiativeForms } from './initiatives'
+import { copyMilestoneTo, milestonesOf } from './milestones'
 import { inTransaction, type Repo, type RepoTransaction } from './repo'
 import { grantsLabel, grantsOf, loadRoles, mayAssign, neededToAssign, roleNamed } from './roles'
 import {
@@ -824,4 +826,164 @@ export async function convertToProject(
 ): Promise<ProjectConversion> {
   const result = await convertItem(repo, sourceId, statuses, { ...options, to: 'project' })
   return { ...result, project: result.item }
+}
+
+// --- duplicating (doc 23 §6) -----------------------------------------------------------------------------------------
+
+/** The types with *Duplicate…*: not initiatives – a submission is its submitter's (doc 23 §3). */
+export const duplicable: readonly ItemType[] = ['note', 'idea', 'lead', 'project']
+
+/** The columns a copy takes along by type, besides title, description and colour. */
+const copiedColumns: Partial<Record<ItemType, readonly (keyof ItemRow)[]>> = {
+  note: ['pinned'],
+  lead: [
+    'leadOrganisation',
+    'leadValue',
+    'leadCurrency',
+    'leadProbability',
+    'leadDecisionDate',
+    'leadNextAction',
+    'leadNextActionDue',
+    'leadSource',
+  ],
+  project: ['projectTemplateId'],
+}
+
+export interface DuplicateOptions {
+  title: string
+  /** *Share with*: the dialog preselects the original's. */
+  shares: readonly ShareSpec[]
+  /**
+   * Projects: the copy's start (default the original's). Another start moves the end date and every milestone's due date by
+   * as many days; without the original's start nothing moves.
+   */
+  startDate?: string | null
+  /** Projects: the milestones and gates, starting over (default yes). */
+  milestones?: boolean
+  /** The persons and their roles, on the item and – with the milestones – on them (default no: roles may grant access). */
+  persons?: boolean
+  /** The outgoing links (default yes). */
+  links?: boolean
+  /** The user's rights (the session's `allows`): when given, the type's *Create* is needed. */
+  allows?: (right: AreaLevel) => boolean
+}
+
+export interface Duplicate {
+  item: Stored<ItemRow>
+  copied: { sections: number; values: number; files: number; milestones: number; assignments: number; links: number }
+}
+
+/**
+ * *Duplicate…* (doc 23 §6) on the device, offline too, in one batch: a new item of the same type with the given title and
+ * shares, the original's description and colour, its type's columns (a project's template and dates, a lead's figures, a
+ * note's pin), its sections in their order with the values and comments the user sees and may edit (empty stays empty: no
+ * field defaults), its cover, attachments and embedded images (copies sharing the stored bytes, the texts pointed at them, as
+ * a conversion's), and as chosen its milestones and gates (starting over: planned, pending, criteria open), its persons and
+ * its outgoing links. It starts with the type's – or the template's – default status, without a status line, owned by the
+ * user; reports, requests, the History and map cards stay with the original. Needs *edit* on the original and the type's
+ * *Create* right.
+ */
+export async function duplicateItem(
+  repo: Repo,
+  sourceId: string,
+  statuses: readonly StatusRow[],
+  options: DuplicateOptions,
+): Promise<Duplicate> {
+  return repo.transaction(async (tx) => {
+    const db = tx.db
+    const source = (await db.synced('items').get(sourceId)) as Stored<ItemRow> | undefined
+    if (!source || source.deleted) throw new Error('The item is not on this device (any more).')
+    const type = source.type
+    const info = itemTypes[type]
+    if (!duplicable.includes(type)) throw new Error(`${info.plural} aren’t duplicated.`)
+    if (!allowsAccess(source.access, 'edit')) throw new Error('You can read this item, not duplicate it.')
+    if (options.allows && !options.allows(info.create))
+      throw new Error(`Duplicating ${withArticle(info.label)} takes ${info.create.join(': ')}.`)
+    const catalogue = await loadCatalogue(db)
+    const template =
+      type === 'project' && source.projectTemplateId
+        ? ((await loadTemplates(db)).byId.get(source.projectTemplateId) ?? null)
+        : null
+    const statusId =
+      type === 'note'
+        ? null
+        : ((type === 'project' ? templateStatus(statuses, template)?.id : undefined) ??
+          defaultStatus(statuses, type)?.id)
+    if (type !== 'note' && !statusId) throw new Error(`There is no ${info.label} status yet.`)
+
+    // Projects: the start, and how far everything dated moves with it.
+    const start = type === 'project' ? (options.startDate ?? source.projectStartDate ?? null) : null
+    const shift =
+      type === 'project' && start && source.projectStartDate ? daysBetween(source.projectStartDate, start) : 0
+    const moved = (date: string | null | undefined) => (date ? (shift ? addDays(date, shift) : date) : null)
+
+    // The sections in their order, the values and comments; the empty fields of its sections stay empty.
+    const sectioned = hasSections(type)
+    const fits = (sectionId: string | undefined) =>
+      sectioned && !!sectionId && !!catalogue.sectionById.get(sectionId)?.appliesTo.includes(type)
+    const sectionIds = sectioned ? (await itemSectionsOf(db, sourceId)).map((s) => s.sectionId).filter(fits) : []
+    const values = new Map<string, unknown>()
+    const comments = new Map<string, string>()
+    const markdown = new Set<string>()
+    for (const v of sectioned ? await fieldValuesOf(db, sourceId) : []) {
+      const field = catalogue.fieldById.get(v.fieldId)
+      if (!field || field.type === 'score' || !fits(field.sectionId)) continue
+      values.set(v.fieldId, v.value)
+      if (typeof v.comment === 'string' && v.comment && allowsComment(field)) comments.set(v.fieldId, v.comment)
+      if (field.type === 'markdown') markdown.add(v.fieldId)
+    }
+    for (const id of sectionIds)
+      for (const field of catalogue.fieldsBySection.get(id) ?? []) if (!values.has(field.id)) values.set(field.id, null)
+
+    const picked = await filesToCopy(db, source, [source.description, ...[...markdown].map((id) => values.get(id))])
+    const copyIds = new Map(picked.map((p) => [p.file.id, p.copyId]))
+    const relink = <T>(text: T): T => (typeof text === 'string' ? (rewriteFileLinks(text, copyIds) as T) : text)
+    for (const id of markdown) values.set(id, relink(values.get(id)))
+
+    const columns: Partial<ItemRow> = {}
+    for (const key of copiedColumns[type] ?? []) (columns as Record<string, unknown>)[key] = source[key]
+    const item = await createItem(tx, {
+      type,
+      title: options.title,
+      statusId,
+      shares: options.shares,
+      values: {
+        ...columns,
+        description: relink(source.description),
+        color: source.color,
+        ...(type === 'project' ? { projectStartDate: start, projectEndDate: moved(source.projectEndDate) } : {}),
+      },
+    })
+    const cover = await copyFiles(tx, source, item.id, picked, sectioned)
+    if (cover) await tx.patch('items', item.id, { imageFileId: cover })
+    const setup = sectioned
+      ? await setUpItem(tx, item, catalogue, { onlyCarried: true, carried: { sectionIds, values, comments } })
+      : { sections: 0, values: 0, milestones: 0 }
+
+    let milestones = 0
+    if (type === 'project' && options.milestones !== false) {
+      for (const m of await milestonesOf(db, sourceId)) {
+        await copyMilestoneTo(tx, m, item.id, { shiftDays: shift, persons: options.persons === true })
+        milestones++
+      }
+    }
+    let assignments = 0
+    if (options.persons) {
+      for (const a of await assignmentsOf(db, sourceId)) {
+        if ((await assignPerson(tx, item.id, a.personId, a.role, a.roleId ?? null)) === 'added') assignments++
+      }
+    }
+    let links = 0
+    if (options.links !== false) {
+      const outgoing = (
+        (await db.synced('item_links').where('fromItemId').equals(sourceId).toArray()) as unknown as ItemLinkRow[]
+      ).filter((l) => !l.deleted)
+      for (const link of outgoing) if (await addLink(tx, item.id, link.toItemId, link.relation)) links++
+    }
+    const stored = (await db.synced('items').get(item.id)) ?? item
+    return {
+      item: withoutLocal(stored) as Stored<ItemRow>,
+      copied: { sections: setup.sections, values: setup.values, files: picked.length, milestones, assignments, links },
+    }
+  })
 }

@@ -416,6 +416,39 @@ public sealed class ConfidentialityTests
     }
 
     /// <summary>
+    /// A configuration manager below a section's level duplicates a template (doc 23 §4.2): the server copies the section and the
+    /// defaults of its fields too, which their device never had – a copy made in the browser would have lost them.
+    /// </summary>
+    [TestMethod]
+    public async Task AnUnclearedManagersDuplicateKeepsTheHiddenDefaults()
+    {
+        var open = await SectionAsync(app, ["project"]);
+        var secret = await SectionAsync(app, ["project"]);
+        await LevelAsync(app, secret, Confidentiality.StrictlyConfidential);
+        var visible = await FieldAsync(app, open, FieldType.Number);
+        var hidden = await FieldAsync(app, secret, FieldType.Number);
+        var template = await TemplateAsync(app);
+        await using (var db = app.NewDb())
+        {
+            db.TemplateSections.AddRange(new TemplateSectionEntity { Id = Ids.New(), TemplateId = template, SectionId = open, SortOrder = 10 },
+                new TemplateSectionEntity { Id = Ids.New(), TemplateId = template, SectionId = secret, SortOrder = 20 });
+            db.TemplateFieldDefaults.AddRange(new TemplateFieldDefaultEntity { Id = Ids.New(), TemplateId = template, FieldId = visible.Id, Value = "1" },
+                new TemplateFieldDefaultEntity { Id = Ids.New(), TemplateId = template, FieldId = hidden.Id, Value = "9" });
+            await db.SaveChangesAsync();
+        }
+        var manager = app.ClientFor(await UserAsync(app, "lvcopier"), "Configuration:Manage");
+        using var duplicated = await manager.PostJsonNodeAsync($"/api/v1/config/templates/{template}/duplicate", new JsonObject());
+        Assert.AreEqual(HttpStatusCode.OK, duplicated.StatusCode, await duplicated.Content.ReadAsStringAsync());
+        var copy = Guid.Parse((await duplicated.JsonAsync()).Str("id")!);
+        await using var check = app.NewDb();
+        var sections = await check.TemplateSections.AsNoTracking().Where(s => s.TemplateId == copy && !s.Deleted).OrderBy(s => s.SortOrder).Select(s => s.SectionId)
+            .ToListAsync();
+        CollectionAssert.AreEqual(new[] { open, secret }, sections);
+        var defaults = await check.TemplateFieldDefaults.AsNoTracking().Where(d => d.TemplateId == copy && !d.Deleted).ToDictionaryAsync(d => d.FieldId, d => d.Value);
+        Assert.AreEqual(("1", "9"), (defaults[visible.Id], defaults[hidden.Id]));
+    }
+
+    /// <summary>
     /// Gap 1 for the default sections: a new idea of a creator who can't see a section <i>default for ideas</i> gets it from the
     /// server. Alone: every new idea of every test would get the section meanwhile.
     /// </summary>

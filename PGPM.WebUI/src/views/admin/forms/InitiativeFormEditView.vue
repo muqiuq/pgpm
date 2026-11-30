@@ -6,6 +6,8 @@ import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
 import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
+import ToggleSwitch from 'primevue/toggleswitch'
+import { useConfirm } from 'primevue/useconfirm'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
@@ -42,11 +44,14 @@ import {
  * its initiatives go (*Goes to*: groups at read, report, edit or manage, at least one with edit) and its fields in order, each
  * asked, required or preset to a value. Only fields every submitter may fill in are offered – of sections that apply to
  * initiatives, at level Normal, without groups (read from `GET /api/v1/config/sections`), no scores –; the server checks the
- * same and names what it refuses. Read and saved through the forms' endpoints, online only.
+ * same and names what it refuses. *Offered for new initiatives* is the enabled switch (doc 23 §5), saved with the rest;
+ * *Duplicate* has the server copy the saved form – after saving the changes, if asked – and opens the copy. Read and saved
+ * through the forms' endpoints, online only.
  */
 const props = defineProps<{ id?: string }>()
 const router = useRouter()
 const notify = useNotify()
+const confirm = useConfirm()
 const online = useOnline()
 const groups = useGroups()
 const statuses = useStatuses()
@@ -76,6 +81,7 @@ async function load() {
   try {
     item.value = await initiativeFormsApi.get(props.id)
     form.value = formFromItem(item.value)
+    savedState.value = snapshot()
     ready.value = true
     loadError.value = null
   } catch (e) {
@@ -88,6 +94,19 @@ watch(
     if (on) void load()
   },
   { immediate: true },
+)
+// Another form on the same page (a copy opened from here): loaded afresh. A new one saved keeps what it shows.
+watch(
+  () => props.id,
+  (now, before) => {
+    if (!before || now === before) return
+    ready.value = !now
+    item.value = null
+    errors.value = {}
+    serverError.value = null
+    savedState.value = null
+    void load()
+  },
 )
 
 const initiativeStatuses = computed(() =>
@@ -165,12 +184,18 @@ function validate(): boolean {
   return !Object.keys(errors.value).length
 }
 
+/** The request as last loaded or saved: what tells unsaved changes. */
+const savedState = ref<string | null>(null)
+const snapshot = () => JSON.stringify(initiativeFormInput(form.value))
+const dirty = computed(() => savedState.value !== null && snapshot() !== savedState.value)
+
 /** The members the page shows under their inputs; the others go to the message below the fields. */
 const shownMembers = ['name', 'intro', 'titleLabel', 'descriptionLabel', 'defaultStatusId', 'goesTo', 'availableTo']
 
-async function save() {
+/** Whether it was saved. */
+async function save(): Promise<boolean> {
   serverError.value = null
-  if (!online.value || !validate()) return
+  if (!online.value || !validate()) return false
   saving.value = true
   try {
     const body = initiativeFormInput(form.value)
@@ -180,7 +205,9 @@ async function save() {
     // The page stays (the same view): it holds the saved form, a new one under its address.
     const created = !props.id
     item.value = saved
+    savedState.value = JSON.stringify(body)
     if (created) await router.replace({ name: 'initiative-form', params: { id: saved.id } })
+    return true
   } catch (e) {
     if (e instanceof ApiError && e.code === 'duplicate_name') {
       errors.value = { name: e.message }
@@ -196,8 +223,40 @@ async function save() {
     } else {
       notify.error(e, 'Not saved')
     }
+    return false
   } finally {
     saving.value = false
+  }
+}
+
+const saveFirst = () =>
+  new Promise<boolean>((resolve) =>
+    confirm.require({
+      header: 'Save your changes first?',
+      message: 'The copy is made of the saved form. Save your changes, then duplicate it?',
+      icon: 'pi pi-copy',
+      acceptProps: { label: 'Save and duplicate' },
+      rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+      accept: () => resolve(true),
+      reject: () => resolve(false),
+      onHide: () => resolve(false),
+    }),
+  )
+
+const duplicating = ref(false)
+async function duplicate() {
+  if (!props.id || !online.value) return
+  if (dirty.value && !((await saveFirst()) && (await save()))) return
+  duplicating.value = true
+  try {
+    const copy = await initiativeFormsApi.duplicate(props.id)
+    notify.success(`${copy.name} created`, 'Disabled until you enable it.')
+    void engine.syncNow()
+    await router.push({ name: 'initiative-form', params: { id: copy.id } })
+  } catch (e) {
+    notify.error(e, 'Not duplicated')
+  } finally {
+    duplicating.value = false
   }
 }
 </script>
@@ -215,6 +274,16 @@ async function save() {
           text
           size="small"
           @click="router.push({ name: 'initiative-forms' })"
+        />
+        <Button
+          v-if="id"
+          label="Duplicate"
+          icon="pi pi-copy"
+          severity="secondary"
+          size="small"
+          :loading="duplicating"
+          :disabled="!online || !ready || saving"
+          @click="duplicate"
         />
         <Button
           :label="id ? 'Save' : 'Create form'"
@@ -241,9 +310,6 @@ async function save() {
     </div>
     <form v-else id="initiative-form" class="two-columns" novalidate @submit.prevent="save">
       <div class="column">
-        <Message v-if="item?.isArchived" severity="secondary" :closable="false">
-          Archived: not offered for new initiatives.
-        </Message>
         <section class="panel" aria-labelledby="if-general">
           <div id="if-general" class="panel-header">Form</div>
           <div class="panel-body form">
@@ -304,6 +370,16 @@ async function save() {
               <Checkbox v-model="form.allowFiles" binary input-id="if-files" />
               <label for="if-files">Attachments allowed</label>
             </span>
+            <div class="field">
+              <span class="choice">
+                <ToggleSwitch v-model="form.enabled" input-id="if-enabled" />
+                <label for="if-enabled">Offered for new initiatives</label>
+              </span>
+              <small class="field-hint"
+                >Disabled, nobody can submit with it; its initiatives keep it. Enabling checks its name and fields
+                again.</small
+              >
+            </div>
             <div class="field">
               <label id="if-status-label" for="if-status">Status of new initiatives</label>
               <Select

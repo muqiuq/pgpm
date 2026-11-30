@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import type { TemplateParts } from '@/local/catalogue'
 
 /**
- * The template of a new project (docs/01 §10.2): *Blank project* or one of the templates (not archived), each with its
+ * The template of a new project (docs/01 §10.2): *Blank project* or one of the templates (enabled, doc 23 §4.1), each with its
  * icon, colour and description, and what it brings (sections, milestones and gates). v-model is the template's id (null:
  * blank).
  */

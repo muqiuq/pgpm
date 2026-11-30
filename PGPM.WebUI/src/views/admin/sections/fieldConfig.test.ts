@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { validateScoreConfig, type FieldDef } from '@/domain/score'
 import {
+  copyKey,
   configErrors,
   configForm,
   configOf,
@@ -51,6 +52,14 @@ describe('field keys and option ids (data model §7.4)', () => {
     expect(keyFromLabel('3 Ratings')).toBe('ratings')
     expect(keyFromLabel('x')).toBe('x_field')
     expect(keyFromLabel('')).toBe('')
+  })
+
+  it('suggests a copy’s key: the first free number, within 63 characters (doc 23 §8)', () => {
+    expect(copyKey('scope', ['scope'])).toBe('scope_2')
+    expect(copyKey('scope', ['scope', 'scope_2'])).toBe('scope_3')
+    expect(copyKey('scope_2', ['scope', 'scope_2'])).toBe('scope_3')
+    const long = `a${'b'.repeat(62)}`
+    expect(copyKey(long, [long])).toBe(`a${'b'.repeat(60)}_2`)
   })
 
   it('makes option ids from labels, unique among the taken ones', () => {

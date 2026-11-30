@@ -216,13 +216,14 @@ export function createMap(tx: RepoTransaction, input: NewMap): Promise<Stored<Ma
 
 /**
  * Inside a transaction: a copy of a map – its settings, layers and elements with new ids, connections kept – as a new
- * map of the user's (not a template). Cards, milestones, timelines and person cards whose item or person isn't on the
- * device (the server would refuse them) are left out; lines to them become free ends.
+ * map of the user's: a plain map, or with `template` a map template (doc 23 §8: a template's copy, which needs
+ * *Configuration: Manage*). Cards, milestones, timelines and person cards whose item or person isn't on the device (the
+ * server would refuse them) are left out; lines to them become free ends.
  */
 export function duplicateMap(
   tx: RepoTransaction,
   content: MapContent,
-  input: { name: string; shares: readonly ShareSpec[] },
+  input: { name: string; shares: readonly ShareSpec[]; template?: boolean },
 ): Promise<Stored<MapRecord>> {
   const work = async () => {
     const id = uuidv7()
@@ -258,7 +259,13 @@ export function duplicateMap(
         (e.kind !== 'person' || (!!e.person_id && persons.has(e.person_id))),
     )
     const elementIds = new Map(kept.map((e) => [e.id, uuidv7()]))
-    const rest = fromMapRow({ ...source, id, name: input.name.trim(), is_template: false, template_source_id: null })
+    const rest = fromMapRow({
+      ...source,
+      id,
+      name: input.name.trim(),
+      is_template: input.template === true,
+      template_source_id: null,
+    })
     for (const key of [...syncedColumns, 'access', 'ownerUserId']) delete rest[key]
     const map = await tx.create<MapRecord>('maps', rest as Partial<MapRecord>, { id })
     for (const l of content.layers) {

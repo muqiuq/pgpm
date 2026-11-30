@@ -38,6 +38,8 @@ export interface TemplateForm {
   fieldDefaults: { fieldId: string; value: unknown }[]
   defaultShares: ShareSpec[]
   milestones: MilestoneForm[]
+  /** Offered for new projects (doc 23 §4.1): stored as not archived. */
+  enabled: boolean
 }
 
 let counter = 0
@@ -55,6 +57,7 @@ export function emptyTemplateForm(): TemplateForm {
     fieldDefaults: [],
     defaultShares: [],
     milestones: [],
+    enabled: true,
   }
 }
 
@@ -98,7 +101,16 @@ export function formFromParts(parts: TemplateParts): TemplateForm {
       onGoStatusId: m.onGoStatusId,
       onNoGoStatusId: m.onNoGoStatusId,
     })),
+    enabled: !t.isArchived,
   }
+}
+
+/**
+ * A copy of a milestone or gate of the editor's list (doc 23 §7): *Copy of …* with everything else, DoD lines included, and
+ * no id – it gets one when the template is saved.
+ */
+export function copyMilestone(m: MilestoneForm): MilestoneForm {
+  return { ...m, uid: newUid(), id: null, title: `Copy of ${m.title}`.slice(0, 200), dod: [...m.dod] }
 }
 
 /** `eye`, `pi-eye` and `pi pi-eye` are the same icon: stored as `pi-eye` (docs/03 §17). */
@@ -132,6 +144,7 @@ export function templateInput(form: TemplateForm): TemplateInput {
       onGoStatusId: m.kind === 'gate' ? m.onGoStatusId : null,
       onNoGoStatusId: m.kind === 'gate' ? m.onNoGoStatusId : null,
     })),
+    enabled: form.enabled,
   }
 }
 

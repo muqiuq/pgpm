@@ -424,6 +424,13 @@ public sealed class McpItemToolTests
         Assert.AreEqual(ItemTools_Today(), shared.GetProperty("startDate").GetString(), "a template's project starts today by default");
         var blank = await OkAsync(client, "create_project", new { title = "Blank", status = planned.ToString() });
         Assert.AreEqual(0, blank.GetProperty("milestones").GetArrayLength());
+
+        // A disabled template isn't offered here either (doc 23 §4.1), though the sync would accept a project naming it.
+        await using (var db = app.NewDb())
+        {
+            await db.ProjectTemplates.Where(t => t.Id == template).ExecuteUpdateAsync(t => t.SetProperty(x => x.IsArchived, true));
+        }
+        Assert.AreEqual("not_found", (await ErrorAsync(client, "create_project", new { title = "Disabled", template = templateName })).Code());
     }
 
     private static string ItemTools_Today() => PGPM.Mcp.Tools.ItemTools.Today().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);

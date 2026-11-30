@@ -366,6 +366,34 @@ describe('Administration → Sections & Fields (docs/01 §6)', () => {
     expect(api.fields.remove.mock.calls[0]).toEqual([fields[3]!.id, 3])
     wrapper.unmount()
   })
+
+  it('duplicates a field: everything but the key, which is new (doc 23 §8)', async () => {
+    api.fields.create.mockReset()
+    api.fields.create.mockResolvedValue({})
+    const wrapper = mount(SectionsView, { attachTo: document.body, global: global() })
+    await until(() => wrapper.findAll('[data-testid^="field-"]').length === 1, 'the profile’s fields')
+    await wrapper.get('[aria-label="More actions for Addressed problem"]').trigger('click')
+    await until(() => !!document.body.querySelector('[role="menuitem"]'), 'the menu')
+    const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (m) => m.textContent?.trim() === 'Duplicate…',
+    )!
+    ;(item.querySelector('a, div') as HTMLElement | null)?.click()
+    item.click()
+    await until(() => !!dialog()?.querySelector('#fd-label'), 'the dialog')
+    expect(dialog()!.textContent).toContain('Duplicate field Addressed problem')
+    await flushPromises()
+    expect(dialog()!.querySelector<HTMLInputElement>('#fd-label')!.value).toBe('Copy of Addressed problem')
+    expect(dialog()!.querySelector<HTMLInputElement>('#fd-key')!.value).toBe('problem_2')
+    buttonIn(dialog()!, 'Create field')!.click()
+    await until(() => api.fields.create.mock.calls.length === 1, 'the call')
+    expect(api.fields.create.mock.calls[0]![0]).toMatchObject({
+      sectionId: profile.id,
+      key: 'problem_2',
+      type: 'textarea',
+      label: 'Copy of Addressed problem',
+    })
+    wrapper.unmount()
+  })
 })
 
 describe('comments in the field dialog (docs/08 §2.1)', () => {

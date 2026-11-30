@@ -42,7 +42,7 @@ export function templateStatus(
   )
 }
 
-/** The templates one may create a project from: not archived, in order. */
+/** The templates one may create a project from: the enabled ones (not archived, doc 23 §4.1), in order. */
 export function selectableTemplates(parts: readonly TemplateParts[]): TemplateParts[] {
   return parts.filter((p) => !p.template.isArchived)
 }
@@ -73,6 +73,8 @@ export interface ItemSetup {
     values: ReadonlyMap<string, unknown>
     comments?: ReadonlyMap<string, string>
   }
+  /** A duplicate (doc 23 §6): exactly the carried sections, in their order – none of the type's default sections. */
+  onlyCarried?: boolean
 }
 
 export interface SetupResult {
@@ -106,9 +108,11 @@ async function setUp(
   const template = type === 'project' ? (setup.template ?? null) : null
   const fits = (s: SectionRow | undefined): s is SectionRow => !!s && !s.isArchived && s.appliesTo.includes(type)
 
-  const wanted: SectionRow[] = template
-    ? template.sections.map((t) => catalogue.sectionById.get(t.sectionId)).filter(fits)
-    : defaultSections(catalogue, type)
+  const wanted: SectionRow[] = setup.onlyCarried
+    ? []
+    : template
+      ? template.sections.map((t) => catalogue.sectionById.get(t.sectionId)).filter(fits)
+      : defaultSections(catalogue, type)
   const first = (setup.formSectionIds ?? [])
     .map((id) => catalogue.sectionById.get(id))
     .filter((s, i, list): s is SectionRow => fits(s) && list.indexOf(s) === i)
