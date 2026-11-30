@@ -243,8 +243,8 @@ test('persons are placed by the toolbar and the library; Show assignments connec
   await expect(dialog).toBeHidden()
   const anaCard = page.getByRole('button', { name: `Person: ${ana.name}` })
   await expect(anaCard).toBeVisible()
-  // The side panel: the directory and where she is assigned.
-  await expect(page.getByRole('button', { name: 'Open in directory' })).toBeVisible()
+  // The side panel: where she is assigned. A person's page needs Persons: View, which the team hasn't (doc 22).
+  await expect(page.getByRole('button', { name: 'Open in directory' })).toHaveCount(0)
   await expect(page.getByRole('list', { name: 'Assigned on' })).toContainText('Chatbot for HR')
   await expect(page.getByRole('list', { name: 'Assigned on' })).toContainText('Owner')
   await page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Close' }).click()

@@ -334,9 +334,10 @@ round trip and a map's sharing round trip (`ConfigContractTests`, `MapsContractT
 | `POST /api/v1/groups/{id}/members/resolve` | admin | `{text}`: one username or e-mail address per line (also separated by commas or semicolons, `Name <address>` as Outlook copies it; at most 1,000) → `{users: [{id, username, displayName, email, isActive, isMember}], notFound: [""]}` |
 | `GET /api/v1/items/{id}/shares/reach` · `GET /api/v1/maps/{id}/shares/reach` (1.1) | manage | → `{users}`: the active users who may read it now – admins, the owner, the members of its groups, the users assigned with a role that grants access (1.3; `AccessService.ItemReachAsync`), each once; a map template: every active user |
 | `GET /api/v1/items/{id}/sections/{sectionId}/requestable` (1.3, doc 17) | edit on the item and the section editable for the user | → `[{personId, reason}]` per person assigned to the item: `no_account`, `no_access` (less than *report*), `hidden` (can't see the section) or null |
-| `GET /api/v1/persons?search&source&active&userType&department&users&sort&page&pageSize` (1.2, doc 18) | signed in | → `Paged<person row>` over the whole directory, rows as the pull delivers them: every word in name, e-mail, job title, department or company; `users=true` the persons of active users (owner transfer); sort `name` (default, also `displayName`), `email`, `jobTitle`, `department`, `source`; at most 50 per page |
+| `GET /api/v1/persons?search&source&active&userType&department&users&sort&page&pageSize` (1.2, doc 18) | *Persons: View* (doc 22) | → `Paged<person row>` over the whole directory, rows as the pull delivers them: every word in name, e-mail, job title, department or company; `users=true` the persons of active users (owner transfer); sort `name` (default, also `displayName`), `email`, `jobTitle`, `department`, `source`; at most 50 per page |
 | `GET /api/v1/persons/departments` · `GET /api/v1/persons/{id}` | 〃 | → the active persons' departments (the Persons page's filter) / one person of the directory (404 when unknown or deleted) |
-| `POST /api/v1/persons/reconcile` (1.2) | 〃 | `{have, need, needUsers}` (at most 5,000 / 1,000 / 1,000 ids) → `{gone, rows}` (§8.4) |
+| `GET /api/v1/persons/search?text&users` (doc 22) | signed in | → `[person row]`, rows as the pull delivers them: the pickers' *From the directory* and the owner transfer – every word of `text` (trimmed, at least 2 characters, else 400 `validation_failed` on `text`) in name, e-mail, job title, department or company; active persons only, `users=true` the persons of active users; at most 30 by name, no paging, no total |
+| `POST /api/v1/persons/reconcile` (1.2) | signed in | `{have, need, needUsers}` (at most 5,000 / 1,000 / 1,000 ids) → `{gone, rows}` (§8.4) |
 | `GET /api/v1/config/report-types` · `POST` · `PUT …/{id}` · `POST …/{id}/archive` · `/unarchive` · `PUT …/order {ids}` · `DELETE …/{id}` (1.3, doc 16) | Configuration: Manage | `{name (1–100), description? (≤ 500), icon?, color, appliesTo ⊆ [idea, lead, project] (not empty), needsAttention?, bodyTemplate? (≤ 10,000)}` → `ReportTypeItem {id, name, description, icon, color, appliesTo, needsAttention, bodyTemplate, sortOrder, isArchived, rev, reports}` (`reports`: how many reports have it, deleted ones included); 409 `duplicate_name` (live, not archived types, ignoring case), 409 `report_type_in_use` for deleting a type with reports |
 | `GET /api/v1/info` (anonymous) | – | 1.1: also `maps: {videoSites, maxVideoBytes}` (`Maps:VideoSites`, `Files:MaxVideoBytes`), kept by the client for an offline start (`maps/media.ts`); doc 21: `branding: {logoText, logo}` (the second line, the own logo's SHA-256 or null), kept in localStorage (`local/branding.ts`) |
 | `GET /api/v1/info/logo/{sha256}` (anonymous, doc 21 §3.4) | – | the own logo's bytes (`image/png`, `image/jpeg` or `image/webp`, inline, `Cache-Control: public, max-age=31536000, immutable`); 404 for any other hash |
@@ -692,7 +693,7 @@ decided by sharing (§6.3, data model §4).
 | `Initiatives` (doc 20) | `Create` < `Manage` | Create: submit initiatives with the forms available to one (owner) · Manage: also an initiative's status and its conversion, with *edit* on it (§6.6) |
 | `Maps` | `Create` | create maps |
 | `History` | `View` | the History of the items one can read (1.1, docs/11 §2.5): the tab, `GET /api/v1/history` and MCP's `get_history`; it never widens what one sees |
-| `Persons` | `Edit` | manual persons, notes on persons (everybody can read the directory) |
+| `Persons` | `View` < `Edit` | View: the directory – the Persons page with its list and filters, and a person's page (doc 22); picking a person or a new owner searches all persons without it (`GET /api/v1/persons/search`) · Edit: also manual persons, notes on persons |
 | `Configuration` | `Manage` | statuses (with assignment roles and report types), sections, fields, templates, initiative forms, map templates, shared saved views, configuration packages |
 | `Directory` | `Manage` | Microsoft integration settings, run directory sync now |
 | `Mcp` | `Use` < `View` < `Manage` | Use: own tokens · View: MCP log of all users · Manage: switch off others' tokens |
@@ -712,6 +713,8 @@ History and *Viewers* don't. The catalogue lists *History* after *Maps*, *Initia
 may submit) and `Manage` to *Members* (its fixed id or `core`'s key) and the *Innovation team* (`innovation-ai`'s key);
 `SeedGroups` gives a new database's *Members* `Manage` and *Viewers* `Create`. `router/guard.ts` `createRights` leaves
 `Initiatives:Create` out (the drawer's *Trash* needs one of the others); everyone lands on the *Dashboard* (doc 21).
+No group gets *Persons: View* automatically (doc 22, decision #1): no migration, no seed, no package grants it; levels are
+stored by name, so a group's `Persons:Edit` includes it. Admins give it to the groups that should browse the directory.
 
 Rights don't change visibility, so a rights change needs no sync reset – only
 `SessionCache.Forget(user)` and a live `session/rights_changed` message so the
@@ -992,7 +995,7 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
   | `get_item` | `id` → the item with status, a project's `statusLine` with who and when, template, origin/conversion, shares, your `access` (`report` too), `persons` (role, and the access a role `grants`), `links` (out, and in from readable items), `attachments`, `sections` (visible ones: fields, values, option labels, computed scores, a field's `comment` where comments are on, an item-aware `canEdit`, open `requests`), `milestones` (gates with decision, suggestions, DoD criteria, persons; doc 20: `completedByReport` `{id, title, occurredOn}` where the token sees that report), `reports` (the last three: type, title, date, author; not for notes and initiatives) | Read | item *read* |
   | `list_config` | `include` ⊆ `groups`, `itemTypes`, `statuses` (doc 20: with `onConvert`), `sections` (visible, with fields incl. score definitions, `allowComment`/`commentPlaceholder`, `canEdit`; `level` only with *Configuration: Manage*), `templates` (statuses, sections, milestones, DoD, default shares), `roles` (with `grants`), `reportTypes` (applies to, needs attention, template), `initiativeForms` (doc 20: the forms available to the user, in order – id, name, intro, `titleLabel`, `descriptionLabel`, `descriptionRequired`, `allowFiles`, `defaultStatus`, `goesTo` `[{group, access}]`, `fields` `[{key, label, type, mode, section, presetValue}]`); `groupQuery` (name contains) – at most 100 groups, `groupsTruncated` when there are more | Read | – |
   | `get_history` (1.1) | `id`, `what` (the History filter, §3.3), `since` (date or time), paging → one text line per operation, newest first (`HistoryText`, the tab's visibility) | Read | *History: View*, item *read* |
-  | `search_persons` | `text`, `userType`, `source`, `includeInactive`, paging | Read | – |
+  | `search_persons` | `text`, `userType`, `source`, `includeInactive`, paging; without *Persons: View* (doc 22) `text` of at least 2 characters, at most 30 hits, no further pages – as the pickers' search | Read | – |
   | `list_maps` | `kind`, `text`, `templates`, paging → access (capped), element count | Read | map *read* |
   | `get_map` | `id`, `limit` → layers, element counts, elements (cards with their items – an unreadable one only its id –, person cards with their persons, videos with title, source and link, texts, milestones); matrix maps: axes, quadrants, `cards` (values, `position` 0–1 per axis, world `point`, quadrant and label), `tray` | Read | map *read* |
   | `create_note`, `create_idea`, `create_lead` | `title`, `description`, `color`, the type's fields (note `pinned`; lead `organisation`, `value`, `currency`, `probability`, `decisionDate`, `nextAction`, `nextActionDue`, `source`), `status`, `fields` and `field_comments` (ideas), `share_with: [{group, access read\|report\|edit}]` | Write | type `Create` |
@@ -1022,7 +1025,7 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
 **Server** (`PGPM/Mcp/`): `McpEntities` (`mcp_tokens`, `mcp_log`; `ended_why` and `outcome` are text with a CHECK –
 `user_inactive`, `rate_limited`), `McpOptions`, `McpTokenValues`, `McpTokenService` (+ `McpTokenState`, `McpTokenUser`,
 `McpCaller`), `McpRights` (write ceiling `Notes/Ideas/Leads/Projects/Maps: Create`, read cap empty – reading needs no right –,
-`AccessCap`: read → *read*, write → *edit*; since 1.1 both caps include `History: View`), `McpPrincipal`, `McpTokenHandler`, `McpCalls` (`CatalogTool`, `ListFilter`,
+`AccessCap`: read → *read*, write → *edit*; since 1.1 both caps include `History: View`, since doc 22 `Persons: View` – never `Edit`), `McpPrincipal`, `McpTokenHandler`, `McpCalls` (`CatalogTool`, `ListFilter`,
 `CallFilter`, `InvokeAsync`), `McpLimits` + `McpStrikes`, `McpLog`, `McpTokenExpiryTask`, `McpSetup` (`AddPgpmMcp`,
 `UseMcpOriginCheck`, `MapPgpmMcp`, `McpInstructions`). Tools in `PGPM/Mcp/Tools/` (namespace `PGPM.Mcp.Tools`): `ToolSpec`,
 `ToolArgs`, `ToolContext` (+ `ToolPaging`), `ToolResults`, `ToolCatalog`, `ToolWrites`, `ToolConfig`, `ItemKinds`, `ItemTools` (+
@@ -1079,7 +1082,8 @@ with a reason and `tokens/revoke-all` with `Mcp:Manage`).
   caps, `invalid_argument` for a field without comments. A value removed with null keeps its row while it has a comment.
 - **Groups** (`ConfigParts.GroupsAsync`): at most `ConfigParts.MaxGroups` (100) by name, `groupQuery` an `ILIKE` on the
   name, `groupsTruncated` when more match. `search_persons` and every person argument (`ToolConfig.PersonIdAsync`) search
-  the whole directory, not only the persons a device of the user holds (§8.4).
+  the whole directory, not only the persons a device of the user holds (§8.4); without *Persons: View* `search_persons`
+  needs a text and stops at 30 hits (doc 22), a person argument still resolves any id or e-mail.
 - **Roles**: the refusal of granting roles sits in `AssignmentsTable` (every write with source `mcp`), so no tool can
   get around it; `convert_to_project` copies a granting role as its name only (the project's person grants nothing).
   `get_item`'s persons and `list_config`'s roles show `grants`.
@@ -1276,8 +1280,10 @@ returned every row. Now a device holds only the persons of the data its user may
   never brings it; the device asks (`POST /api/v1/persons/reconcile`, `PersonDirectory.ReconcileAsync`): `gone` – those of
   `have` no longer visible (deleted ones too) –, `rows` – the visible persons of `need` and of `needUsers` (by user),
   as the pull delivers them. No re-stamp of person rows is needed.
-- **The directory online** (`PersonsController`, every signed-in user): `GET /api/v1/persons` (search, filters, sort,
-  50 a page), `…/departments`, `…/{id}` (§3.3). With *Persons: Edit* one patches or deletes a person who isn't on one's
+- **The directory online** (`PersonsController`): `GET /api/v1/persons` (search, filters, sort, 50 a page),
+  `…/departments`, `…/{id}` with *Persons: View* (doc 22); `GET /api/v1/persons/search` – the pickers' *From the
+  directory* and the owner transfer – for every signed-in user: at least 2 characters, at most 30 active persons, no
+  paging (§3.3). With *Persons: Edit* one patches or deletes a person who isn't on one's
   device (`PersonsTable.FindVisibleAsync` is unfiltered); assigning any active person of the directory is allowed, as
   before (§6.4's rules unchanged).
 - **Links**: every person ↔ user link change bumps the user's `access_epoch` (§6.4), so the device resets and pulls with
@@ -2331,7 +2337,7 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
   with the levels *Read*, *Report* (items, 1.3), *Edit*, *Manage*, the reach line (`GET …/shares/reach`, read when the
   dialog opens: exact up to 20 people, then *About 140 people*), and *Access through roles* (1.3: persons, role, level –
   read-only, the persons panel changes it). The owner transfer searches the active users on the server
-  (`GET /api/v1/persons?users=true`, 1.2).
+  (`GET /api/v1/persons/search?users=true`, doc 22; nothing before 2 characters).
 
 ### 12.7 Fields, ratings, scores, statuses, gates [NEW]
 
@@ -2441,7 +2447,7 @@ messages, which OpenAPI doesn't describe, are typed in `local/live.ts`.
 - **Persons, statuses, search** (`views/persons/`, `views/admin/StatusesView.vue`, `components/GlobalSearch.vue`,
   `local/search.ts`): the persons list (`list:person`) searches name, e-mail, job title, department and company, filters
   source, members/guests and department and shows active persons unless *With inactive* (since 1.2 over the server's
-  directory online, the device's persons offline, §12.12); *New person* (Persons: Edit)
+  directory online, the device's persons offline, §12.12; the page and a person's page need *Persons: View*, doc 22); *New person* (Persons: Edit)
   creates a manual person offline. The person page shows every field, the linked user and *All assignments* (item or
   milestone with the role, *Restricted* for items not on the device); *Edit* changes a manual person (not a user's name
   and e-mail), a Microsoft person's notes only; manual persons can be deactivated. Statuses: one list per type
@@ -2671,13 +2677,16 @@ The not-synced warning is in §12.6, field comments in §12.7, maps in §13.9.
   names fall back as offline ones do instead of staying *…*. Requests carry at most 2,000 `have` and 1,000 of each other.
   The upgrade needs no reset: the first round with `have` takes the directory off the device.
 - **Finding persons**: every `PersonPicker` (assign, milestones, bulk assign, person fields, the map's *Person* tool)
-  lists the device's persons first and online a block *From the directory* (the server's search, a moment after
-  typing); a pick from it is stored at once (`storeDirectoryPerson`), so the name shows offline too. Offline
+  lists the device's persons first and online a block *From the directory* (`GET /api/v1/persons/search`, a moment after
+  typing 2 characters; for everyone, doc 22); a pick from it is stored at once (`storeDirectoryPerson`), so the name shows offline too. Offline
   `OfflinePersonsNote` (orange) sits above the results as soon as the picker opens and describes its field
   (`aria-describedby`); a search without results says *Not on this device. Connect to search the whole directory.* The
   Persons page searches `GET /api/v1/persons` online (filters, the departments from `…/departments`, sort, paging) and
   the device's persons offline with the same note; a person's page opens online for anyone of the directory. The global
-  search ends with *Search the directory for "…"* online. The owner transfer searches users on the server. The map
+  search ends with *Search the directory for "…"* online. The owner transfer searches users on the server. Without
+  *Persons: View* (doc 22) the drawer has no *Persons*, `/persons` and `/persons/:id` lead to the *Dashboard*, the global
+  search has no directory entry and no persons, and assignees, milestone persons and persons on maps are plain names
+  (no *Open in directory*); the pickers and the owner transfer search as before. The map
   library's *Persons* tab lists the device's persons only.
 
 ### 12.13 Report access, the *Dashboard*, status reports, form requests (1.3 client, as built)
@@ -3213,7 +3222,7 @@ ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
 | 12 | MCP write token: 2FA satisfied by Microsoft link (PNMTD: TOTP only) | SSO users have Entra MFA |
 | 13 | UI at `/` (PNMTD: `/pnmt-admin/`) | PWA scope |
 | 14 | Rights are capabilities; visibility by **per-object group sharing** (PNMTD: area levels decide visibility, no object ACL) | decision 2026-11-26 #1 |
-| 15 | Persons visible to all users (PNMTD/GGITSV: user lists behind rights); since 1.2 a device stores only the persons of its user's data, the whole directory is searched online (§8.4) | assignments and sharing need the directory everywhere; fewer personal data in browsers (doc 18) |
+| 15 | Persons visible to all users (PNMTD/GGITSV: user lists behind rights); since 1.2 a device stores only the persons of its user's data, the whole directory is searched online (§8.4); since doc 22 browsing it (the Persons page, person pages) needs *Persons: View*, searching it when picking stays open to everyone | assignments and sharing need the directory everywhere; fewer personal data in browsers (doc 18); the list only for those who need it (doc 22) |
 | 16 | Markdown uploads go through the offline file pipeline (PNMTD: direct `POST /api/v1/files` via XHR) | pasting images must work offline |
 | 17 | Markdown conflicts via sync conflict model + PNMTD's diff view (PNMTD: 409 `edit_conflict` on save) | one conflict model for all data |
 | 18 | Not taken from PNMTD's editor: credentials warning, *sensitive* mark, AI tags | not relevant for PGPM |

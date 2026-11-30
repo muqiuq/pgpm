@@ -25,6 +25,7 @@ let team: Team
 const contexts: BrowserContext[] = []
 
 test.beforeEach(async ({ baseURL }) => {
+  // No Persons right: picking from the whole directory is everyone's, only browsing it needs Persons: View (doc 22).
   team = await createTeam(baseURL, ['Ana', 'Ben'], { Notes: 'Create' })
 })
 
@@ -122,13 +123,17 @@ test('a device holds the persons of its user’s items; a directory pick shows a
   await expect(benPage.getByTestId('sync-indicator')).toContainText('Live', { timeout: 60_000 })
   await expect(benPage.getByTestId('assignments')).toContainText(String(assigned.displayName))
 
-  // Ana picks someone from the directory: the name at once on her device, live on Ben's.
+  // Ana picks someone from the directory – without Persons: View (doc 22): the name at once on her device, live on Ben's;
+  // a name, not a link to the directory's person page.
   await anaPage.getByRole('button', { name: 'Assign person' }).click()
   await anaPage.locator('#assign-person').fill(String(picked.displayName))
   await expect(anaPage.getByRole('option', { name: 'From the directory' })).toBeVisible()
   await anaPage.getByRole('option', { name: String(picked.displayName) }).click()
   await anaPage.getByRole('button', { name: 'Assign', exact: true }).click()
   await expect(anaPage.getByTestId('assignments')).toContainText(String(picked.displayName))
+  await expect(anaPage.getByTestId('assignments').getByRole('link', { name: String(picked.displayName) })).toHaveCount(
+    0,
+  )
   await expect(benPage.getByTestId('assignments')).toContainText(String(picked.displayName), { timeout: 15_000 })
   await expect.poll(() => personsOnDevice(benPage), { timeout: 15_000 }).toContain(picked.id)
 

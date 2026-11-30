@@ -129,7 +129,6 @@ const EDIT = {
     button('Add cover image', sidePanel),
     button('Add status line', sidePanel),
   ],
-  persons: [button('Edit'), button('Edit notes'), button('More person actions')],
   trash: [button('Restore'), button('Delete permanently')],
 }
 
@@ -312,15 +311,16 @@ async function nothingShared(page: Page, paths: string[]) {
   }
 }
 
-/** The pages everybody reaches: persons (and one's own person), the Trash, the gate decisions, the search. */
-async function commonPages(page: Page, user: TestUser, search: string) {
-  await page.goto('/persons')
-  await expect(page.getByRole('heading', { level: 1, name: 'Persons' })).toBeVisible()
-  await noDeadControls(page, '/persons', EDIT.persons)
-  await page.getByLabel('Search persons…').fill(user.name)
-  await page.getByRole('link', { name: user.name, exact: true }).click()
-  await expect(page.getByRole('heading', { level: 1, name: user.name })).toBeVisible()
-  await noDeadControls(page, 'their person', EDIT.persons)
+/**
+ * The pages everybody reaches: the Trash, the gate decisions, the search. The Persons page and a person's page need
+ * Persons: View (doc 22): without it they lead to the Dashboard, and the search finds items only.
+ */
+async function commonPages(page: Page, search: string) {
+  for (const path of ['/persons', '/persons/00000000-0000-7000-8000-000000000000']) {
+    await page.goto(path)
+    await expect(page, path).toHaveURL(/\/dashboard$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Persons' })).toHaveCount(0)
+  }
 
   // Not in their drawer, still reachable (doc 20 §5.1): the Trash is online and holds nothing of theirs.
   await page.goto('/trash')
@@ -334,6 +334,7 @@ async function commonPages(page: Page, user: TestUser, search: string) {
   await page.keyboard.press('Control+k')
   await page.keyboard.type(search)
   await expect(page.getByRole('option', { name: new RegExp(search) }).first()).toBeVisible()
+  await expect(page.getByRole('option', { name: /Search the directory/ })).toHaveCount(0)
   await noDeadControls(page, 'the search')
   await page.keyboard.press('Escape')
 }
@@ -347,8 +348,8 @@ test('a read-only user sees only what holds something for them, and no control t
   const data = await work(baseURL, staff.users[0]!, owners.users[0]!, stamp)
   const { page, seen } = await device(browser, rita)
 
-  // The drawer: the Dashboard and Persons for everyone, the lists with something in them (doc 20 §5.1).
-  await expectDrawer(page, ['Dashboard', 'Maps', 'Ideas', 'Reports', 'Persons'])
+  // The drawer: the Dashboard for everyone, the lists with something in them (doc 20 §5.1); Persons only with Persons: View.
+  await expectDrawer(page, ['Dashboard', 'Maps', 'Ideas', 'Reports'])
   await auditDrawer(page, 'the drawer of a read-only user')
   await noDeadControls(page, '/dashboard')
 
@@ -401,7 +402,7 @@ test('a read-only user sees only what holds something for them, and no control t
   await noDeadControls(page, '/reports', EDIT.list)
 
   await nothingShared(page, ['/projects', '/leads', '/notes'])
-  await commonPages(page, rita, data.idea)
+  await commonPages(page, data.idea)
   expect(seen).toEqual([])
 })
 
@@ -415,7 +416,7 @@ test('a report-only project owner sees the Dashboard, Projects, Reports and Pers
   const { page, seen } = await device(browser, olga)
 
   // doc 20 §5.1: exactly this for the project owner of doc 15.
-  await expectDrawer(page, ['Dashboard', 'Projects', 'Reports', 'Persons'])
+  await expectDrawer(page, ['Dashboard', 'Projects', 'Reports'])
   await auditDrawer(page, 'the drawer of a project owner')
   await expect(page.getByTestId('my-items').getByRole('link', { name: data.project })).toBeVisible()
   await noDeadControls(page, '/dashboard')
@@ -448,7 +449,7 @@ test('a report-only project owner sees the Dashboard, Projects, Reports and Pers
   await noDeadControls(page, '/reports', EDIT.list)
 
   await nothingShared(page, ['/maps', '/ideas', '/leads', '/notes'])
-  await commonPages(page, olga, data.project)
+  await commonPages(page, data.project)
   expect(seen).toEqual([])
 })
 
@@ -458,7 +459,7 @@ test('the lists find their controls where they work: the owner’s pages have th
   const [ana] = staff.users as [TestUser]
   const data = await work(baseURL, ana, owners.users[0]!, stamp)
   const { page, seen } = await device(browser, ana)
-  await expectDrawer(page, ['Dashboard', 'Maps', 'Projects', 'Ideas', 'Reports', 'Trash', 'Persons'])
+  await expectDrawer(page, ['Dashboard', 'Maps', 'Projects', 'Ideas', 'Reports', 'Trash'])
 
   await page.goto('/ideas')
   await expect(page.getByRole('link', { name: data.idea })).toBeVisible()

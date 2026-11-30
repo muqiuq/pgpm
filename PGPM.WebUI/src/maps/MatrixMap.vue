@@ -24,8 +24,10 @@ const props = withDefaults(
     focus?: string | null
     readonly?: boolean
     templateNames?: ReadonlyMap<string, string> | null
+    /** The side panel offers a person's page: the host's *Persons: View* (doc 22). */
+    personPages?: boolean
   }>(),
-  { focus: null, readonly: false, templateNames: null },
+  { focus: null, readonly: false, templateNames: null, personPages: true },
 )
 const emit = defineEmits<{
   openItem: [itemId: string]
@@ -75,6 +77,7 @@ defineExpose({ canvas, scene })
     :source="source"
     :focus="focus"
     :readonly="readonly"
+    :person-pages="personPages"
     :tools="MATRIX_TOOLS"
     :virtual="virtual"
     :quadrants="quadrants"

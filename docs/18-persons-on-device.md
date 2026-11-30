@@ -11,7 +11,8 @@ A device stores **only the persons that appear in the data the user may see**: p
 in person fields, placed on their maps, owning or editing their items. It no longer stores the whole directory. Fewer
 personal data sit unencrypted in browsers, and the first sync gets smaller.
 
-The whole directory stays searchable **online**, for every user, as today all users see the directory (§3.3).
+The whole directory stays searchable **online**, for every user, as today all users see the directory (§3.3). Doc 22
+(2026-11-30) narrows this: picking searches the whole directory for everyone, browsing it needs *Persons: View*.
 
 ## 2. Today (1.0)
 
@@ -66,6 +67,10 @@ today (docs/01 §16). The package changes what is **stored** on a device, not wh
 
 If external users come later, a right *Directory: View* can limit them to the persons of §3.1. The rule of §5 already
 draws that line.
+
+**Narrowed by doc 22 (2026-11-30):** browsing the directory – the Persons page and a person's page – needs
+*Persons: View* (nobody gets it automatically). Picking a person or a new owner still searches the whole directory for
+every user (`GET /api/v1/persons/search`: at least 2 characters, at most 30 active persons, no paging).
 
 ### 3.4 When persons leave the device
 
@@ -150,8 +155,11 @@ IndexedDB: no schema change.
   One request, a few hundred ids. Online only.
 - **`GET /api/v1/persons`** `?search=&source=&active=&userType=&department=&sort=&page=&pageSize=` and
   **`GET /api/v1/persons/{id}`**: the whole directory, for every signed-in user. Wire rows as in the pull, at most 50
-  per page.
+  per page. Since doc 22 they need *Persons: View*; the pickers and the owner transfer use
+  **`GET /api/v1/persons/search`** `?text=&users=`, for every signed-in user (at least 2 characters, at most 30 active
+  persons, no paging).
 - **MCP:** person lookups by name (`ToolConfig.PersonIdAsync`, the person tools) search the whole directory, as today.
+  Since doc 22, `search_persons` without *Persons: View* needs a text and stops at 30 hits.
 - **Writes:** assigning any active person of the directory is allowed, as today, also one not yet on the writer's
   device. P6's assign rules are unchanged.
 - OpenAPI regenerated.
@@ -215,8 +223,8 @@ device, except the persons of §3.1. There is no device reset and no new first s
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | Which persons count as "assigned to some object"? | All reasons of §3.1, including owners and editors. With assignments only, every *Owner* and *Changed by* would show an empty name. |
-| 2 | Who may search the whole directory online? | **Decided 2026-11-28:** everyone. Project owners are internal staff (doc 09 Q1). No new right. |
-| 3 | Admins' devices | The same rule. Admins search the directory online like everybody. |
+| 2 | Who may search the whole directory online? | **Decided 2026-11-28:** everyone. Project owners are internal staff (doc 09 Q1). No new right. **Narrowed by doc 22 (2026-11-30):** browsing needs *Persons: View*; picking stays open to everyone. |
+| 3 | Admins' devices | The same rule. Admins search the directory online like everybody. (Doc 22: admins hold *Persons: View*, as every right.) |
 | 4 | Assigning offline | **Confirmed 2026-11-28:** only persons already on the device, with a warning in the picker (§3.6). |
 | 5 | Editors' persons with all details, or name only? | All details. They work on the same items. A name-only class of person would need a second row type. |
 | 6 | Manual persons one created but hasn't assigned yet | Kept on one's own device (`self` ref). |

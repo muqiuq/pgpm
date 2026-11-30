@@ -115,6 +115,8 @@ const props = withDefaults(
     animated?: boolean
     /** The level-of-detail zoom and the culling threshold (culling.ts); the playground's spike knobs. */
     tuning?: { lodZoom?: number; farZoom?: number; cullFrom?: number } | null
+    /** The side panel offers a person's page (`openPerson`): the host's *Persons: View* (doc 22). */
+    personPages?: boolean
   }>(),
   {
     focus: null,
@@ -126,6 +128,7 @@ const props = withDefaults(
     world: null,
     animated: false,
     tuning: null,
+    personPages: true,
   },
 )
 
@@ -1878,6 +1881,7 @@ defineExpose({
       :source="source"
       :online="online"
       :images="images"
+      :person-pages="personPages"
       @close="closePanel"
       @leave="focusMap"
       @select="select"

@@ -225,7 +225,13 @@ export const routes: RouteRecordRaw[] = [
     name: 'person',
     component: () => import('@/views/persons/PersonView.vue'),
     props: true,
-    meta: { title: 'Person', icon: 'pi pi-address-book', crumbs: [{ label: 'Persons', to: '/persons' }] },
+    // A person's page is the directory's, like the list: Persons: View (doc 22).
+    meta: {
+      title: 'Person',
+      right: ['Persons', 'View'],
+      icon: 'pi pi-address-book',
+      crumbs: [{ label: 'Persons', to: '/persons' }],
+    },
   },
   {
     path: '/admin/groups/:id',

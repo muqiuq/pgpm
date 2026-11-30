@@ -94,7 +94,7 @@ P13 (§7) would fix these; it is not built (2026-11-29).
 
 | User | P10 | P11 | P12 |
 |---|---|---|---|
-| Report only (e.g. a project owner in group *Project owners*, no rights) | *Report on this project* on the Overview, *Report on milestones* and *Report on this milestone* on the Milestones tab | only *My work*, the lists that hold something for them (e.g. *Projects*, *Reports*), *Initiatives* if they may submit, *Persons* | may submit initiatives (if granted, decision #8) |
+| Report only (e.g. a project owner in group *Project owners*, no rights) | *Report on this project* on the Overview, *Report on milestones* and *Report on this milestone* on the Milestones tab | only *My work*, the lists that hold something for them (e.g. *Projects*, *Reports*), *Initiatives* if they may submit, *Persons* (since doc 22 with *Persons: View*) | may submit initiatives (if granted, decision #8) |
 | Read only (e.g. *Viewers*) | nothing new (no report access) | only what holds something | may submit initiatives |
 | Member (creates everything) | *Report on* buttons too, as secondary buttons | everything, as today | submits; triages if given *Initiatives: Manage* |
 | Triage team (e.g. *Innovation team*) | – | – | sees every initiative routed to it, sets the status, converts |
@@ -280,7 +280,7 @@ Projects, Leads, Ideas, Notes, Reports, Trash* and *Persons*, most of them empty
 | Projects · Leads · Ideas · Notes | the type's *Create* right, or at least one item of the type readable |
 | Reports | at least one readable idea, lead or project |
 | Trash | any *Create* right, or *manage* on at least one item or map |
-| Persons | always: everyone may look up colleagues (doc 15 §2.6; decision #5) |
+| Persons | always: everyone may look up colleagues (doc 15 §2.6; decision #5); since doc 22 *Persons: View* |
 | Administration | by rights, as today |
 
 - **Decided on the device, live:**
@@ -750,7 +750,7 @@ All confirmed as recommended on 2026-11-29 (#15 and #16 concern P13, which is no
 | 2 | Which milestones can a report complete: every open one, or only those the reporter is responsible for? | Every open plain milestone of the project; the reporter's own listed first. |
 | 3 | Can a report complete a gate? | No. Its criteria yes, the decision stays with the deciders. |
 | 4 | *Completed on* of a milestone completed by a report | The report's *occurred on* date, so a milestone reached on Monday and reported on Wednesday says Monday. |
-| 5 | *Persons* in the sidebar of report-only users | Keep: everyone may look up colleagues (doc 15 §2.6). |
+| 5 | *Persons* in the sidebar of report-only users | Keep: everyone may look up colleagues (doc 15 §2.6). **Narrowed by doc 22 (2026-11-30):** browsing needs *Persons: View*; picking stays open to everyone. |
 | 6 | The item's *Share* button below *manage* | Hide it; the Overview's *Shared with* line keeps saying who has access. |
 | 7 | The button's wording: *Report an initiative* or *Submit an initiative*? | ***Submit** an initiative*: *report* already means status reports. |
 | 8 | Who may submit? | Everyone: *Initiatives: Create* for every group, on upgrade too; admins can take it away per group. |

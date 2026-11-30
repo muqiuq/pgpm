@@ -1,10 +1,10 @@
-import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { useDatabase } from '@/local/db'
 import { memoryDb, until } from '@/test/memoryDb'
 import { mountWithUi } from '@/test/mount'
+import { signIn } from '@/test/mountPage'
 import GlobalSearch from './GlobalSearch.vue'
 
 const push = vi.fn()
@@ -32,12 +32,15 @@ describe('the global search (docs/01 §3)', () => {
     await db.delete()
   })
 
-  /** The search with the app's stores; offline unless asked (the browser's `onLine`). */
-  function mountSearch(online = false) {
+  /**
+   * The search with the app's stores, for a user with Persons: View unless told otherwise (doc 22); offline unless asked
+   * (the browser's `onLine`).
+   */
+  function mountSearch(online = false, rights: Record<string, string> = { Persons: 'View' }) {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
     return mountWithUi(GlobalSearch, {
       attachTo: document.body,
-      global: { plugins: [[PrimeVue, { unstyled: true }], createPinia()] },
+      global: { plugins: [[PrimeVue, { unstyled: true }], signIn({ rights })] },
     })
   }
 
@@ -120,5 +123,24 @@ describe('the global search (docs/01 §3)', () => {
     await until(() => wrapper.text().includes('Nothing found on this device'), 'nothing on the device')
     expect(wrapper.findAll('[role="option"]').map((o) => o.text())).toEqual(['Search the directory for “zebra”'])
     wrapper.unmount()
+  })
+
+  it('without Persons: View, finds items only: persons and the directory open its pages (doc 22)', async () => {
+    const wrapper = mountSearch(true, { Ideas: 'Create' })
+    const input = wrapper.get('input')
+    await input.setValue('web')
+    await until(() => wrapper.findAll('[role="option"]').length === 2, 'the two items')
+    expect(wrapper.findAll('[role="group"]').map((g) => g.attributes('aria-label'))).toEqual(['Items'])
+    expect(wrapper.text()).not.toContain('Wendy Webster')
+    expect(wrapper.text()).not.toContain('Search the directory')
+    wrapper.unmount()
+
+    const offline = mountSearch(false, {})
+    await offline.get('input').setValue('nothing like it')
+    await until(() => offline.text().includes('Nothing found'), 'the empty state')
+    expect(offline.find('[data-testid="offline-persons"]').exists(), 'no persons to find, no line about them').toBe(
+      false,
+    )
+    offline.unmount()
   })
 })

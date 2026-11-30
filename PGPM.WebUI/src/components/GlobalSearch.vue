@@ -9,13 +9,14 @@ import { localDb } from '@/local/db'
 import { useOnline } from '@/local/lookups'
 import { searchLocal, type SearchResult } from '@/local/search'
 import { useLive } from '@/local/useLive'
+import { useSession } from '@/stores/session'
 
 /**
  * The global search in the app bar (docs/01 §3): Ctrl/⌘ K focuses it; it searches every item type, the status reports
  * (doc 16 §2.6) and the persons in the local data (local/search.ts) – instant, offline, following changes live – and
  * lists the results grouped *Items* / *Reports* / *Persons* below the field; online a last entry, *Search the directory
  * for "…"*, opens the Persons page with the search (the device holds only the persons one works with, docs/18 §3.2),
- * offline a line says so. ↑/↓ move, Enter opens, Esc closes; a click opens too. A combobox with its listbox
+ * offline a line says so. Persons and that entry only with *Persons: View*: they open the directory's pages (doc 22). ↑/↓ move, Enter opens, Esc closes; a click opens too. A combobox with its listbox
  * (`aria-activedescendant`), closed on blur and after a navigation. On a phone the app bar opens it on demand
  * (`autofocus`); `done` tells it to fold again (a result chosen, Esc on the empty field, left empty).
  */
@@ -46,11 +47,16 @@ const found = useLive(
   () => debounced.value,
 )
 const online = useOnline()
-const local = computed(() => (debounced.value.trim() ? found.value.value : []))
-/** The local results, and online the directory's entry last. */
+const session = useSession()
+/** The persons lead to the directory's pages, which need Persons: View (doc 22). */
+const directory = computed(() => session.allows(['Persons', 'View']))
+const local = computed(() =>
+  debounced.value.trim() ? found.value.value.filter((r) => directory.value || r.kind !== 'person') : [],
+)
+/** The local results, and online the directory's entry last (with Persons: View). */
 const results = computed<SearchResult[]>(() => {
   const text = debounced.value.trim()
-  if (!text || !online.value) return local.value
+  if (!text || !online.value || !directory.value) return local.value
   return [
     ...local.value,
     {
@@ -201,7 +207,7 @@ onBeforeUnmount(() => {
           <span v-if="result.subtitle" class="subtitle muted ellipsis">{{ result.subtitle }}</span>
         </div>
       </div>
-      <OfflinePersonsNote v-if="!online" class="offline-note" role="presentation" />
+      <OfflinePersonsNote v-if="!online && directory" class="offline-note" role="presentation" />
     </div>
   </div>
 </template>

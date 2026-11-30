@@ -7,6 +7,8 @@ namespace PGPM.Auth.Rights;
 /// is decided by sharing. <i>History: View</i> (docs/11 §2.5) shows the History of the items sharing lets one read, never
 /// more. Users, groups and rights themselves are no area: only the admin flag manages them. <i>Initiatives</i> (doc 20 §6.5):
 /// submitting them (<i>Create</i>, every group's by default) and triaging them (<i>Manage</i>: their status, their conversion).
+/// <i>Persons: View</i> (doc 22) browses the directory – the Persons page, a person's page –; picking a person searches all of
+/// it without a right.
 /// </summary>
 public enum Area { Notes, Ideas, Leads, Projects, Initiatives, Maps, History, Persons, Configuration, Directory, Mcp, AuditLog, System }
 
@@ -37,7 +39,9 @@ public static class RightsCatalog
             (Level.Manage, "Create, plus triage: set the status of the initiatives one may edit, and convert them.")]),
         new(Area.Maps, "Maps", [(Level.Create, "Create maps (and become their owner).")]),
         new(Area.History, "History", [(Level.View, "The History of the items one can read: who changed what, when.")]),
-        new(Area.Persons, "Persons", [(Level.Edit, "Create and edit manual persons, and notes on persons. Everybody reads the directory.")]),
+        new(Area.Persons, "Persons", [
+            (Level.View, "The directory: the Persons page with its list and filters, and a person's page. Picking a person searches all persons without it."),
+            (Level.Edit, "View, plus creating and editing manual persons, and notes on persons.")]),
         new(Area.Configuration, "Configuration", [
             (Level.Manage, "Statuses, assignment roles, report types, sections, fields, project templates, initiative forms, map templates, shared saved views and configuration packages.")]),
         new(Area.Directory, "Directory", [(Level.Manage, "The Microsoft integration's settings, and running the directory sync now.")]),

@@ -192,9 +192,10 @@ with: their own; persons assigned to items they can read (or to milestones of th
 sections they see; persons on maps they can read; owners of their items and maps and the people who changed them; and
 the manual persons they created. The server keeps these reasons in a table of its own (`person_refs`), updated with
 every write; after its syncs (and at least once a day) the device asks the server which persons to add or drop. A
-changed person reaches only the devices that have it. Every user can still search the whole directory online: the
-Persons page, the person pickers' *From the directory* block, the global search's *Search the directory for "…"*.
-Offline, pickers offer only the persons on the device and say so.
+changed person reaches only the devices that have it. Every user can still search the whole directory online when
+picking a person or a new owner: the person pickers' *From the directory* block (from two characters, at most 30 hits).
+Browsing it – the Persons page, a person's page, the global search's *Search the directory for "…"* – needs
+*Persons: View* (section 6). Offline, pickers offer only the persons on the device and say so.
 
 *Administration → Microsoft integration* (right *Directory: Manage*) shows the SSO settings, the sync's state, the last
 run with its counts and error, and has **Run now** and **Full run**. A failed run (e.g. missing admin consent:
@@ -310,7 +311,7 @@ their groups:
 | Notes, Ideas, Leads, Projects | Create | creating items of the type (the creator owns them); converting needs the target's *Create* (an idea or a lead: *Projects*) |
 | Initiatives | Create < Manage | submitting initiatives with the forms available to one (the submitter owns them) · also triage: the status of the initiatives one may edit, and converting them |
 | Maps | Create | creating maps |
-| Persons | Edit | manual persons |
+| Persons | View < Edit | the directory: the Persons page with its list and filters, and a person's page (picking a person searches all persons without it) · also manual persons, and notes on persons |
 | History | View | the History tab of the items one can read (and MCP's `get_history`) |
 | Configuration | Manage | statuses, assignment roles, report types, sections and fields, templates, initiative forms, map templates, shared saved views, configuration packages |
 | Directory | Manage | the Microsoft integration page, running the directory sync |
@@ -331,6 +332,13 @@ The upgrade to 1.1 granted *Create* to every existing group and *Manage* to *Mem
 package keys). A group you create later starts without it: grant *Create* where its members should submit, and take
 it away from groups that shouldn't. *Manage* includes *Create*; it sets the status of the initiatives the user may
 edit and converts them, so give it to the triage teams. Everyone lands on the *Dashboard* after signing in, whatever their rights.
+
+**Who has *Persons: View*.** Nobody gets it automatically: not on a fresh installation, not on the upgrade. Admins have
+it, as every right, and *Persons: Edit* includes it. Without it a user has no *Persons* in the drawer, `/persons` and
+a person's page lead to the *Dashboard*, the global search offers no persons, and the people on their items, milestones
+and maps show as plain names; `GET /api/v1/persons` answers `403 missing_right`. Picking a person or a new owner still
+searches the whole directory (from two characters, at most 30 hits), so everyone can assign anyone. Grant it per group
+under *Administration → Groups & Rights* to the groups that should browse the directory, e.g. *Members*.
 
 **Managing users.** *Administration → Users* (admins): add local users (a temporary password is shown once, valid for
 7 days, changed at the first sign-in), deactivate, reset passwords and 2FA, set the admin flag, link a Microsoft

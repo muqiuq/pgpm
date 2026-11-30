@@ -8,6 +8,7 @@ import { usePersons } from '@/local/lookups'
 import { assignToMilestone, GATE_ROLE, unassignFromMilestone } from '@/local/milestones'
 import { repo } from '@/local/repo'
 import type { AssignmentRow, MilestoneKind, Stored } from '@/local/rows'
+import { useSession } from '@/stores/session'
 
 /**
  * The persons responsible for a milestone (docs/01 §11): assignments with `milestoneId`, each person once; for a gate
@@ -21,6 +22,9 @@ const props = defineProps<{
 }>()
 const notify = useNotify()
 const persons = usePersons()
+const session = useSession()
+/** A person's page is the directory's (doc 22): without Persons: View the name is no link. */
+const directory = computed(() => session.allows(['Persons', 'View']))
 
 const rows = computed(() =>
   props.assignments.map((a) => ({ ...a, person: persons.byId.value.get(a.personId) ?? null })),
@@ -64,9 +68,10 @@ async function remove(a: Stored<AssignmentRow>) {
     <span class="label">{{ label }}</span>
     <span v-if="!rows.length && !adding" class="muted">Nobody yet.</span>
     <span v-for="a in rows" :key="a.id" class="chip">
-      <RouterLink v-if="a.person" :to="{ name: 'person', params: { id: a.personId } }">{{
+      <RouterLink v-if="a.person && directory" :to="{ name: 'person', params: { id: a.personId } }">{{
         a.person.displayName
       }}</RouterLink>
+      <span v-else-if="a.person">{{ a.person.displayName }}</span>
       <span v-else class="muted">Unknown person</span>
       <small v-if="a.role" class="muted">{{ a.role }}</small>
       <Button

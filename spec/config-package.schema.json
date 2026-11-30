@@ -136,7 +136,7 @@
         "Initiatives": { "enum": ["Create", "Manage"] },
         "Maps": { "enum": ["Create"] },
         "History": { "enum": ["View"] },
-        "Persons": { "enum": ["Edit"] },
+        "Persons": { "enum": ["View", "Edit"] },
         "Configuration": { "enum": ["Manage"] },
         "Directory": { "enum": ["Manage"] },
         "Mcp": { "enum": ["Use", "View", "Manage"] },

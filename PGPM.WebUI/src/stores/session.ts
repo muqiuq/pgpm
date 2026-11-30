@@ -66,6 +66,9 @@ export const useSession = defineStore('session', () => {
 
   /** This level in this area, or more, from the rights `/auth/me` returned. */
   function can(area: Area, level: Level): boolean {
+    // The levels' order is the catalogue's (rights.ts keeps it outside Vue): reading the catalogue here makes every check
+    // follow a catalogue loaded after `/auth/me` – an offline copy from before a new level (Persons: View) included.
+    void catalogue.value
     return (
       user.value !== null && holds(user.value.isAdmin, user.value.rights as Partial<Record<Area, Level>>, area, level)
     )

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using PGPM.Api;
+using PGPM.Api.V1.Contracts;
 using PGPM.Auth.Rights;
 using PGPM.Config;
 using PGPM.Data;
@@ -11,8 +12,9 @@ using static PGPM.Mcp.Tools.ToolArgs;
 namespace PGPM.Mcp.Tools;
 
 /// <summary>
-/// <c>search_persons</c> and <c>list_config</c> (docs/03 §7.3): the directory every user reads, and what PGPM is configured
-/// with as the user sees it (sections and fields of hidden sections never). Both need no right.
+/// <c>search_persons</c> and <c>list_config</c> (docs/03 §7.3): the directory every user searches (browsing it page by page
+/// needs <i>Persons: View</i>, doc 22), and what PGPM is configured with as the user sees it (sections and fields of hidden
+/// sections never). Both need no right.
 /// </summary>
 public static class LookupTools
 {
@@ -20,7 +22,8 @@ public static class LookupTools
     [
         new("search_persons", "Search persons",
             "The people directory (Microsoft Entra accounts and manual persons), by name, e-mail, job title, department or company. Active persons " +
-            "only unless includeInactive. userId is set for a person who is a PGPM user (search_items' owner).",
+            "only unless includeInactive. userId is set for a person who is a PGPM user (search_items' owner). Without the right Persons: View " +
+            "it finds, it doesn't browse: text of at least 2 characters, at most 30 persons, no further page.",
             ToolArgs.Schema([
                 Text("text", "Words in the name, e-mail, job title, department or company"),
                 Choice("userType", "Members or guests of the tenant", ["Member", "Guest"]),
@@ -46,7 +49,18 @@ public static class LookupTools
 
     private static async Task<object> SearchPersonsAsync(JsonElement args, ToolContext ctx, PgpmDbContext db, CancellationToken ct)
     {
-        var paging = ToolPaging.From(args);
+        // Without Persons: View it finds a person, as the pickers' search does (doc 22 §5): a text, one page of at most 30.
+        var browse = ctx.Rights.Has(Area.Persons, Level.View);
+        var text = OptionalText(args, "text", 200);
+        if (!browse && (text ?? "").Trim().Length < PersonSearchQuery.MinLength)
+        {
+            throw ToolException.Invalid($"text: at least {PersonSearchQuery.MinLength} characters. Browsing the whole directory needs Persons: View.");
+        }
+        if (!browse && OptionalText(args, "cursor", 64) is { Length: > 0 })
+        {
+            throw ToolException.Invalid("cursor: paging through the directory needs Persons: View.");
+        }
+        var paging = browse ? ToolPaging.From(args) : new ToolPaging(Math.Clamp(IntOf(args, "limit", ToolPaging.DefaultLimit), 1, PersonSearchQuery.Limit), 0);
         var persons = db.Persons.AsNoTracking().Where(p => !p.Deleted);
         if (OptionalBool(args, "includeInactive") != true)
         {
@@ -61,7 +75,7 @@ public static class LookupTools
             var wanted = source == "microsoft" ? PersonSource.Microsoft : PersonSource.Manual;
             persons = persons.Where(p => p.Source == wanted);
         }
-        if (SearchText.Pattern(OptionalText(args, "text", 200)) is { } pattern)
+        if (SearchText.Pattern(text) is { } pattern)
         {
             persons = persons.Where(p => EF.Functions.ILike(p.DisplayName, pattern, @"\") || (p.Email != null && EF.Functions.ILike(p.Email, pattern, @"\"))
                 || (p.UserPrincipalName != null && EF.Functions.ILike(p.UserPrincipalName, pattern, @"\"))
@@ -69,7 +83,11 @@ public static class LookupTools
                 || (p.CompanyName != null && EF.Functions.ILike(p.CompanyName, pattern, @"\")));
         }
         var page = await paging.ReadAsync(persons.OrderBy(p => p.DisplayName).ThenBy(p => p.Id), ct);
-        ctx.Summary = $"{page.Total} persons";
+        if (!browse)
+        {
+            page = page with { NextCursor = null, Total = null };
+        }
+        ctx.Summary = $"{page.Total ?? page.Items.Count} persons";
         return new
         {
             items = page.Items.Select(p => new

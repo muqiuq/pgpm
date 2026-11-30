@@ -9,10 +9,11 @@ using PGPM.Sync;
 namespace PGPM.Persons;
 
 /// <summary>
-/// The directory online (docs/18 §3.2, §3.3, §5): every signed-in user searches the whole directory and opens any person in
-/// it – the package changes what a device stores, not who may look someone up. Rows go out as the pull delivers them, so a
-/// device can keep one it picks. <see cref="ReconcileAsync"/> tells a device which of its persons went and brings the ones it
-/// misses, by <see cref="PersonRefs.Visible"/>.
+/// The directory online (docs/18 §3.2, §3.3, §5; doc 22): every signed-in user searches the whole directory when picking a
+/// person (<see cref="SearchAsync"/>); browsing it – the list, its departments, a person – needs <i>Persons: View</i>, which
+/// the controller checks. Rows go out as the pull delivers them, so a device can keep one it picks.
+/// <see cref="ReconcileAsync"/> tells a device which of its persons went and brings the ones it misses, by
+/// <see cref="PersonRefs.Visible"/>.
 /// </summary>
 public sealed class PersonDirectory(PgpmDbContext db)
 {
@@ -80,6 +81,23 @@ public sealed class PersonDirectory(PgpmDbContext db)
             Page = query.Page, PageSize = Math.Clamp(query.PageSize, 1, PersonQuery.MaxPersonsPerPage),
         }, ct);
         return new Paged<JsonObject>(page.Items.Select(p => Table.ToWire(db, p)).ToList(), page.Page, page.PageSize, page.TotalCount);
+    }
+
+    /// <summary>
+    /// The pickers' search (doc 22 §5): every word of <paramref name="text"/> (at least <see cref="PersonSearchQuery.MinLength"/>
+    /// characters) as the list matches it, active persons only, with <paramref name="users"/> those of active users; at most
+    /// <see cref="PersonSearchQuery.Limit"/> by name, and no further page – one finds a person, one doesn't page through all.
+    /// </summary>
+    public async Task<IReadOnlyList<JsonObject>> SearchAsync(string? text, bool users, CancellationToken ct)
+    {
+        var search = (text ?? "").Trim();
+        new ApiValidator().Check(search.Length >= PersonSearchQuery.MinLength, "text", $"At least {PersonSearchQuery.MinLength} characters.")
+            .ThrowIfInvalid();
+        var page = await ListAsync(new PersonQuery
+        {
+            Search = search, Active = true, Users = users ? true : null, PageSize = PersonSearchQuery.Limit,
+        }, ct);
+        return page.Items;
     }
 
     /// <summary>A live person of the directory, as the pull delivers it; 404 otherwise.</summary>

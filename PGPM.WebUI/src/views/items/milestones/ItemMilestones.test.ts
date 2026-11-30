@@ -15,6 +15,7 @@ import { createMilestone, dodItemsOf } from '@/local/milestones'
 import { repo, setRepoContext } from '@/local/repo'
 import type { Access, ItemRow, MilestoneRow } from '@/local/rows'
 import { memoryDb, until } from '@/test/memoryDb'
+import { signIn } from '@/test/mountPage'
 import { formatDay } from '@/views/items/itemList'
 import ItemMilestones from './ItemMilestones.vue'
 
@@ -49,6 +50,8 @@ describe('the Milestones tab (docs/01 §11)', () => {
   beforeEach(async () => {
     push.mockReset()
     route.query = {}
+    // The milestones' persons ask the session whether a name links to the person's page (doc 22).
+    signIn()
     db = memoryDb()
     useDatabase(db)
     setRepoContext({ userId: ANA, changed: null })

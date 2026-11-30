@@ -58,6 +58,8 @@ test.beforeEach(async ({ baseURL }) => {
     Projects: 'Create',
     Maps: 'Create',
     History: 'View',
+    // The Persons page is audited too: it needs Persons: View (doc 22).
+    Persons: 'View',
   })
 })
 

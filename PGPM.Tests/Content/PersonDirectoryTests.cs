@@ -8,8 +8,9 @@ using static PGPM.Tests.Sync.SyncKit;
 namespace PGPM.Tests.Content;
 
 /// <summary>
-/// The directory online (docs/18 §3.2, §3.3, §5): every signed-in user – no right – searches the whole directory with paging,
-/// filters and sorting (at most 50 a page), opens any person in it, and gets the rows as the pull has them.
+/// The directory online (docs/18 §3.2, §3.3, §5; doc 22): every signed-in user – no right – finds any active person with the
+/// pickers' search (a text of at least 2 characters, at most 30, no paging). Browsing it – paging, filters and sorting (at most
+/// 50 a page), its departments, a person by id – needs <i>Persons: View</i>. Rows as the pull has them.
 /// </summary>
 [TestClass]
 public sealed class PersonDirectoryTests
@@ -30,8 +31,92 @@ public sealed class PersonDirectoryTests
 
     private static List<string?> Names(JsonObject page) => page.Arr("items").Select(p => p.Str("displayName")).ToList();
 
+    private static async Task<JsonArray> SearchAsync(HttpClient client, string query)
+    {
+        using var response = await client.GetAsync($"/api/v1/persons/search?{query}");
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        return (JsonNode.Parse(await response.Content.ReadAsStringAsync()) as JsonArray)!;
+    }
+
+    private static List<string?> Names(JsonArray found) => found.Select(p => p.Str("displayName")).ToList();
+
     [TestMethod]
-    public async Task EveryUserSearchesTheWholeDirectory()
+    public async Task BrowsingTheDirectoryNeedsPersonsView()
+    {
+        var anna = await PersonRefsTests.DirectoryPersonAsync(app, $"Anna {Guid.NewGuid():N}");
+        var client = app.ClientFor(await UserAsync(app, "no-directory"), "Notes:Create,Ideas:Create,Projects:Create");
+        foreach (var url in new[] { "/api/v1/persons", "/api/v1/persons?search=anna", "/api/v1/persons/departments", $"/api/v1/persons/{anna}" })
+        {
+            using var refused = await client.GetAsync(url);
+            Assert.AreEqual(HttpStatusCode.Forbidden, refused.StatusCode, url);
+            var problem = await refused.ProblemAsync();
+            Assert.AreEqual(("missing_right", "Persons", "View"),
+                (problem.GetProperty("code").GetString(), problem.GetProperty("area").GetString(), problem.GetProperty("level").GetString()), url);
+        }
+        // Persons: Edit includes View.
+        var editor = app.ClientFor(await UserAsync(app, "directory-editor"), "Persons:Edit");
+        using (var listed = await editor.GetAsync("/api/v1/persons"))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, listed.StatusCode);
+        }
+        using (var one = await editor.GetAsync($"/api/v1/persons/{anna}"))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, one.StatusCode);
+        }
+    }
+
+    [TestMethod]
+    public async Task EveryUserFindsAnyActivePersonWithTheSearch()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var anna = await PersonRefsTests.DirectoryPersonAsync(app, $"Anna {tag}", $"Dept {tag}", $"anna.{tag}@example.com");
+        await PersonRefsTests.DirectoryPersonAsync(app, $"Ben {tag}", $"Dept {tag}");
+        await PersonRefsTests.DirectoryPersonAsync(app, $"Carl {tag}", "Elsewhere", active: false);
+        await using (var db = app.NewDb())
+        {
+            db.Persons.Add(new PersonEntity { Id = Ids.New(), Source = PersonSource.Manual, DisplayName = $"Manni {tag}", Deleted = true });
+            await db.SaveChangesAsync();
+        }
+        // A user without any right, who works with none of them: they can still pick anyone.
+        var client = app.ClientFor(await UserAsync(app, "directory-picker"), "");
+
+        var found = await SearchAsync(client, $"text={tag}");
+        CollectionAssert.AreEqual(new[] { $"Anna {tag}", $"Ben {tag}" }, Names(found), "active persons only, deleted ones never, by name");
+        Assert.AreEqual(anna.ToString(), found[0].Str("id"));
+        Assert.IsTrue(found[0]!.AsObject().ContainsKey("seq") && found[0]!.AsObject().ContainsKey("rev"), "the row as the pull delivers it");
+        CollectionAssert.AreEqual(new[] { $"Anna {tag}" }, Names(await SearchAsync(client, $"text=anna%20{tag}")), "every word");
+        CollectionAssert.AreEqual(new[] { $"Anna {tag}" }, Names(await SearchAsync(client, $"text=ANNA.{tag}@EXAMPLE")), "the e-mail, any case");
+        CollectionAssert.AreEqual(new[] { $"Anna {tag}", $"Ben {tag}" }, Names(await SearchAsync(client, $"text=%20{tag}%20&page=2&pageSize=1")),
+            "trimmed; no paging");
+
+        foreach (var query in new[] { "", "text=", "text=a", "text=%20a%20" })
+        {
+            using var tooShort = await client.GetAsync($"/api/v1/persons/search?{query}");
+            Assert.AreEqual(HttpStatusCode.BadRequest, tooShort.StatusCode, query);
+            Assert.IsTrue((await tooShort.ProblemAsync()).GetProperty("errors").TryGetProperty("text", out _), query);
+        }
+    }
+
+    [TestMethod]
+    public async Task TheSearchStopsAtThirty()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        await using (var db = app.NewDb())
+        {
+            for (var i = 0; i < 35; i++)
+            {
+                db.Persons.Add(new PersonEntity { Id = Ids.New(), Source = PersonSource.Manual, DisplayName = $"Many {tag} {i:D2}" });
+            }
+            await db.SaveChangesAsync();
+        }
+        var found = await SearchAsync(app.ClientFor(await UserAsync(app, "directory-many"), ""), $"text={tag}");
+        Assert.AreEqual(30, found.Count);
+        Assert.AreEqual($"Many {tag} 00", found[0].Str("displayName"));
+        Assert.AreEqual($"Many {tag} 29", found[29].Str("displayName"));
+    }
+
+    [TestMethod]
+    public async Task WithPersonsViewOneBrowsesTheWholeDirectory()
     {
         var tag = Guid.NewGuid().ToString("N")[..8];
         var department = $"Dept {tag}";
@@ -44,8 +129,8 @@ public sealed class PersonDirectoryTests
             db.Persons.Add(new PersonEntity { Id = Ids.New(), Source = PersonSource.Manual, DisplayName = $"Manni {tag}", Deleted = true });
             await db.SaveChangesAsync();
         }
-        // A user without any right, who works with none of them.
-        var client = app.ClientFor(await UserAsync(app, "directory-reader"), "");
+        // A user with Persons: View only, who works with none of them.
+        var client = app.ClientFor(await UserAsync(app, "directory-reader"), "Persons:View");
 
         CollectionAssert.AreEqual(new[] { $"Anna {tag}", $"Ben {tag}", $"Carl {tag}", $"Gina {tag}" }, Names(await GetAsync(client, $"search={tag}")),
             "deleted persons never");
@@ -88,7 +173,7 @@ public sealed class PersonDirectoryTests
         }
     }
 
-    /// <summary>The owner transfer's search: only the persons of active users, each with its user id.</summary>
+    /// <summary>The owner transfer's search, for every user: only the persons of active users, each with its user id.</summary>
     [TestMethod]
     public async Task TheUsersFilterFindsThePersonsOfActiveUsers()
     {
@@ -103,7 +188,10 @@ public sealed class PersonDirectoryTests
         }
         await PersonRefsTests.DirectoryPersonAsync(app, $"Not a user owner{tag}");
         var client = app.ClientFor(await UserAsync(app, "transfer"), "");
-        var found = await GetAsync(client, $"search=owner{tag}&users=true");
-        CollectionAssert.AreEqual(new[] { user.ToString() }, found.Arr("items").Select(p => p.Str("userId")).ToList());
+        var found = await SearchAsync(client, $"text=owner{tag}&users=true");
+        CollectionAssert.AreEqual(new[] { user.ToString() }, found.Select(p => p.Str("userId")).ToList());
+        var browser = app.ClientFor(await UserAsync(app, "transfer-view"), "Persons:View");
+        CollectionAssert.AreEqual(new[] { user.ToString() },
+            (await GetAsync(browser, $"search=owner{tag}&users=true")).Arr("items").Select(p => p.Str("userId")).ToList(), "the list's filter too");
     }
 }

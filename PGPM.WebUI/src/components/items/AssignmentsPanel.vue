@@ -10,6 +10,7 @@ import { repo } from '@/local/repo'
 import { assignmentGrants, grantsLabel, mayAssign } from '@/local/roles'
 import type { AssignmentRow, ItemRow, Stored } from '@/local/rows'
 import { useLive } from '@/local/useLive'
+import { useSession } from '@/stores/session'
 import PersonPicker from './PersonPicker.vue'
 import RoleInput from './RoleInput.vue'
 
@@ -29,6 +30,9 @@ const emit = defineEmits<{ place: [personId: string] }>()
 const notify = useNotify()
 const persons = usePersons()
 const roles = useRoles()
+const session = useSession()
+/** A person's page is the directory's (doc 22): without Persons: View the name is no link. */
+const directory = computed(() => session.allows(['Persons', 'View']))
 
 const assignments = useLive(
   () => assignmentsOf(localDb(), props.itemId),
@@ -130,9 +134,13 @@ async function unassign(a: Stored<AssignmentRow>) {
       <ul v-else class="list">
         <li v-for="a in rows" :key="a.id">
           <div class="who">
-            <RouterLink v-if="a.person" :to="{ name: 'person', params: { id: a.personId } }" class="ellipsis">{{
-              a.person.displayName
-            }}</RouterLink>
+            <RouterLink
+              v-if="a.person && directory"
+              :to="{ name: 'person', params: { id: a.personId } }"
+              class="ellipsis"
+              >{{ a.person.displayName }}</RouterLink
+            >
+            <span v-else-if="a.person" class="ellipsis">{{ a.person.displayName }}</span>
             <span v-else class="muted">Unknown person</span>
             <Tag v-if="a.person && a.person.isActive === false" value="Inactive" severity="secondary" />
             <i

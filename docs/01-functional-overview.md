@@ -105,7 +105,7 @@ right; empty groups disappear.
      an idea, lead or project on the device
   9. **Trash** – with any *Create* right, or *manage* on an item or map
 - **Directory**
-  10. **Persons** – always: everyone may look up colleagues (§16)
+  10. **Persons** – with *Persons: View* (§16)
 - **Administration** (folded by default; admins / users with the respective rights)
   - Users · Groups & Rights · MCP
   - Settings (the Dashboard's welcome box and initiative box, the logo and its
@@ -146,7 +146,7 @@ shows them.
 
 Top bar: global search (`Ctrl/Cmd + K`, searches all item types, status reports
 and the persons on the device offline; online a last entry *Search the directory
-for "…"*), **Submit an initiative** (§19.2; for users who may submit and have a
+for "…"*; persons and that entry only with *Persons: View*), **Submit an initiative** (§19.2; for users who may submit and have a
 form; the icon alone on phones), **sync indicator** (live / syncing / offline /
 pending changes / conflicts, and a big red note while changes don't get through,
 §14.3), theme toggle (light/dark/system), user menu (account incl. *Default
@@ -321,7 +321,8 @@ All data is local, so search/filter/sort run client-side, instantly and offline.
 
 - Pick persons with type-ahead search (name, e-mail, department): the persons on
   the device first; online a second block **From the directory** searches the
-  whole directory on the server (§16). A person picked from there is stored on
+  whole directory on the server (§16) – for every user, from two characters, at
+  most 30 hits. A person picked from there is stored on
   the device at once, so the name shows offline too.
 - **Offline** only persons already on the device can be picked. The picker says
   so as soon as it opens (*Offline: only people already on this device can be
@@ -1137,7 +1138,7 @@ status badge, close), a row of action buttons, then stacked sections (no tabs):
 - **Person card** → the directory details (e-mail, phones, department, company,
   notes), **Assigned on** (the items the viewer can read where the person is
   assigned, with roles – a milestone's under its project –, each opening its
-  item), *Open in directory*.
+  item), *Open in directory* (with *Persons: View*).
 - **Video** → the player (the browser's controls for an upload, the site's
   player in a frame for a link) with *Full screen* (a double-click on the map
   too); for a link *Poster image…*. Offline nothing is tried: *Plays when
@@ -1413,7 +1414,7 @@ admins have every right.
 | Initiatives | Create < Manage | Create: submit initiatives with the forms available to one (and become owner) · Manage: also triage – change the status of the initiatives one may edit, and convert them (§19.4) |
 | Maps | Create | create maps |
 | History | View | the History of the items one can read (§4.8); it never shows more than sharing, sections and clearance allow |
-| Persons | Edit | create/edit manual persons (all users can search the directory, §16) |
+| Persons | View < Edit | View: the directory – the Persons page with its list and filters, and a person's page; picking a person searches all persons without it (§16) · Edit: also create/edit manual persons, notes on persons |
 | Configuration | Manage | statuses, assignment roles, report types, sections, fields, templates, initiative forms, map templates, shared saved views, configuration packages |
 | Directory | Manage | Microsoft integration settings, run directory sync |
 | MCP | Use < View < Manage | Use: own tokens · View: MCP log · Manage: switch off tokens of others |
@@ -1489,9 +1490,15 @@ the PNMTD token model:
   a person any more, the person leaves the device; the device asks the server
   after a sync that removed rows and once a day. Directory updates reach only the
   devices that hold the person. Names in the History come from the server.
-- **Everyone searches the whole directory online** – project owners are internal
-  staff, and the rule changes what is stored, not who may look someone up:
-  - person pickers' *From the directory* block (§4.6);
+- **Everyone searches the whole directory online when picking** – project
+  owners are internal staff, and the rule changes what is stored, not who may
+  look someone up:
+  - person pickers' *From the directory* block (§4.6): from two characters, at
+    most 30 active persons;
+  - the owner transfer in the *Share* dialog (persons of active users, from two
+    characters).
+- **Browsing the directory needs *Persons: View*** (doc 22; nobody gets it
+  automatically, admins give it to groups; *Persons: Edit* includes it):
   - the **Persons page**: search (every word in name, e-mail, job title,
     department or company), filters (source, active, member/guest, department),
     sorting and paging on the server; offline it lists the persons on the device
@@ -1499,8 +1506,11 @@ the PNMTD token model:
   - a person's page, online for anyone in the directory, offline for the persons
     on the device: details, all assignments on items the viewer can read, the
     linked user;
-  - the global search's last entry *Search the directory for "…"*;
-  - the owner transfer in the *Share* dialog (persons of active users).
+  - the global search's last entry *Search the directory for "…"*, and its
+    persons.
+
+  Without it the drawer has no *Persons*, and the persons on one's items, milestones
+  and maps show as plain names (no *Open in directory*).
 - *Microsoft integration* admin page: last run (time, created / updated /
   deactivated counts, error).
 
@@ -1600,7 +1610,7 @@ built:
 | Q11 | Offline, only persons on the device can be assigned? | Yes, with a warning in the picker (§4.6). |
 | Q12 | Who gets *History: View*? | *Members* (and the innovation package's *Innovation team*); on the upgrade every group with a *Create* right. |
 | Q13 | Restore an old value from the History? | Yes, *Restore this value* on field lines, for users who may edit the field (§4.8). |
-| – | Persons on devices | Only the persons of the user's data; everyone searches the whole directory online (§16). |
+| – | Persons on devices | Only the persons of the user's data; everyone searches the whole directory online when picking, browsing it needs *Persons: View* (§16, doc 22). |
 | – | Roles that grant access | *Project owner* gives *report*; *edit* on the item assigns roles granting read or report, *manage* those granting edit or manage (§4.6). |
 | – | Default sharing of new items | Template → personal default → groups preselected for new items → private (§4.2). |
 | – | When the not-synced note is red | Only while changes are waiting (§14.3). |

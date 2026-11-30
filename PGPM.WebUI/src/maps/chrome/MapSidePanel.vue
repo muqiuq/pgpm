@@ -35,22 +35,27 @@ import VideoPlayer from './VideoPlayer.vue'
  * the person is assigned (the host's `#person-panel`, else this map's items); a video its player, made only on *Play*
  * (`playFullscreen` for the map's double-click).
  */
-const props = defineProps<{
-  open: boolean
-  content: PanelContent | null
-  model: MapModel
-  editor: MapEditor
-  quadrants: ReadonlyMap<string, string> | null
-  now: number
-  /** The host's `#milestone-panel` edits the Definition of Done: the summary leaves it out. */
-  milestoneEditor?: boolean
-  /** The host's `#person-panel` shows a person (all their assignments): the map's own summary stays out. */
-  personEditor?: boolean
-  /** The player's source (videos) and the posters already shown on the map. */
-  source?: Pick<MapDataSource, 'videoUrl' | 'videoSites' | 'videoStates'> | null
-  images?: ReadonlyMap<string, string | null>
-  online?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    content: PanelContent | null
+    model: MapModel
+    editor: MapEditor
+    quadrants: ReadonlyMap<string, string> | null
+    now: number
+    /** The host's `#milestone-panel` edits the Definition of Done: the summary leaves it out. */
+    milestoneEditor?: boolean
+    /** The host's `#person-panel` shows a person (all their assignments): the map's own summary stays out. */
+    personEditor?: boolean
+    /** The player's source (videos) and the posters already shown on the map. */
+    source?: Pick<MapDataSource, 'videoUrl' | 'videoSites' | 'videoStates'> | null
+    images?: ReadonlyMap<string, string | null>
+    online?: boolean
+    /** A person's page may be opened (*Open in directory*): the host's *Persons: View* (doc 22). */
+    personPages?: boolean
+  }>(),
+  { source: null, images: undefined, personPages: true },
+)
 const emit = defineEmits<{
   close: []
   leave: []
@@ -362,7 +367,7 @@ const spacings = [
           </div>
           <Button icon="pi pi-times" text rounded severity="secondary" aria-label="Close" @click="closeCallback" />
         </header>
-        <div v-if="itemId || person || canChange" class="actions">
+        <div v-if="itemId || (person && personPages) || canChange" class="actions">
           <Button
             v-if="item"
             label="Open details"
@@ -372,7 +377,7 @@ const spacings = [
             @click="emit('openItem', item.id)"
           />
           <Button
-            v-if="person"
+            v-if="person && personPages"
             label="Open in directory"
             icon="pi pi-external-link"
             size="small"

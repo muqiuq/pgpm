@@ -11,7 +11,7 @@ const { api } = vi.hoisted(() => ({
   api: { setShares: vi.fn(), transferOwner: vi.fn(), reach: vi.fn(), setMapShares: vi.fn(), mapReach: vi.fn() },
 }))
 vi.mock('@/api/sync', () => ({ sharingApi: api }))
-const { directory } = vi.hoisted(() => ({ directory: { list: vi.fn() } }))
+const { directory } = vi.hoisted(() => ({ directory: { search: vi.fn() } }))
 vi.mock('@/api/persons', async (original) => ({
   ...(await original<typeof import('@/api/persons')>()),
   personsApi: directory,
@@ -46,7 +46,7 @@ describe('the Share dialog with many groups (docs/12 §3.2)', () => {
     useDatabase(db)
     setRepoContext({ userId: 'u-ana', changed: null })
     for (const fn of Object.values(api)) fn.mockReset()
-    directory.list.mockReset()
+    directory.search.mockReset()
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: false,
       media: query,
@@ -179,33 +179,33 @@ describe('the Share dialog with many groups (docs/12 §3.2)', () => {
     wrapper.unmount()
   })
 
-  it('transfers the owner to a user found by the server’s search, not on this device (docs/18 §3.2)', async () => {
+  it('transfers the owner to a user found by the server’s search, not on this device – no right needed (docs/18 §3.2, doc 22)', async () => {
     api.reach.mockResolvedValue({ users: 3 })
     api.transferOwner.mockResolvedValue(undefined)
-    directory.list.mockResolvedValue({
-      items: [
-        {
-          ...synced,
-          id: 'p-zoe',
-          displayName: 'Zoe Faraway',
-          email: 'zoe@example.org',
-          userId: 'u-zoe',
-          isActive: true,
-        },
-      ],
-      page: 1,
-      pageSize: 20,
-      totalCount: 1,
-    })
+    directory.search.mockResolvedValue([
+      {
+        ...synced,
+        id: 'p-zoe',
+        displayName: 'Zoe Faraway',
+        email: 'zoe@example.org',
+        userId: 'u-zoe',
+        isActive: true,
+      },
+    ])
     const wrapper = await open()
     await until(() => !!dialog()?.querySelector('#share-owner'), 'the owner field')
     const owner = dialog()!.querySelector<HTMLInputElement>('#share-owner')!
     owner.focus()
+    // One character: no search yet (the server's search wants two).
+    owner.value = 'z'
+    owner.dispatchEvent(new Event('input'))
+    await new Promise((r) => setTimeout(r, 400))
+    expect(directory.search).not.toHaveBeenCalled()
     owner.value = 'zoe'
     owner.dispatchEvent(new Event('input'))
     const option = () => document.body.querySelector<HTMLElement>('li[role="option"][aria-label="Zoe Faraway"]')
     await until(() => !!option(), 'the user found', 2000)
-    expect(directory.list).toHaveBeenCalledWith(expect.objectContaining({ search: 'zoe', users: true }))
+    expect(directory.search).toHaveBeenCalledWith('zoe', { users: true })
     option()!.click()
     await until(() => !button('Save')!.disabled, 'the change')
     button('Save')!.click()

@@ -4,7 +4,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import { computed, ref, watch } from 'vue'
-import { personsApi } from '@/api/persons'
+import { personsApi, SEARCH_MIN_LENGTH } from '@/api/persons'
 import { sharingApi, type ShareSpec } from '@/api/sync'
 import { useActions } from '@/composables/useActions'
 import { engine } from '@/local/boot'
@@ -129,11 +129,19 @@ const sorted = (list: ShareSpec[]) =>
   JSON.stringify([...list].sort((a, b) => (a.groupId < b.groupId ? -1 : 1)).map((s) => [s.groupId, s.access]))
 const changed = computed(() => sorted(draft.value) !== sorted(current.value.value))
 const ownerChanged = computed(() => !!owner.value && owner.value !== props.ownerUserId)
-/** The active users whose name or e-mail has the words: the directory's search, online (the transfer is online only). */
+/**
+ * The active users whose name or e-mail has the words: every user's search (doc 22), online (the transfer is online only),
+ * from two characters on.
+ */
 async function searchOwners(event: { query: string }) {
+  const text = event.query.trim()
+  if (text.length < SEARCH_MIN_LENGTH) {
+    ownerSuggestions.value = []
+    return
+  }
   try {
-    const page = await personsApi.list({ search: event.query.trim() || undefined, users: true, pageSize: 20 })
-    ownerSuggestions.value = page.items.filter((p) => !!p.userId)
+    const found = await personsApi.search(text, { users: true })
+    ownerSuggestions.value = found.filter((p) => !!p.userId)
   } catch {
     ownerSuggestions.value = []
   }
@@ -250,6 +258,7 @@ function close() {
           input-id="share-owner"
           aria-labelledby="share-owner-label"
           :disabled="!manage || !online"
+          :min-length="SEARCH_MIN_LENGTH"
           :placeholder="users.nameOf(ownerUserId, 'Unknown')"
           empty-search-message="No active user found."
           force-selection

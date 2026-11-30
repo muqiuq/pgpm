@@ -64,6 +64,8 @@ const people = useUserPersons()
 provide(userNameKey, (userId) => people.byUser.value.get(userId)?.displayName)
 /** What map videos may be here (Maps:VideoSites, Files:MaxVideoBytes). */
 const media = computed(() => mapMedia(session.info))
+/** A person's page is the directory's (doc 22): *Open in directory* only with Persons: View. */
+const personPages = computed(() => session.allows(['Persons', 'View']))
 const videoSites = computed(() => media.value.videoSites)
 // Below 600 px the header's buttons are icons and the library is a sheet over the bottom of the map.
 const phone = useMedia('(max-width: 599px)')
@@ -422,6 +424,7 @@ onBeforeUnmount(() => {
             :source="source"
             :focus="focus"
             :template-names="templateNames.value.value"
+            :person-pages="personPages"
             @open-item="openItem"
             @open-person="openPerson"
             @request-image="requests.onRequestImage"
@@ -466,6 +469,7 @@ onBeforeUnmount(() => {
             :source="source"
             :focus="focus"
             :template-names="templateNames.value.value"
+            :person-pages="personPages"
             @request-item="requests.onRequestItem"
             @request-milestone="requests.onRequestMilestone"
             @request-project="requests.onRequestProject"

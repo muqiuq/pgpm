@@ -3,7 +3,24 @@ using System.Text.Json.Nodes;
 namespace PGPM.Api.V1.Contracts;
 
 /// <summary>
-/// <c>GET /api/v1/persons</c> (docs/18 §5): the whole directory, searched over name, e-mail, job title, department and
+/// <c>GET /api/v1/persons/search</c> (doc 22 §5): the pickers' search, for every signed-in user. <see cref="Text"/>: at least
+/// <see cref="MinLength"/> characters; at most <see cref="Limit"/> active persons, by name, without paging.
+/// </summary>
+public sealed class PersonSearchQuery
+{
+    public const int MinLength = 2;
+
+    public const int Limit = 30;
+
+    /// <summary>Words in the name, e-mail, job title, department or company: every one must match.</summary>
+    public string? Text { get; set; }
+
+    /// <summary>true: only the persons of active users (the owner transfer).</summary>
+    public bool? Users { get; set; }
+}
+
+/// <summary>
+/// <c>GET /api/v1/persons</c> (docs/18 §5, <i>Persons: View</i>): the whole directory, searched over name, e-mail, job title, department and
 /// company (every word), filtered, sorted (<c>name</c> by default, <c>email</c>, <c>jobTitle</c>, <c>department</c>,
 /// <c>source</c>), at most 50 per page.
 /// </summary>

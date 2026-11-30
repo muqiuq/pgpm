@@ -13,6 +13,17 @@ ship together (P13 of doc 20 was not built: its §2 explains assignment roles as
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
 
+**Next release** (not released yet). Against 1.1.3 it changes:
+- **Browsing the directory needs a right** ([doc 22](22-persons-view-right.md)). The new level *Persons: View*
+  (*Persons: Edit* includes it) gives the Persons page and a person's page. **After the upgrade only admins and holders
+  of *Persons: Edit* see them**: nobody gets *View* automatically, also when upgrading from 1.0. Give it under
+  *Administration → Groups & Rights* to the groups that should browse the directory, e.g. *Members*. Without it the
+  drawer has no *Persons*, the global search offers no persons, and the persons on one's items, milestones and maps show
+  as plain names. Assigning and the owner transfer keep working for everyone: the pickers' *From the directory* still
+  searches the whole directory (from two characters, at most 30 hits), and the owner transfer now needs two typed
+  characters too. MCP's `search_persons` without the right needs a text and returns at most 30 persons. No migration,
+  no reset.
+
 **1.1.3** is the first published 1.1 image, on GitHub's container registry: `ghcr.io/muqiuq/pgpm` (instead of
 `uisach/pgpm` on Docker Hub). 1.1.0 to 1.1.2 were tagged, but their images weren't published (the release's checks failed
 on GitHub's runners, then the push to Docker Hub). Against 1.1.0 it changes:

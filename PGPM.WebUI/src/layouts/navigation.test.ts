@@ -64,36 +64,49 @@ describe('the menu (docs/01 §3)', () => {
 
   it('shows a member who creates everything every work entry – Reports once an item with reports is there', () => {
     const groups = visibleNavigation(member, holdingData(['idea']))
-    expect(groups.map((g) => g.label)).toEqual(['Work', 'Directory'])
-    expect(names(groups)).toEqual(['dashboard', ...work, 'persons'])
+    expect(groups.map((g) => g.label)).toEqual(['Work'])
+    expect(names(groups)).toEqual(['dashboard', ...work])
     // With an initiative on the device the member also sees Initiatives, which they may not submit.
     expect(names(visibleNavigation(member, holdingData([...itemTypeList], { maps: true, manages: true })))).toEqual([
       'dashboard',
       'initiatives',
       ...work,
-      'persons',
     ])
     // Nothing on the device yet: Reports is the only entry shown by data alone.
     expect(names(visibleNavigation(member, holdingData()))).toEqual([
       'dashboard',
       ...work.filter((n) => n !== 'reports'),
-      'persons',
     ])
   })
 
-  it('shows a user without rights and without data only the Dashboard and Persons – and so during the first sync', () => {
-    // doc 20 §5.1: the rights decide alone until rows arrive; decision #5: Persons for everyone.
-    expect(names(visibleNavigation(holding({}), holdingData()))).toEqual(['dashboard', 'persons'])
-    expect(names(visibleNavigation(holding({})))).toEqual(['dashboard', 'persons'])
+  it('shows a user without rights and without data only the Dashboard – and so during the first sync', () => {
+    // doc 20 §5.1: the rights decide alone until rows arrive; doc 22: Persons only with Persons: View.
+    expect(names(visibleNavigation(holding({}), holdingData()))).toEqual(['dashboard'])
+    expect(names(visibleNavigation(holding({})))).toEqual(['dashboard'])
   })
 
-  it('shows the report-only project owner the Dashboard, Projects, Reports and Persons (doc 20 §5.1)', () => {
+  it('shows the report-only project owner the Dashboard, Projects and Reports (doc 20 §5.1)', () => {
     expect(names(visibleNavigation(holding({}), holdingData(['project'])))).toEqual([
       'dashboard',
       'projects',
       'reports',
-      'persons',
     ])
+  })
+
+  it('shows the Directory with Persons: View, which Persons: Edit includes, whatever the data (doc 22)', () => {
+    const data = holdingData([...itemTypeList], { maps: true, manages: true })
+    expect(visibleNavigation(holding({}), data).map((g) => g.label)).not.toContain('Directory')
+    for (const level of ['View', 'Edit'] as const) {
+      const groups = visibleNavigation(holding({ Persons: level }), holdingData())
+      expect(
+        groups.map((g) => g.label),
+        level,
+      ).toEqual(['Work', 'Directory'])
+      expect(names(groups), level).toEqual(['dashboard', 'persons'])
+    }
+    const route = routes.find((r) => r.name === 'person')
+    expect(route?.path).toBe('/persons/:id')
+    expect(route?.meta?.right, 'a person’s page is the directory’s too').toEqual(['Persons', 'View'])
   })
 
   it('shows an item list with the type’s Create right or one of its items, the matrix of rights × data', () => {
@@ -141,9 +154,9 @@ describe('the menu (docs/01 §3)', () => {
       expect(names(visibleNavigation(holding({ [area]: 'Create' }), holdingData())), area).toContain('trash')
   })
 
-  it('keeps the Dashboard and Persons for everyone, and the Administration by rights alone', () => {
+  it('keeps the Dashboard for everyone, and the Administration by rights alone', () => {
     const none = names(visibleNavigation(holding({}), holdingData()))
-    expect(none).toEqual(expect.arrayContaining(['dashboard', 'persons']))
+    expect(none).toEqual(['dashboard'])
     const data = holdingData([...itemTypeList], { maps: true, manages: true })
     expect(names(visibleNavigation(holding({}), data))).not.toContain('statuses')
     expect(names(visibleNavigation(holding({ Configuration: 'Manage' }), holdingData()))).toContain('statuses')
@@ -172,11 +185,7 @@ describe('the menu (docs/01 §3)', () => {
     expect(itemTypes.initiative.create).toEqual(['Initiatives', 'Create'])
     expect(names(visibleNavigation(holding({}), holdingData(['initiative'])))).toContain('initiatives')
     // A submitter who may create nothing else and holds nothing else: no Maps, no Trash (doc 20 §5.1).
-    expect(names(visibleNavigation(holding({ Initiatives: 'Create' })))).toEqual([
-      'dashboard',
-      'initiatives',
-      'persons',
-    ])
+    expect(names(visibleNavigation(holding({ Initiatives: 'Create' })))).toEqual(['dashboard', 'initiatives'])
     expect(names(visibleNavigation(holding({ Initiatives: 'Manage' })))).toContain('initiatives')
     expect(names(visibleNavigation(holding({ Ideas: 'Create' })))).not.toContain('initiatives')
     // The list is every reader's, as the other item lists (doc 20 §5.1: the routes stay reachable).

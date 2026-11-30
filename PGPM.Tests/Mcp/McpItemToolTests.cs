@@ -2,9 +2,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using PGPM.Audit;
+using PGPM.Auth.Rights;
 using PGPM.Config;
 using PGPM.Items;
 using PGPM.Mcp;
+using PGPM.Mcp.Tools;
 using PGPM.Sync;
 using PGPM.Tests.Content;
 using PGPM.Tests.Sync;
@@ -507,7 +509,8 @@ public sealed class McpItemToolTests
 
     /// <summary>
     /// The person lookups search the whole directory (docs/18 §5), not the persons of the user's data: search_persons finds a
-    /// person the user never worked with, and assign_person takes them by e-mail – then they are the item's readers' too.
+    /// person the user never worked with, and assign_person takes them by e-mail – then they are the item's readers' too. Without
+    /// <i>Persons: View</i> (a Member's case) the search finds, it doesn't browse (doc 22): a text, one page of at most 30.
     /// </summary>
     [TestMethod]
     public async Task PersonLookupsSearchTheWholeDirectory()
@@ -521,11 +524,36 @@ public sealed class McpItemToolTests
 
         var found = await OkAsync(client, "search_persons", new { text = tag });
         Assert.AreEqual(fiona.ToString(), found.GetProperty("items").EnumerateArray().Single().S("id"));
+        Assert.IsNull(found.S("nextCursor"), "no further page");
+        Assert.IsFalse(found.TryGetProperty("total", out var total) && total.ValueKind != JsonValueKind.Null, "no count of the directory");
+        Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "search_persons", new { })).Code(), "browsing needs Persons: View");
+        Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "search_persons", new { text = "f" })).Code());
+        Assert.AreEqual("invalid_argument", (await ErrorAsync(client, "search_persons", new { text = tag, cursor = ToolPaging.Cursor(20) })).Code());
         var assigned = await OkAsync(client, "assign_person", new { item = idea.ToString(), person = email.ToUpperInvariant() });
         Assert.AreEqual(("added", fiona.ToString()), (assigned.S("outcome"), assigned.GetProperty("person").S("id")));
         await using var db = app.NewDb();
         Assert.IsTrue(await db.PersonRefs.AnyAsync(r => r.PersonId == fiona && r.ItemId == idea && r.Kind == PGPM.Persons.PersonRefKind.Assigned),
             "an MCP write maintains the refs like any other");
+    }
+
+    /// <summary>With <i>Persons: View</i> a token browses the directory page by page, as the Persons page does.</summary>
+    [TestMethod]
+    public async Task WithPersonsViewSearchPersonsBrowses()
+    {
+        var browsers = await GroupWithRightsAsync(app, "mcp-directory", (Area.Persons, Level.View));
+        var (_, read, _) = await WriterAsync(app, "directory-browser", browsers);
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        for (var i = 0; i < 3; i++)
+        {
+            await PersonRefsTests.DirectoryPersonAsync(app, $"Browsed {tag} {i}");
+        }
+        await using var client = await ClientAsync(app, read);
+        var first = await OkAsync(client, "search_persons", new { limit = 2 });
+        Assert.IsTrue(first.GetProperty("total").GetInt32() >= 3, "no text needed");
+        var page = await OkAsync(client, "search_persons", new { text = tag, limit = 2 });
+        Assert.AreEqual(3, page.GetProperty("total").GetInt32());
+        var next = await OkAsync(client, "search_persons", new { text = tag, limit = 2, cursor = page.S("nextCursor") });
+        Assert.AreEqual($"Browsed {tag} 2", next.GetProperty("items").EnumerateArray().Single().S("displayName"));
     }
 
     [TestMethod]

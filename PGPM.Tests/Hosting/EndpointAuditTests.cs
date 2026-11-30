@@ -185,10 +185,12 @@ public sealed class EndpointAuditTests
         ["GET /api/v1/mcp/tokens"] = "Mcp:View",
         ["POST /api/v1/mcp/tokens/{id:guid}/off"] = "Mcp:Manage",
         ["POST /api/v1/mcp/tokens/revoke-all"] = "Mcp:Manage",
-        // The directory online (docs/18 §3.3): every user searches it; the reconcile answers by what the user may see.
-        ["GET /api/v1/persons"] = "signed-in",
-        ["GET /api/v1/persons/departments"] = "signed-in",
-        ["GET /api/v1/persons/{id:guid}"] = "signed-in",
+        // The directory online (docs/18 §3.3, doc 22): every user searches it to pick a person; browsing it needs Persons: View;
+        // the reconcile answers by what the user may see.
+        ["GET /api/v1/persons/search"] = "signed-in",
+        ["GET /api/v1/persons"] = "Persons:View",
+        ["GET /api/v1/persons/departments"] = "Persons:View",
+        ["GET /api/v1/persons/{id:guid}"] = "Persons:View",
         ["POST /api/v1/persons/reconcile"] = "signed-in",
         // The directory sync (docs/03 §8).
         ["GET /api/v1/directory/status"] = "Directory:Manage",

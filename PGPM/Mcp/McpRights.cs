@@ -11,9 +11,9 @@ namespace PGPM.Mcp;
 public static class McpRights
 {
     /// <summary>
-    /// The most the write token gets per area: creating items and maps, triaging initiatives (their status, doc 20 §6.5), and
-    /// reading their History. The areas that aren't here (Persons, Configuration, Directory, MCP, Audit log, System) are PGPM's
-    /// administration.
+    /// The most the write token gets per area: creating items and maps, triaging initiatives (their status, doc 20 §6.5),
+    /// reading their History, and browsing the directory (<c>search_persons</c> page by page, doc 22) – never editing persons.
+    /// The areas that aren't here (Configuration, Directory, MCP, Audit log, System) are PGPM's administration.
     /// </summary>
     public static readonly IReadOnlyDictionary<Area, Level> Ceiling = new Dictionary<Area, Level>
     {
@@ -24,13 +24,18 @@ public static class McpRights
         [Area.Initiatives] = Level.Manage,
         [Area.Maps] = Level.Create,
         [Area.History] = Level.View,
+        [Area.Persons] = Level.View,
     };
 
     /// <summary>
-    /// The read token: only <i>History: View</i> (<c>get_history</c>, docs/11 §6). Reading items needs no right in PGPM –
-    /// sharing decides what a user sees (docs/03 §6.2).
+    /// The read token: only <i>History: View</i> (<c>get_history</c>, docs/11 §6) and <i>Persons: View</i> (browsing the
+    /// directory, doc 22). Reading items needs no right in PGPM – sharing decides what a user sees (docs/03 §6.2).
     /// </summary>
-    public static readonly IReadOnlyDictionary<Area, Level> ReadOnlyCap = new Dictionary<Area, Level> { [Area.History] = Level.View };
+    public static readonly IReadOnlyDictionary<Area, Level> ReadOnlyCap = new Dictionary<Area, Level>
+    {
+        [Area.History] = Level.View,
+        [Area.Persons] = Level.View,
+    };
 
     public static UserRights For(UserRights user, McpTokenKind kind)
     {

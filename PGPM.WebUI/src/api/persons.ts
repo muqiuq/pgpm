@@ -41,12 +41,24 @@ export const personKeys = {
   departments: ['persons', 'departments'] as const,
 }
 
+/** The pickers' search (doc 22 §5): at least this many characters … */
+export const SEARCH_MIN_LENGTH = 2
+
+/** … and at most this many persons, without paging. */
+export const SEARCH_MAX = 30
+
 /**
- * The directory online (docs/18 §3.2, §5), for every signed-in user: the search behind the pickers' *From the directory*,
- * the Persons page and the owner transfer; a person by id; the reconcile that keeps the device's persons to those of the
- * user's data (local/persons.ts). At most 50 persons a page.
+ * The directory online (docs/18 §3.2, §5; doc 22). For every signed-in user: the search behind the pickers' *From the
+ * directory* and the owner transfer (`search`), and the reconcile that keeps the device's persons to those of the user's
+ * data (local/persons.ts). With *Persons: View*: the Persons page's list (at most 50 persons a page) and departments, and
+ * a person by id.
  */
 export const personsApi = {
+  /** Active persons whose name, e-mail, job title, department or company has every word; `users`: those of active users. */
+  search: async (text: string, options: { users?: boolean } = {}): Promise<PersonRow[]> =>
+    (await call(
+      client.GET('/api/v1/persons/search', { params: { query: { text, users: options.users || undefined } } }),
+    )) as unknown as PersonRow[],
   list: async (query: PersonQuery): Promise<PersonPage> =>
     (await call(client.GET('/api/v1/persons', { params: { query } }))) as unknown as PersonPage,
   get: async (id: string): Promise<PersonRow> =>

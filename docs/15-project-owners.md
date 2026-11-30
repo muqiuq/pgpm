@@ -111,7 +111,8 @@ As for shares (docs/02 §11.5):
 
 Nothing special: project owners are internal staff and may look up colleagues like everyone. What a device stores of
 the directory is P9's rule, for everyone ([18](18-persons-on-device.md)): only the persons of the data its user may
-see.
+see. Since [22](22-persons-view-right.md) browsing the directory (the Persons page, person pages) needs *Persons: View*,
+for them as for everyone; picking a person searches the whole directory without it.
 
 ### 2.7 Not part of this change
 
@@ -226,7 +227,7 @@ Step 1 unblocks P7 and P8: they need only the *report* level, not granting roles
 | 4 | Seeds | *Project owner* (report) in `core`; all other roles *None*, so the upgrade changes nobody's access. |
 | 5 | *My work* as landing page | For users without any *create* right; in everyone's sidebar. |
 | 6 | History for report-only users (and doc 09 Q2) | **Decided 2026-11-28:** only with the right *History: View* (P2, doc 11 §2.5), filtered by level and groups. The seeded set-up gives project owners' groups no such right. |
-| 7 | Directory for report-only users (doc 09 Q1) | **Settled 2026-11-28:** as for everyone. Project owners are internal staff; devices store only the persons of their data (P9, [18](18-persons-on-device.md)). |
+| 7 | Directory for report-only users (doc 09 Q1) | **Settled 2026-11-28:** as for everyone. Project owners are internal staff; devices store only the persons of their data (P9, [18](18-persons-on-device.md)). Doc 22 (2026-11-30): browsing needs *Persons: View*, as for everyone. |
 | 8 | Do milestone assignments grant access? | No. |
 | 9 | *Report* on maps (map shares) | No: maps have nothing to report. The map share CHECK stays read / edit / manage. |
 | 10 | Persons without an account | Granted at their first sign-in. The panel says so. |

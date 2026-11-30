@@ -131,7 +131,8 @@ configuration package)
 - Installable PWA; all data user may see lives in the browser (IndexedDB),
   so everything incl. maps and scores works offline – confidential sections only
   on cleared users' devices, and of the directory only the persons of one's data
-  (the whole directory is searched online).
+  (the whole directory is searched online when picking; browsing it needs
+  *Persons: View*).
 - Online: **live WebSocket feed** – others' changes appear in < 1 s; own changes
   sent ~0.2 s after an operation; polling fallback.
 - Offline changes queue and sync on reconnect; while they wait, a **big red

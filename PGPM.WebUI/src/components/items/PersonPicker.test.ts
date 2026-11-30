@@ -7,7 +7,7 @@ import { memoryDb, until } from '@/test/memoryDb'
 import { mountWithUi } from '@/test/mount'
 import PersonPicker from './PersonPicker.vue'
 
-const { api } = vi.hoisted(() => ({ api: { list: vi.fn() } }))
+const { api } = vi.hoisted(() => ({ api: { search: vi.fn() } }))
 vi.mock('@/api/persons', async (original) => ({
   ...(await original<typeof import('@/api/persons')>()),
   personsApi: api,
@@ -32,7 +32,7 @@ describe('the person picker (docs/18 §3.2, §3.6)', () => {
   beforeEach(async () => {
     db = memoryDb()
     useDatabase(db)
-    api.list.mockReset()
+    api.search.mockReset()
     await db
       .synced('persons')
       .bulkPut([person('p-ana', 'Ana Muster'), person('p-old', 'Old Timer', { isActive: false })])
@@ -87,27 +87,26 @@ describe('the person picker (docs/18 §3.2, §3.6)', () => {
       () => document.body.textContent!.includes('Not on this device. Connect to search the whole directory.'),
       'the empty search',
     )
-    expect(api.list).not.toHaveBeenCalled()
+    expect(api.search).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
-  it('online: the device’s persons first, then *From the directory*; a pick from it is stored on the device', async () => {
-    api.list.mockResolvedValue({
-      items: [person('p-ana', 'Ana Muster'), person('p-dora', 'Dora Directory', { department: 'Finance', seq: 77 })],
-      page: 1,
-      pageSize: 30,
-      totalCount: 2,
-    })
+  it('online: the device’s persons first, then *From the directory* – for every user, no right needed (doc 22); a pick from it is stored on the device', async () => {
+    api.search.mockResolvedValue([
+      person('p-ana', 'Ana Muster'),
+      person('p-dora', 'Dora Directory', { department: 'Finance', seq: 77 }),
+    ])
+    // Signed in by none: the picker asks no right, the server's search answers every user.
     const wrapper = mountPicker(true)
     await ready()
     expect(input().getAttribute('aria-describedby')).toBeNull()
     input().focus()
     type('a')
     await until(() => options().length === 1, 'the device’s match')
-    expect(api.list).not.toHaveBeenCalled()
+    expect(api.search).not.toHaveBeenCalled()
     type('an')
     await until(() => options().length === 2, 'the directory’s block', 2000)
-    expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ search: 'an', active: true }))
+    expect(api.search).toHaveBeenCalledWith('an')
     expect(document.body.textContent).toContain('On this device')
     expect(document.body.textContent).toContain('From the directory')
     expect(document.body.querySelector('[data-testid="offline-persons"]')).toBeNull()

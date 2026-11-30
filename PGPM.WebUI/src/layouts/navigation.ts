@@ -102,8 +102,10 @@ export const navigation: NavGroup[] = [
   },
   {
     label: 'Directory',
-    // Everybody reads the directory (docs/03 §15 #15; doc 20 decision #5); Persons: Edit only changes it.
-    items: [{ label: 'Persons', icon: 'pi pi-address-book', to: '/persons', name: 'persons' }],
+    // Browsing the directory needs Persons: View (doc 22); everybody still searches it when picking a person.
+    items: [
+      { label: 'Persons', icon: 'pi pi-address-book', to: '/persons', name: 'persons', right: ['Persons', 'View'] },
+    ],
   },
   {
     label: 'Administration',

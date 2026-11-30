@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AutoComplete from 'primevue/autocomplete'
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
-import { personsApi } from '@/api/persons'
+import { personsApi, SEARCH_MIN_LENGTH } from '@/api/persons'
 import { normalise } from '@/composables/useLocalTable'
 import { useOnline, usePersons } from '@/local/lookups'
 import { storeDirectoryPerson } from '@/local/persons'
@@ -27,7 +27,7 @@ const warningId = `person-picker-offline-${useId()}`
 
 /** The directory's search: after this pause, from this many characters, this many persons. */
 const SEARCH_DELAY = 250
-const SEARCH_MIN = 2
+const SEARCH_MIN = SEARCH_MIN_LENGTH
 const SEARCH_LIMIT = 10
 const LOCAL_LIMIT = 20
 
@@ -98,10 +98,11 @@ function search(event: { query: string }) {
   if (!searching.value) return
   timer = setTimeout(async () => {
     try {
-      const page = await personsApi.list({ search: query, active: true, pageSize: SEARCH_LIMIT + LOCAL_LIMIT })
+      // Every user's search (doc 22): active persons only, at most SEARCH_MAX (30, as many as LOCAL_LIMIT + SEARCH_LIMIT).
+      const found = await personsApi.search(query)
       if (mine !== request) return
       const shown = new Set([...local.value.map((p) => p.id), ...props.exclude, ...persons.byId.value.keys()])
-      directory.value = page.items.filter((p) => !shown.has(p.id)).slice(0, SEARCH_LIMIT)
+      directory.value = found.filter((p) => !shown.has(p.id)).slice(0, SEARCH_LIMIT)
     } catch {
       if (mine === request) failed.value = true
     } finally {

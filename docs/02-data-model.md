@@ -337,8 +337,9 @@ Same columns with `map_id` instead of `item_id`; `access` is `read` \| `edit` \|
 | + synced-row columns | | (phase 2) |
 
 A user's devices receive only the persons a `person_refs` row makes visible to
-them (below; docs/01 §16); the whole directory is read online through
-`GET /api/v1/persons` (doc 03 §8.4). Directory fields of `microsoft` persons are
+them (below; docs/01 §16); the whole directory is browsed online through
+`GET /api/v1/persons` (*Persons: View*, doc 22) and searched by the pickers through
+`GET /api/v1/persons/search` (every user; doc 03 §8.4). Directory fields of `microsoft` persons are
 written only by the directory job; patches on them are rejected. Person writes
 (*Persons: Edit*) reach the whole directory, also persons not on the writer's
 device.

@@ -92,15 +92,15 @@ PGPM is a Progressive Web App: installed, it opens in its own window and starts 
 ## 3. Finding your way around
 
 - **Sidebar:** *Work* (the Dashboard, Initiatives, Maps, Projects, Leads, Ideas, Notes, Reports, Trash), *Directory*
-  (Persons) and, folded, *Administration* (visible only with the matching rights). A number on the **Dashboard** counts the
+  (Persons, with the right *Persons: View*) and, folded, *Administration* (visible only with the matching rights). A number on the **Dashboard** counts the
   form requests waiting for you (section 15). The ☰ button folds the sidebar to an icon rail; on phones it opens the
   menu as an overlay. Each browser remembers which groups are folded.
-- **Only what holds something for you:** the *Dashboard* and *Persons* are always there. A list such as *Projects* or
+- **Only what holds something for you:** the *Dashboard* is always there, *Persons* with *Persons: View*. A list such as *Projects* or
   *Initiatives* shows when you may create there or when at least one of its items is shared with you; *Maps* likewise;
   *Reports* when you can read an idea, a lead or a project; *Trash* when you may create notes, ideas, leads, projects or
   maps, or manage an item or a map. PGPM decides it from the data on your device, offline too: an entry appears with
   the first item of its kind and goes with the last. A project owner who only reports sees *Dashboard, Projects,
-  Reports, Persons* (and *Initiatives* if they may submit). A link to a hidden list still opens it and says *Nothing of
+  Reports* (and *Initiatives* if they may submit, *Persons* with *Persons: View*). A link to a hidden list still opens it and says *Nothing of
   this kind is shared with you.*
 - **Submit an initiative** in the top bar (on phones its icon only) is there when you may submit initiatives (section
   16).
@@ -108,7 +108,7 @@ PGPM is a Progressive Web App: installed, it opens in its own window and starts 
   you type must occur. Results are grouped into *Items*, *Reports* and *Persons*; items are also found by a project's
   status line, reports by their title and short description. Use ↑ / ↓ to move, **Enter** to open and **Esc** to
   close. Search works offline over what is on your device. Online, the last entry *Search the directory for "…"*
-  opens the Persons page with the whole directory (section 17). On phones the top bar has no search field; use the
+  opens the Persons page with the whole directory (section 17). Persons and that entry need *Persons: View*. On phones the top bar has no search field; use the
   search of each list.
 - **Theme:** the sun/moon button switches between light and dark. Until you use it, PGPM follows your system setting.
 - **User menu** (your initial, top right): your name, **Account**, **Security**, **Install app**, **Sign out**.
@@ -117,8 +117,8 @@ PGPM is a Progressive Web App: installed, it opens in its own window and starts 
   *Your access* (groups and rights) and the MCP tokens (section 19).
 - **The sync indicator** in the top bar says whether your changes reach the server. When they don't, it turns into a
   big red note (section 11).
-- **Persons** is the people directory (Microsoft accounts and externals). Everybody can search all of it while online;
-  your device keeps only the persons you work with (section 17). With *Persons: Edit* you can add externals with
+- **Persons** is the people directory (Microsoft accounts and externals), with the right *Persons: View*. Everybody can
+  search all of it while online when picking a person; your device keeps only the persons you work with (section 17). With *Persons: Edit* you can add externals with
   **New person**.
 
 ## 4. Items and lists
@@ -500,7 +500,7 @@ in the warning colour.
   name only. A person may be on a map any number of times; lines connect to person cards like to any element.
 - **Side panel:** the directory details (job title, e-mail, phones, department, company, notes), **Assigned on** (the
   items you can read where the person is assigned, with the role; a click opens the item), *On this map* with
-  **Select all**, and **Open in directory**.
+  **Select all**, and **Open in directory** (with *Persons: View*).
 - **Show assignments** (filter bar, next to *Show links*) draws dashed connectors from person cards to the cards of the
   items the person is assigned to, labelled with the role. The filter's *Persons* type hides or shows person cards; the
   *Persons* filter rings the chosen persons' cards.
@@ -931,18 +931,22 @@ directory stays on the server and is searched online.
 
 - **Person pickers** (assigning persons, milestones, person fields, the bulk action, the map's *Person* tool) show the
   persons on your device first. Online, a second block **From the directory** searches the whole directory by name,
-  e-mail and department; picking someone there stores the person on your device at once, so the name shows right
+  e-mail and department once you have typed two characters (at most 30 hits), whatever your rights; picking someone there stores the person on your device at once, so the name shows right
   away, offline too. Inactive persons aren't offered.
 - **Offline**, every picker says so as soon as it opens: *Offline: only people already on this device can be picked.
   The whole directory is searchable when you're online.* A search without results says *Not on this device. Connect
   to search the whole directory.*
-- **Directory → Persons:** online it searches the whole directory (name, e-mail, job title, department, company) with
+- **Directory → Persons** (with *Persons: View*): online it searches the whole directory (name, e-mail, job title, department, company) with
   the filters *Any source* (Microsoft, Manual), *Members and guests* and *Any department*, page by page. Offline it lists
   the persons on your device and shows the same offline line. A person's page opens online for anyone in the directory,
   offline for persons on your device; it lists where the person is assigned on items you can read.
 - **Global search:** the persons on your device; online, the last entry *Search the directory for "…"* opens the
-  Persons page with that search.
-- **Owner transfer** in the Share dialog searches the users on the server (it needs a connection anyway).
+  Persons page with that search. Both need *Persons: View*.
+- **Owner transfer** in the Share dialog searches the users on the server once you have typed two characters (it needs
+  a connection anyway).
+- **Without *Persons: View*** you have no *Persons* in the sidebar and no person pages: the persons on your items,
+  milestones and maps show as plain names. You can still assign anyone through *From the directory*. Ask an
+  administrator for the right if you need to browse the directory.
 - With *Persons: Edit* you can add externals (**New person**) and change persons, also one opened from the directory.
 
 When nothing you may see refers to a person any more (an assignment removed, an item no longer shared), the person
@@ -1071,7 +1075,7 @@ Changing your password or 2FA, or **Sign out everywhere else**, switches both to
 
 **What an assistant can do.** Your assistant lists the tools your token may use, each with a description; admins see
 the whole catalogue under *Administration → MCP → Tools*. With the read token an assistant searches and reads items
-(with their status line, field comments and latest reports), persons (the whole directory) and maps (a matrix with
+(with their status line, field comments and latest reports), persons (the whole directory; without *Persons: View* a search needs a text and returns at most 30) and maps (a matrix with
 its quadrants), lists the configuration (groups by search, at most 100; the initiative forms offered to you), status
 reports and form requests, and – if you have *History: View* – reads an item's History. With the write token it also
 creates notes, ideas, leads and projects (a project from its template, with milestones and gates), submits
