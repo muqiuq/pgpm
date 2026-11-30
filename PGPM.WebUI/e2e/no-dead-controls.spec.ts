@@ -114,7 +114,7 @@ const EDIT = {
     ),
     ...['Line / arrow', 'Text', 'Image', 'Person', 'Video', 'Undo', 'Redo', 'Matrix settings'].map((b) => button(b)),
     button('Add layer'),
-    button(/^(Lock|Unlock) /),
+    button(/^Lock of /),
     button(/^Move .* (up|down)$/),
     button(/^Add .* to the map$/),
     button('Save default view'),

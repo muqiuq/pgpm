@@ -9,12 +9,20 @@ import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
 import Select from 'primevue/select'
+import Tag from 'primevue/tag'
 import Textarea from 'primevue/textarea'
 import ToggleSwitch from 'primevue/toggleswitch'
 import type { MenuItem } from 'primevue/menuitem'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { adminApi, adminKeys, type GroupMembersResolved, type Rights, type UserItem } from '@/api/admin'
+import {
+  adminApi,
+  adminKeys,
+  type GroupMembersResolved,
+  type GroupShareItem,
+  type Rights,
+  type UserItem,
+} from '@/api/admin'
 import { ApiError } from '@/api/client'
 import ErrorState from '@/components/ErrorState.vue'
 import MoreMenu from '@/components/MoreMenu.vue'
@@ -23,6 +31,8 @@ import RightsTable from '@/components/RightsTable.vue'
 import { useActions } from '@/composables/useActions'
 import { useServerTable, type ListQuery } from '@/composables/useServerTable'
 import { confidentialityLevels, levelOf, type ConfidentialityLevel } from '@/domain/confidentiality'
+import { itemRoute, itemTypes } from '@/domain/itemTypes'
+import type { ItemType } from '@/local/rows'
 import { useSession } from '@/stores/session'
 
 /**
@@ -32,7 +42,9 @@ import { useSession } from '@/stores/session'
  * as one table (a level per area from the server's catalogue), and its members – searched and paged on the server
  * (`GET /users?groupId=`), added several at once by a server search or by pasting usernames or e-mail addresses (those
  * not found are named), removed one by one. Saving applies to the members from their next request; nobody is signed
- * out. With an Entra app role its members follow the role at every Microsoft sign-in and can't be edited here.
+ * out. With an Entra app role its members follow the role at every Microsoft sign-in and can't be edited here. *Shared
+ * with* (doc 24 §7) lists the items of a type – projects first – the group is shared with, its access to each, from the
+ * server (`GET /groups/{id}/items`), read-only: shares change on the item.
  */
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -52,6 +64,37 @@ const members = useServerTable<UserItem>({
   pageSize: 25,
 })
 const pages = computed(() => Math.max(1, Math.ceil(members.total.value / members.pageSize.value)))
+
+// --- Shared with (doc 24 §7) ----------------------------------------------------------------------------------------
+const SHARE_TYPES: ItemType[] = ['project', 'initiative', 'idea', 'lead', 'note']
+const shareType = ref<ItemType>('project')
+const sharedOf = (type: ItemType) => group.data.value?.shared?.[type] ?? 0
+const shareTypes = computed(() =>
+  SHARE_TYPES.map((t) => ({ value: t, label: `${itemTypes[t].plural} (${sharedOf(t)})` })),
+)
+const shares = useServerTable<GroupShareItem>({
+  key: [...adminKeys.groups, 'items', props.id],
+  fetch: (q) => adminApi.groups.items(props.id, q as ListQuery & { type?: ItemType }),
+  filters: computed(() => ({ type: shareType.value })),
+  defaultSort: 'key',
+  pageSize: 25,
+})
+const sharePages = computed(() => Math.max(1, Math.ceil(shares.total.value / shares.pageSize.value)))
+const ACCESS: Record<GroupShareItem['access'], string> = {
+  none: 'None',
+  read: 'Read',
+  report: 'Report',
+  edit: 'Edit',
+  manage: 'Manage',
+}
+/** "12 projects and 3 ideas" – what the group is shared with, for the delete dialog. */
+const sharedText = computed(() => {
+  const parts = SHARE_TYPES.filter((t) => sharedOf(t) > 0).map((t) => {
+    const n = sharedOf(t)
+    return `${n} ${(n === 1 ? itemTypes[t].label : itemTypes[t].plural).toLowerCase()}`
+  })
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '')
+})
 
 const form = ref<{
   name: string
@@ -220,10 +263,11 @@ async function remove() {
     g.members === 0
       ? 'It has no members.'
       : `Its ${g.members} member${g.members === 1 ? '' : 's'} lose what it gave them.`
+  const shared = sharedText.value ? ` It is shared with ${sharedText.value}; those shares end.` : ''
   if (
     !(await ask(
       `Delete ${g.name}?`,
-      `${count} Their accounts stay; items shared with it are no longer shared with them.`,
+      `${count}${shared} Their accounts stay; items shared with it are no longer shared with them.`,
       'Delete group',
     ))
   )
@@ -434,6 +478,65 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
               </div>
             </div>
           </section>
+          <section class="panel" aria-labelledby="shares-title" data-testid="group-shares">
+            <div id="shares-title" class="panel-header">Shared with</div>
+            <div class="panel-body members-body">
+              <Select
+                v-model="shareType"
+                :options="shareTypes"
+                option-label="label"
+                option-value="value"
+                size="small"
+                aria-label="Shared items of type"
+                data-testid="share-type"
+              />
+              <IconField v-if="sharedOf(shareType) > 5 || shares.search.value" class="search">
+                <InputIcon class="pi pi-search" />
+                <InputText
+                  v-model="shares.search.value"
+                  size="small"
+                  :placeholder="`Search the ${itemTypes[shareType].plural.toLowerCase()} (key or title)`"
+                  :aria-label="`Search the shared ${itemTypes[shareType].plural.toLowerCase()}`"
+                  fluid
+                />
+              </IconField>
+              <ul class="members shares">
+                <li v-for="item in shares.items.value" :key="item.itemId" :data-testid="`share-${item.itemId}`">
+                  <RouterLink :to="itemRoute({ type: item.type, id: item.itemId })" class="ellipsis share-link"
+                    ><span class="mono">{{ item.key }}</span> {{ item.title }}</RouterLink
+                  >
+                  <span v-if="item.status" class="muted share-status ellipsis">{{ item.status }}</span>
+                  <Tag :value="ACCESS[item.access]" severity="secondary" />
+                </li>
+                <li v-if="shares.query.data.value && !shares.items.value.length" class="muted">
+                  {{
+                    shares.search.value
+                      ? `No ${itemTypes[shareType].label} found.`
+                      : `Not shared with any ${itemTypes[shareType].label}.`
+                  }}
+                </li>
+              </ul>
+              <div v-if="sharePages > 1" class="pager">
+                <Button
+                  icon="pi pi-angle-left"
+                  text
+                  size="small"
+                  :disabled="shares.page.value <= 1"
+                  aria-label="Previous shared items"
+                  @click="shares.goTo(shares.page.value - 1)"
+                />
+                <span class="muted">{{ shares.page.value }} / {{ sharePages }} · {{ shares.total.value }}</span>
+                <Button
+                  icon="pi pi-angle-right"
+                  text
+                  size="small"
+                  :disabled="shares.page.value >= sharePages"
+                  aria-label="Next shared items"
+                  @click="shares.goTo(shares.page.value + 1)"
+                />
+              </div>
+            </div>
+          </section>
         </div>
       </div>
     </template>
@@ -495,6 +598,17 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
 </template>
 
 <style scoped>
+.share-link {
+  flex: 1;
+  min-width: 0;
+  color: var(--pgpm-text);
+}
+
+.share-status {
+  max-width: 9rem;
+  font-size: 0.857rem;
+}
+
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);

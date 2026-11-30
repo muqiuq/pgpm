@@ -5,7 +5,11 @@ import type { Rect } from '../geometry'
 import { resolveStyle } from '../styles'
 import type { ElementRow } from '../types'
 
-/** A rectangle (rounded with `radius`) or an ellipse with an optional label (doc 01 §12.3). */
+/**
+ * A rectangle (rounded with `radius`) or an ellipse with an optional label (doc 01 §12.3). Without fill (doc 24 §3) it is
+ * only its outline: the body is drawn with `fill="none"`, so a click inside reaches what is below; a wide transparent edge
+ * keeps the outline easy to hit (as a line's), and the label's text takes clicks too.
+ */
 const props = withDefaults(defineProps<{ element: ElementRow; frame: Rect; detail: Detail; editing?: boolean }>(), {
   editing: false,
 })
@@ -15,6 +19,8 @@ const lod = computed(() => props.detail !== 'full')
 /** Far out, only large text is drawn. */
 const readable = computed(() => props.detail !== 'far' || style.value.fontSize >= FAR_TEXT_SIZE)
 const radius = computed(() => Math.min(style.value.radius, props.frame.width / 2, props.frame.height / 2))
+/** The edge's hit width: wider than the drawn stroke, at least as a line's. */
+const edgeWidth = computed(() => Math.max(14, style.value.strokeWidth + 8))
 const justify = computed(() =>
   style.value.align === 'left' ? 'flex-start' : style.value.align === 'right' ? 'flex-end' : 'center',
 )
@@ -23,6 +29,7 @@ const justify = computed(() =>
 <template>
   <g
     class="map-element shape"
+    :class="{ hollow: style.hollow }"
     :data-element-id="element.id"
     :transform="`translate(${frame.x} ${frame.y})`"
     :opacity="style.opacity"
@@ -34,7 +41,7 @@ const justify = computed(() =>
       :cy="frame.height / 2"
       :rx="frame.width / 2"
       :ry="frame.height / 2"
-      :fill="style.fill"
+      :fill="style.hollow ? 'none' : style.fill"
       :stroke="style.stroke"
       :stroke-width="style.strokeWidth"
       :stroke-dasharray="style.dash"
@@ -45,11 +52,23 @@ const justify = computed(() =>
       :width="frame.width"
       :height="frame.height"
       :rx="radius"
-      :fill="style.fill"
+      :fill="style.hollow ? 'none' : style.fill"
       :stroke="style.stroke"
       :stroke-width="style.strokeWidth"
       :stroke-dasharray="style.dash"
     />
+    <template v-if="style.hollow">
+      <ellipse
+        v-if="element.kind === 'ellipse'"
+        class="edge"
+        :cx="frame.width / 2"
+        :cy="frame.height / 2"
+        :rx="frame.width / 2"
+        :ry="frame.height / 2"
+        :stroke-width="edgeWidth"
+      />
+      <rect v-else class="edge" :width="frame.width" :height="frame.height" :rx="radius" :stroke-width="edgeWidth" />
+    </template>
     <template v-if="element.text && !editing && readable">
       <text
         v-if="lod"
@@ -105,5 +124,16 @@ const justify = computed(() =>
 
 .lod-label {
   pointer-events: none;
+}
+
+.edge {
+  fill: none;
+  stroke: transparent;
+}
+
+/* A hollow shape is picked by its edge or its text, not its inside. */
+.hollow .label span,
+.hollow .lod-label {
+  pointer-events: auto;
 }
 </style>

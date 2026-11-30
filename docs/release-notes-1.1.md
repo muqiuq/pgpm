@@ -25,6 +25,18 @@ was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-s
   dimmed. **A package update no longer re-enables a template you disabled.** A project that names a disabled template is
   accepted now (one made offline before it was disabled, or a copy); *New project*, the convert dialog and MCP still
   offer only enabled templates. No migration, no reset.
+- **Locked layers let clicks through** ([doc 24](24-locked-layers-and-group-projects.md)). **After the upgrade a click
+  on an element of a locked layer no longer selects it**: it goes to what is below, or to the background – on maps from
+  the workshop templates a click on the frames pans and closes the side panel. The lock button now offers *Unlocked*,
+  *Locked* and *Locked, selectable*; the last brings back the old behaviour for a layer (cards that stay in place but
+  open). Delete, Cut and the order keys no longer change elements of a locked layer (before, they did). Someone who
+  keeps clicking a locked element gets a hint beside *Layers* with *Unlock*. Locks reach every device as before.
+- **Shapes without fill** are only their outline: a click inside one reaches what is below; its edge and its text
+  select it.
+- **A group's page lists what it is shared with** (*Administration → Groups & Rights → <group> → Shared with*):
+  projects first, with key, status and the group's access, searched and paged; the delete dialog says how many.
+- One migration (`map_layers.locked_selectable`); no reset. A map template layer in a package may carry
+  `lockedSelectable`.
 
 **1.1.4** changes, against 1.1.3:
 - **Browsing the directory needs a right** ([doc 22](22-persons-view-right.md)). The new level *Persons: View*

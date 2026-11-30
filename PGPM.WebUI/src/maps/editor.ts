@@ -7,14 +7,15 @@ import type { Point, Rect } from './geometry'
 import { createHistory, type Tx } from './history'
 import type { MapModel } from './model'
 import { lineRow, round2 } from './scene'
-import type { ElementConfig, ElementRow, ElementStyle, LayerRow } from './types'
+import type { ElementConfig, ElementRow, ElementStyle, LayerRow, LockMode } from './types'
 
 /**
  * The map's editing operations (doc 01 §12.2–§12.6, docs/03 §13.4) over the data source: each is one undoable
  * command and one write batch, made when the operation is complete (a drag's end, a style change, a text edit). With
  * read access – or `readonly` – nothing is written. The canvas keeps the selection and the drag state; this keeps the
  * rows' rules: z order with fractional keys per layer, moving to a layer, connectors, copy/paste with new ids,
- * deleting elements (never items) with the lines attached to them turned into free ends.
+ * deleting elements (never items) with the lines attached to them turned into free ends. Elements of a locked layer are
+ * left out of every change (doc 24 §4.4), whoever asks – a key, the side panel, a cut; undo and redo put back what was done.
  */
 
 export type ZOrder = 'toFront' | 'forward' | 'backward' | 'toBack'
@@ -57,6 +58,22 @@ export function createMapEditor(source: MapDataSource, model: MapModel, options:
       if (row) out.push(row)
     }
     return out
+  }
+
+  /** On a locked layer: can't be changed (doc 24 §4.4). */
+  function isLocked(row: Pick<ElementRow, 'layer_id'>): boolean {
+    return model.layerById.value.get(row.layer_id)?.is_locked === true
+  }
+
+  /** The stored rows of these elements that may be changed: those not on a locked layer. */
+  function unlocked(ids: Iterable<string>): ElementRow[] {
+    return stored(ids).filter((r) => !isLocked(r))
+  }
+
+  /** The ids that may be changed (for the operations taking single ids or positions). */
+  function mayChange(id: string): boolean {
+    const row = stored([id])[0]
+    return !!row && !isLocked(row)
   }
 
   /** The elements in drawing order (layer, then z). */
@@ -109,12 +126,15 @@ export function createMapEditor(source: MapDataSource, model: MapModel, options:
 
   /** Moves elements to these top-left corners: one patch per element (a drag's end, a nudge). */
   function move(positions: ReadonlyMap<string, Point>, label = 'Move') {
+    const allowed = [...positions].filter(([id]) => mayChange(id))
+    if (!allowed.length) return
     run(label, (tx) => {
-      for (const [id, p] of positions) tx.patch('map_elements', id, { x: round2(p.x), y: round2(p.y) })
+      for (const [id, p] of allowed) tx.patch('map_elements', id, { x: round2(p.x), y: round2(p.y) })
     })
   }
 
   function setFrame(id: string, frame: Rect, label = 'Resize') {
+    if (!mayChange(id)) return
     run(label, (tx) =>
       tx.patch('map_elements', id, {
         x: round2(frame.x),
@@ -137,7 +157,7 @@ export function createMapEditor(source: MapDataSource, model: MapModel, options:
 
   /** Removes elements from the map (never their items); lines attached to them keep their place as free ends. */
   function remove(ids: Iterable<string>) {
-    const rows = stored(ids)
+    const rows = unlocked(ids)
     if (!rows.length) return
     const gone = new Set(rows.map((r) => r.id))
     run(rows.length === 1 ? 'Delete' : `Delete ${rows.length} elements`, (tx) => {
@@ -153,7 +173,8 @@ export function createMapEditor(source: MapDataSource, model: MapModel, options:
 
   /** Bring to front / forward, send backward / to back – within each element's layer, writing the rows that move. */
   function reorder(op: ZOrder, ids: Iterable<string>) {
-    const rows = stored(ids)
+    const rows = unlocked(ids)
+    if (!rows.length) return
     const byLayer = new Map<string, string[]>()
     for (const r of rows) byLayer.set(r.layer_id, [...(byLayer.get(r.layer_id) ?? []), r.id])
     const labels: Record<ZOrder, string> = {
@@ -173,7 +194,7 @@ export function createMapEditor(source: MapDataSource, model: MapModel, options:
   /** Moves elements to another layer, on top of it, in their order. */
   function moveToLayer(ids: Iterable<string>, layerId: string) {
     const layer = model.layerById.value.get(layerId)
-    const rows = inDrawingOrder(stored(ids)).filter((r) => r.layer_id !== layerId)
+    const rows = inDrawingOrder(unlocked(ids)).filter((r) => r.layer_id !== layerId)
     if (!layer || !rows.length) return
     const keys = keysBetween(topZ(layerId), null, rows.length)
     run(`Move to ${layer.name}`, (tx) => {
@@ -183,20 +204,23 @@ export function createMapEditor(source: MapDataSource, model: MapModel, options:
 
   /** Style keys (`style.fill`, …) for every element; `undefined` removes one (back to the default). */
   function setStyle(ids: Iterable<string>, style: Partial<ElementStyle>) {
-    const rows = stored(ids)
+    const rows = unlocked(ids)
+    if (!rows.length) return
     run('Change style', (tx) => {
       for (const r of rows) tx.patch('map_elements', r.id, members(r, 'style', style))
     })
   }
 
   function setConfig(ids: Iterable<string>, config: Partial<ElementConfig>) {
-    const rows = stored(ids)
+    const rows = unlocked(ids)
+    if (!rows.length) return
     run('Change settings', (tx) => {
       for (const r of rows) tx.patch('map_elements', r.id, members(r, 'config', config))
     })
   }
 
   function setText(id: string, text: string) {
+    if (!mayChange(id)) return
     run('Edit text', (tx) => tx.patch('map_elements', id, { text: text === '' ? null : text }))
   }
 
@@ -205,7 +229,7 @@ export function createMapEditor(source: MapDataSource, model: MapModel, options:
    * fallback: the drawn ends as they are now.
    */
   function setLineEnd(lineId: string, end: 'start' | 'end', point: Point, targetId: string | null) {
-    const line = stored([lineId])[0]
+    const line = unlocked([lineId])[0]
     if (!line || line.kind !== 'line' || targetId === lineId) return
     const geometry = model.lineOf(line)
     const a = end === 'start' ? point : geometry.start
@@ -269,6 +293,7 @@ export function createMapEditor(source: MapDataSource, model: MapModel, options:
       sort_order: keyBetween(layers.length ? layers[layers.length - 1]!.sort_order : null, null),
       is_visible: true,
       is_locked: false,
+      locked_selectable: false,
     }
     if (!run('Add layer', (tx) => tx.create('map_layers', row))) return null
     chosenLayerId.value = id
@@ -317,6 +342,25 @@ export function createMapEditor(source: MapDataSource, model: MapModel, options:
     if (chosenLayerId.value === id) chosenLayerId.value = target.id
   }
 
+  /**
+   * A layer's lock (doc 24 §4.2), one undo step: unlocked; locked – clicks go through its elements –; or locked, selectable.
+   * Shared, as every layer column.
+   */
+  function setLayerLock(id: string, mode: LockMode) {
+    const labels: Record<LockMode, string> = {
+      unlocked: 'Unlock layer',
+      locked: 'Lock layer',
+      selectable: 'Make layer selectable',
+    }
+    const layer = model.layerById.value.get(id)
+    const wanted = { is_locked: mode !== 'unlocked', locked_selectable: mode === 'selectable' }
+    // Only what changes (a row from before has no `locked_selectable`: false).
+    const values = Object.fromEntries(
+      Object.entries(wanted).filter(([key, value]) => ((layer?.[key] as boolean | undefined) ?? false) !== value),
+    )
+    if (Object.keys(values).length) patchLayer(id, values, labels[mode])
+  }
+
   /** Map properties: name, description, `settings.*` (dotted keys). */
   function patchMap(values: Record<string, unknown>, label = 'Change map') {
     const map = source.map.value
@@ -346,8 +390,7 @@ export function createMapEditor(source: MapDataSource, model: MapModel, options:
     renameLayer: (id: string, name: string) => patchLayer(id, { name }, 'Rename layer'),
     setLayerVisible: (id: string, is_visible: boolean) =>
       patchLayer(id, { is_visible }, is_visible ? 'Show layer' : 'Hide layer'),
-    setLayerLocked: (id: string, is_locked: boolean) =>
-      patchLayer(id, { is_locked }, is_locked ? 'Lock layer' : 'Unlock layer'),
+    setLayerLock,
     moveLayer,
     deleteLayer,
     patchMap,

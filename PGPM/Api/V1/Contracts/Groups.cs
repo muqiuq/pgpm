@@ -1,4 +1,5 @@
 using PGPM.Auth.Rights;
+using PGPM.Items;
 
 namespace PGPM.Api.V1.Contracts;
 
@@ -14,9 +15,25 @@ public sealed record RightsLevelItem(Level Level, string Allows);
 public sealed record GroupItem(Guid Id, string Name, string? Description, string? EntraAppRole, bool PreselectForNewItems,
     IReadOnlyDictionary<Area, Level> Rights, int Members, DateTime CreatedAt, short Clearance);
 
-/// <summary>A group as its page has it; the members themselves come from <c>GET /users?groupId=</c>, paged (docs/12 §5).</summary>
+/// <summary>
+/// A group as its page has it; the members themselves come from <c>GET /users?groupId=</c>, paged (docs/12 §5). <see cref="Shared"/>:
+/// how many live items of each type (<c>project</c>, <c>idea</c>, …; a type with none is missing) it is shared with (doc 24 §7);
+/// the items come from <c>GET /groups/{id}/items</c>.
+/// </summary>
 public sealed record GroupDetail(Guid Id, string Name, string? Description, string? EntraAppRole, bool PreselectForNewItems,
-    IReadOnlyDictionary<Area, Level> Rights, int Members, short Clearance);
+    IReadOnlyDictionary<Area, Level> Rights, int Members, short Clearance, IReadOnlyDictionary<string, int> Shared);
+
+/// <summary>An item a group is shared with (doc 24 §7): its key (<c>P-0012</c>), title, status's name, and the group's access.</summary>
+public sealed record GroupShareItem(Guid ItemId, ItemType Type, string Key, string Title, string? Status, ItemAccess Access, DateTime UpdatedAt);
+
+/// <summary>
+/// <c>GET /groups/{id}/items</c>: the items of one type (default projects). Search: the key's number (<c>P-12</c>, <c>12</c>) or the
+/// title. Sort: key (default), title, access, updated.
+/// </summary>
+public sealed class GroupSharesQuery : PageQuery
+{
+    public ItemType Type { get; set; } = ItemType.Project;
+}
 
 /// <summary>
 /// <c>POST /groups</c>, <c>PUT /groups/{id}</c>: a level per area (None or a missing area gives nothing; on PUT, no

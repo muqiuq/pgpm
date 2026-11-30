@@ -381,11 +381,8 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 return new JsonObject
                 {
                     ["name"] = Opt("name"), ["description"] = Opt("description"), ["settings"] = Opt("settings") ?? new JsonObject(),
-                    ["layers"] = new JsonArray([.. layers.Select(l => (JsonNode)new JsonObject
-                    {
-                        ["key"] = Opt2(l, "key"), ["name"] = Opt2(l, "name"), ["isVisible"] = !Has(l, "isVisible") || Bool(l, "isVisible"),
-                        ["isLocked"] = Bool(l, "isLocked"),
-                    })]),
+                    ["layers"] = new JsonArray([.. layers.Select(l => (JsonNode)LayerForm(Opt2(l, "key"), Opt2(l, "name"),
+                        !Has(l, "isVisible") || Bool(l, "isVisible"), Bool(l, "isLocked"), Bool(l, "lockedSelectable")))]),
                     ["elements"] = new JsonArray([.. Arr(e, "elements").OrderBy(x => rank.GetValueOrDefault(Str(x, "layer")!)).ThenBy(x => Num(x, "z"))
                         .Select(x => (JsonNode)ElementForm(Str(x, "key")!, Str(x, "kind")!, Str(x, "layer")!, Num(x, "x")!.Value, Num(x, "y")!.Value,
                             Num(x, "width")!.Value, Num(x, "height")!.Value, Str(x, "text"), x!["points"]?.DeepClone(), x["style"]?.DeepClone(),
@@ -439,6 +436,23 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
         }
         return form;
     }
+
+    /// <summary>
+    /// A map template's layer in its package form; <c>lockedSelectable</c> (doc 24 §4) only where set, so the forms of templates
+    /// imported before – and their hashes – stay as they were.
+    /// </summary>
+    private static JsonObject LayerForm(JsonNode? key, JsonNode? name, bool visible, bool locked, bool lockedSelectable)
+    {
+        var form = new JsonObject { ["key"] = key?.DeepClone(), ["name"] = name?.DeepClone(), ["isVisible"] = visible, ["isLocked"] = locked };
+        if (lockedSelectable)
+        {
+            form["lockedSelectable"] = true;
+        }
+        return form;
+    }
+
+    private static JsonObject LayerForm(string key, string name, bool visible, bool locked, bool lockedSelectable) =>
+        LayerForm(JsonValue.Create(key), JsonValue.Create(name), visible, locked, lockedSelectable);
 
     private static JsonObject ElementForm(string key, string kind, string layer, decimal x, decimal y, decimal width, decimal height, string? text,
         JsonNode? points, JsonNode? style, JsonNode? config) => new()
@@ -607,10 +621,8 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 return new JsonObject
                 {
                     ["name"] = m.Name, ["description"] = m.Description, ["settings"] = JsonNode.Parse(m.Settings),
-                    ["layers"] = new JsonArray([.. layers.Select(l => (JsonNode)new JsonObject
-                    {
-                        ["key"] = ChildKey(keys.KeyOf("map_layers", l.Id), mapKey), ["name"] = l.Name, ["isVisible"] = l.IsVisible, ["isLocked"] = l.IsLocked,
-                    })]),
+                    ["layers"] = new JsonArray([.. layers.Select(l => (JsonNode)LayerForm(ChildKey(keys.KeyOf("map_layers", l.Id), mapKey), l.Name,
+                        l.IsVisible, l.IsLocked, l.LockedSelectable))]),
                     ["elements"] = new JsonArray([.. elements.Select(x => (JsonNode)ElementForm(ChildKey(keys.KeyOf("map_elements", x.Id), mapKey), EnumText.Of(x.Kind),
                         ChildKey(keys.KeyOf("map_layers", x.LayerId), mapKey), (decimal)x.X, (decimal)x.Y, (decimal)x.Width, (decimal)x.Height, x.Text,
                         x.Points is null ? null : JsonNode.Parse(x.Points), JsonNode.Parse(x.Style), x.Config is null ? null : JsonNode.Parse(x.Config)))]),
@@ -1185,6 +1197,7 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
             layer.SortOrder = layerKeys[i];
             layer.IsVisible = !Has(spec, "isVisible") || Bool(spec, "isVisible");
             layer.IsLocked = Bool(spec, "isLocked");
+            layer.LockedSelectable = Bool(spec, "lockedSelectable");
             layerIds[Str(spec, "key")!] = layer.Id;
             keys.Set("map_layers", childKey, layer.Id);
             await keys.RecordAsync(db, "map_layers", childKey, layer.Id, importing, null, ct);

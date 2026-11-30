@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { compareKeyThenId } from '@/domain/fractional'
 import { parseClipboard } from './clipboard'
-import { BASE, C1, C2, E1, IDEA, L1, MAP_ID, P1, R1, setup, T1, TOP } from './testFixtures'
+import { BASE, C1, C2, E1, IDEA, L1, layer, MAP_ID, P1, R1, setup, T1, TOP } from './testFixtures'
 
 const order = (s: ReturnType<typeof setup>, layer = BASE) =>
   s.source.elements.value
@@ -272,5 +272,78 @@ describe('read access', () => {
     const s = setup({}, { readonly: true })
     s.editor.move(new Map([[C1, { x: 5, y: 5 }]]))
     expect(s.source.log.value).toHaveLength(0)
+  })
+})
+
+describe('locked layers (doc 24 §4.4)', () => {
+  /** The top layer locked: T1 can't be changed, the base layer's elements can. */
+  const locked = (mode: 'locked' | 'selectable' = 'locked') =>
+    setup({
+      layers: [
+        layer(BASE, 'Base', 'a0'),
+        layer(TOP, 'Top', 'a1', { is_locked: true, locked_selectable: mode === 'selectable' }),
+      ],
+    })
+
+  it('leave their elements out of every change, while the others in the same call still change', () => {
+    for (const mode of ['locked', 'selectable'] as const) {
+      const s = locked(mode)
+      const before = { ...s.row(T1)! }
+      s.editor.move(
+        new Map([
+          [T1, { x: 50, y: 50 }],
+          [R1, { x: 5, y: 305 }],
+        ]),
+      )
+      s.editor.setFrame(T1, { x: 1, y: 1, width: 10, height: 10 })
+      s.editor.setStyle([T1, R1], { fill: 'none' })
+      s.editor.setConfig([T1], { caption: 'x' })
+      s.editor.setText(T1, 'Changed')
+      s.editor.reorder('toBack', [T1])
+      s.editor.moveToLayer([T1], BASE)
+      s.editor.remove([T1, E1])
+      expect(s.row(T1)).toEqual(before)
+      expect(s.row(R1)).toMatchObject({ x: 5, y: 305, style: { fill: 'none' } })
+      expect(s.row(E1)).toBeUndefined()
+    }
+  })
+
+  it('write nothing at all when only locked elements are asked for', () => {
+    const s = locked()
+    s.editor.remove([T1])
+    s.editor.reorder('toFront', [T1])
+    s.editor.setStyle([T1], { opacity: 0.5 })
+    s.editor.move(new Map([[T1, { x: 9, y: 9 }]]))
+    expect(s.source.log.value).toEqual([])
+    expect(s.editor.history.canUndo.value).toBe(false)
+  })
+
+  it('keep a line on a locked layer where it is', () => {
+    const s = setup({
+      layers: [layer(BASE, 'Base', 'a0', { is_locked: true }), layer(TOP, 'Top', 'a1')],
+    })
+    s.editor.setLineEnd(L1, 'end', { x: 900, y: 900 }, null)
+    expect(s.row(L1)!.end_element_id).toBe(R1)
+  })
+
+  it('lock and unlock in three ways, one undo step each, writing what changes', () => {
+    const s = setup()
+    s.editor.setLayerLock(TOP, 'locked')
+    expect(s.source.layers.value.find((l) => l.id === TOP)).toMatchObject({ is_locked: true })
+    expect(s.source.log.value.at(-1)!.changes).toEqual({ is_locked: { old: false, new: true } })
+    expect(s.editor.history.undoLabel.value).toBe('Lock layer')
+    s.editor.setLayerLock(TOP, 'selectable')
+    expect(s.source.log.value.at(-1)!.changes).toEqual({ locked_selectable: { old: false, new: true } })
+    expect(s.editor.history.undoLabel.value).toBe('Make layer selectable')
+    s.editor.setLayerLock(TOP, 'selectable')
+    expect(s.source.log.value).toHaveLength(2)
+    s.editor.setLayerLock(TOP, 'unlocked')
+    expect(s.source.layers.value.find((l) => l.id === TOP)).toMatchObject({
+      is_locked: false,
+      locked_selectable: false,
+    })
+    expect(s.editor.history.undoLabel.value).toBe('Unlock layer')
+    s.editor.undo()
+    expect(s.source.layers.value.find((l) => l.id === TOP)).toMatchObject({ is_locked: true, locked_selectable: true })
   })
 })

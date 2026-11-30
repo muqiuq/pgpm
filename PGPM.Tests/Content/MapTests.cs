@@ -238,6 +238,37 @@ public sealed class MapTests
         Assert.IsTrue(old.Arr("evictions").Any(e => e.Str("id") == map.ToString()));
     }
 
+    /// <summary>
+    /// A layer's lock mode (doc 24 §4): <c>lockedSelectable</c> is false on insert, patched with <i>edit</i> together with the lock,
+    /// reaches the map's readers, and is refused with <i>read</i> – it is shared, as the lock is.
+    /// </summary>
+    [TestMethod]
+    public async Task ALayersLockModeIsSharedAndChangedWithEdit()
+    {
+        var team = await GroupAsync(app, "locks");
+        var owner = await UserAsync(app, "lockowner");
+        var reader = await UserAsync(app, "lockreader", team);
+        var ownerClient = new SyncClient(app.ClientFor(owner, Rights));
+        var readerClient = new SyncClient(app.ClientFor(reader, Rights));
+        var (map, layer) = (Ids.New(), Ids.New());
+        await ownerClient.SyncAllAsync([Insert("maps", map, Map("Locked frames")), Insert("map_layers", layer, Layer(map, "Frames"))]);
+        Assert.IsFalse(ownerClient.Row("map_layers", layer)!.Bool("lockedSelectable"));
+        using (var shared = await ownerClient.Http.PutJsonAsync($"/api/v1/maps/{map}/shares",
+            new JsonArray(new JsonObject { ["groupId"] = team.ToString(), ["access"] = "read" })))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, shared.StatusCode, await shared.Content.ReadAsStringAsync());
+        }
+
+        var locked = await ownerClient.SyncAllAsync([Patch("map_layers", layer, 1, ("isLocked", false, true), ("lockedSelectable", false, true))]);
+        Assert.AreEqual("accepted", Codes(locked)[0], locked.ToJsonString());
+        await readerClient.SyncAllAsync();
+        var row = readerClient.Row("map_layers", layer)!;
+        Assert.AreEqual((true, true), (row.Bool("isLocked"), row.Bool("lockedSelectable")));
+
+        var refused = await readerClient.SyncAllAsync([Patch("map_layers", layer, 2, ("lockedSelectable", true, false))]);
+        Assert.AreEqual("missing_access", Codes(refused)[0], refused.ToJsonString());
+    }
+
     [TestMethod]
     public async Task ThePreviewIsTheLastWritersAndNoHistory()
     {

@@ -19,6 +19,14 @@ public sealed class GroupsController(GroupService groups) : V1ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<GroupDetail> Get(Guid id, CancellationToken ct) => await groups.GetAsync(id, ct);
 
+    /// <summary>
+    /// The live items of a type (default projects) the group is shared with, and its access to each (doc 24 §7), paged. Read-only:
+    /// shares change on the item, through its Share dialog.
+    /// </summary>
+    [HttpGet("{id:guid}/items")]
+    public async Task<Paged<GroupShareItem>> Items(Guid id, [FromQuery] GroupSharesQuery query, CancellationToken ct) =>
+        await groups.SharesAsync(id, query, ct);
+
     [HttpPost]
     [Audit(AuditEvents.GroupCreated)]
     public async Task<ActionResult<GroupDetail>> Create(GroupRequest request, CancellationToken ct)

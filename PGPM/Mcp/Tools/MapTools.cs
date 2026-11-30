@@ -153,6 +153,8 @@ public static class MapTools
             ["layers"] = new JsonArray([.. layers.Select(l => (JsonNode)new JsonObject
             {
                 ["id"] = l.Id.ToString(), ["name"] = l.Name, ["visible"] = l.IsVisible, ["locked"] = l.IsLocked,
+                // doc 24 §4: a locked layer's elements are selected by a click (true) or clicked through (false).
+                ["lockedSelectable"] = l.IsLocked && l.LockedSelectable,
                 ["elements"] = elements.Count(e => e.LayerId == l.Id),
             })]),
             ["elementCounts"] = new JsonObject(elements.GroupBy(e => ToolConfig.EnumText(e.Kind)).OrderBy(g => g.Key, StringComparer.Ordinal)

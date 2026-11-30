@@ -53,6 +53,9 @@ public sealed class McpMapToolTests
             Assert.AreEqual((map.ToString(), "read", 3), (entry.S("id"), entry.S("access"), entry.GetProperty("elements").GetInt32()));
             var detail = await OkAsync(client, "get_map", new { id = map.ToString() });
             Assert.AreEqual(("canvas", 1, 3), (detail.S("kind"), detail.GetProperty("layers").GetArrayLength(), detail.GetProperty("elementsTotal").GetInt32()));
+            var only = detail.Each("layers").Single();
+            Assert.AreEqual((false, false), (only.GetProperty("locked").GetBoolean(), only.GetProperty("lockedSelectable").GetBoolean()),
+                "the lock and its mode (doc 24 §4)");
             Assert.AreEqual(2, detail.GetProperty("elementCounts").GetProperty("item").GetInt32());
             var items = detail.Each("elements").Where(e => e.S("kind") == "item").ToDictionary(e => e.S("id")!, e => e.GetProperty("item"));
             Assert.AreEqual("On the board", items[card.ToString()].S("title"));

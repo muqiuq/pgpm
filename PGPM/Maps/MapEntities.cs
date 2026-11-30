@@ -86,6 +86,12 @@ public sealed class MapLayerEntity : SyncedEntity
     public bool IsVisible { get; set; } = true;
 
     public bool IsLocked { get; set; }
+
+    /// <summary>
+    /// With <see cref="IsLocked"/>: its elements can't be changed, but a click still selects them (doc 24 §4: <i>Locked,
+    /// selectable</i>); without, a click goes through them. Shared like the lock; meaningless while unlocked.
+    /// </summary>
+    public bool LockedSelectable { get; set; }
 }
 
 /// <summary>

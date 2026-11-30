@@ -91,6 +91,7 @@ public sealed class EndpointAuditTests
         ["GET /api/v1/groups"] = "admin",
         ["POST /api/v1/groups"] = "admin",
         ["GET /api/v1/groups/{id:guid}"] = "admin",
+        ["GET /api/v1/groups/{id:guid}/items"] = "admin",
         ["PUT /api/v1/groups/{id:guid}"] = "admin",
         ["DELETE /api/v1/groups/{id:guid}"] = "admin",
         ["PUT /api/v1/groups/{id:guid}/rights"] = "admin",

@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import {
   Api,
@@ -6,6 +7,7 @@ import {
   pullAll,
   pushInserts,
   signInAs,
+  transitionsOver,
   uuidv7,
   type Team,
   type TestUser,
@@ -126,6 +128,159 @@ test('two users co-edit a map live', async ({ browser }) => {
   test.info().annotations.push({ type: 'map live latency (ms)', description: `${drawn} / ${moved}` })
   expect(drawn).toBeLessThan(1000)
   expect(moved).toBeLessThan(1000)
+})
+
+/** A rectangle drawn between two points of the canvas (relative to its top left), selected afterwards. */
+async function drawRect(page: Page, from: [number, number], to: [number, number]) {
+  await page.getByRole('button', { name: 'Rectangle' }).click()
+  const box = (await page.getByTestId('map-canvas').locator('svg.surface').boundingBox())!
+  await page.mouse.move(box.x + from[0], box.y + from[1])
+  await page.mouse.down()
+  await page.mouse.move(box.x + to[0], box.y + to[1], { steps: 4 })
+  await page.mouse.up()
+}
+
+/** A click on the canvas at a point relative to its top left. */
+async function clickAt(page: Page, x: number, y: number) {
+  const box = (await page.getByTestId('map-canvas').locator('svg.surface').boundingBox())!
+  await page.mouse.click(box.x + x, box.y + y)
+}
+
+const outline = (page: Page) => page.locator('g.selection rect.outline')
+
+/** axe-core's WCAG 2.1 A and AA rules on a part of the page. */
+async function audit(page: Page, selector: string, what: string) {
+  await transitionsOver(page)
+  const result = await new AxeBuilder({ page })
+    .include(selector)
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze()
+  expect(
+    result.violations.map((v) => `${v.id} (${v.impact}) ${v.help}`),
+    `axe on ${what}`,
+  ).toEqual([])
+}
+
+/** The layer panel's lock menu for a layer, a choice in it (`unlocked`, `locked`, `selectable`). */
+async function chooseLock(page: Page, layer: string, mode: 'unlocked' | 'locked' | 'selectable') {
+  const panel = page.getByRole('region', { name: 'Layers' })
+  if (!(await panel.isVisible())) await page.getByRole('button', { name: 'Layers', exact: true }).click()
+  await panel.getByRole('button', { name: new RegExp(`^Lock of ${layer}: `) }).click()
+  await page.locator(`[data-lock="${mode}"]`).click()
+}
+
+test('a hollow rectangle lets a click inside reach what is below it; its edge selects it (doc 24 §3)', async ({
+  browser,
+}) => {
+  const ana = await device(browser, team.users[0]!)
+  await createCanvas(ana, 'Hollow frames')
+  await drawRect(ana, [200, 200], [320, 280])
+  await expect(outline(ana)).toHaveCount(1)
+  const inner = await outline(ana).getAttribute('width')
+  // A bigger rectangle over it, its fill set to None.
+  await drawRect(ana, [140, 140], [460, 360])
+  const outer = await outline(ana).getAttribute('width')
+  expect(outer).not.toBe(inner)
+  await ana.getByRole('radiogroup', { name: 'Fill' }).getByRole('radio', { name: 'None', exact: true }).click()
+  await expect(ana.locator('g.map-element.shape.hollow')).toHaveCount(1)
+  // Inside it, on the small one: the small one.
+  await clickAt(ana, 260, 240)
+  await expect(outline(ana)).toHaveAttribute('width', inner!)
+  // Inside it, on nothing: the background – nothing selected.
+  await clickAt(ana, 420, 330)
+  await expect(outline(ana)).toHaveCount(0)
+  // On its edge: the big one.
+  await clickAt(ana, 140, 250)
+  await expect(outline(ana)).toHaveAttribute('width', outer!)
+})
+
+test('on a map from Customer journey, clicks go through the locked grid; ten point at Layers; a selectable lock selects (doc 24 §4, §5)', async ({
+  browser,
+}) => {
+  const ana = await device(browser, team.users[0]!)
+  await ana.getByRole('button', { name: 'New map' }).click()
+  await ana.getByRole('menuitem', { name: 'From template…' }).click()
+  const dialog = ana.getByRole('dialog', { name: 'New map from template' })
+  await dialog.getByRole('combobox', { name: 'Template' }).click()
+  await ana.getByRole('option', { name: 'Customer journey', exact: true }).click()
+  await dialog.getByLabel('Name').fill('Journey')
+  await dialog.getByRole('button', { name: 'Create map' }).click()
+  await expect(ana.getByRole('heading', { level: 1, name: 'Journey' })).toBeVisible()
+  const frames = ana.locator('g.layer.locked g.map-element.shape')
+  await expect(frames.first()).toBeVisible()
+  // A frame well inside the canvas, right of the toolbar: its centre.
+  const svg = (await ana.getByTestId('map-canvas').locator('svg.surface').boundingBox())!
+  let target: [number, number] | null = null
+  for (const frame of await frames.all()) {
+    const b = (await frame.boundingBox())!
+    const [x, y] = [b.x + b.width / 2 - svg.x, b.y + b.height / 2 - svg.y]
+    if (x > 160 && y > 80 && x < svg.width - 160 && y < svg.height - 160) {
+      target = [x, y]
+      break
+    }
+  }
+  expect(target, 'a frame inside the canvas').not.toBeNull()
+  const [x, y] = target!
+  const elements = await ana.locator('g.layer.locked g.map-element').count()
+
+  // Clicks go through: nothing selected, then ten of them point at Layers.
+  await clickAt(ana, x, y)
+  await expect(outline(ana)).toHaveCount(0)
+  await expect(ana.getByTestId('lock-hint')).toHaveCount(0)
+  for (let i = 1; i < 10; i++) await clickAt(ana, x, y)
+  const hint = ana.getByTestId('lock-hint')
+  await expect(hint).toContainText('This layer is locked')
+  await expect(hint).toContainText('Grid is locked: its elements can’t be selected or moved.')
+  await audit(ana, '[data-testid="lock-hint"]', 'the lock hint')
+  await hint.getByRole('button', { name: 'Unlock Grid' }).click()
+  await expect(ana.locator('g.layer.locked')).toHaveCount(0)
+  await clickAt(ana, x, y)
+  await expect(outline(ana)).toHaveCount(1)
+  await ana.keyboard.press('Escape')
+  await expect(outline(ana)).toHaveCount(0)
+
+  // Locked, selectable: a click selects, Delete keeps it.
+  await ana.getByRole('button', { name: 'Layers', exact: true }).click()
+  await ana.getByRole('region', { name: 'Layers' }).getByRole('button', { name: 'Lock of Grid: unlocked' }).click()
+  await expect(ana.locator('.lock-menu')).toContainText('Locks apply to everybody.')
+  await audit(ana, '.lock-menu', 'the lock menu')
+  await ana.locator('[data-lock="selectable"]').click()
+  await expect(ana.locator('g.layer.locked')).toHaveCount(1)
+  // The menu is gone before the next click (it closes with a fade, over the frames).
+  await expect(ana.locator('.lock-menu')).toHaveCount(0)
+  await clickAt(ana, x, y)
+  await expect(outline(ana)).toHaveCount(1)
+  await ana.keyboard.press('Delete')
+  await expect(ana.locator('g.layer.locked g.map-element')).toHaveCount(elements)
+})
+
+test('a lock reaches the other device live, stays after a reload, and an unlock made offline follows (doc 24 §6)', async ({
+  browser,
+}) => {
+  const [ana, ben] = await Promise.all([device(browser, team.users[0]!), device(browser, team.users[1]!)])
+  const id = await createCanvas(ana, 'Shared locks')
+  await drawRectangle(ana)
+  await ben.goto(`/maps/${id}`)
+  await expect(ben.locator('g.map-element.shape')).toHaveCount(1)
+  await ana.getByRole('button', { name: 'Layers', exact: true }).click()
+  await ana.getByRole('region', { name: 'Layers' }).getByRole('button', { name: 'Lock of Base: unlocked' }).click()
+  const locked = await liveLatency(ana, ben, 'g.layer.locked', () => ana.locator('[data-lock="locked"]').click())
+  expect(locked).toBeLessThan(1000)
+  // Ben's click goes through the rectangle.
+  const box = (await ben.locator('g.map-element.shape').boundingBox())!
+  await ben.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(outline(ben)).toHaveCount(0)
+  // Still locked after a reload.
+  await ben.reload()
+  await expect(ben.locator('g.map-element.shape')).toHaveCount(1)
+  await expect(ben.locator('g.layer.locked')).toHaveCount(1)
+  // Ana unlocks offline; once she is back, so is Ben's layer.
+  await ana.context().setOffline(true)
+  await expect(ana.getByTestId('sync-indicator')).toContainText('Offline')
+  await chooseLock(ana, 'Base', 'unlocked')
+  await expect(ana.locator('g.layer.locked')).toHaveCount(0)
+  await ana.context().setOffline(false)
+  await expect(ben.locator('g.layer.locked')).toHaveCount(0)
 })
 
 test('offline map editing syncs on reconnect, a collision is a conflict of that map', async ({ browser }) => {

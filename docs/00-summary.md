@@ -94,7 +94,9 @@ pending / conflicts; red "not synced" note) · theme · user menu
   timelines, **person cards** (with *Show assignments*), rectangles, ellipses,
   connected lines/arrows, text, images, **videos** (uploaded or linked; played in
   the side panel, never slowing a map); named layers with z-order, show/hide,
-  lock; grid, snap, minimap; undo/redo; clipboard; visibility filter; deep links.
+  lock (clicks go through, or *Locked, selectable*; a hint for whoever keeps
+  clicking); shapes without fill let clicks through; grid, snap, minimap;
+  undo/redo; clipboard; visibility filter; deep links.
 - Click → side panel with quick edit; changes saved instantly, visible live to
   co-editors.
 - **Matrix maps** (e.g. business impact × ease of implementation with *Star

@@ -3034,6 +3034,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_visible");
 
+                    b.Property<bool>("LockedSelectable")
+                        .HasColumnType("boolean")
+                        .HasColumnName("locked_selectable");
+
                     b.Property<Guid>("MapId")
                         .HasColumnType("uuid")
                         .HasColumnName("map_id");

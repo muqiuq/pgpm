@@ -588,7 +588,12 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "sortOrder": { "$ref": "#/$defs/sortOrder", "description": "Higher = on top; the importer turns the order into fractional index strings." },
         "isVisible": { "type": "boolean", "default": true },
-        "isLocked": { "type": "boolean", "default": false }
+        "isLocked": { "type": "boolean", "default": false },
+        "lockedSelectable": {
+          "type": "boolean",
+          "default": false,
+          "description": "With isLocked: a click still selects its elements; without, clicks go through them (doc 24 §4)."
+        }
       }
     },
     "coordinate": { "type": "number", "minimum": -1000000, "maximum": 1000000 },

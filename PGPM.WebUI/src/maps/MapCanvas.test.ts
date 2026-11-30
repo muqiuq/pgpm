@@ -8,7 +8,7 @@ import type { MapEditor } from './editor'
 import MapCanvas from './MapCanvas.vue'
 import { createMemorySource, type MemorySeed, type MemorySource } from './memorySource'
 import type { View } from './panZoom'
-import { C1, C2, E1, element, fire, IDEA, L1, P1, R1, seed, uid } from './testFixtures'
+import { BASE, C1, C2, E1, element, fire, IDEA, L1, layer, P1, R1, seed, T1, TOP, uid } from './testFixtures'
 import type { ItemRequest } from './tools'
 import type { ElementRow } from './types'
 
@@ -348,5 +348,78 @@ describe('MapCanvas side panel', () => {
     caption.dispatchEvent(new Event('blur'))
     await flushPromises()
     expect(row(source, icon)?.text).toBe('Not this quarter')
+  })
+})
+
+describe('MapCanvas and locked layers (doc 24 §4, §5)', () => {
+  /** The base layer locked (C1, R1, …), the top one (T1) open. */
+  const locked = (mode: 'locked' | 'selectable', top = false) =>
+    mountCanvas({
+      layers: [
+        layer(BASE, 'Background', 'a0', { is_locked: true, locked_selectable: mode === 'selectable' }),
+        layer(TOP, 'Top', 'a1', { is_locked: top }),
+      ],
+    })
+  const hint = () => document.body.querySelector('[data-testid="lock-hint"]')
+
+  it('lets a click go through an element of a locked layer: nothing selected, the panel closed', async () => {
+    const { api, wrapper: w } = await locked('locked')
+    api.select([T1])
+    await click(w, R1, 10, 310)
+    expect(api.selection).toEqual([])
+  })
+
+  it('selects an element of a locked, selectable layer, and Delete keeps it', async () => {
+    const { api, source, wrapper: w } = await locked('selectable')
+    await click(w, R1, 10, 310)
+    expect(api.selection).toEqual([R1])
+    const root = w.find('[data-testid="map-canvas"]')
+    await root.trigger('keydown', { key: 'Delete' })
+    expect(row(source, R1)).toBeDefined()
+  })
+
+  it('points at the Layers button after ten presses on a locked element, and unlocks the layer from there', async () => {
+    const { source, wrapper: w } = await locked('locked')
+    for (let i = 0; i < 9; i++) await click(w, R1, 10, 310)
+    expect(hint()).toBeNull()
+    await click(w, R1, 10, 310)
+    await nextTick()
+    expect(hint()?.textContent).toContain('This layer is locked')
+    expect(hint()?.textContent).toContain('Background is locked: its elements can’t be selected or moved.')
+    expect(hint()?.getAttribute('role')).toBe('status')
+    ;[...hint()!.querySelectorAll('button')].find((b) => b.textContent?.includes('Unlock Background'))!.click()
+    await nextTick()
+    expect(source.layers.value.find((l) => l.id === BASE)!.is_locked).toBe(false)
+    expect(hint()).toBeNull()
+    // Once per layer: locked again, ten more presses say nothing.
+    ;(w.vm as unknown as CanvasApi).editor.setLayerLock(BASE, 'locked')
+    for (let i = 0; i < 10; i++) await click(w, R1, 10, 310)
+    expect(hint()).toBeNull()
+  })
+
+  it('says at the first press of a drawing tool that every layer is locked', async () => {
+    const { wrapper: w } = await locked('locked', true)
+    await w.find('[data-tool="rect"]').trigger('click')
+    await drag(w, null, [700, 500], [760, 540])
+    await nextTick()
+    expect(hint()?.textContent).toContain('The map is locked')
+    expect(hint()?.textContent).toContain('Every layer is locked, so nothing can be selected, moved or added.')
+    await w.find('[data-testid="map-canvas"]').trigger('keydown', { key: 'Escape' })
+    expect(hint()).toBeNull()
+  })
+
+  it('offers the three locks in the layer panel', async () => {
+    const { source, wrapper: w } = await locked('locked')
+    await w.find('[data-layers-button]').trigger('click')
+    const lock = w.find('[aria-label="Lock of Background: locked, clicks go through"]')
+    expect(lock.exists()).toBe(true)
+    await lock.trigger('click')
+    await nextTick()
+    const choice = document.body.querySelector<HTMLButtonElement>('[data-lock="selectable"]')!
+    expect(document.body.querySelector('[data-lock="locked"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(document.body.textContent).toContain('Locks apply to everybody.')
+    choice.click()
+    await nextTick()
+    expect(source.layers.value.find((l) => l.id === BASE)).toMatchObject({ is_locked: true, locked_selectable: true })
   })
 })

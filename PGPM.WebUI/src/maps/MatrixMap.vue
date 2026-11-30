@@ -51,7 +51,9 @@ const layer = computed<LayerRow>(() => ({
   name: 'Matrix',
   sort_order: '',
   is_visible: true,
+  // Its cards stay where the axes put them, but a click opens them (doc 24 §4.1).
   is_locked: true,
+  locked_selectable: true,
 }))
 const virtual = computed<VirtualLayer | null>(() =>
   scene.value ? { layer: layer.value, elements: matrixElements(scene.value.layout, layer.value.map_id) } : null,

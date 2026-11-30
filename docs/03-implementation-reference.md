@@ -331,6 +331,7 @@ round trip and a map's sharing round trip (`ConfigContractTests`, `MapsContractT
 | `GET /api/v1/history/revisions/{requestId}` (1.3, doc 17) | 〃, the request's section visible | → `{itemId, sectionId, section, fields: [{id, key, label, type, config, sortOrder, archived, deleted}], revision: {requestId, revision, submittedAt, submittedBy, person, requester, values: {fieldId: value}}, previous (the revision before it, of any request of the item and section) \| null, refs}`; 404 when the item isn't readable, the section not visible or the request not submitted |
 | `GET /api/v1/groups?search&sort&page&pageSize` (1.1, doc 12) | admin | → `Paged<GroupItem {id, name, description, entraAppRole, preselectForNewItems, rights, members, createdAt, clearance}>`; search in name, description and Entra app role; sort `name` (default), `members`, `created`, `clearance` (1.2) |
 | `GET /api/v1/groups/{id}` · `POST /api/v1/groups` · `PUT …/{id}` | admin | `GroupDetail` carries the member count only (the members come paged from `GET /api/v1/users?groupId=`, which searches username, name and e-mail); requests take `preselectForNewItems?` and `clearance?` (1–3, 1.2; none: Normal on create, unchanged on update) – a clearance change resets the members whose own clearance changes (audit `group.clearance_changed`) |
+| `GET /api/v1/groups/{id}/items?type&search&sort&page&pageSize` (doc 24 §7) | admin | → `Paged<GroupShareItem {itemId, type, key, title, status, access, updatedAt}>`: the group's live `item_shares` of live items of `type` (default `project`); search the key's number (`P-12`, `12`) or the title; sort `key` (default), `title`, `access` (read → manage), `updated`; 404 for an unknown or deleted group. `GroupDetail.shared` counts them per type (`{"project": 12, "idea": 3}`, a type with none missing). Read-only: shares change on the item |
 | `POST /api/v1/groups/{id}/members` · `DELETE …/members/{userId}` | admin | `{userIds}` adds several (members stay) → `GroupDetail` / removes one → 204; 409 `membership_managed_by_entra` |
 | `POST /api/v1/groups/{id}/members/resolve` | admin | `{text}`: one username or e-mail address per line (also separated by commas or semicolons, `Name <address>` as Outlook copies it; at most 1,000) → `{users: [{id, username, displayName, email, isActive, isMember}], notFound: [""]}` |
 | `GET /api/v1/items/{id}/shares/reach` · `GET /api/v1/maps/{id}/shares/reach` (1.1) | manage | → `{users}`: the active users who may read it now – admins, the owner, the members of its groups, the users assigned with a role that grants access (1.3; `AccessService.ItemReachAsync`), each once; a map template: every active user |
@@ -2964,6 +2965,22 @@ a real editor and offline-first:
   `start_element_id`) follow it; a step's writes are one batch, rows created
   before the patches that refer to them.
 - **z-order / layers**: fractional keys (`generateKeyBetween`).
+- **What a click hits** (doc 24 §3, §4): the browser's SVG hit testing, refined by
+  `pickAt` in `MapCanvas.vue` – the target's element unless its layer lets clicks
+  through (`clicksGoThrough`: locked and not `locked_selectable`, the virtual matrix
+  layer is selectable), then the first element in `document.elementsFromPoint` that
+  doesn't (only then is it asked), else the background; it also reports the topmost
+  locked element for the lock hint (`maps/lockHint.ts` `nextStreak`: 10 presses within
+  8 s, a sliding window; `chrome/LockHint.vue` beside the toolbar's `[data-layers-button]`).
+  A hollow shape (`resolveStyle(…).hollow`: fill `none`/`transparent`) draws its body
+  with `fill="none"` and a transparent edge `max(14, strokeWidth + 8)` wide on top; its
+  label's text takes clicks. Double-click (`elementAt`) follows the same rules.
+- **Locked layers in the editor** (`editor.ts`): `move`, `setFrame`, `remove`,
+  `reorder`, `moveToLayer`, `setStyle`, `setConfig`, `setText` and `setLineEnd` leave
+  out elements of a locked layer, whoever calls them (keys, side panel, cut); undo and
+  redo put back what was done. `setLayerLock(id, 'unlocked' | 'locked' | 'selectable')`
+  patches what changes, one undo step (*Unlock layer*, *Lock layer*, *Make layer
+  selectable*). The model reads a layer row without `locked_selectable` as false.
 - **Connectors**: `line` elements with `start_element_id`/`end_element_id`;
   endpoints computed from the targets' borders; stored `points` are the fallback.
   A connected line isn't dragged itself – it follows its elements; its ends are

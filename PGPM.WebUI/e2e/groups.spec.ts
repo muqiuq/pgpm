@@ -5,19 +5,22 @@ import {
   createTeam,
   localRows,
   problems,
+  pushInserts,
   signInAs,
   signInAsAdmin,
   transitionsOver,
   type Api,
   type Team,
   type TestUser,
+  uuidv7,
 } from './helpers'
 
 /**
  * Groups at scale (docs/12 §7): a stack with 2,000 groups – created through the admin API before and deleted again
  * after, so the shared configuration is left as it was found – where an item is shared by searching a group, the Share
  * dialog opens in under 200 ms and says how many people have access, three members join a group by pasting their e-mail
- * addresses, the create dialog preselects the personal default sharing, and axe finds nothing in the dialogs.
+ * addresses, the create dialog preselects the personal default sharing, a group's page lists the projects shared with it
+ * (doc 24 §7), and axe finds nothing in the dialogs.
  */
 
 const COUNT = 2000
@@ -189,6 +192,30 @@ test('three members join a group by pasting their e-mail addresses', async ({ pa
   await expect(page.getByText('Members (3)')).toBeVisible()
   for (const j of joiners) await expect(page.locator('.members').getByText(j.username, { exact: true })).toBeVisible()
   await audit(page, 'a group’s page with members')
+  expect(seen).toEqual([])
+})
+
+test('a group’s page lists the projects shared with it, each leading to its project (doc 24 §7)', async ({ page }) => {
+  const seen = problems(page)
+  const title = `Shared project ${stamp}`
+  const id = uuidv7()
+  // Pushed as the admin's device would: the item and its share in one batch; the server gives it the default status.
+  expect(
+    await pushInserts(admin, [
+      { table: 'items', row: { id, type: 'project', title, statusId: null, tags: [] } },
+      { table: 'item_shares', row: { id: uuidv7(), itemId: id, groupId: team.group.id, access: 'edit' } },
+    ]),
+  ).toEqual(['accepted', 'accepted'])
+  await signInAsAdmin(page)
+  await page.goto(`/admin/groups/${team.group.id}`)
+  const panel = page.getByTestId('group-shares')
+  await expect(panel.getByRole('combobox', { name: 'Shared items of type' })).toContainText('Projects (1)')
+  const row = panel.getByRole('listitem').filter({ hasText: title })
+  await expect(row).toContainText(/P-\d{4}/)
+  await expect(row).toContainText('Edit')
+  await audit(page, 'a group’s page with what it is shared with')
+  await row.getByRole('link').click()
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
   expect(seen).toEqual([])
 })
 

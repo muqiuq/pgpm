@@ -2086,6 +2086,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/groups/{id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    type?: components["schemas"]["ItemType"];
+                    page?: number;
+                    pageSize?: number;
+                    sort?: string;
+                    search?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PagedOfGroupShareItem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/groups/{id}/rights": {
         parameters: {
             query?: never;
@@ -5073,6 +5116,9 @@ export interface components {
             members: number;
             /** Format: int16 */
             clearance: number;
+            shared: {
+                [key: string]: number;
+            };
         };
         GroupItem: {
             /** Format: uuid */
@@ -5116,6 +5162,17 @@ export interface components {
             rights?: null | {
                 [key: string]: components["schemas"]["Level"];
             };
+        };
+        GroupShareItem: {
+            /** Format: uuid */
+            itemId: string;
+            type: components["schemas"]["ItemType"];
+            key: string;
+            title: string;
+            status: null | string;
+            access: components["schemas"]["ItemAccess"];
+            /** Format: date-time */
+            updatedAt: string;
         };
         HistoryChange: {
             field: null | string;
@@ -5604,6 +5661,15 @@ export interface components {
         };
         PagedOfGroupItem: {
             items: components["schemas"]["GroupItem"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalCount: number;
+        };
+        PagedOfGroupShareItem: {
+            items: components["schemas"]["GroupShareItem"][];
             /** Format: int32 */
             page: number;
             /** Format: int32 */

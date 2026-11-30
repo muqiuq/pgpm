@@ -1,6 +1,7 @@
 # PGPM – Hollow shapes, locked layers and a group's projects (plan)
 
-> Status: plan (2026-11-30), not built · wishes W29–W33 (§1) · decisions: §11
+> Status: built (2026-11-30), packages **P25–P29**, with the *Deviations* at the end; decisions all as recommended ·
+> wishes W29–W33 (§1) · decisions: §11
 > Builds on maps (docs/01 §12.2–§12.6, docs/03 §13), the sync of map rows (docs/02 §9, §11) and the group page
 > (doc 12 §3.4)
 > Changes: [01](01-functional-overview.md) §12.2, §12.5, §12.6 · [02](02-data-model.md) §9 `map_layers` ·
@@ -404,3 +405,20 @@ The group page gets a panel **Shared with** in the right column, under *Members*
 | 8 | Change shares from the group page? | **No.** The list links to the item, whose *Share* dialog checks reach and writes History. |
 | 9 | Cards on a *Locked* layer | **Clicks go through them like everything else.** Cards that should open go on a *Locked, selectable* layer. Treating cards as an exception would make the lock unpredictable. |
 | 10 | Should the server refuse changes to elements of locked layers? | **No.** A lock guards against accidents; it isn't a right, and anyone with *edit* can unlock. The editor guard (§4.4) covers the client, and MCP already places elements only on unlocked layers. |
+
+## Deviations
+
+As built: everything of §3–§9, and the documentation of §10 step 7. Where the build differs from the plan, or adds to it:
+
+| # | Plan | As built |
+|---|---|---|
+| 1 | §4.4: `pickAt` returns the topmost element when its layer is locked. | It is the press's target element when that is locked: the browser's topmost hit. Presses on a matrix card never count for the hint (cards are locked by design). |
+| 2 | §4.2: the lock button opens a small menu. | A popover with three buttons (`aria-pressed` on the current one) and *Locks apply to everybody.*; the button is named *Lock of <layer>: <mode>* (no-dead-controls looks for `^Lock of `). Unlocking sets `locked_selectable` back to false, so the next lock starts as *Locked*. |
+| 3 | §4.3: rows already on a device read as false. | The map model fills in `locked_selectable: false` for such rows, so a patch of it names `false` as its old value – the server would otherwise see a conflict (it has false, the patch would say nothing). `setLayerLock` writes only the columns that change. |
+| 4 | §4.4: the editor guard `unlocked(ids)`. | Also `setFrame`, `setText` and `move` (one id or positions) check the element; a call left with nothing to change writes nothing and adds no undo step. |
+| 5 | §4.4 (server): packages read and write `lockedSelectable`. | Written only where true, in the dry run's form as in the export, so the map templates imported before keep their hashes (a later package update stays an *update*, not a *conflict*). MCP `get_map` names `lockedSelectable` with each layer (false while unlocked). |
+| 6 | §5.2: `MapToolbar` exposes its Layers button. | The button carries `data-layers-button`; the canvas measures it against the toolbar's box when the hint opens. The hint's text says *can't be moved or changed* for a selectable layer, and *Every layer is locked or hidden* when some are only hidden. |
+| 7 | §7.2: `[NotAudited]` on the endpoint. | Not needed: GET endpoints aren't audited; the endpoint audit matrix lists it as admin-only. `GroupDetail.shared` is keyed by the type's wire name (`project`, `idea`, …), a type with none missing. |
+| 8 | §9: `dataSourceBehaviour` round-trips the patches. | The local source's outbox merges two waiting patches of one layer: the test checks that every write is a patch of that layer and that the state reads back. |
+| 9 | – | Found by the browser test: the canvas's left box (toolbar, layer panel, now the hint) reached down the canvas and took clicks across its whole width, so with the layer panel open a strip of the map below it couldn't be clicked. The box now lets clicks through; only its toolbar, panel and hint take them (as the top bar). The test also waits for the lock menu to close – it fades out over the frames. |
+

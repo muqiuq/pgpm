@@ -553,9 +553,25 @@ in the warning colour.
 **Layers.** **Layers** in the toolbar opens the panel, top layer first. With **+** you add a layer. A click on a
 layer makes it the one new elements go to; a double-click renames it. The panel also moves layers up and down,
 **shows or hides** them, **locks** them and deletes them. When you delete a layer, PGPM asks whether its elements
-**Move them down** or **Delete them**. Visibility and lock apply to everybody. With read access, the eye hides a
-layer only for you. In the side panel, **Move to layer…** moves selected elements, and the order buttons sort them
-within their layer.
+**Move them down** or **Delete them**. Visibility and lock apply to everybody, on every device. With read access, the
+eye hides a layer only for you. In the side panel, **Move to layer…** moves selected elements, and the order buttons sort
+them within their layer.
+
+**Locking a layer.** The lock button of a layer opens three choices:
+- **Unlocked**: its elements can be selected and changed.
+- **Locked**: its elements can't be selected or changed; a click goes through them, to what is below or to the
+  background (it pans, and closes the side panel). Right for backgrounds, frames and grids – the workshop templates
+  lock theirs.
+- **Locked, selectable**: its elements can't be changed, but a click shows them in the side panel (read-only; an item
+  card's item stays editable). Right for cards that should stay in place.
+
+Nothing of a locked layer is moved, resized, deleted, cut or restyled, also not with the keyboard. If you keep clicking
+an element of a locked layer (ten times within a few seconds), a hint next to **Layers** says *This layer is locked*,
+with **Show layers** and **Unlock …** (unlocks it for everyone); with every layer locked, a drawing tool says *The map
+is locked* at once.
+
+**Shapes without fill.** A rectangle or ellipse with *Fill: None* is only its outline: a click inside it reaches what
+is below (a card in a frame, say). Click its edge or its text to select it.
 
 **Side panel.** Click an element and a panel opens on the right. The map stays usable, and clicking another element
 swaps the content.

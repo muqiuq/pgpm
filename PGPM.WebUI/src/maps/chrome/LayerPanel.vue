@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
-import { computed, nextTick, ref } from 'vue'
-import type { LayerRow } from '../types'
+import Popover from 'primevue/popover'
+import { computed, nextTick, ref, watch } from 'vue'
+import { lockModeOf, type LayerRow, type LockMode } from '../types'
 
 /**
  * The layer panel (doc 01 §12.6): top layer first; rename (double-click), up/down, show/hide, lock, delete – a layer
  * with elements asks whether they move to the layer below or go with it. Visibility and lock are shared; with read
- * access the eye hides a layer for oneself only. A click makes a layer the one new elements go to.
+ * access the eye hides a layer for oneself only. A click makes a layer the one new elements go to. The lock button opens a
+ * menu of three (doc 24 §4.2): unlocked, locked – clicks go through its elements –, locked but selectable. `highlightId`
+ * marks a row the lock hint points at (doc 24 §5.2).
  */
 const props = defineProps<{
   /** Bottom first, as stored. */
@@ -16,6 +19,8 @@ const props = defineProps<{
   canEdit: boolean
   hiddenLocally: ReadonlySet<string>
   counts: ReadonlyMap<string, number>
+  /** A row to point out (the locked layer the user keeps clicking). */
+  highlightId?: string | null
 }>()
 const emit = defineEmits<{
   add: []
@@ -23,7 +28,7 @@ const emit = defineEmits<{
   rename: [id: string, name: string]
   visible: [id: string, visible: boolean]
   hideLocally: [id: string, hidden: boolean]
-  locked: [id: string, locked: boolean]
+  lock: [id: string, mode: LockMode]
   move: [id: string, direction: 'up' | 'down']
   delete: [id: string, mode: 'move' | 'delete']
   close: []
@@ -69,6 +74,51 @@ function decide(mode: 'move' | 'delete') {
   if (confirming.value) emit('delete', confirming.value, mode)
   confirming.value = null
 }
+
+// --- the lock menu (doc 24 §4.2) ---
+const LOCKS: { mode: LockMode; label: string; text: string; icon: string }[] = [
+  { mode: 'unlocked', label: 'Unlocked', text: 'Elements can be selected and changed.', icon: 'pi pi-lock-open' },
+  {
+    mode: 'locked',
+    label: 'Locked',
+    text: 'Elements can’t be selected or changed; clicks go through.',
+    icon: 'pi pi-lock',
+  },
+  {
+    mode: 'selectable',
+    label: 'Locked, selectable',
+    text: 'Elements can’t be changed; a click shows them.',
+    icon: 'pi pi-lock',
+  },
+]
+const MODE_TEXT: Record<LockMode, string> = {
+  unlocked: 'unlocked',
+  locked: 'locked, clicks go through',
+  selectable: 'locked, selectable',
+}
+const modeText = (layer: LayerRow) => MODE_TEXT[lockModeOf(layer)]
+const lockMenu = ref<InstanceType<typeof Popover> | null>(null)
+const lockFor = ref<LayerRow | null>(null)
+function openLock(event: Event, layer: LayerRow) {
+  lockFor.value = layer
+  lockMenu.value?.toggle(event)
+}
+function chooseLock(mode: LockMode) {
+  const layer = lockFor.value
+  lockMenu.value?.hide()
+  if (layer && mode !== lockModeOf(layer)) emit('lock', layer.id, mode)
+}
+
+// The row the hint points at, in view.
+watch(
+  () => props.highlightId,
+  async (id) => {
+    if (!id) return
+    await nextTick()
+    panel.value?.querySelector(`[data-layer="${id}"]`)?.scrollIntoView?.({ block: 'nearest' })
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -82,7 +132,7 @@ function decide(mode: 'move' | 'delete') {
       <li
         v-for="(layer, i) in topFirst"
         :key="layer.id"
-        :class="{ active: layer.id === activeId, hidden: !shown(layer) }"
+        :class="{ active: layer.id === activeId, hidden: !shown(layer), highlight: layer.id === highlightId }"
         :data-layer="layer.id"
       >
         <template v-if="confirming === layer.id">
@@ -128,8 +178,10 @@ function decide(mode: 'move' | 'delete') {
               size="small"
               text
               :severity="layer.is_locked ? undefined : 'secondary'"
-              :aria-label="layer.is_locked ? `Unlock ${layer.name}` : `Lock ${layer.name}`"
-              @click="emit('locked', layer.id, !layer.is_locked)"
+              :aria-label="`Lock of ${layer.name}: ${modeText(layer)}`"
+              aria-haspopup="true"
+              :title="`${layer.name}: ${modeText(layer)}`"
+              @click="(e: Event) => openLock(e, layer)"
             />
             <Button
               icon="pi pi-angle-up"
@@ -159,10 +211,37 @@ function decide(mode: 'move' | 'delete') {
               @click="remove(layer)"
             />
           </template>
-          <i v-else-if="layer.is_locked" role="img" class="pi pi-lock muted" aria-label="Locked" />
+          <i
+            v-else-if="layer.is_locked"
+            role="img"
+            class="pi pi-lock muted"
+            :aria-label="`Locked: ${modeText(layer)}`"
+            :title="`${layer.name}: ${modeText(layer)}`"
+          />
         </template>
       </li>
     </ul>
+    <Popover ref="lockMenu">
+      <div class="lock-menu" role="group" :aria-label="lockFor ? `Lock of ${lockFor.name}` : 'Lock'">
+        <button
+          v-for="choice in LOCKS"
+          :key="choice.mode"
+          type="button"
+          class="lock-choice"
+          :aria-pressed="lockFor ? lockModeOf(lockFor) === choice.mode : false"
+          :data-lock="choice.mode"
+          @click="chooseLock(choice.mode)"
+        >
+          <i :class="choice.icon" aria-hidden="true" />
+          <span class="lock-text">
+            <span class="strong">{{ choice.label }}</span>
+            <small class="muted">{{ choice.text }}</small>
+          </span>
+          <i v-if="lockFor && lockModeOf(lockFor) === choice.mode" class="pi pi-check" aria-hidden="true" />
+        </button>
+        <p class="muted lock-note">Locks apply to everybody.</p>
+      </div>
+    </Popover>
   </section>
 </template>
 
@@ -206,6 +285,57 @@ li {
 
 li.active {
   background: var(--p-highlight-background);
+}
+
+li.highlight {
+  outline: 2px solid var(--p-primary-color);
+  outline-offset: -2px;
+}
+
+.lock-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 18rem;
+}
+
+.lock-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pgpm-space-2);
+  width: 100%;
+  padding: var(--pgpm-space-1) var(--pgpm-space-2);
+  border: 0;
+  border-radius: var(--p-border-radius-sm);
+  background: none;
+  color: var(--pgpm-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lock-choice:hover,
+.lock-choice:focus-visible {
+  background: var(--p-content-hover-background);
+}
+
+.lock-choice[aria-pressed='true'] {
+  background: var(--p-highlight-background);
+}
+
+.lock-choice > .pi {
+  margin-top: 3px;
+}
+
+.lock-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.lock-note {
+  margin: var(--pgpm-space-1) var(--pgpm-space-2) 0;
+  font-size: 0.857rem;
 }
 
 li.hidden .name {

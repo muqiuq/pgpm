@@ -75,7 +75,24 @@ export interface LayerRow {
   sort_order: string
   is_visible: boolean
   is_locked: boolean
+  /**
+   * With `is_locked`: its elements can't be changed, but a click still selects them (doc 24 §4, *Locked, selectable*);
+   * without, a click goes through them. Missing on rows a device got before: false.
+   */
+  locked_selectable?: boolean
   [column: string]: unknown
+}
+
+/** A layer's lock as the layer panel offers it (doc 24 §4.2). */
+export type LockMode = 'unlocked' | 'locked' | 'selectable'
+
+export function lockModeOf(layer: Pick<LayerRow, 'is_locked' | 'locked_selectable'>): LockMode {
+  return !layer.is_locked ? 'unlocked' : layer.locked_selectable ? 'selectable' : 'locked'
+}
+
+/** Clicks go through its elements: locked, and not selectable. */
+export function clicksGoThrough(layer: Pick<LayerRow, 'is_locked' | 'locked_selectable'>): boolean {
+  return layer.is_locked && !layer.locked_selectable
 }
 
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted'

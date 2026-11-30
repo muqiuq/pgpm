@@ -7,6 +7,7 @@ import { jsonEqual } from '@/local/outbox'
 import { cssColor } from './cards'
 import SceneLayer from './elements/SceneLayer.vue'
 import LayerPanel from './chrome/LayerPanel.vue'
+import LockHint from './chrome/LockHint.vue'
 import MapFilterBar from './chrome/MapFilterBar.vue'
 import MapSidePanel from './chrome/MapSidePanel.vue'
 import MapToolbar from './chrome/MapToolbar.vue'
@@ -49,6 +50,7 @@ import {
 import { commandFor, isControl, isControlKey, isTyping } from './keyboard'
 import { DEFAULT_QUADRANT_LABELS, type Quadrant } from './matrixLayout'
 import { isMatrixCard } from './matrixItems'
+import { nextStreak, NO_STREAK, type LockStreak } from './lockHint'
 import { createMapModel, type VirtualLayer } from './model'
 import { useMoving } from './moving'
 import type { Option, PanelContent, SceneLookups, VideoUpload } from './sceneTypes'
@@ -82,7 +84,7 @@ import {
   type VideoRequest,
 } from './tools'
 import { chosenIcon } from './icons'
-import type { ElementRow, LayerRow, MapFilter, MapViewSettings } from './types'
+import { clicksGoThrough, type ElementRow, type LayerRow, type MapFilter, type MapViewSettings } from './types'
 import { DEFAULT_VIDEO_SITES, isVideoFile, videoSiteOf } from './videos'
 
 /**
@@ -211,6 +213,79 @@ const showAssignments = computed(() => settings.value.showAssignments ?? false)
 const showMinimap = computed(() => settings.value.showMinimap ?? true)
 const layersOpen = ref(false)
 
+// --- the lock hint (doc 24 §5) --------------------------------------------------------------------------------------
+
+/** The callout beside *Layers*: a layer's (kind `layer`) or the map's (every layer locked or hidden); its top. */
+const lockHint = ref<{ layerId: string | null; top: number } | null>(null)
+/** The row of the layer panel the hint points at, when the panel is open. */
+const highlightLayer = ref<string | null>(null)
+/** Shown once per layer (`null`: the map's) while the map is open. */
+const hinted = new Set<string | null>()
+let streak: LockStreak = NO_STREAK
+const leftBox = ref<HTMLElement | null>(null)
+
+/** The *Layers* button's distance from the top of the toolbar's box, to point at it. */
+function layersButtonTop(): number {
+  const button = leftBox.value?.querySelector('[data-layers-button]')
+  const box = leftBox.value
+  if (!button || !box) return 0
+  return Math.max(0, Math.round(button.getBoundingClientRect().top - box.getBoundingClientRect().top))
+}
+
+/** Points at a locked layer (`null`: the map, every layer locked or hidden) – once each while the map is open. */
+function showLockHint(layerId: string | null) {
+  if (!canEdit.value || hinted.has(layerId)) return
+  hinted.add(layerId)
+  if (layersOpen.value && layerId) {
+    highlightLayer.value = layerId
+    return
+  }
+  lockHint.value = { layerId, top: layersButtonTop() }
+}
+
+/**
+ * A press in the select tool (doc 24 §5.1) counts when it is on an element of a locked layer and moves nothing: it went
+ * through to the background or to an element that can't move either, or it is on a selectable locked element. A press
+ * reaching a movable element below, or anywhere else, starts over. A matrix map's cards are locked by design: never.
+ */
+function countLockedPress(locked: string | null, reached: string | null) {
+  if (!canEdit.value || tool.value !== 'select') return
+  const counts = !!locked && !isMatrixCard(locked) && !(reached && reached !== locked && isMovable(reached))
+  const next = nextStreak(streak, counts ? locked : null, Date.now())
+  streak = next.streak
+  if (!next.show) return
+  streak = NO_STREAK
+  const layerId = model.elementsById.value.get(locked!)?.layer_id
+  if (layerId) showLockHint(layerId)
+}
+
+function hintShowLayers() {
+  highlightLayer.value = lockHint.value?.layerId ?? null
+  lockHint.value = null
+  layersOpen.value = true
+}
+
+function hintUnlock() {
+  const id = lockHint.value?.layerId
+  lockHint.value = null
+  if (id) editor.setLayerLock(id, 'unlocked')
+}
+
+const hintLayer = computed(() => layerRow(lockHint.value?.layerId ?? undefined))
+// Unlocked (here or by someone else): the hint and the highlight end; a closed panel ends the highlight.
+watch(
+  () => model.layers.value,
+  (layers) => {
+    const open = (id: string | null) => !!id && layers.some((l) => l.id === id && !l.is_locked)
+    if (lockHint.value?.layerId && open(lockHint.value.layerId)) lockHint.value = null
+    if (open(highlightLayer.value)) highlightLayer.value = null
+  },
+)
+watch(layersOpen, (open) => {
+  if (!open) highlightLayer.value = null
+  else if (lockHint.value?.layerId) hintShowLayers()
+})
+
 // --- grid -----------------------------------------------------------------------------------------------------------
 
 const localGrid = ref<boolean | null>(null)
@@ -230,6 +305,17 @@ function toggleSnap() {
 const hiddenLocally = computed(() => new Set(settings.value.hiddenLayerIds ?? []))
 const shownLayers = computed(() => model.layers.value.filter((l) => l.is_visible && !hiddenLocally.value.has(l.id)))
 const lockedLayers = computed(() => new Set(model.layers.value.filter((l) => l.is_locked).map((l) => l.id)))
+/** A layer, the virtual one (a matrix map's cards) too. */
+function layerRow(id: string | undefined): LayerRow | undefined {
+  if (!id) return undefined
+  return model.layerById.value.get(id) ?? (props.virtual?.layer.id === id ? props.virtual.layer : undefined)
+}
+/** The layers a click goes through (doc 24 §4.1): locked, and not selectable. */
+const throughLayers = computed(() => {
+  const ids = new Set(model.layers.value.filter(clicksGoThrough).map((l) => l.id))
+  if (props.virtual && clicksGoThrough(props.virtual.layer)) ids.add(props.virtual.layer.id)
+  return ids
+})
 /** The elements of the shown layers (virtual ones first), in drawing order. */
 const candidates = computed(() => {
   const out: ElementRow[] = [...(props.virtual?.elements ?? [])]
@@ -626,6 +712,34 @@ function elementIdOf(target: EventTarget | null): string | null {
   return (target as Element | null)?.closest?.('[data-element-id]')?.getAttribute('data-element-id') ?? null
 }
 
+/** A click may reach the element: it isn't on a layer clicks go through (doc 24 §4.1). */
+function pickable(id: string | null): id is string {
+  return !!id && !throughLayers.value.has(model.elementsById.value.get(id)?.layer_id ?? '')
+}
+
+/** The first element a click may reach among these nodes, topmost first. */
+function firstPickable(nodes: Iterable<Element>): string | null {
+  for (const node of nodes) {
+    const id = elementIdOf(node)
+    if (pickable(id)) return id
+  }
+  return null
+}
+
+/**
+ * What a press hits (doc 24 §4.4): the target's element, unless its layer lets clicks through – then the first element below
+ * the pointer that doesn't, else nothing (the background). `locked`: the topmost element under the pointer when its layer
+ * is locked, either way (the lock hint counts presses on it). `elementsFromPoint` runs only for a target clicks go through;
+ * without it (jsdom) such a press is on the background.
+ */
+function pickAt(e: MouseEvent): { id: string | null; locked: string | null } {
+  const direct = elementIdOf(e.target)
+  const layer = direct ? layerRow(model.elementsById.value.get(direct)?.layer_id) : undefined
+  const locked = direct && layer?.is_locked ? direct : null
+  if (!direct || pickable(direct)) return { id: direct, locked }
+  return { id: firstPickable(document.elementsFromPoint?.(e.clientX, e.clientY) ?? []), locked }
+}
+
 function focusMap() {
   if (root.value && !editingId.value && document.activeElement !== root.value) root.value.focus({ preventScroll: true })
 }
@@ -662,6 +776,10 @@ function onPointerDown(e: PointerEvent) {
     gesture = { kind: 'lineEnd' }
     return
   }
+  if (isPlacingTool(tool.value) && canEdit.value && !editor.activeLayer.value) {
+    // Nothing can be placed: every layer is locked or hidden (doc 24 §5.1) – said at the first press.
+    showLockHint(null)
+  }
   if (isPlacingTool(tool.value) && canEdit.value && editor.activeLayer.value) {
     capture(e)
     draft.value = { tool: tool.value, from: p, to: p }
@@ -671,7 +789,8 @@ function onPointerDown(e: PointerEvent) {
     gesture = { kind: 'draw' }
     return
   }
-  const id = elementIdOf(target)
+  const { id, locked } = pickAt(e)
+  countLockedPress(locked, id)
   if (id && model.elementsById.value.has(id)) {
     pressElement(e, id)
     return
@@ -1097,12 +1216,8 @@ function onEditKey(e: KeyboardEvent) {
  */
 function elementAt(e: MouseEvent): string | null {
   const direct = elementIdOf(e.target)
-  if (direct) return direct
-  for (const el of document.elementsFromPoint?.(e.clientX, e.clientY) ?? []) {
-    const id = elementIdOf(el)
-    if (id) return id
-  }
-  return null
+  if (pickable(direct)) return direct
+  return firstPickable(document.elementsFromPoint?.(e.clientX, e.clientY) ?? [])
 }
 
 function onDoubleClick(e: MouseEvent) {
@@ -1275,7 +1390,8 @@ function onKeydown(e: KeyboardEvent) {
       zoomBy(0.8)
       break
     case 'escape':
-      if (gesture || band.value || draft.value || lineDraft.value) cancelGesture()
+      if (lockHint.value) lockHint.value = null
+      else if (gesture || band.value || draft.value || lineDraft.value) cancelGesture()
       else if (tool.value !== 'select') tool.value = 'select'
       else closePanel()
       break
@@ -1805,7 +1921,7 @@ defineExpose({
           @save-default="editor.patchMap({ default_view: filter }, 'Save default view')"
         />
       </div>
-      <div class="left">
+      <div ref="leftBox" class="left">
         <MapToolbar
           v-model:tool="tool"
           :tools="tools"
@@ -1827,15 +1943,27 @@ defineExpose({
           :can-edit="canEdit"
           :hidden-locally="hiddenLocally"
           :counts="layerCounts"
+          :highlight-id="highlightLayer"
           @add="editor.addLayer(`Layer ${model.layers.value.length + 1}`)"
           @activate="(id) => (editor.chosenLayerId.value = id)"
           @rename="(id, name) => editor.renameLayer(id, name)"
           @visible="(id, on) => editor.setLayerVisible(id, on)"
           @hide-locally="hideLayerLocally"
-          @locked="(id, on) => editor.setLayerLocked(id, on)"
+          @lock="(id, mode) => editor.setLayerLock(id, mode)"
           @move="(id, d) => editor.moveLayer(id, d)"
           @delete="(id, mode) => editor.deleteLayer(id, mode)"
           @close="layersOpen = false"
+        />
+        <LockHint
+          v-if="lockHint"
+          :kind="lockHint.layerId ? 'layer' : 'map'"
+          :layer-name="hintLayer?.name ?? null"
+          :selectable="hintLayer?.locked_selectable === true"
+          :all-locked="model.layers.value.every((l) => l.is_locked)"
+          :top="lockHint.top"
+          @show-layers="hintShowLayers"
+          @unlock="hintUnlock"
+          @close="lockHint = null"
         />
       </div>
       <slot name="aside" :open-item="openTrayItem" />
@@ -2052,6 +2180,12 @@ defineExpose({
   display: flex;
   align-items: flex-start;
   gap: var(--pgpm-space-2);
+  /* The box reaches down the canvas: only its toolbar, layer panel and hint take clicks, not the space below them. */
+  pointer-events: none;
+}
+
+.left > * {
+  pointer-events: auto;
 }
 
 .left :deep(.layer-panel) {

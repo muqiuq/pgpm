@@ -398,6 +398,42 @@ public sealed class PackageImportTests
     }
 
     /// <summary>
+    /// A map template layer's lock mode (doc 24 §4) travels as <c>lockedSelectable</c>, written only where set: a package setting
+    /// it on *Crazy 8s*' frames updates that template alone, the export carries it, and the built-in package without it takes it
+    /// back to false – the other templates stay unchanged, their forms as before.
+    /// </summary>
+    [TestMethod]
+    public async Task AMapTemplatesLockModeIsPartOfThePackage()
+    {
+        var admin = Admin();
+        var package = BuiltInPackages.Load("innovation-ai");
+        package["version"] = "1.3.1";
+        var frames = package["mapTemplates"]!["maptemplate:crazy_8s"]!["layers"]!.AsArray().Single(l => l!["key"]!.GetValue<string>() == "frames")!;
+        frames["lockedSelectable"] = true;
+        var diff = await PostAsync(admin, "/api/v1/config/packages/dry-run", new JsonObject { ["package"] = package.DeepClone() });
+        CollectionAssert.AreEqual(new[] { "maptemplate:crazy_8s update" },
+            diff.Arr("entries").Where(e => e.Str("action") != "unchanged").Select(e => $"{e.Str("key")} {e.Str("action")}").ToList());
+        await PostAsync(admin, "/api/v1/config/packages/apply", new JsonObject { ["package"] = package.DeepClone() });
+        bool Selectable(PgpmDbContext db) => db.MapLayers.AsNoTracking()
+            .Single(l => l.Name == "Frames" && !l.Deleted && db.Maps.Any(m => m.Id == l.MapId && m.Name == "Crazy 8s" && m.IsTemplate && !m.Deleted)).LockedSelectable;
+        await using (var db = app.NewDb())
+        {
+            Assert.IsTrue(Selectable(db));
+        }
+        var export = await (await admin.GetAsync("/api/v1/config/packages/export")).JsonAsync();
+        var exported = export["mapTemplates"]!.AsObject().Single(t => t.Value!.Str("name") == "Crazy 8s").Value!["layers"]!.AsArray();
+        Assert.IsTrue(exported.Single(l => l.Str("name") == "Frames")!.Bool("lockedSelectable"));
+        Assert.IsNull(exported.Single(l => l.Str("name") == "Sketches")!["lockedSelectable"], "written only where set");
+
+        // Back to the built-in version, for the other tests: without the key, false again.
+        await PostAsync(admin, "/api/v1/config/packages/apply", new JsonObject { ["builtIn"] = "innovation-ai" });
+        await using (var db = app.NewDb())
+        {
+            Assert.IsFalse(Selectable(db));
+        }
+    }
+
+    /// <summary>
     /// An update keeps a template an admin disabled disabled (doc 23 decision #5): a package has no enabled state, so the dry run
     /// shows the update as usual and the import changes the template, not whether it is offered.
     /// </summary>

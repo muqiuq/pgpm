@@ -1099,10 +1099,18 @@ Each project has an ordered list of milestones. A milestone is either a plain
   zoom level indicator.
 - **Grid**: optional background grid, snap-to-grid toggle.
 - **Minimap**: small overview in a corner (toggle).
-- **Select**: click; Shift/Cmd-click to add; rubber-band selection.
+- **Select**: click; Shift/Cmd-click to add; rubber-band selection. A click
+  reaches the topmost element under the pointer that takes clicks (doc 24):
+  - a rectangle or ellipse whose fill is *None* is only its outline and its
+    label – a click inside it reaches what is below; its edge (a wide band, also
+    with a thin or no stroke) and its text select it;
+  - an element of a **locked** layer doesn't take clicks: they go to the element
+    below, else to the background (pan, the side panel closes) – unless the lock
+    is *Locked, selectable* (§12.6).
 - **Move**: drag; arrow keys nudge (Shift = larger step).
 - **Resize**: handles on the selected element; Shift keeps aspect ratio.
-- **Edit**: double-click a text/shape to edit its text inline.
+- **Edit**: double-click a text/shape to edit its text inline (a hollow shape
+  on its edge or its label; Enter on the selected one).
 - **Clipboard**: copy, paste, duplicate (within and across maps). Pasting an item
   card creates another card of the same item.
 - **Delete**: removes the element **from the map only**; the item itself is never
@@ -1191,7 +1199,8 @@ status badge, close), a row of action buttons, then stacked sections (no tabs):
   player in a frame for a link) with *Full screen* (a double-click on the map
   too); for a link *Poster image…*. Offline nothing is tried: *Plays when
   online*.
-- **Shape / line / text / image** → style properties.
+- **Shape / line / text / image** → style properties (read-only for an element
+  of a locked layer, marked *(locked)*; an item card's item stays editable).
 - **Multi-selection** → common style properties, layer actions.
 - **Nothing selected** → map properties (name, description, background, grid,
   *Show status lines on cards*, sharing for managers).
@@ -1202,11 +1211,32 @@ status badge, close), a row of action buttons, then stacked sections (no tabs):
   layers are drawn on top.
 - Per layer: rename, reorder, **show/hide**, **lock**, delete (elements move to
   the layer below or are deleted, user chooses).
+- **The lock** (doc 24 §4) is a menu of three, each one undo step:
+
+  | | Unlocked | **Locked** (the default when locking) | Locked, selectable |
+  |---|---|---|---|
+  | Click | selects | goes through: to the element below, else the background | selects; the panel read-only |
+  | Drag, resize, nudge, text, style, delete, cut, reorder, move to layer | yes | no | no |
+  | Rubber band, Ctrl+A | yes | no | no |
+  | Deep link `?focus=` | selects | selects | selects |
+  | A line end dropped on it | attaches | attaches | attaches |
+
+  *Locked* suits backgrounds, frames and grids (the seeded templates lock theirs);
+  *Locked, selectable* a layer of cards that stay in place but open. A matrix
+  map's cards are *Locked, selectable*. The menu says *Locks apply to everybody*.
+- **The lock hint** (doc 24 §5): ten presses on the same element of a locked
+  layer within 8 s that move nothing show a callout beside the toolbar's *Layers*
+  button – *This layer is locked*, with *Show layers* and *Unlock …* (for
+  everyone) –, once per layer while the map is open; with the layer panel open
+  its row is highlighted instead. With every layer locked or hidden, the first
+  press of a drawing tool shows *The map is locked*. Only for users who can edit;
+  Escape, × or 15 s close it.
 - Within a layer every element has a z-order: **Bring to front / forward**,
   **Send backward / to back** (context menu, `Ctrl/Cmd+]`, `Ctrl/Cmd+[`, +Shift).
 - **Move to layer…** for selected elements.
-- Layer visibility and lock state are shared; visibility can additionally be
-  toggled locally for one's own view.
+- Layer visibility and lock state are shared – on every device, live, after a
+  reload and after an offline change; visibility can additionally be toggled
+  locally for one's own view.
 
 ### 12.7 Visibility filter
 

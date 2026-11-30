@@ -1,9 +1,12 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using PGPM.Api;
 using PGPM.Api.V1.Contracts;
 using PGPM.Audit;
 using PGPM.Auth.Rights;
 using PGPM.Data;
+using PGPM.Items;
 
 namespace PGPM.Auth;
 
@@ -12,7 +15,7 @@ namespace PGPM.Auth;
 /// applies from their next request; nobody is signed out. A group with an Entra app role has its members set at every
 /// Microsoft sign-in (GGITSV): its membership can't be edited here (409 membership_managed_by_entra).
 /// </summary>
-public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpContextAccessor accessor)
+public sealed partial class GroupService(PgpmDbContext db, SessionCache sessions, IHttpContextAccessor accessor)
 {
     private static readonly string[] SortFields = ["name", "members", "created", "clearance"];
 
@@ -54,8 +57,72 @@ public sealed class GroupService(PgpmDbContext db, SessionCache sessions, IHttpC
         var group = await db.Groups.AsNoTracking().Include(g => g.Rights).SingleOrDefaultAsync(g => g.Id == id, ct)
             ?? throw ApiException.NotFound("Group");
         var members = await db.UserGroups.CountAsync(m => m.GroupId == id, ct);
+        var shared = await LiveShares(id).GroupBy(r => r.Item.Type).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
         return new GroupDetail(group.Id, group.Name, group.Description, group.EntraAppRole, group.PreselectForNewItems, Levels(group), members,
-            group.Clearance);
+            group.Clearance, shared.ToDictionary(x => Data.EnumText.Of(x.Key), x => x.Count));
+    }
+
+    /// <summary>A share and its item (an initializer, not a constructor: EF composes on it – grouping, filtering, ordering).</summary>
+    private sealed class ShareRow
+    {
+        public required ItemShareEntity Share { get; init; }
+
+        public required ItemEntity Item { get; init; }
+    }
+
+    /// <summary>The group's live shares of live items (one in the trash keeps its shares for its restore: left out).</summary>
+    private IQueryable<ShareRow> LiveShares(Guid groupId) =>
+        from s in db.ItemShares.AsNoTracking()
+        where s.GroupId == groupId && !s.Deleted
+        join i in db.Items.AsNoTracking() on s.ItemId equals i.Id
+        where !i.Deleted
+        select new ShareRow { Share = s, Item = i };
+
+    private static readonly string[] ShareSortFields = ["key", "title", "access", "updated"];
+
+    /// <summary><c>P-12</c>, <c>p-0012</c>, <c>12</c>: the number a search names, if it names one.</summary>
+    [GeneratedRegex(@"^\s*(?:[a-z]{1,2}\s*-\s*)?0*(\d{1,9})\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex KeyNumber();
+
+    /// <summary>
+    /// The live items of a type the group is shared with (doc 24 §7), with its access: searched by the key's number and the
+    /// title, sorted by key (default), title, access (read → manage) or last change, paged. 404 for a group that isn't there.
+    /// Admins only, who have manage on every item: no access filter; titles carry no level (doc 14's levels are on sections).
+    /// </summary>
+    public async Task<Paged<GroupShareItem>> SharesAsync(Guid id, GroupSharesQuery query, CancellationToken ct)
+    {
+        if (!await db.Groups.AnyAsync(g => g.Id == id, ct))
+        {
+            throw ApiException.NotFound("Group");
+        }
+        var (field, descending) = Paging.Sort(query.Sort, "key", ShareSortFields);
+        var type = query.Type;
+        var rows = LiveShares(id).Where(r => r.Item.Type == type);
+        if (SearchText.Pattern(query.Search) is { } pattern)
+        {
+            int? number = KeyNumber().Match(query.Search!) is { Success: true } m ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+            rows = rows.Where(r => EF.Functions.ILike(r.Item.Title, pattern, @"\") || (number != null && r.Item.Number == number));
+        }
+        rows = (field, descending) switch
+        {
+            ("title", false) => rows.OrderBy(r => r.Item.Title).ThenBy(r => r.Item.Number),
+            ("title", true) => rows.OrderByDescending(r => r.Item.Title).ThenBy(r => r.Item.Number),
+            ("access", false) => rows.OrderBy(r => r.Share.Access == ItemAccess.Read ? 1 : r.Share.Access == ItemAccess.Report ? 2 : r.Share.Access == ItemAccess.Edit ? 3 : 4)
+                .ThenBy(r => r.Item.Number),
+            ("access", true) => rows.OrderByDescending(r => r.Share.Access == ItemAccess.Read ? 1 : r.Share.Access == ItemAccess.Report ? 2 : r.Share.Access == ItemAccess.Edit ? 3 : 4)
+                .ThenBy(r => r.Item.Number),
+            ("updated", false) => rows.OrderBy(r => r.Item.UpdatedAt).ThenBy(r => r.Item.Number),
+            ("updated", true) => rows.OrderByDescending(r => r.Item.UpdatedAt).ThenBy(r => r.Item.Number),
+            (_, true) => rows.OrderByDescending(r => r.Item.Number).ThenBy(r => r.Item.Id),
+            _ => rows.OrderBy(r => r.Item.Number).ThenBy(r => r.Item.Id),
+        };
+        var page = await Paging.PageAsync(rows, query, ct);
+        var statusIds = page.Items.Where(r => r.Item.StatusId != null).Select(r => r.Item.StatusId!.Value).Distinct().ToList();
+        var statuses = await db.Statuses.AsNoTracking().Where(s => statusIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+        return new Paged<GroupShareItem>([.. page.Items.Select(r => new GroupShareItem(r.Item.Id, r.Item.Type,
+                Sync.History.HistoryPresenter.ItemKey(r.Item.Type, r.Item.Number), r.Item.Title,
+                r.Item.StatusId is { } s ? statuses.GetValueOrDefault(s) : null, r.Share.Access, r.Item.UpdatedAt))],
+            page.Page, page.PageSize, page.TotalCount);
     }
 
     public async Task<GroupDetail> CreateAsync(GroupRequest request, CancellationToken ct)

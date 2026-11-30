@@ -91,6 +91,27 @@ export function describeDataSource(name: string, make: MakeSource) {
       expect(source.map.value!.settings).toEqual({ gridSize: 20, grid: true })
     })
 
+    it('keeps a layer’s lock and its mode (doc 24 §6): written as patches of the layer, read back', async () => {
+      const { source, written } = await make(seed())
+      await until(() => source.layers.value.length === 2, 'the layers')
+      await source.patch('map_layers', BASE, {
+        is_locked: { old: false, new: true },
+        locked_selectable: { old: undefined, new: true },
+      })
+      await until(() => source.layers.value.find((l) => l.id === BASE)?.locked_selectable === true, 'the lock')
+      expect(source.layers.value.find((l) => l.id === BASE)).toMatchObject({ is_locked: true, locked_selectable: true })
+      await source.patch('map_layers', BASE, {
+        is_locked: { old: true, new: false },
+        locked_selectable: { old: true, new: false },
+      })
+      await until(() => source.layers.value.find((l) => l.id === BASE)?.is_locked === false, 'unlocked')
+      expect(source.layers.value.find((l) => l.id === BASE)!.locked_selectable).toBe(false)
+      // The outbox may merge two waiting patches of the row: patches of the layer, nothing else.
+      const layers = (await written()).filter((w) => w.table === 'map_layers')
+      expect(layers.length).toBeGreaterThan(0)
+      expect(layers.every((w) => w.op === 'patch' && w.id === BASE)).toBe(true)
+    })
+
     it('refuses writes with read access, and rows it doesn’t know', async () => {
       const { source, written, setAccess } = await make(seed({ access: 'read' }))
       await until(() => source.elements.value.length > 0 && source.access.value === 'read', 'the map')

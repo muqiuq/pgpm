@@ -48,6 +48,11 @@ export interface ResolvedStyle extends Required<Omit<ElementStyle, 'fill' | 'str
   stroke: string
   textColor: string
   dash: string | undefined
+  /**
+   * Its fill is *None* (stored `none` or `transparent`; a kind's default never is): a shape drawn as its outline only, whose
+   * inside lets clicks through (doc 24 §3).
+   */
+  hollow: boolean
 }
 
 /** The element's style with every key: its own, else its kind's default. */
@@ -71,6 +76,7 @@ export function resolveStyle(el: Pick<ElementRow, 'kind' | 'style'>): ResolvedSt
     arrowEnd: s.arrowEnd ?? 'none',
     lineType: s.lineType ?? 'straight',
     dash: dashArray(s.strokeStyle, strokeWidth),
+    hollow: s.fill === 'none' || s.fill === 'transparent',
   }
 }
 

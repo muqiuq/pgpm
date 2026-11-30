@@ -74,9 +74,14 @@ export function createMapModel(
   const mapId = computed(() => map.value?.id ?? '')
   const settings = computed<MapSettings>(() => map.value?.settings ?? {})
 
-  /** The stored layers, bottom first. */
+  /**
+   * The stored layers, bottom first. A row from before doc 24 has no `locked_selectable`: false, so that a change of it
+   * names its old value as the server has it.
+   */
   const layers = computed(() =>
-    [...source.layers.value].sort((a, b) => compareKeyThenId(a.sort_order, a.id, b.sort_order, b.id)),
+    [...source.layers.value]
+      .map((l) => (l.locked_selectable === undefined ? { ...l, locked_selectable: false } : l))
+      .sort((a, b) => compareKeyThenId(a.sort_order, a.id, b.sort_order, b.id)),
   )
   const layerById = computed(() => new Map(layers.value.map((l) => [l.id, l])))
 

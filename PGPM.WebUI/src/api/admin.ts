@@ -7,6 +7,8 @@ export type CreatedUser = Schemas['CreatedUser']
 export type TemporaryPassword = Schemas['TemporaryPassword']
 export type GroupItem = Schemas['GroupItem']
 export type GroupDetail = Schemas['GroupDetail']
+/** An item a group is shared with (doc 24 §7): key, title, status, the group's access. */
+export type GroupShareItem = Schemas['GroupShareItem']
 export type GroupCandidate = Schemas['GroupCandidate']
 export type GroupMembersResolved = Schemas['GroupMembersResolved']
 export type AuditEntryItem = Schemas['AuditEntryItem']
@@ -97,6 +99,12 @@ export const adminApi = {
     resolveMembers: (groupId: string, text: string) =>
       call(client.POST('/api/v1/groups/{id}/members/resolve', { ...id(groupId), body: { text } })),
     remove: (groupId: string) => call(client.DELETE('/api/v1/groups/{id}', id(groupId))),
+    /**
+     * The live items of a type (default projects) the group is shared with, with its access (doc 24 §7): search the key's
+     * number or the title; sort key (default), title, access, updated.
+     */
+    items: (groupId: string, query: ListQuery & { type?: GroupShareItem['type'] }) =>
+      call(client.GET('/api/v1/groups/{id}/items', { params: { path: { id: groupId }, query } })),
   },
   audit: {
     list: (query: AuditQuery) => call(client.GET('/api/v1/audit', { params: { query } })),

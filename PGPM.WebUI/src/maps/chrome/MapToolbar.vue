@@ -131,6 +131,7 @@ function choose(key: IconKey) {
       severity="secondary"
       aria-label="Layers"
       :aria-pressed="layersOpen"
+      data-layers-button
       @click="emit('layers')"
     />
     <Button

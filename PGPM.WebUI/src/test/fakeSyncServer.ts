@@ -114,7 +114,7 @@ export const patchable: Record<string, readonly string[]> = {
     'isTemplate',
     'preview',
   ],
-  map_layers: ['name', 'sortOrder', 'isVisible', 'isLocked'],
+  map_layers: ['name', 'sortOrder', 'isVisible', 'isLocked', 'lockedSelectable'],
   map_elements: [
     'layerId',
     'z',

@@ -354,7 +354,11 @@ role*, *Preselect* and *Clearance*. A group's page has:
 - *Members (n)*: searched and paged; *Add members (search)* picks several users (name, username or e-mail) and adds
   them at once; **Paste a list…** takes usernames or e-mail addresses, one per line (a list copied from Outlook,
   `Name <address>; …`, works too; at most 1,000), shows whom it found and *Not found:* for the rest, and adds them;
-  each member is removed on their own. A group an app role manages can't be changed by hand.
+  each member is removed on their own. A group an app role manages can't be changed by hand;
+- **Shared with**: the items the group is shared with – projects first, the other types in the choice above the list,
+  each with how many –, each with its key and title (a link to it), status and the group's access (*Read*, *Report*,
+  *Edit*, *Manage*); searched by key (`P-12`) or title from six on, 25 a page; items in the Trash aren't listed. Shares
+  are changed on the item, with its *Share* dialog. Deleting the group says what it is shared with: those shares end.
 
 Rights changes take effect at once, without a sync reset; membership and clearance changes reset the devices of the
 users whose view changes. The pickers in the app search the groups by name, so thousands of groups stay usable (tested

@@ -1102,10 +1102,13 @@ every insert or change of `matrix`; a key no field has is still accepted.
 | `name` | text | |
 | `sort_order` | text | fractional; higher = on top |
 | `is_visible` | bool | shared default |
-| `is_locked` | bool | |
+| `is_locked` | bool | its elements can't be changed (the client leaves them out of every change; the server doesn't refuse: a lock guards against accidents, doc 24 decision #10) |
+| `locked_selectable` | bool not null default false | doc 24 §4 (migration `LockedSelectableLayers`): with `is_locked`, a click still selects its elements (*Locked, selectable*); without, clicks go through them. Meaningless while unlocked; unlocking sets it back to false. Patchable with *edit*, shared like the lock; in packages a map template layer's optional `lockedSelectable` |
 | + synced-row columns | | |
 
-Every map has at least one layer.
+Every map has at least one layer. A row a device got before the migration has no
+`locked_selectable`: the client reads it as false (and names false as its old value
+in a patch).
 
 ### `map_elements` [S]
 

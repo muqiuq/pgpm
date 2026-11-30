@@ -213,7 +213,7 @@ public sealed class MapLayersTable() : SyncTable<MapLayerEntity>("map_layers")
 {
     public override IReadOnlyList<ParentRef> Parents { get; } = [new("maps", "mapId", DeletedWithParent: true)];
 
-    public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal) { "name", "sortOrder", "isVisible", "isLocked" };
+    public override IReadOnlySet<string> Patchable { get; } = new HashSet<string>(StringComparer.Ordinal) { "name", "sortOrder", "isVisible", "isLocked", "lockedSelectable" };
 
     protected override MapLayerEntity Create() => new();
 

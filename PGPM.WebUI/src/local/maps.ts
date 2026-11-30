@@ -271,7 +271,14 @@ export function duplicateMap(
     for (const l of content.layers) {
       await tx.create(
         'map_layers',
-        { mapId: id, name: l.name, sortOrder: l.sort_order, isVisible: l.is_visible, isLocked: l.is_locked },
+        {
+          mapId: id,
+          name: l.name,
+          sortOrder: l.sort_order,
+          isVisible: l.is_visible,
+          isLocked: l.is_locked,
+          lockedSelectable: l.locked_selectable === true,
+        },
         { id: layerIds.get(l.id)! },
       )
     }
