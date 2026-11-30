@@ -1,6 +1,6 @@
 # PGPM 1.1 – Release Notes
 
-> Release 1.1.3 · image `ghcr.io/muqiuq/pgpm:v1.1.3` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
+> Release 1.1.4 · image `ghcr.io/muqiuq/pgpm:v1.1.4` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
@@ -13,7 +13,7 @@ ship together (P13 of doc 20 was not built: its §2 explains assignment roles as
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
 
-**Next release** (not released yet). Against 1.1.3 it changes:
+**1.1.4** changes, against 1.1.3:
 - **Browsing the directory needs a right** ([doc 22](22-persons-view-right.md)). The new level *Persons: View*
   (*Persons: Edit* includes it) gives the Persons page and a person's page. **After the upgrade only admins and holders
   of *Persons: Edit* see them**: nobody gets *View* automatically, also when upgrading from 1.0. Give it under
@@ -261,7 +261,7 @@ on GitHub's runners, then the push to Docker Hub). Against 1.1.0 it changes:
 
 ## Upgrading from 1.0
 
-With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.3` takes a backup, pulls the image and starts it; the database is **migrated
+With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.4` takes a backup, pulls the image and starts it; the database is **migrated
 automatically** at the start, and the browsers upgrade their local database by themselves
 ([admin guide §9](admin-guide.md#9-backup-restore-update) lists what each migration does). No new first sync: devices
 receive the rows the migrations changed (one reset for some users, below). What changes for whom:
