@@ -40,7 +40,7 @@ onMounted(async () => {
   )
   const created = monaco.editor.create(host.value!, {
     model,
-    theme: defineTheme(preferences.isDark()),
+    theme: defineTheme(preferences.isDark(), preferences.highContrast),
     ariaLabel: 'App code',
     automaticLayout: true,
     minimap: { enabled: true },
@@ -98,9 +98,8 @@ watch(
     }),
 )
 
-watch(
-  () => preferences.isDark(),
-  (dark) => monaco.editor.setTheme(defineTheme(dark)),
+watch([preferences.isDark, () => preferences.highContrast], ([dark, highContrast]) =>
+  monaco.editor.setTheme(defineTheme(dark, highContrast)),
 )
 
 function showProblem() {

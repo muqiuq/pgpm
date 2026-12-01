@@ -60,7 +60,7 @@ async function create() {
     const m = (setup.value ??= await import('./monacoSetup'))
     dispose()
     diff = m.monaco.editor.createDiffEditor(host.value, {
-      theme: m.defineTheme(preferences.isDark()),
+      theme: m.defineTheme(preferences.isDark(), preferences.highContrast),
       readOnly: true,
       originalEditable: false,
       automaticLayout: true,
@@ -100,9 +100,8 @@ watch(
   },
 )
 watch(narrow, (n) => diff?.updateOptions({ renderSideBySide: !n }))
-watch(
-  () => preferences.isDark(),
-  (dark) => setup.value?.monaco.editor.setTheme(setup.value.defineTheme(dark)),
+watch([preferences.isDark, () => preferences.highContrast], ([dark, highContrast]) =>
+  setup.value?.monaco.editor.setTheme(setup.value.defineTheme(dark, highContrast)),
 )
 watch(table, (t) => (t ? dispose() : void create()), { flush: 'post' })
 </script>

@@ -79,7 +79,7 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => [props.source, preferences.isDark()],
+  () => [props.source, preferences.isDark(), preferences.highContrast],
   () => {
     if (result.value || drawing.value) {
       maybeDraw()

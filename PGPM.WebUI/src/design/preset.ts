@@ -59,10 +59,16 @@ export const PgpmPreset = definePreset(Aura, {
           mutedColor: '{surface.700}',
           hoverMutedColor: '{surface.800}',
         },
-        content: { borderColor: '{surface.300}' },
+        highlight: {
+          background: '{primary.100}',
+          focusBackground: '{primary.200}',
+          color: '{primary.900}',
+          focusColor: '{primary.950}',
+        },
+        content: { borderColor: '{surface.400}', hoverBackground: '{surface.200}' },
         formField: {
-          borderColor: '{surface.400}',
-          hoverBorderColor: '{surface.500}',
+          borderColor: '{surface.500}',
+          hoverBorderColor: '{surface.600}',
           color: '{surface.900}',
           floatLabelColor: '{surface.600}',
           floatLabelActiveColor: '{surface.600}',
@@ -74,11 +80,27 @@ export const PgpmPreset = definePreset(Aura, {
           modal: { borderColor: '{surface.300}' },
         },
         list: {
-          option: { icon: { color: '{surface.600}', focusColor: '{surface.800}' } },
+          option: {
+            focusBackground: '{content.hover.background}',
+            icon: { color: '{surface.600}', focusColor: '{surface.800}' },
+          },
         },
         navigation: {
-          item: { icon: { color: '{surface.600}', focusColor: '{surface.800}', activeColor: '{surface.800}' } },
-          submenuIcon: { color: '{surface.600}', focusColor: '{surface.800}', activeColor: '{surface.800}' },
+          item: {
+            focusBackground: '{content.hover.background}',
+            activeBackground: '{primary.500}',
+            activeColor: '{surface.0}',
+            icon: {
+              color: '{surface.600}',
+              focusColor: '{surface.800}',
+              activeColor: '{navigation.item.active.color}',
+            },
+          },
+          submenuIcon: {
+            color: '{surface.600}',
+            focusColor: '{surface.800}',
+            activeColor: '{navigation.item.active.color}',
+          },
         },
       },
       dark: {
@@ -219,8 +241,10 @@ export const PgpmPreset = definePreset(Aura, {
             checkedBorderColor: '{surface.200}',
             color: '{surface.700}',
             hoverColor: '{surface.900}',
+            checkedColor: '{navigation.item.active.color}',
           },
-          icon: { color: '{surface.700}', hoverColor: '{surface.900}' },
+          content: { checkedBackground: '{navigation.item.active.background}' },
+          icon: { color: '{surface.700}', hoverColor: '{surface.900}', checkedColor: '{navigation.item.active.color}' },
         },
       },
     },

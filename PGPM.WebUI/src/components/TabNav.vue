@@ -70,8 +70,10 @@ defineProps<{
 }
 
 .tab.active {
-  color: var(--p-primary-color);
-  border-bottom-color: var(--p-primary-color);
+  color: var(--pgpm-selected-text);
+  background: var(--pgpm-selected-bg);
+  border-bottom-color: currentColor;
+  font-weight: 600;
 }
 
 .tab i {

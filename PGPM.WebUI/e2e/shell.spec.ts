@@ -72,6 +72,55 @@ test('the shell shows the PGPM menu, folded administration and the System page',
   expect(seen).toEqual([])
 })
 
+test('High Contrast is a persistent user menu preference in both themes', async ({ page }) => {
+  const menuButton = page.getByTestId('user-menu')
+  const contrast = page.getByRole('menuitemcheckbox', { name: 'High Contrast' })
+  const current = page.locator('.drawer-nav a[aria-current="page"]').first()
+  const background = () => current.evaluate((link) => getComputedStyle(link).backgroundColor)
+  const textContrast = () =>
+    current.evaluate((link) => {
+      function luminance(rgb: string) {
+        const [r, g, b] = rgb.match(/\d+/g)!.map((channel) => {
+          const value = Number(channel) / 255
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+      }
+      const style = getComputedStyle(link)
+      const text = luminance(style.color)
+      const fill = luminance(style.backgroundColor)
+      return (Math.max(text, fill) + 0.05) / (Math.min(text, fill) + 0.05)
+    })
+
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/maps')
+  const regularLight = await background()
+  expect(await textContrast()).toBeGreaterThanOrEqual(4.5)
+  await menuButton.click()
+  await expect(contrast).not.toBeChecked()
+  await contrast.click()
+  await expect(current).not.toHaveCSS('background-color', regularLight)
+  const contrastLight = await background()
+  expect(await textContrast()).toBeGreaterThanOrEqual(7)
+
+  await page.reload()
+  await expect(current).toHaveCSS('background-color', contrastLight)
+  await page.getByRole('button', { name: 'Dark theme' }).click()
+  await expect(current).not.toHaveCSS('background-color', contrastLight)
+  const contrastDark = await background()
+  expect(await textContrast()).toBeGreaterThanOrEqual(7)
+  await menuButton.press('Enter')
+  await expect(contrast).toBeChecked()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menu')).toHaveAttribute('aria-activedescendant', (await contrast.getAttribute('id'))!)
+  await page.keyboard.press('Enter')
+  await expect(current).not.toHaveCSS('background-color', contrastDark)
+  await page.getByRole('button', { name: 'Light theme' }).click()
+  await expect(current).toHaveCSS('background-color', regularLight)
+})
+
 test('the app is installable: manifest, icons and a service worker', async ({ page, context }) => {
   await page.goto('/maps')
   const manifest = await (await page.request.get('/manifest.webmanifest')).json()

@@ -12,6 +12,7 @@ const storageKey = 'pgpm.preferences'
 
 interface Stored {
   theme?: Theme
+  highContrast?: boolean
   drawerCollapsed?: boolean
   /** The drawer's groups folded (true) or opened (false) by hand; the others as they start. */
   navFolds?: Record<string, boolean>
@@ -54,6 +55,7 @@ function widthsOf(value: unknown): TableWidths {
 export const usePreferences = defineStore('preferences', () => {
   const stored = read()
   const theme = ref<Theme>(stored.theme ?? 'system')
+  const highContrast = ref(stored.highContrast === true)
   const drawerCollapsed = ref(stored.drawerCollapsed ?? false)
   const navFolds = ref<Record<string, boolean>>(
     stored.navFolds && typeof stored.navFolds === 'object' ? { ...stored.navFolds } : {},
@@ -103,16 +105,18 @@ export const usePreferences = defineStore('preferences', () => {
 
   function apply() {
     document.documentElement.classList.toggle(darkClass, isDark() && !printing.value)
+    document.documentElement.classList.toggle('pgpm-high-contrast', highContrast.value && !printing.value)
   }
 
-  watch([theme, systemDark, printing], apply, { immediate: true, flush: 'sync' })
+  watch([theme, systemDark, highContrast, printing], apply, { immediate: true, flush: 'sync' })
   watch(
-    [theme, drawerCollapsed, navFolds, tableWidths, editorModes],
+    [theme, highContrast, drawerCollapsed, navFolds, tableWidths, editorModes],
     () =>
       localStorage.setItem(
         storageKey,
         JSON.stringify({
           theme: theme.value,
+          highContrast: highContrast.value,
           drawerCollapsed: drawerCollapsed.value,
           navFolds: navFolds.value,
           tableWidths: tableWidths.value,
@@ -138,6 +142,7 @@ export const usePreferences = defineStore('preferences', () => {
 
   return {
     theme,
+    highContrast,
     drawerCollapsed,
     navFolds,
     tableWidths,

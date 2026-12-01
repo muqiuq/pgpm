@@ -154,7 +154,7 @@ onMounted(() => {
     const created = monaco.editor.create(host.value!, {
       value: props.modelValue,
       language: 'markdown',
-      theme: defineTheme(preferences.isDark()),
+      theme: defineTheme(preferences.isDark(), preferences.highContrast),
       ariaLabel: 'Markdown editor',
       automaticLayout: true,
       wordWrap: 'on',
@@ -214,9 +214,8 @@ watch(
   () => props.readonly,
   (readOnly) => editor.value?.updateOptions({ readOnly }),
 )
-watch(
-  () => preferences.isDark(),
-  (dark) => monaco.editor.setTheme(defineTheme(dark)),
+watch([preferences.isDark, () => preferences.highContrast], ([dark, highContrast]) =>
+  monaco.editor.setTheme(defineTheme(dark, highContrast)),
 )
 watch(
   () => props.modelValue,

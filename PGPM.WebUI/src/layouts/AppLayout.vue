@@ -151,6 +151,12 @@ const userItems = computed<MenuItem[]>(() => [
     items: [
       { label: 'Account', icon: 'pi pi-user', command: () => router.push({ name: 'account' }) },
       { label: 'Security', icon: 'pi pi-shield', command: () => router.push({ name: 'security' }) },
+      {
+        key: 'high-contrast',
+        label: 'High Contrast',
+        icon: preferences.highContrast ? 'pi pi-check-square' : 'pi pi-stop',
+        command: () => (preferences.highContrast = !preferences.highContrast),
+      },
       ...(installStatus.value === 'standalone' || installStatus.value === 'installed'
         ? []
         : [{ label: 'Install app', icon: 'pi pi-download', command: install }]),
@@ -289,7 +295,18 @@ const userItems = computed<MenuItem[]>(() => [
             <span class="avatar" aria-hidden="true">{{ initial }}</span>
             <i class="pi pi-angle-down" aria-hidden="true" />
           </Button>
-          <Menu id="user-menu" ref="userMenu" :model="userItems" popup />
+          <Menu
+            id="user-menu"
+            ref="userMenu"
+            :model="userItems"
+            popup
+            :pt="{
+              item: ({ context }) =>
+                context.item.key === 'high-contrast'
+                  ? { role: 'menuitemcheckbox', 'aria-checked': preferences.highContrast }
+                  : {},
+            }"
+          />
         </div>
       </header>
       <main id="main" class="content" tabindex="-1">
@@ -433,9 +450,17 @@ const userItems = computed<MenuItem[]>(() => [
 }
 
 .nav-item.active {
-  background: var(--p-highlight-background);
-  color: var(--p-highlight-color);
-  font-weight: 500;
+  background: var(--pgpm-selected-bg);
+  color: var(--pgpm-selected-text);
+  font-weight: 600;
+}
+
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  height: 1.1rem;
+  border-inline-start: 3px solid currentColor;
 }
 
 .nav-item i {
@@ -469,6 +494,10 @@ const userItems = computed<MenuItem[]>(() => [
   width: 8px;
   height: 8px;
   padding: 0;
+}
+
+.nav-item.active .nav-badge {
+  outline: 1px solid currentColor;
 }
 
 .drawer-footer {

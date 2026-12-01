@@ -144,8 +144,9 @@ function color(probe: HTMLElement, token: string, fallback: string): string {
   return hex(getComputedStyle(probe).color, fallback)
 }
 
-/** Defines pgpm-light or pgpm-dark from base.css's tokens, and returns its name. */
-export function defineTheme(dark: boolean): string {
+/** Uses Monaco's high-contrast themes or defines the editor theme from PGPM's colours. */
+export function defineTheme(dark: boolean, highContrast: boolean): string {
+  if (highContrast) return dark ? 'hc-black' : 'hc-light'
   const name = dark ? 'pgpm-dark' : 'pgpm-light'
   const probe = document.createElement('span')
   probe.style.display = 'none'

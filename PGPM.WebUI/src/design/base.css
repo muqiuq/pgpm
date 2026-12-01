@@ -19,13 +19,14 @@
   --pgpm-drawer-width: 232px;
   --pgpm-rail-width: 56px;
 
-  /* Light: high contrast (preset.ts). Panels stand off a slate 100 page by a slate 300 border; muted
-     text is slate 700 (10:1 on white), status text 700 (5:1 and more). */
+  /* Shared surfaces for the shell and PrimeVue controls. */
   --pgpm-bg: var(--p-surface-100);
   --pgpm-panel: var(--p-surface-0);
-  --pgpm-border: var(--p-surface-300);
+  --pgpm-border: var(--p-content-border-color);
   --pgpm-text: var(--p-surface-900);
   --pgpm-muted: var(--p-surface-700);
+  --pgpm-selected-bg: var(--p-navigation-item-active-background);
+  --pgpm-selected-text: var(--p-navigation-item-active-color);
 
   /* Status colours, legible on both themes. */
   --pgpm-ok: var(--p-green-700);
@@ -52,9 +53,10 @@
   /* Dark: a little more contrast than Aura's (preset.ts). Borders zinc 600, muted text zinc 300. */
   --pgpm-bg: var(--p-surface-950);
   --pgpm-panel: var(--p-surface-900);
-  --pgpm-border: var(--p-surface-600);
   --pgpm-text: var(--p-surface-0);
   --pgpm-muted: var(--p-surface-300);
+  --pgpm-selected-bg: var(--p-highlight-background);
+  --pgpm-selected-text: var(--p-highlight-color);
 
   --pgpm-ok: var(--p-green-400);
   --pgpm-ok-soft: color-mix(in srgb, var(--p-green-500) 18%, transparent);
@@ -73,6 +75,57 @@
   --pgpm-note-grey: var(--p-surface-800);
 
   color-scheme: dark;
+}
+
+:root.pgpm-high-contrast {
+  --pgpm-text: var(--p-surface-950);
+  --pgpm-muted: var(--p-surface-800);
+  --pgpm-selected-bg: var(--p-primary-900);
+  --pgpm-selected-text: var(--p-surface-0);
+  --p-content-border-color: var(--p-surface-600);
+  --p-content-hover-background: var(--p-surface-300);
+  --p-primary-color: var(--p-primary-800);
+  --p-highlight-background: var(--p-primary-200);
+  --p-highlight-focus-background: var(--p-primary-100);
+  --p-highlight-color: var(--pgpm-text);
+
+  --p-text-color: var(--pgpm-text);
+  --p-text-muted-color: var(--pgpm-muted);
+  --p-form-field-color: var(--pgpm-text);
+  --p-form-field-border-color: var(--pgpm-border);
+  --p-form-field-hover-border-color: var(--pgpm-text);
+  --p-form-field-placeholder-color: var(--pgpm-muted);
+  --p-overlay-select-border-color: var(--pgpm-border);
+  --p-overlay-popover-border-color: var(--pgpm-border);
+  --p-overlay-modal-border-color: var(--pgpm-border);
+  --p-navigation-item-focus-background: var(--p-content-hover-background);
+  --p-navigation-item-active-background: var(--pgpm-selected-bg);
+  --p-navigation-item-active-color: var(--pgpm-selected-text);
+  --p-navigation-item-icon-active-color: var(--pgpm-selected-text);
+  --p-navigation-submenu-icon-active-color: var(--pgpm-selected-text);
+  --p-list-option-focus-background: var(--p-content-hover-background);
+  --p-highlight-focus-color: var(--pgpm-text);
+  --p-togglebutton-content-checked-background: var(--pgpm-selected-bg);
+  --p-togglebutton-checked-color: var(--pgpm-selected-text);
+  --p-togglebutton-icon-checked-color: var(--pgpm-selected-text);
+  --p-focus-ring-width: 2px;
+}
+
+:root.pgpm-dark.pgpm-high-contrast {
+  --pgpm-text: var(--p-surface-0);
+  --pgpm-muted: var(--p-surface-100);
+  --pgpm-selected-bg: var(--p-primary-100);
+  --pgpm-selected-text: var(--p-surface-950);
+  --p-content-border-color: var(--p-surface-300);
+  --p-content-hover-background: var(--p-surface-700);
+  --p-primary-color: var(--p-primary-100);
+  --p-highlight-background: var(--p-primary-700);
+  --p-highlight-focus-background: var(--p-primary-600);
+}
+
+/* Lists can include secondary text and badges. Keep the highlight tint and mark the selection at its edge. */
+[role='listbox'] [role='option'][aria-selected='true'] {
+  box-shadow: inset 3px 0 var(--p-primary-color);
 }
 
 *,
