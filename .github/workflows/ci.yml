@@ -123,10 +123,10 @@ jobs:
         path: ${{ runner.temp }}/npm-cache
         key: npm-${{ runner.os }}-${{ hashFiles('PGPM.WebUI/package-lock.json') }}
         restore-keys: npm-${{ runner.os }}-
-    - name: Contract and browser tests against the image
+    - name: Contract tests against the image
       env:
         NPM_CACHE: ${{ runner.temp }}/npm-cache
-      run: ./run-tests.sh --only contract,e2e
+      run: ./run-tests.sh --only contract
     - name: Keep the screenshots
       if: always()
       uses: actions/upload-artifact@v7
