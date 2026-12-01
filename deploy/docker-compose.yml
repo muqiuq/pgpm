@@ -30,7 +30,7 @@ services:
       options: { max-size: "10m", max-file: "3" }
 
   pgpm:
-    image: ${PGPM_IMAGE:-ghcr.io/muqiuq/pgpm}:${PGPM_IMAGE_TAG:-v1.1.4}
+    image: ${PGPM_IMAGE:-ghcr.io/muqiuq/pgpm}:${PGPM_IMAGE_TAG:-v1.1.5}
     restart: unless-stopped
     depends_on:
       db:

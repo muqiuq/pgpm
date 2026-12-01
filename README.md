@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 1.1.4" src="https://img.shields.io/badge/version-1.1.4-3b59a5">
+  <img alt="Version 1.1.5" src="https://img.shields.io/badge/version-1.1.5-3b59a5">
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512bd4">
   <img alt="Vue 3 + PrimeVue" src="https://img.shields.io/badge/Vue_3-PrimeVue-42b883">
   <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-336791">
