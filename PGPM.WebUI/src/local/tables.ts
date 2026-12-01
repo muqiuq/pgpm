@@ -24,7 +24,7 @@ export interface TableDef {
   indexes: readonly string[]
   parents: readonly { table: string; key: string }[]
   writes: 'all' | 'insert' | 'none'
-  root?: 'item' | 'map' | 'report'
+  root?: 'item' | 'map' | 'report' | 'app'
   serverOwned?: readonly string[]
   defaults?: (context: { userId: string | null }) => Row
   blobs?: boolean
@@ -34,7 +34,7 @@ export interface TableDef {
 }
 
 /** The Dexie version of the schema; raise it with every change of {@link tables} or the local stores. */
-export const dbVersion = 8
+export const dbVersion = 9
 
 /** Members every synced row has that only the server sets (data model §1.1). */
 export const syncedColumns = [
@@ -279,6 +279,41 @@ export const tables: readonly TableDef[] = [
   config('initiative_form_groups', ['formId'], [belowForm], 6),
   // --- 7 (doc 21 §2.8): the instance's settings – the Dashboard's boxes, the logo ---
   config('app_settings', [], [], 7),
+  // --- 9 (docs/25 §7.1): apps and their shares with groups or single users ---
+  {
+    name: 'apps',
+    indexes: ['ownerUserId'],
+    parents: [],
+    writes: 'all',
+    root: 'app',
+    // The owner, the version and who last changed the code how, the server sets.
+    serverOwned: ['access', 'ownerUserId', 'version', 'codeChangedAt', 'codeChangedBy', 'codeChangedVia'],
+    defaults: ({ userId }) => ({
+      ownerUserId: userId,
+      description: null,
+      icon: null,
+      datasets: ['items'],
+      contexts: [],
+      settings: {},
+      write: false,
+      saveNew: false,
+      delete: false,
+      ai: false,
+      version: 1,
+      codeChangedAt: null,
+      codeChangedBy: null,
+      codeChangedVia: null,
+      access: 'manage',
+    }),
+    since: 9,
+  },
+  {
+    name: 'app_shares',
+    indexes: ['appId', 'groupId', 'userId'],
+    parents: [{ table: 'apps', key: 'appId' }],
+    writes: 'insert',
+    since: 9,
+  },
 ]
 
 const byName = new Map(tables.map((t) => [t.name, t]))
@@ -315,6 +350,8 @@ export const localStores = {
 export const localStoreRevisions: Readonly<Record<number, Readonly<Record<string, string>>>> = {
   3: { uploads: 'id, error' },
   5: { blobs: 'id, cachedAt, held' },
+  // 9 (docs/25 §5.2): an app's last screen on this device, shown at once while the app runs again – never synced.
+  9: { app_screens: 'appId' },
 }
 
 /** A table's Dexie schema string: the key, then the indexes. */

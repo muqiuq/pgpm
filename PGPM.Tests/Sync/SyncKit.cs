@@ -94,6 +94,16 @@ internal static class SyncKit
 
     public static JsonArray Arr(this JsonNode? node, string key) => node?[key] as JsonArray ?? [];
 
+    public static async Task<JsonArray> JsonArrayAsync(this HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+        {
+            Assert.Fail($"{(int)response.StatusCode} {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri}: {body}");
+        }
+        return JsonNode.Parse(body)!.AsArray();
+    }
+
     public static async Task<JsonObject> JsonAsync(this HttpResponseMessage response)
     {
         var body = await response.Content.ReadAsStringAsync();
@@ -186,6 +196,16 @@ internal sealed class SyncClient(HttpClient http)
                 foreach (var file in Rows("files").Where(f => f.Str("reportId") == id.ToString()).ToList())
                 {
                     Store["files"].Remove(Guid.Parse(file.Str("id")!));
+                }
+                continue;
+            }
+            if (eviction.Str("kind") == "app")
+            {
+                // An app the user lost access to (docs/25 §7.1): the app and its shares.
+                Store.GetValueOrDefault("apps")?.Remove(id);
+                foreach (var share in Rows("app_shares").Where(r => r.Str("appId") == id.ToString()).ToList())
+                {
+                    Store["app_shares"].Remove(Guid.Parse(share.Str("id")!));
                 }
                 continue;
             }

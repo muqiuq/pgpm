@@ -128,14 +128,19 @@ public sealed class TombstonePrunerTask(IDbContextFactory<PgpmDbContext> dbs, IO
         $"{await TombstonePruner.RunOnceAsync(db, options.Value, ct)} tombstones pruned";
 }
 
-/// <summary><see cref="LogPruner"/> daily, and the MCP log's newest <c>Mcp:LogEntries</c> (docs/03 §9).</summary>
-public sealed class LogPrunerTask(IDbContextFactory<PgpmDbContext> dbs, IOptionsMonitor<Mcp.McpOptions> mcp, ILogger<LogPrunerTask> logger)
+/// <summary>
+/// <see cref="LogPruner"/> daily, the MCP log's newest <c>Mcp:LogEntries</c> (docs/03 §9), and the apps' chats untouched for
+/// <c>Ai:ChatDays</c> (docs/25 §9.9).
+/// </summary>
+public sealed class LogPrunerTask(IDbContextFactory<PgpmDbContext> dbs, IOptionsMonitor<Mcp.McpOptions> mcp, IOptionsMonitor<Ai.AiOptions> ai,
+    ILogger<LogPrunerTask> logger)
     : PeriodicSyncTask(LogPruner.HealthKey, TimeSpan.FromDays(1), dbs, logger)
 {
     protected override async Task<string> RunAsync(PgpmDbContext db, CancellationToken ct)
     {
         var (mutations, evictions) = await LogPruner.RunOnceAsync(db, ct);
         var calls = await Mcp.McpLog.TrimAsync(db, mcp.CurrentValue.LogEntries, ct);
-        return $"{mutations} sync mutations, {evictions} evictions, {calls} MCP log entries pruned";
+        var chats = await Apps.Harness.AppChats.PruneAsync(db, ai.CurrentValue.ChatDays, ct);
+        return $"{mutations} sync mutations, {evictions} evictions, {calls} MCP log entries, {chats} AI chats pruned";
     }
 }

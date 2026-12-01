@@ -51,6 +51,8 @@ public sealed class McpServerTests
             "search_items", "get_item", "create_note", "create_idea", "create_lead", "create_project", "update_item", "get_history", "assign_person",
             "unassign_person", "link_items", "unlink_items", "add_milestone", "update_milestone", "set_dod_item", "record_gate_decision", "list_maps",
             "get_map", "add_item_to_map", "add_person_to_map", "convert_to_project", "search_persons", "list_config",
+            // docs/25 P38: apps.
+            "list_apps", "get_app", "edit_app_code", "write_app_code",
             // doc 17: form requests.
             "list_requests", "create_request", "submit_request",
             // doc 16 §6: status reports; doc 21 §4.6: their review.
@@ -68,7 +70,8 @@ public sealed class McpServerTests
         Assert.AreEqual("Ideas: Create, Projects: Create or Notes: Create", convertItem.RightText);
         Assert.IsTrue(convertItem.Allows(new UserRights(false, new Dictionary<Area, Level> { [Area.Notes] = Level.Create })));
         Assert.IsFalse(convertItem.Allows(new UserRights(false, new Dictionary<Area, Level> { [Area.Leads] = Level.Create })));
-        CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "list_maps", "get_map", "search_persons", "list_config", "list_requests", "list_reports" },
+        CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "list_maps", "get_map", "search_persons", "list_config", "list_requests", "list_reports",
+                "list_apps", "get_app" },
             all.Where(t => ToolCatalog.KindAllows(t, McpTokenKind.Read)).Select(t => t.Name).ToList(), "the read token reads, nothing else");
         Assert.AreEqual((Area.History, Level.View), (ToolCatalog.Find("get_history")!.Area, ToolCatalog.Find("get_history")!.Level),
             "the History needs its right (docs/11 §2.5)");
@@ -88,7 +91,8 @@ public sealed class McpServerTests
         await using var client = await ClientAsync(app, token);
 
         var tools = (await client.ListToolsAsync()).Select(t => t.ProtocolTool).ToList();
-        CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "search_persons", "list_config", "list_maps", "get_map", "list_requests", "list_reports" },
+        CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "search_persons", "list_config", "list_maps", "get_map", "list_requests", "list_reports",
+            "list_apps", "get_app" },
             tools.Select(t => t.Name).ToList());
         Assert.IsTrue(tools.All(t => t.Annotations!.ReadOnlyHint == true));
         StringAssert.Contains(client.ServerInstructions, "PGPM");

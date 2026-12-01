@@ -283,7 +283,7 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
         });
         modelBuilder.Entity<DeleteBatchEntity>(e =>
         {
-            e.ToTable("delete_batches", t => EnumCheck(t, "delete_batches", "root_kind", [DeleteRootKind.Item, DeleteRootKind.Map, DeleteRootKind.Other]));
+            e.ToTable("delete_batches", t => EnumCheck(t, "delete_batches", "root_kind", [DeleteRootKind.Item, DeleteRootKind.Map, DeleteRootKind.Other, DeleteRootKind.App]));
             e.HasIndex(b => new { b.RootKind, b.DeletedAt });
             e.HasIndex(b => b.RootId);
         });
@@ -304,7 +304,7 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
         });
         modelBuilder.Entity<SyncEvictionEntity>(e =>
         {
-            e.ToTable("sync_evictions", t => EnumCheck<DeleteRootKind>(t, "sync_evictions", "root_kind", [DeleteRootKind.Item, DeleteRootKind.Map, DeleteRootKind.Report]));
+            e.ToTable("sync_evictions", t => EnumCheck<DeleteRootKind>(t, "sync_evictions", "root_kind", [DeleteRootKind.Item, DeleteRootKind.Map, DeleteRootKind.Report, DeleteRootKind.App]));
             e.HasIndex(v => new { v.UserId, v.Seq });
             e.HasIndex(v => v.At);
         });
@@ -339,6 +339,8 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
         ConfigureRequests(modelBuilder);
         ConfigureReports(modelBuilder);
         ConfigureInitiatives(modelBuilder);
+        ConfigureAi(modelBuilder);
+        ConfigureApps(modelBuilder);
 
         EnumsAsLowerCaseText(modelBuilder);
         base.OnModelCreating(modelBuilder);

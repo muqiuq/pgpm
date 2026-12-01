@@ -208,6 +208,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         '/admin/microsoft',
         '/admin/audit-log',
         '/admin/system',
+        '/admin/ai',
+        '/apps',
         '/account',
         '/account/security',
       ]) {

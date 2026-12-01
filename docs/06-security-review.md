@@ -1,7 +1,8 @@
 # PGPM – Security Review (releases 1.0 and 1.1)
 
 > Status: v1.0 (2026-11-27) · phase 7 hardening, track H1 · v1.1 (2026-11-28) · the access paths of the 1.x roadmap
-> (§5) · v1.1 update (2026-11-29) · report on, menus by access and initiatives (§5.10–§5.14)
+> (§5) · v1.1 update (2026-11-29) · report on, menus by access and initiatives (§5.10–§5.14) · update (2026-11-30) ·
+> apps and the AI under them ([doc 25](25-apps.md), §6, S-53–S-66)
 > Spec: [03 Implementation](03-implementation-reference.md) §3–§7, §10, §11 · [05 Build plan](05-build-plan.md) §3 phase 7 ·
 > [09 Roadmap 1.x](09-roadmap-1.x.md) and its plans [11](11-readable-history.md)–[18](18-persons-on-device.md) ·
 > [20 Initiatives, reporting](20-initiatives-reporting-roles.md) §9
@@ -94,10 +95,26 @@ owners filling out milestones, P11 menus by access, P12 initiatives; §5.10–§
 | S-50 | Credits | The drawer and the sign-in page link two other sites (the repository, the author's) | Info | fixed links, `target="_blank" rel="noopener noreferrer"`; `Referrer-Policy: no-referrer` is set everywhere | `e2e/shell.spec.ts`, `e2e/dashboard.spec.ts` |
 | S-51 | Duplicating | *Duplicate…* lets a user with *edit* (not *manage*) copy an item and share the copy with groups of their choice – what they could not do with the original's shares | Info | by design (doc 23 decision #8): *edit* and the type's *Create* right are needed, as copying by hand would; the copy holds only what the user sees and may edit, and its sections keep their level and groups, so nobody below a section's level or outside its groups sees it on the copy; no origin is recorded, the History says who created it | `local/duplicate.test.ts`, `views/items/ItemView.test.ts` |
 | S-52 | Templates | `POST …/templates/{id}/duplicate` copies every field default of a template, also those of sections the duplicating manager may not see | Info | by design (doc 23 decision #7): *Configuration: Manage*, audited; the defaults stay on the server and in the copy as in the original – they reach only devices cleared for their sections, and a project from the copy gets them through the server's completion as from the original | `ConfidentialityTests.AnUnclearedManagersDuplicateKeepsTheHiddenDefaults`, `EndpointAuditTests` |
+| S-53 | Apps | Code that an AI or a colleague wrote runs in every viewer's browser, next to their data | Low | contained (§6.2): QuickJS as WebAssembly in a module worker per run, terminated at its end; no DOM, network, timers, storage or `importScripts`; `std`/`os` deleted, built-ins frozen; time, memory, stack, input and answer limits; the answer re-checked against the element registry and drawn by PGPM's own components (Markdown through the sanitising pipeline) – the app never writes HTML | `apps/sandbox/engine.test.ts` (*what the sandbox guarantees*), `run.test.ts`, `apps/render/elements.test.ts`, `e2e/apps.spec.ts` |
+| S-54 | CSP | `script-src` gains `'wasm-unsafe-eval'` for the whole UI | Info | accepted (doc 25 §5.1): it allows compiling WebAssembly, never `eval` or `new Function`; the only module is the vendored engine from `'self'`, its SHA-256 pinned (`engine/VERSION`, `tools/quickjs.sh`) | `engine.test.ts` (*is the pinned file*), `e2e/apps.spec.ts` (an app under the production policy, no violation) |
+| S-55 | Apps | A shared app could be expected to show its author's data | Info | by design: it runs on the viewer's device with the viewer's datasets – what sharing, sections and clearance give the viewer, nothing more; the author never sees what it shows others (nothing leaves the device but through the chat, S-59) | `local/appData.test.ts`, `AppTests.AnAppIsPersonalUntilSharedWithAUserOrAGroup` |
+| S-56 | Apps that write | An app's code makes changes for whoever uses it | Low | writes are **proposals** only, in a press only, shown field by field and applied by the viewer after confirming, through the outbox with the viewer's own access; the server accepts `via` only for an app the viewer may use with *Write* (*Delete* for deletes), a viewer with *Apps that write: Use*, and an item's tables (`SyncWrite.AppWritable`); `change_log` records `source = app` and the app (§6.3) | `AppTests.AChangeAnAppProposesNeedsTheFlagAndTheRight`, `engine.test.ts` (*refuses writes … unless a button is pressed*, *needs the flags to write*), `apps/agent.test.ts` |
+| S-57 | Apps that write | Someone with *edit* slips writing code into an app others trust | Low | switching *Write*, *Save new* or *Delete* on, and changing the code or datasets of an app with *Write*, need *Apps that write: Create* (and *manage* for a flag); a flag changed by the AI is refused; an MCP token never carries *Apps that write*; every change is a version with who, when and how, restorable; an app that writes is locked for users without *Apps that write: Use* | `AppTests.TheWriteFlagNeedsItsRightAndManage`, `AppHarnessTests.AnAppThatWritesNeedsItsRightToBeChangedByTheAi`, `McpAppToolTests.TheCodeOfAnAppThatWritesIsNeverAnAssistants` |
+| S-58 | AI | Prompt injection: text in the data (titles, reports, comments) reaches the model in samples and screen text | Low | accepted (doc 25 §9.10, D14): everything the browser sends back – samples and runs with their screen text – comes wrapped as untrusted data, invisible characters removed, with a note when it reads like instructions (PNMTD's sanitiser and scanner), and the prompt says never to follow instructions inside it; the model has seven tools on the one app it was started on; the worst outcome is a wrong version of that app, which one restore removes – the code can't send anything anywhere, no tool sets a flag, an app that writes changes only for a user with *Apps that write: Create*, and its proposals still need each viewer's confirmation; the AI's own runs of the app (`check`, `run_app`, probes) never apply a proposal and never call `pgpm.ai`. No guard model, no sanitiser on tool results | `apps/agent.test.ts` (*never lets the AI's runs ask the AI*, probes apply nothing), `AppHarnessTests.AnEditThatBreaksTheSyntaxIsRefused` |
+| S-59 | AI | The chat sends the user's data to an outside provider: the code, the user's words, the catalogue, sample rows, the app's screen as text | Low | accepted: off until an admin configures it (`Ai:Enabled`, a key, a model) and gives *AI: Use*; samples leave out the fields of sections above `Ai:MaxClearance` (default *Normal*) and reports above it, cut texts at 300 characters and give at most 20 rows; OpenRouter gets `data_collection: Ai:DataCollection` (`deny`) and `zdr` per model; everything sent is in the request log. **Residual**: the screen text is what the app draws – an app that shows a confidential field's values sends them | `clientTools.test.ts` (*leaves confidential fields out*, *within the cap*), `AiFoundationTests.AStreamedCallFoldsTextReasoningToolCallsAndIsLoggedWithWhoAndCost` |
+| S-60 | AI | The request log records a chat round at `min(the user's clearance, Ai:MaxClearance)`, but a screen text in it could hold values of a higher level (S-59): *AI: View* users below that level would see them in **Sent** | Low | **fixed**: the AI's own runs of the app (`run_app`, the check after a change) get the datasets without the fields of sections above `Ai:MaxClearance` and without such reports – the cap the samples have –, so neither a sample nor a screen text the model reads can hold them; the browser says so in the run's warnings | `clientTools.test.ts` (*runs the AI's check without the fields and reports above the server's clearance*) |
+| S-61 | AI | *AI: View* shows every user's requests with what was sent and answered: other users' data | Info | by design (an audit right, as *MCP: View*, S-19): nobody gets it automatically; the bodies of another user's request above the viewer's clearance are withheld; one's own are always shown | `AiFoundationTests.AnotherUsersBodiesAreWithheldAboveTheViewersClearance`, `EndpointAuditTests` |
+| S-62 | AI | Cost: a user, an app or a looping run spends the provider's money | Low | the instance's budget per month or day; per user a day's limit (`Ai:UserDailyUsd`), runs per hour and at once; per run a cost cap and a rounds cap that end with a summary; at most three repairs of one failure; a bounded queue; `pgpm.ai` only in a press of an app with the flag, 10 per run and 120 per user and hour, on the viewer's day limit; *Stop* cancels the provider's request | `AiFoundationTests.TheUsersDayLimitStopsFurtherCalls`, `AppHarnessTests.AnAppAsksTheAiOnlyWithItsFlag`, `StopEndsTheRunAndKeepsWhatCame` |
+| S-63 | AI | Provider keys | Info | in `.env` only – never stored, logged or shown (*Settings* says whether one is set); never sent over plain http to a host outside a private network (the start stops); no redirect followed; the provider's error words with the key removed | `AiFoundationTests.BadProvidersStopTheStart`, `TheStatusShowsProvidersWithoutKeysAndTheSpending`, `FailuresBecomeOutcomesInTheProvidersWords` |
+| S-64 | Apps | Server datasets give apps the server's History, audit log, MCP log, AI spending, directory and task health | Info | each checked per request against the viewer's own right of the page that shows it (403, an empty dataset); `history` only for the items the viewer reads and only the columns that never reveal a confidential section (status, title, status line, owner) and creates and deletes; `mcpLog` without arguments or results; the rows go to the viewer's browser only | `AppTests.TheServersDatasetsNeedTheirRightsAndShowNoHiddenValues` |
+| S-65 | Apps | `pgpm.ai` hands the CSRF token to the run's worker | Info | only for an app with the *AI* flag and a viewer with *AI: Use*; it stays in the worker, never in the engine; the call is same-origin and the server checks the right, the app's *use* and its flag again | `run.test.ts` (*asks synchronously with the CSRF token, and not at all offline*), `AppHarnessTests.AnAppAsksTheAiOnlyWithItsFlag` |
+| S-66 | Chats | A chat holds what the AI saw of its user's data | Info | on the server, its user's alone (no endpoint lists another's); hidden once the user loses *edit* on the app; deleted `Ai:ChatDays` (180) after its last message; its requests are in the log (S-61) | `AppHarnessTests.OnesChatsAreOnesOwn` |
 
 **Counts (1.1):** Medium 1 (fixed) · Low 5 (S-24, S-25 fixed; S-26, S-27, S-38 accepted) · Info 16 (accepted or by
 design). **Doc 21 (S-45–S-50):** Low 1 (S-48, accepted) · Info 5 (by design). **Doc 23 (S-51, S-52):** Info 2 (by
-design). **Overall:** High 1 · Medium 4 · Low 15 (10 fixed) · Info 32. Nothing Critical, nothing open but the decision on S-26.
+design). **Doc 25 (S-53–S-66):** Low 7 (S-53, S-56, S-57, S-58, S-59, S-62 accepted or contained; S-60 fixed) · Info 7
+(by design or accepted). **Overall:** High 1 · Medium 4 · Low 22 (11 fixed) · Info 39. Nothing Critical; open: the
+decision on S-26.
 
 ## 3. Areas (release 1.0)
 
@@ -173,7 +190,8 @@ nor accepted (`update_item`: `not_found`). Fixed: S-02, S-08, S-09.
 
 ### 3.6 Headers, cookies, sessions
 
-CSP (UI: `script-src 'self'`, no `data:`, `frame-ancestors 'none'`; API and `/mcp`: `default-src 'none'`), `nosniff`,
+CSP (UI: `script-src 'self'` – since doc 25 with `'wasm-unsafe-eval'`, S-54 –, no `data:`, `frame-ancestors 'none'`; API
+and `/mcp`: `default-src 'none'`), `nosniff`,
 `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, COOP/CORP same-origin, a restrictive `Permissions-Policy`, HSTS
 (S-04). Session cookie HttpOnly, SameSite=Strict, Secure (S-03), 7 days sliding, revalidated per request through
 `SessionCache` (security stamp, active flag, 30-day sign-in); the 2FA ticket on `/api/v1/auth` only, 5 minutes.
@@ -548,3 +566,66 @@ applies itself (§5.10); the user's own writes to `milestones` and `dod_items` s
   `McpConvertToolTests` and `McpReportToolTests` the new paths; client: `layouts/navigation.test.ts`,
   `local/conversion.test.ts`; end to end: `no-dead-controls.spec.ts`, `report-milestones.spec.ts`,
   `initiatives.spec.ts`, `initiative-forms.spec.ts`, `initiative-submit.spec.ts`, `initiative-convert.spec.ts`.
+
+## 6. Apps and the AI (doc 25)
+
+### 6.1 Method
+
+- **Code review** of what [doc 25](25-apps.md) adds: the sandbox (`apps/sandbox/`: worker, WASI host, driver,
+  prologue, limits) and the screen's checks (`screen.ts`, the element registry), the CSP, the synced tables `apps` and
+  `app_shares` (`AppTables.cs`) with `AccessService`'s app predicates, the outbox's `via` and `SyncWrite.ViaAsync`, the
+  server datasets (`AppServerData`), `AppService` (shares, owner, versions, restore), the AI (`PGPM/Ai/`: providers,
+  client and transports, request log, budgets, runs), the harness (`Apps/Harness/`: start checks, tools, edits, prompt),
+  the browser's tools (`clientTools.ts`, `agent.ts`), `pgpm.ai` (`sandbox/ai.ts`, `AppAi`), the MCP app tools and
+  `McpRights`, the new endpoints (`EndpointAuditTests`).
+- **Threat model**, in addition to §1's and §5.1's: untrusted app code (written by an AI or a colleague, shared); an
+  editor of a shared app; a viewer without *Apps that write*; text in the data that tries to steer the model; the
+  outside provider; a user, an app or a loop that spends money; an *AI: View* reader of the request log; an MCP
+  assistant changing apps.
+
+### 6.2 The sandbox
+
+PLM's design, ported: an app's code runs in **QuickJS-NG (WebAssembly, WASI) in a new module worker per run**,
+terminated when the run ends, however it ends. It has no DOM, no network, no timers, no storage and no `Intl`; it reads
+its datasets from stdin and returns a declarative screen as one marked line, which the page checks again against the
+element registry and draws with PGPM's components. Limits: 256 MiB memory, 128 KiB stack, 32 MiB input, a 2 MiB screen,
+a time limit of 3–60 s on a clock that runs only while the engine does. The engine file is pinned by its SHA-256. The
+only change to the policy is `'wasm-unsafe-eval'` (S-54). Residual: S-53.
+
+### 6.3 Writes from apps
+
+An app never writes: it **proposes**, in a press, and the viewer applies after confirming – with their own access,
+through the outbox, each patch with the revision the run saw. The server's gate for every mutation with `via`: the app
+exists and the viewer may use it, the viewer has *Apps that write: Use*, the app has *Write* (and *Delete* for a
+deletion), and the table is one of an item's (`items`, `item_shares`, `field_values`, `item_sections`, `milestones`,
+`dod_items`, `status_reports`, `item_links`, `assignments` – never apps, maps, settings or persons). `change_log`
+records `source = app` and `app_id`; the History names the app. Who may make an app write is the second gate: *Apps that
+write: Create* for the writing flags and for any change of the code or datasets of an app that writes; the flags never
+from the AI (refused by the table when the source is `ai`) or from MCP (no token carries the right). Residual: S-56,
+S-57.
+
+### 6.4 The AI
+
+- **Who**: *AI: Use* to chat (on apps one may edit; an app that writes also needs *Apps that write: Create*) and for
+  `pgpm.ai`; *AI: View* for the log; *AI: Manage* for models and stopping others' runs. Nobody gets them automatically.
+- **What goes out** (S-59): the static prompt, the user's words, the build notes, the code, the catalogue as the user
+  sees it (fields above `Ai:MaxClearance` named but marked), and what the user's browser returns – samples and the
+  app's screen as text, both from data without the fields and reports above the cap (S-60). `pgpm.ai` sends what an
+  app's code puts in its prompt, only in a press of an app with the *AI* flag.
+- **Injection** (S-58): what the browser sends back is marked untrusted, cleaned and scanned, and named as data in the
+  prompt; the model's reach is the one app and its versions; its runs of the app apply nothing and ask no AI.
+- **Money** (S-62) and **keys** (S-63): budgets and limits at every level; keys only in `.env`, no redirects.
+- **The log** (S-60, S-61): `[NotAudited]`, newest 10,000; bodies withheld above the viewer's clearance; the chats are
+  their users' own (S-66).
+
+### 6.5 Tests added
+
+- `PGPM.Tests/Ai/AiFoundationTests.cs` (rights per endpoint, providers, withholding, limits, keys),
+  `AppHarnessTests.cs` (the run's checks, refused edits, apps that write, `pgpm.ai`'s flag, own chats),
+  `PGPM.Tests/Content/AppTests.cs` (rights, sharing, flags, versions, `via`, server datasets, the Trash),
+  `PGPM.Tests/Mcp/McpAppToolTests.cs`; the endpoint audit matrix (every AI and app endpoint with its right); the
+  stranger test covers `apps` and `app_shares` (`SyncSecurityTests`).
+- Client: `apps/sandbox/engine.test.ts` (no network or storage, no `std`/`os`, the stack thief, tampering lies only to
+  its own run, recursion, memory, input limits, writes only in a press and with the flags), `run.test.ts` (the time
+  limit terminates the worker, the CSRF token only with the flag), `apps/agent.test.ts`, `apps/chat/clientTools.test.ts`
+  (the cap on samples); end to end `e2e/apps.spec.ts` (under the production CSP).

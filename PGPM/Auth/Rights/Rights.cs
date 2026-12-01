@@ -10,7 +10,7 @@ namespace PGPM.Auth.Rights;
 /// <i>Persons: View</i> (doc 22) browses the directory – the Persons page, a person's page –; picking a person searches all of
 /// it without a right.
 /// </summary>
-public enum Area { Notes, Ideas, Leads, Projects, Initiatives, Maps, History, Persons, Configuration, Directory, Mcp, AuditLog, System }
+public enum Area { Notes, Ideas, Leads, Projects, Initiatives, Maps, History, Persons, Configuration, Directory, Mcp, AuditLog, System, Ai, Apps, AppWrites }
 
 /// <summary>
 /// The levels, by name. Each area has its own ordered list of them (<see cref="RightsCatalog"/>); a level includes the
@@ -51,6 +51,15 @@ public static class RightsCatalog
             (Level.Manage, "View, plus switching off other users' tokens.")]),
         new(Area.AuditLog, "Audit log", [(Level.View, "Administration → Audit log.")]),
         new(Area.System, "System", [(Level.View, "Sync clients, live connections, storage and versions.")]),
+        // docs/25 §4.6, §7.1, §8.2: the AI, apps, and apps that write.
+        new(Area.Ai, "AI", [
+            (Level.Use, "Chatting with the AI on apps one may edit; AI questions inside apps."),
+            (Level.View, "Use, plus Administration → AI: the request log with what was sent and answered, the runs, spending, settings and models."),
+            (Level.Manage, "View, plus editing the models, testing them, and stopping other users' runs.")]),
+        new(Area.Apps, "Apps", [(Level.Create, "Create apps (and become their owner).")]),
+        new(Area.AppWrites, "Apps that write", [
+            (Level.Use, "Opening and using apps that write: what they propose is applied, after confirming, with one's own access."),
+            (Level.Create, "Use, plus switching Write on for apps one manages, and changing the code of apps that write.")]),
     ];
 
     private static readonly Dictionary<Area, AreaInfo> ByArea = Areas.ToDictionary(a => a.Area);

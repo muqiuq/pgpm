@@ -21,6 +21,7 @@ between all connected users.
 | **Initiative** | a proposal from anyone | submitted with a configurable **form** (fields of *Normal* sections only, routed to a triage group); *Submitted → In review → Accepted / Declined / Duplicate*; triaged and converted → idea, project or note |
 | **Map** | visual workspace | *canvas* (free infinite board) or *matrix* (items placed by two scores) |
 | **Person** | people directory | synced from Microsoft Entra (whole tenant) + manual externals; assigned to anything with a role (a configured role can grant access); a device holds only the persons of its user's data |
+| **App** | own views and tools | a small JavaScript program the AI writes in a chat (or a user by hand): KPIs, charts, tables, inputs, buttons on the viewer's own data; runs sandboxed in the browser, offline too; personal until shared with groups or users; proposes changes only with its *Write* flag |
 | **Status report** | what happened | on ideas, leads and projects: configurable type (*Delay*, *Milestone reached* …), title, short and long description, date, level; can update the status line and complete milestones (*Report on*) |
 
 Common to all items: title, description, color, cover image, key (`I-42`,
@@ -36,14 +37,15 @@ Sidebar                       Each item type                 Map
 │  ├─ Dashboard                     │   sort · columns · saved     │   filter bar · minimap ·
 │  ├─ Initiatives             │   views · bulk actions       │   library panel
 │  ├─ Maps (+ Templates)      └─ Detail: header (key,        ├─ Matrix: axes · quadrants ·
-│  ├─ Projects                    status, owner, Share) +    │   "not yet assessed" tray
-│  ├─ Leads                       tabs Overview · Reports ·  └─ Side panel (right, non-modal)
-│  ├─ Ideas                       Milestones · Links · Maps     opens on click
-│  ├─ Notes                       · History
-│  ├─ Reports
+│  ├─ Apps                        status, owner, Share) +    │   "not yet assessed" tray
+│  ├─ Projects                    tabs Overview · Reports ·  └─ Side panel (right, non-modal)
+│  ├─ Leads                       Milestones · Links · Maps     opens on click
+│  ├─ Ideas                       · History
+│  ├─ Notes
+│  ├─ Reports                 App: the app or its code · the AI chat on the right
 │  └─ Trash                   (work entries only where the user may create or the
 ├─ Directory: Persons          device holds something for them)
-└─ Administration: Users · Groups & Rights · MCP · Statuses (roles, report types) ·
+└─ Administration: Users · Groups & Rights · MCP · AI · Statuses (roles, report types) ·
    Sections & Fields · Templates · Initiative forms · Configuration packages ·
    Microsoft integration · Audit log · System
 Top bar: global search (Ctrl/⌘K) · Submit an initiative · sync indicator (live / offline /
@@ -88,6 +90,17 @@ pending / conflicts; red "not synced" note) · theme · user menu
 - the **Dashboard**: one's requests, items and recent reports, *Submit an
   initiative*; the landing page of users who only report.
 
+**Apps and AI** ([25](25-apps.md))
+- **Apps**: described in a sentence, written by the AI in a chat beside them,
+  every change checked (parsed, run in the user's browser, the screen read
+  back); the code in Monaco; versions with restore; Dashboard tabs; *Open with*
+  from an item; server datasets (History, audit, logs, directory) with their
+  rights; apps that write only propose, applied after confirming (rights
+  *Apps*, *Apps that write*).
+- **Administration → AI**: providers in `.env` (OpenRouter or any
+  OpenAI-compatible server), models with thinking levels, the request log,
+  runs, budgets per instance, user and run (right *AI*); off until configured.
+
 **Maps**
 - Infinite canvas: item cards (an item may appear any number of times, with
   the project's status line and a *Last report* badge), milestones/gates,
@@ -121,15 +134,15 @@ configuration package)
 - **Roles that grant access**: assigning a person with a configured role (e.g.
   *Project owner* → *report*) gives their user access to the item.
 - **Rights** = capabilities only (create per type, initiatives – submit or
-  triage –, maps, History, configuration, directory, MCP, audit, system); admins
-  manage users/groups. The menu shows a work entry only where the user may
-  create or the device holds something for them.
+  triage –, maps, History, configuration, directory, MCP, audit, system, AI,
+  apps, apps that write); admins manage users/groups. The menu shows a work
+  entry only where the user may create or the device holds something for them.
 - Login: Microsoft SSO (Entra, app roles → groups) and local login with TOTP.
 - **MCP server** for AI assistants: personal read/write tokens, capped rights,
   logged; search, create, update, rate, decide gates, place items and persons on
   maps, read the History, write reports (completing milestones), list, create and
-  submit requests, submit and convert initiatives – with the user's access and
-  clearance, never granting access.
+  submit requests, submit and convert initiatives, read and edit apps' code – with
+  the user's access and clearance, never granting access.
 
 **Offline and sync**
 - Installable PWA; all data user may see lives in the browser (IndexedDB),
@@ -163,5 +176,6 @@ status line, readable history with a right to see it, groups at scale, persons a
 levels, only the persons one works with on the device; project owners with *report* access, status reports and form
 requests. Then its second round ([20](20-initiatives-reporting-roles.md), built 2026-11-29): *Report on* with milestones
 completed by a report (P10), menus by access (P11), initiatives with forms, triage and conversion (P12); P13, roles
-that are easier to use, was not built.
+that are easier to use, was not built. Then apps and the AI under them ([25](25-apps.md), built 2026-11-30: P30–P37
+and the MCP tools; apps in packages not yet).
 Later: KPI tracking, dashboard, MCP assessment drafts, export, tags, presence, e-mail notifications.

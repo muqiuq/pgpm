@@ -38,10 +38,11 @@ public static partial class HostingSetup
     /// versions don't match a WebSocket against <c>'self'</c>. <c>style-src 'unsafe-inline'</c> is PrimeVue's styled
     /// mode, which writes its theme into &lt;style&gt; elements. No <c>data:</c> anywhere (assetsInlineLimit: 0). Map
     /// videos (docs/13 §4): <c>media-src 'self' blob:</c> (streamed uploads, and a file's local preview before its upload),
-    /// <c>frame-src</c> the players of <c>Maps:VideoSites</c>.
+    /// <c>frame-src</c> the players of <c>Maps:VideoSites</c>. Apps (docs/25 §5.1): <c>'wasm-unsafe-eval'</c> lets the page and the app's
+    /// worker compile the sandbox's engine (QuickJS as WebAssembly, from <c>'self'</c>); <c>eval</c> and <c>new Function</c> stay blocked.
     /// </summary>
     private const string UiCsp =
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; " +
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; " +
         "frame-src 'self'{1}; font-src 'self'; connect-src 'self'{0}; worker-src 'self'; manifest-src 'self'; object-src 'none'; " +
         "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 

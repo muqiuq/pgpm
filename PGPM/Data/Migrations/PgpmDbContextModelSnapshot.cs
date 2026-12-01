@@ -24,6 +24,813 @@ namespace PGPM.Data.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("PGPM.Ai.AiBudgetStateEntity", b =>
+                {
+                    b.Property<string>("Period")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("period");
+
+                    b.Property<bool>("Notified100")
+                        .HasColumnType("boolean")
+                        .HasColumnName("notified100");
+
+                    b.Property<bool>("Notified80")
+                        .HasColumnType("boolean")
+                        .HasColumnName("notified80");
+
+                    b.Property<bool>("Notified90")
+                        .HasColumnType("boolean")
+                        .HasColumnName("notified90");
+
+                    b.HasKey("Period")
+                        .HasName("pk_ai_budget_state");
+
+                    b.ToTable("ai_budget_state", (string)null);
+                });
+
+            modelBuilder.Entity("PGPM.Ai.AiChatEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("Effort")
+                        .HasColumnType("text")
+                        .HasColumnName("effort");
+
+                    b.Property<Guid?>("ModelId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("model_id");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text")
+                        .HasColumnName("notes");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<string>("SubjectType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("subject_type");
+
+                    b.Property<string>("Title")
+                        .HasColumnType("text")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_chats");
+
+                    b.HasIndex("UpdatedAt")
+                        .HasDatabaseName("ix_ai_chats_updated_at");
+
+                    b.HasIndex("UserId", "SubjectType", "SubjectId")
+                        .HasDatabaseName("ix_ai_chats_user_id_subject_type_subject_id");
+
+                    b.ToTable("ai_chats", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_chats_subject_type", "subject_type IN ('app')");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Ai.AiChatMessageEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ChatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chat_id");
+
+                    b.Property<string>("Checks")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("checks");
+
+                    b.Property<string>("Content")
+                        .HasColumnType("text")
+                        .HasColumnName("content");
+
+                    b.Property<decimal>("Cost")
+                        .HasColumnType("numeric(12,6)")
+                        .HasColumnName("cost");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("text")
+                        .HasColumnName("error");
+
+                    b.Property<string>("Native")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("native");
+
+                    b.Property<string>("NativeApi")
+                        .HasColumnType("text")
+                        .HasColumnName("native_api");
+
+                    b.Property<string>("Reasoning")
+                        .HasColumnType("text")
+                        .HasColumnName("reasoning");
+
+                    b.PrimitiveCollection<List<long>>("RequestIds")
+                        .IsRequired()
+                        .HasColumnType("bigint[]")
+                        .HasColumnName("request_ids");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("role");
+
+                    b.Property<int>("Seq")
+                        .HasColumnType("integer")
+                        .HasColumnName("seq");
+
+                    b.Property<bool>("Stopped")
+                        .HasColumnType("boolean")
+                        .HasColumnName("stopped");
+
+                    b.Property<int>("TokensIn")
+                        .HasColumnType("integer")
+                        .HasColumnName("tokens_in");
+
+                    b.Property<int>("TokensOut")
+                        .HasColumnType("integer")
+                        .HasColumnName("tokens_out");
+
+                    b.Property<string>("ToolCallId")
+                        .HasColumnType("text")
+                        .HasColumnName("tool_call_id");
+
+                    b.Property<string>("ToolCalls")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("tool_calls");
+
+                    b.Property<string>("ToolName")
+                        .HasColumnType("text")
+                        .HasColumnName("tool_name");
+
+                    b.Property<int>("Turn")
+                        .HasColumnType("integer")
+                        .HasColumnName("turn");
+
+                    b.Property<int?>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_chat_messages");
+
+                    b.HasIndex("ChatId", "Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ai_chat_messages_chat_id_seq");
+
+                    b.ToTable("ai_chat_messages", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_chat_messages_role", "role IN ('user', 'assistant', 'tool')");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Ai.AiModelEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Api")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("api");
+
+                    b.Property<bool>("CacheControl")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cache_control");
+
+                    b.Property<int?>("ContextTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("context_tokens");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DefaultEffort")
+                        .HasColumnType("text")
+                        .HasColumnName("default_effort");
+
+                    b.PrimitiveCollection<List<string>>("DefaultFor")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("default_for");
+
+                    b.Property<string>("EditFormat")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("edit_format");
+
+                    b.PrimitiveCollection<List<string>>("Efforts")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("efforts");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<string>("Family")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("family");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("label");
+
+                    b.Property<int>("MaxTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_tokens");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("model");
+
+                    b.Property<string>("ProviderId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("provider_id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<bool>("Stream")
+                        .HasColumnType("boolean")
+                        .HasColumnName("stream");
+
+                    b.Property<Guid?>("StrongerModelId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stronger_model_id");
+
+                    b.Property<decimal?>("Temperature")
+                        .HasColumnType("numeric")
+                        .HasColumnName("temperature");
+
+                    b.Property<bool>("Tools")
+                        .HasColumnType("boolean")
+                        .HasColumnName("tools");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.PrimitiveCollection<List<string>>("Uses")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("uses");
+
+                    b.Property<bool>("Vision")
+                        .HasColumnType("boolean")
+                        .HasColumnName("vision");
+
+                    b.Property<bool>("Zdr")
+                        .HasColumnType("boolean")
+                        .HasColumnName("zdr");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_models");
+
+                    b.HasIndex("Label")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ai_models_label");
+
+                    b.HasIndex("StrongerModelId")
+                        .HasDatabaseName("ix_ai_models_stronger_model_id");
+
+                    b.ToTable("ai_models", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_models_api", "api IN ('chat', 'responses')");
+
+                            t.HasCheckConstraint("ck_ai_models_edit_format", "edit_format IN ('replace', 'patch')");
+
+                            t.HasCheckConstraint("ck_ai_models_label", "char_length(label) BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("ck_ai_models_patch", "edit_format <> 'patch' OR api = 'responses'");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Ai.AiRequestEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt");
+
+                    b.Property<int?>("CacheWriteTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("cache_write_tokens");
+
+                    b.Property<int?>("CachedTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("cached_tokens");
+
+                    b.Property<Guid?>("ChatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chat_id");
+
+                    b.Property<short>("Clearance")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("clearance");
+
+                    b.Property<int?>("CompletionTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("completion_tokens");
+
+                    b.Property<decimal?>("Cost")
+                        .HasColumnType("numeric(12,6)")
+                        .HasColumnName("cost");
+
+                    b.Property<int>("DurationMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_ms");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("error");
+
+                    b.Property<string>("GenerationId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("generation_id");
+
+                    b.Property<int?>("HttpStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("http_status");
+
+                    b.Property<string>("ModelAsked")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("model_asked");
+
+                    b.Property<string>("ModelServed")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("model_served");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("outcome");
+
+                    b.Property<int?>("PromptTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("prompt_tokens");
+
+                    b.Property<string>("PromptVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("prompt_version");
+
+                    b.Property<string>("Provider")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("purpose");
+
+                    b.Property<int?>("ReasoningTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("reasoning_tokens");
+
+                    b.Property<byte[]>("Request")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("request");
+
+                    b.Property<byte[]>("Response")
+                        .HasColumnType("bytea")
+                        .HasColumnName("response");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("role");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<Guid?>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<string>("SubjectType")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("subject_type");
+
+                    b.Property<bool>("Truncated")
+                        .HasColumnType("boolean")
+                        .HasColumnName("truncated");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid?>("WorkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_requests");
+
+                    b.HasIndex("At")
+                        .HasDatabaseName("ix_ai_requests_at");
+
+                    b.HasIndex("RunId")
+                        .HasDatabaseName("ix_ai_requests_run_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_ai_requests_user_id");
+
+                    b.ToTable("ai_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_requests_clearance", "clearance BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("ck_ai_requests_outcome", "outcome IN ('ok', 'http_error', 'timeout', 'connect_error', 'invalid_output', 'blocked_by_guard', 'stopped', 'length')");
+
+                            t.HasCheckConstraint("ck_ai_requests_role", "role IN ('main', 'verify', 'guard')");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Ai.AiSpendingEntity", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<string>("Purpose")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("purpose");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("model");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<decimal>("Cost")
+                        .HasColumnType("numeric(12,6)")
+                        .HasColumnName("cost");
+
+                    b.Property<int>("Requests")
+                        .HasColumnType("integer")
+                        .HasColumnName("requests");
+
+                    b.HasKey("Day", "Purpose", "Model", "UserId")
+                        .HasName("pk_ai_spending");
+
+                    b.ToTable("ai_spending", (string)null);
+                });
+
+            modelBuilder.Entity("PGPM.Apps.AppEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Ai")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ai");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime?>("CodeChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("code_changed_at");
+
+                    b.Property<Guid?>("CodeChangedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("code_changed_by");
+
+                    b.Property<string>("CodeChangedVia")
+                        .HasColumnType("text")
+                        .HasColumnName("code_changed_via");
+
+                    b.PrimitiveCollection<List<string>>("Contexts")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("contexts");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.PrimitiveCollection<List<string>>("Datasets")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("datasets");
+
+                    b.Property<bool>("Delete")
+                        .HasColumnType("boolean")
+                        .HasColumnName("delete");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Icon")
+                        .HasColumnType("text")
+                        .HasColumnName("icon");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<bool>("SaveNew")
+                        .HasColumnType("boolean")
+                        .HasColumnName("save_new");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<string>("Settings")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("settings");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<bool>("Write")
+                        .HasColumnType("boolean")
+                        .HasColumnName("write");
+
+                    b.HasKey("Id")
+                        .HasName("pk_apps");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_apps_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("OwnerUserId")
+                        .HasDatabaseName("ix_apps_owner_user_id");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_apps_seq");
+
+                    b.ToTable("apps", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_apps_code", "char_length(code) <= 262144");
+
+                            t.HasCheckConstraint("ck_apps_code_changed_via", "code_changed_via IN ('ui', 'ai', 'restore', 'package', 'mcp')");
+
+                            t.HasCheckConstraint("ck_apps_flags", "write OR (NOT save_new AND NOT \"delete\")");
+
+                            t.HasCheckConstraint("ck_apps_name", "char_length(name) BETWEEN 1 AND 120");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Apps.AppShareEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("access");
+
+                    b.Property<Guid>("AppId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("app_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_app_shares");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_app_shares_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_app_shares_seq");
+
+                    b.HasIndex("AppId", "GroupId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_app_shares_app_id_group_id")
+                        .HasFilter("NOT deleted AND group_id IS NOT NULL");
+
+                    b.HasIndex("AppId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_app_shares_app_id_user_id")
+                        .HasFilter("NOT deleted AND user_id IS NOT NULL");
+
+                    b.HasIndex("GroupId", "AppId")
+                        .HasDatabaseName("ix_app_shares_group_id_app_id")
+                        .HasFilter("NOT deleted AND group_id IS NOT NULL");
+
+                    b.HasIndex("UserId", "AppId")
+                        .HasDatabaseName("ix_app_shares_user_id_app_id")
+                        .HasFilter("NOT deleted AND user_id IS NOT NULL");
+
+                    b.ToTable("app_shares", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_app_shares_access", "access IN ('read', 'edit', 'manage')");
+
+                            t.HasCheckConstraint("ck_app_shares_target", "(group_id IS NULL) <> (user_id IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Apps.AppVersionEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AppId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("app_id");
+
+                    b.Property<Guid?>("ChatMessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chat_message_id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.PrimitiveCollection<List<string>>("Datasets")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("datasets");
+
+                    b.Property<string>("Flags")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("flags");
+
+                    b.Property<int>("N")
+                        .HasColumnType("integer")
+                        .HasColumnName("n");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Summary")
+                        .HasColumnType("text")
+                        .HasColumnName("summary");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_app_versions");
+
+                    b.HasIndex("AppId", "N")
+                        .IsUnique()
+                        .HasDatabaseName("ix_app_versions_app_id_n");
+
+                    b.ToTable("app_versions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_app_versions_source", "source IN ('ui', 'ai', 'restore', 'package', 'mcp')");
+                        });
+                });
+
             modelBuilder.Entity("PGPM.Audit.AuditLogEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -210,7 +1017,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("group_rights", null, t =>
                         {
-                            t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'initiatives', 'maps', 'history', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system')");
+                            t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'initiatives', 'maps', 'history', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system', 'ai', 'apps', 'appwrites')");
 
                             t.HasCheckConstraint("ck_group_rights_level", "level IN ('create', 'edit', 'use', 'view', 'manage')");
                         });
@@ -4263,6 +5070,10 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("action");
 
+                    b.Property<Guid?>("AppId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("app_id");
+
                     b.Property<DateTime>("At")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("at");
@@ -4331,7 +5142,7 @@ namespace PGPM.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_change_log_action", "action IN ('create', 'update', 'delete', 'restore', 'share', 'conflict', 'conflict_resolved')");
 
-                            t.HasCheckConstraint("ck_change_log_source", "source IN ('ui', 'mcp', 'admin', 'directory', 'restore', 'system')");
+                            t.HasCheckConstraint("ck_change_log_source", "source IN ('ui', 'mcp', 'admin', 'directory', 'restore', 'system', 'ai', 'app')");
                         });
                 });
 
@@ -4391,7 +5202,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("delete_batches", null, t =>
                         {
-                            t.HasCheckConstraint("ck_delete_batches_root_kind", "root_kind IN ('item', 'map', 'other')");
+                            t.HasCheckConstraint("ck_delete_batches_root_kind", "root_kind IN ('item', 'map', 'other', 'app')");
                         });
                 });
 
@@ -4503,7 +5314,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("sync_evictions", null, t =>
                         {
-                            t.HasCheckConstraint("ck_sync_evictions_root_kind", "root_kind IN ('item', 'map', 'report')");
+                            t.HasCheckConstraint("ck_sync_evictions_root_kind", "root_kind IN ('item', 'map', 'report', 'app')");
                         });
                 });
 
@@ -4580,6 +5391,67 @@ namespace PGPM.Data.Migrations
                         .HasName("pk_sync_state");
 
                     b.ToTable("sync_state", (string)null);
+                });
+
+            modelBuilder.Entity("PGPM.Ai.AiChatEntity", b =>
+                {
+                    b.HasOne("PGPM.Auth.UserEntity", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_chats_users_user_id");
+                });
+
+            modelBuilder.Entity("PGPM.Ai.AiChatMessageEntity", b =>
+                {
+                    b.HasOne("PGPM.Ai.AiChatEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ChatId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_chat_messages_ai_chats_chat_id");
+                });
+
+            modelBuilder.Entity("PGPM.Ai.AiModelEntity", b =>
+                {
+                    b.HasOne("PGPM.Ai.AiModelEntity", null)
+                        .WithMany()
+                        .HasForeignKey("StrongerModelId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_ai_models_ai_models_stronger_model_id");
+                });
+
+            modelBuilder.Entity("PGPM.Apps.AppShareEntity", b =>
+                {
+                    b.HasOne("PGPM.Apps.AppEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AppId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_app_shares_apps_app_id");
+
+                    b.HasOne("PGPM.Auth.GroupEntity", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_app_shares_groups_group_id");
+
+                    b.HasOne("PGPM.Auth.UserEntity", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_app_shares_users_user_id");
+                });
+
+            modelBuilder.Entity("PGPM.Apps.AppVersionEntity", b =>
+                {
+                    b.HasOne("PGPM.Apps.AppEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AppId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_app_versions_apps_app_id");
                 });
 
             modelBuilder.Entity("PGPM.Auth.GroupRightEntity", b =>

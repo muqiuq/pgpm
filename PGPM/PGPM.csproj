@@ -25,6 +25,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <!-- File references in Markdown (FileCleanupTask, docs/03 §18.3). -->
     <PackageReference Include="Markdig" />
+    <PackageReference Include="Acornima" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
   </ItemGroup>
   <ItemGroup>
@@ -34,6 +35,11 @@
     <!-- The configuration packages and their schema (docs/03 §17): built in, read by the importer and the seeder. -->
     <EmbeddedResource Include="Packages/BuiltIn/*.pgpm.json" LogicalName="PGPM.Packages.BuiltIn.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../spec/config-package.schema.json" LogicalName="PGPM.Packages.config-package.schema.json" />
+    <!-- The apps' chat prompt (docs/25 §9.5): the language's reference generated from the element registry
+         (PGPM.WebUI/src/apps/reference.gen.test.ts) and the example apps its test runs (examples.test.ts). -->
+    <EmbeddedResource Include="../PGPM.WebUI/src/apps/generated/app-api.md" LogicalName="PGPM.Apps.app-api.md" />
+    <EmbeddedResource Include="../PGPM.WebUI/src/apps/generated/app-api.json" LogicalName="PGPM.Apps.app-api.json" />
+    <EmbeddedResource Include="../PGPM.WebUI/src/apps/examples.md" LogicalName="PGPM.Apps.app-examples.md" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\PGPM.Lib\PGPM.Lib.csproj" />

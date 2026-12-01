@@ -72,6 +72,17 @@ public sealed class SyncMutationIn
 
     /// <summary>delete: the user chose <i>Delete anyway</i>.</summary>
     public bool? Force { get; set; }
+
+    /// <summary>A change an app proposed and its user applied (docs/25 §8.3): which app, at which version.</summary>
+    public SyncVia? Via { get; set; }
+}
+
+/// <summary>Where a mutation came from: an app (docs/25 §8.3).</summary>
+public sealed class SyncVia
+{
+    public Guid App { get; set; }
+
+    public int? Version { get; set; }
 }
 
 /// <summary>A conflict the user decided: <c>mine</c>, <c>theirs</c> or <c>edited</c> (recorded in the History).</summary>

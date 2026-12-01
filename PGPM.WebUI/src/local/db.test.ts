@@ -52,6 +52,8 @@ describe('the table registry (data model §14)', () => {
         'initiative_form_shares',
         'initiative_form_groups',
         'app_settings',
+        'apps',
+        'app_shares',
       ].sort(),
     )
     for (const table of tables) {
@@ -83,6 +85,9 @@ describe('the table registry (data model §14)', () => {
     expect(rootTable('item')?.name).toBe('items')
     expect(rootTable('map')?.name).toBe('maps')
     expect(rootTable('report')?.name).toBe('status_reports')
+    // docs/25 §7.1: an app and its shares, which the server evicts together.
+    expect(rootTable('app')?.name).toBe('apps')
+    expect(childrenOf('apps').map((c) => c.table)).toEqual(['app_shares'])
     for (const ro of [
       'groups',
       'statuses',
@@ -153,7 +158,7 @@ describe('the local database', () => {
     await db.open()
     const names = db.tables.map((t) => t.name).sort()
     expect(names).toEqual(
-      [...tables.map((t) => t.name), 'outbox', 'conflicts', 'blobs', 'uploads', 'drafts', 'meta'].sort(),
+      [...tables.map((t) => t.name), 'outbox', 'conflicts', 'blobs', 'uploads', 'drafts', 'meta', 'app_screens'].sort(),
     )
     expect(await db.getMeta('cursor', 0)).toBe(0)
     await db.setMeta('cursor', 42)

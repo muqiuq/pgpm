@@ -31,6 +31,8 @@ export const createRights: readonly Right[] = [
   ['Leads', 'Create'],
   ['Projects', 'Create'],
   ['Maps', 'Create'],
+  // docs/25 §7.1: a deleted app goes to the Trash too.
+  ['Apps', 'Create'],
 ]
 
 /**

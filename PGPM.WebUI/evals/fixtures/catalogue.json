@@ -1,0 +1,1110 @@
+{
+  "types": [
+    {
+      "key": "note",
+      "label": "Note",
+      "plural": "Notes"
+    },
+    {
+      "key": "idea",
+      "label": "Idea",
+      "plural": "Ideas"
+    },
+    {
+      "key": "lead",
+      "label": "Lead",
+      "plural": "Leads"
+    },
+    {
+      "key": "project",
+      "label": "Project",
+      "plural": "Projects"
+    },
+    {
+      "key": "initiative",
+      "label": "Initiative",
+      "plural": "Initiatives"
+    }
+  ],
+  "statuses": [
+    {
+      "id": "idea.new",
+      "type": "idea",
+      "name": "New",
+      "category": "open",
+      "color": "#64748b"
+    },
+    {
+      "id": "idea.elaborating",
+      "type": "idea",
+      "name": "Elaborating",
+      "category": "open",
+      "color": "#0ea5e9"
+    },
+    {
+      "id": "idea.assessed",
+      "type": "idea",
+      "name": "Assessed",
+      "category": "open",
+      "color": "#6366f1"
+    },
+    {
+      "id": "idea.ready_for_review",
+      "type": "idea",
+      "name": "Ready for review",
+      "category": "open",
+      "color": "#8b5cf6"
+    },
+    {
+      "id": "idea.selected",
+      "type": "idea",
+      "name": "Selected",
+      "category": "closed",
+      "color": "#16a34a"
+    },
+    {
+      "id": "idea.watch",
+      "type": "idea",
+      "name": "Watch",
+      "category": "closed",
+      "color": "#d97706"
+    },
+    {
+      "id": "idea.rejected",
+      "type": "idea",
+      "name": "Rejected",
+      "category": "closed",
+      "color": "#dc2626"
+    },
+    {
+      "id": "lead.new",
+      "type": "lead",
+      "name": "New",
+      "category": "open",
+      "color": "#64748b"
+    },
+    {
+      "id": "lead.qualified",
+      "type": "lead",
+      "name": "Qualified",
+      "category": "active",
+      "color": "#0ea5e9"
+    },
+    {
+      "id": "lead.proposal",
+      "type": "lead",
+      "name": "Proposal",
+      "category": "active",
+      "color": "#6366f1"
+    },
+    {
+      "id": "lead.won",
+      "type": "lead",
+      "name": "Won",
+      "category": "closed",
+      "color": "#16a34a"
+    },
+    {
+      "id": "lead.lost",
+      "type": "lead",
+      "name": "Lost",
+      "category": "closed",
+      "color": "#dc2626"
+    },
+    {
+      "id": "project.draft",
+      "type": "project",
+      "name": "Draft",
+      "category": "open",
+      "color": "#64748b"
+    },
+    {
+      "id": "project.active",
+      "type": "project",
+      "name": "Active",
+      "category": "active",
+      "color": "#3b82f6"
+    },
+    {
+      "id": "project.on_hold",
+      "type": "project",
+      "name": "On hold",
+      "category": "active",
+      "color": "#d97706"
+    },
+    {
+      "id": "project.done",
+      "type": "project",
+      "name": "Done",
+      "category": "closed",
+      "color": "#16a34a"
+    },
+    {
+      "id": "project.cancelled",
+      "type": "project",
+      "name": "Cancelled",
+      "category": "closed",
+      "color": "#dc2626"
+    },
+    {
+      "id": "initiative.submitted",
+      "type": "initiative",
+      "name": "Submitted",
+      "category": "open",
+      "color": "#64748b"
+    },
+    {
+      "id": "initiative.in_review",
+      "type": "initiative",
+      "name": "In review",
+      "category": "open",
+      "color": "#0ea5e9"
+    },
+    {
+      "id": "initiative.accepted",
+      "type": "initiative",
+      "name": "Accepted",
+      "category": "closed",
+      "color": "#16a34a"
+    },
+    {
+      "id": "initiative.declined",
+      "type": "initiative",
+      "name": "Declined",
+      "category": "closed",
+      "color": "#dc2626"
+    },
+    {
+      "id": "initiative.duplicate",
+      "type": "initiative",
+      "name": "Duplicate",
+      "category": "closed",
+      "color": "#94a3b8"
+    },
+    {
+      "id": "project.preparing_test",
+      "type": "project",
+      "name": "Preparing test",
+      "category": "open",
+      "color": "#0ea5e9"
+    },
+    {
+      "id": "project.prototype",
+      "type": "project",
+      "name": "Prototype / PoC",
+      "category": "active",
+      "color": "#8b5cf6"
+    },
+    {
+      "id": "project.mvp_pilot",
+      "type": "project",
+      "name": "MVP / pilot",
+      "category": "active",
+      "color": "#6366f1"
+    },
+    {
+      "id": "project.rollout",
+      "type": "project",
+      "name": "Rollout & scaling",
+      "category": "active",
+      "color": "#0891b2"
+    },
+    {
+      "id": "project.in_operation",
+      "type": "project",
+      "name": "In operation",
+      "category": "active",
+      "color": "#059669"
+    },
+    {
+      "id": "project.stopped",
+      "type": "project",
+      "name": "Stopped",
+      "category": "closed",
+      "color": "#dc2626"
+    },
+    {
+      "id": "project.retired",
+      "type": "project",
+      "name": "Retired",
+      "category": "closed",
+      "color": "#78716c"
+    },
+    {
+      "id": "project.closed",
+      "type": "project",
+      "name": "Closed",
+      "category": "closed",
+      "color": "#475569"
+    }
+  ],
+  "sections": [
+    {
+      "id": "use_case_profile",
+      "name": "Use case profile",
+      "appliesTo": ["idea", "project", "initiative"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "value",
+      "name": "Value",
+      "appliesTo": ["idea", "project", "initiative"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "feasibility",
+      "name": "Feasibility",
+      "appliesTo": ["idea", "project"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "risk_responsibility",
+      "name": "Risk & responsibility",
+      "appliesTo": ["idea", "project", "initiative"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "compliance_approval",
+      "name": "Compliance approval",
+      "appliesTo": ["idea", "project"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "review_board_decision",
+      "name": "Review board decision",
+      "appliesTo": ["idea"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "data_platform",
+      "name": "Data & platform",
+      "appliesTo": ["project"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "make_or_buy",
+      "name": "Make or buy",
+      "appliesTo": ["project"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "charter",
+      "name": "Charter",
+      "appliesTo": ["project"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "adoption_impact",
+      "name": "Adoption & impact",
+      "appliesTo": ["project"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "ambition",
+      "name": "Ambition",
+      "appliesTo": ["project"],
+      "level": 1,
+      "archived": false
+    },
+    {
+      "id": "triage",
+      "name": "Triage",
+      "appliesTo": ["initiative"],
+      "level": 1,
+      "archived": false
+    }
+  ],
+  "fields": [
+    {
+      "key": "problem",
+      "label": "Addressed problem",
+      "type": "textarea",
+      "section": "Use case profile",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "data_basis",
+      "label": "Required data basis",
+      "type": "textarea",
+      "section": "Use case profile",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "expected_output",
+      "label": "Expected output",
+      "type": "textarea",
+      "section": "Use case profile",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "impact_field",
+      "label": "Impact field",
+      "type": "select",
+      "section": "Use case profile",
+      "options": [
+        "Service efficiency & quality",
+        "Innovation & new business",
+        "Personal productivity & skills",
+        "Process innovation & operating models"
+      ],
+      "archived": false
+    },
+    {
+      "key": "transformation_level",
+      "label": "Transformation level",
+      "type": "select",
+      "section": "Use case profile",
+      "options": ["Optimise current processes", "Redesign important processes", "New business or operating model"],
+      "archived": false
+    },
+    {
+      "key": "idea_source",
+      "label": "Source of the idea",
+      "type": "select",
+      "section": "Use case profile",
+      "options": [
+        "GenAI research",
+        "Workshop",
+        "Crazy 8s",
+        "Best-practice scan",
+        "Process analysis",
+        "Customer journey",
+        "Initiative form",
+        "Other"
+      ],
+      "archived": false
+    },
+    {
+      "key": "business_unit",
+      "label": "Business unit",
+      "type": "text",
+      "section": "Use case profile",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "ambition_contribution",
+      "label": "Contribution to the AI ambition",
+      "type": "textarea",
+      "section": "Value",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "strategic_advantages",
+      "label": "Strategic advantages",
+      "type": "multiselect",
+      "section": "Value",
+      "options": [
+        "Better customer experience",
+        "Revenue growth",
+        "Higher sales",
+        "Reduced complexity or risk",
+        "Better responsiveness or efficiency",
+        "Better quality of service or product",
+        "New market",
+        "Better decisions through insights"
+      ],
+      "archived": false
+    },
+    {
+      "key": "business_value_chf",
+      "label": "Estimated business value",
+      "type": "number",
+      "section": "Value",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "value_assumptions",
+      "label": "Assumptions behind the value",
+      "type": "textarea",
+      "section": "Value",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "impact_reach",
+      "label": "Reach",
+      "type": "rating",
+      "section": "Value",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "impact_strategic",
+      "label": "Strategic fit",
+      "type": "rating",
+      "section": "Value",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "impact_value_band",
+      "label": "Value band",
+      "type": "select",
+      "section": "Value",
+      "options": ["< CHF 10k", "CHF 10–50k", "CHF 50–200k", "CHF 200k–1M", "> CHF 1M"],
+      "archived": false
+    },
+    {
+      "key": "impact_score",
+      "label": "Impact score",
+      "type": "score",
+      "section": "Value",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_data_access",
+      "label": "We have access to the data",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_infra",
+      "label": "We have the infrastructure",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_data_quality",
+      "label": "We have the data quality",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_solution_known",
+      "label": "We know how to solve the problem",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_similar_built",
+      "label": "A similar solution has been built before",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_technologies",
+      "label": "We know suitable technologies",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_no_new_processes",
+      "label": "No new processes are needed",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_processes_adaptable",
+      "label": "Existing processes are easy to adapt",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_no_major_changes",
+      "label": "No substantial changes are needed",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_tech_knowhow",
+      "label": "Technical know-how is available",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_domain_knowhow",
+      "label": "Domain know-how is available",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "feas_ai_understanding",
+      "label": "General AI understanding is available",
+      "type": "rating",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "time_to_proof_of_value",
+      "label": "Time to a verified proof of value",
+      "type": "select",
+      "section": "Feasibility",
+      "options": ["< 3 months", "4–6 months", "7–9 months", "10–12 months", "> 12 months"],
+      "archived": false
+    },
+    {
+      "key": "feasibility_index",
+      "label": "Feasibility index",
+      "type": "score",
+      "section": "Feasibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "risk_flags",
+      "label": "Exceptional risks",
+      "type": "multiselect",
+      "section": "Risk & responsibility",
+      "options": [
+        "Ethical (e.g. gender, diversity)",
+        "Cyber security (e.g. fully automated processes)",
+        "Legal (e.g. pending regulation)",
+        "Human in the loop (e.g. black-swan events)"
+      ],
+      "archived": false
+    },
+    {
+      "key": "risk_analysis",
+      "label": "Risk analysis",
+      "type": "textarea",
+      "section": "Risk & responsibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "eu_ai_act_class",
+      "label": "EU AI Act risk class",
+      "type": "select",
+      "section": "Risk & responsibility",
+      "options": ["Minimal", "Limited", "High", "Unacceptable", "Not assessed"],
+      "archived": false
+    },
+    {
+      "key": "is_ai_system",
+      "label": "AI system",
+      "type": "bool",
+      "section": "Risk & responsibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "data_classification",
+      "label": "Data classification",
+      "type": "select",
+      "section": "Risk & responsibility",
+      "options": ["Public", "Internal", "Confidential"],
+      "archived": false
+    },
+    {
+      "key": "personal_data",
+      "label": "Personal data",
+      "type": "bool",
+      "section": "Risk & responsibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "external_models_allowed",
+      "label": "External models allowed",
+      "type": "bool",
+      "section": "Risk & responsibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "human_oversight",
+      "label": "Human oversight",
+      "type": "textarea",
+      "section": "Risk & responsibility",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "compliance_approved",
+      "label": "Compliance approved",
+      "type": "bool",
+      "section": "Compliance approval",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "rb_decision",
+      "label": "Decision",
+      "type": "select",
+      "section": "Review board decision",
+      "options": ["Go", "No-go", "Park", "Rework"],
+      "archived": false
+    },
+    {
+      "key": "rb_date",
+      "label": "Decided on",
+      "type": "date",
+      "section": "Review board decision",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "rb_feedback",
+      "label": "Feedback to the submitter",
+      "type": "textarea",
+      "section": "Review board decision",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "rb_funding_chf",
+      "label": "Approved funding",
+      "type": "number",
+      "section": "Review board decision",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "rb_conditions",
+      "label": "Conditions",
+      "type": "textarea",
+      "section": "Review board decision",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "data_sources",
+      "label": "Data sources",
+      "type": "textarea",
+      "section": "Data & platform",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "data_owner",
+      "label": "Data owner",
+      "type": "person",
+      "section": "Data & platform",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "data_ready",
+      "label": "Dataset is AI-ready",
+      "type": "bool",
+      "section": "Data & platform",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "platform",
+      "label": "Platform",
+      "type": "text",
+      "section": "Data & platform",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "integration_level",
+      "label": "Integration level",
+      "type": "select",
+      "section": "Data & platform",
+      "options": ["Good – standard API", "Better – workflow tools", "Best – own service layer"],
+      "archived": false
+    },
+    {
+      "key": "llm_provider",
+      "label": "LLM provider",
+      "type": "text",
+      "section": "Data & platform",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "data_location",
+      "label": "Data location",
+      "type": "select",
+      "section": "Data & platform",
+      "options": ["CH", "EU", "US", "Other"],
+      "archived": false
+    },
+    {
+      "key": "strategic_relevance",
+      "label": "Strategic relevance",
+      "type": "select",
+      "section": "Make or buy",
+      "options": ["Core competence", "Support function"],
+      "archived": false
+    },
+    {
+      "key": "unique_data",
+      "label": "Own data creates the value",
+      "type": "bool",
+      "section": "Make or buy",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "speed_needed",
+      "label": "Need for speed",
+      "type": "rating",
+      "section": "Make or buy",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "can_operate",
+      "label": "We can operate it ourselves",
+      "type": "bool",
+      "section": "Make or buy",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "tco_notes",
+      "label": "Total cost of ownership",
+      "type": "textarea",
+      "section": "Make or buy",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "make_or_buy",
+      "label": "Make or buy",
+      "type": "select",
+      "section": "Make or buy",
+      "options": ["Make", "Buy", "Partner", "Undecided"],
+      "archived": false
+    },
+    {
+      "key": "make_or_buy_rationale",
+      "label": "Rationale",
+      "type": "textarea",
+      "section": "Make or buy",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "business_contribution",
+      "label": "Business contribution",
+      "type": "textarea",
+      "section": "Charter",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "scope",
+      "label": "Scope",
+      "type": "textarea",
+      "section": "Charter",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "out_of_scope",
+      "label": "Out of scope",
+      "type": "textarea",
+      "section": "Charter",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "timebox_end",
+      "label": "End of timebox",
+      "type": "date",
+      "section": "Charter",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "success_criteria",
+      "label": "Success criteria",
+      "type": "textarea",
+      "section": "Charter",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "target_groups",
+      "label": "Target groups",
+      "type": "textarea",
+      "section": "Adoption & impact",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "expected_gain_pct",
+      "label": "Expected productivity gain",
+      "type": "number",
+      "section": "Adoption & impact",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "adoption_pct",
+      "label": "Adoption",
+      "type": "number",
+      "section": "Adoption & impact",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "effective_gain_pct",
+      "label": "Effective gain (%)",
+      "type": "score",
+      "section": "Adoption & impact",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "kpi_notes",
+      "label": "KPIs",
+      "type": "textarea",
+      "section": "Adoption & impact",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "period_from",
+      "label": "Period from",
+      "type": "date",
+      "section": "Ambition",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "period_to",
+      "label": "Period to",
+      "type": "date",
+      "section": "Ambition",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "qualitative_goals",
+      "label": "Qualitative goals",
+      "type": "textarea",
+      "section": "Ambition",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "guiding_principles",
+      "label": "Guiding principles",
+      "type": "textarea",
+      "section": "Ambition",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "strategy_constraints",
+      "label": "Constraints from the strategy",
+      "type": "textarea",
+      "section": "Ambition",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "quantitative_targets",
+      "label": "Quantitative targets",
+      "type": "textarea",
+      "section": "Ambition",
+      "options": [],
+      "archived": false
+    },
+    {
+      "key": "triage_outcome",
+      "label": "Triage outcome",
+      "type": "select",
+      "section": "Triage",
+      "options": [
+        "Becomes an idea",
+        "Becomes a project",
+        "Kept as a note",
+        "Declined",
+        "Duplicate",
+        "Needs information"
+      ],
+      "archived": false
+    },
+    {
+      "key": "triage_feedback",
+      "label": "Triage feedback",
+      "type": "textarea",
+      "section": "Triage",
+      "options": [],
+      "archived": false
+    }
+  ],
+  "templates": [
+    {
+      "id": "general_project",
+      "name": "General project"
+    },
+    {
+      "id": "ai_use_case",
+      "name": "AI use case"
+    },
+    {
+      "id": "ai_ambition",
+      "name": "AI ambition"
+    }
+  ],
+  "reportTypes": [
+    {
+      "id": "progress_update",
+      "name": "Progress update",
+      "needsAttention": false
+    },
+    {
+      "id": "milestone_reached",
+      "name": "Milestone reached",
+      "needsAttention": false
+    },
+    {
+      "id": "delay",
+      "name": "Delay",
+      "needsAttention": true
+    },
+    {
+      "id": "risk_identified",
+      "name": "Risk identified",
+      "needsAttention": true
+    },
+    {
+      "id": "blocker",
+      "name": "Blocker – help needed",
+      "needsAttention": true
+    },
+    {
+      "id": "scope_change",
+      "name": "Scope change",
+      "needsAttention": true
+    },
+    {
+      "id": "budget_change",
+      "name": "Budget or cost change",
+      "needsAttention": true
+    },
+    {
+      "id": "staffing_change",
+      "name": "Staffing change",
+      "needsAttention": false
+    },
+    {
+      "id": "decision_needed",
+      "name": "Decision needed",
+      "needsAttention": true
+    },
+    {
+      "id": "external_change",
+      "name": "External change",
+      "needsAttention": false
+    },
+    {
+      "id": "quality_problem",
+      "name": "Quality problem or incident",
+      "needsAttention": true
+    },
+    {
+      "id": "stakeholder_feedback",
+      "name": "Stakeholder feedback",
+      "needsAttention": false
+    },
+    {
+      "id": "customer_contact",
+      "name": "Customer contact",
+      "needsAttention": false
+    },
+    {
+      "id": "lessons_learned",
+      "name": "Lessons learned",
+      "needsAttention": false
+    },
+    {
+      "id": "closing_report",
+      "name": "Closing report",
+      "needsAttention": false
+    },
+    {
+      "id": "experiment_result",
+      "name": "Experiment result",
+      "needsAttention": false
+    }
+  ],
+  "roles": [
+    {
+      "id": "responsible",
+      "name": "Responsible"
+    },
+    {
+      "id": "contact",
+      "name": "Contact"
+    },
+    {
+      "id": "contributor",
+      "name": "Contributor"
+    },
+    {
+      "id": "project_owner",
+      "name": "Project owner"
+    },
+    {
+      "id": "submitter",
+      "name": "Submitter"
+    },
+    {
+      "id": "innovation_team",
+      "name": "Innovation team"
+    },
+    {
+      "id": "review_board",
+      "name": "Review board"
+    },
+    {
+      "id": "domain_expert",
+      "name": "Domain expert"
+    },
+    {
+      "id": "delivery_team",
+      "name": "Delivery team"
+    },
+    {
+      "id": "sponsor",
+      "name": "Sponsor"
+    },
+    {
+      "id": "data_owner",
+      "name": "Data owner"
+    },
+    {
+      "id": "ai_champion",
+      "name": "AI champion"
+    }
+  ]
+}

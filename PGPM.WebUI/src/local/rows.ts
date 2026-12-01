@@ -563,3 +563,40 @@ export function itemKey(item: Pick<ItemRow, 'type' | 'number'>): string {
   if (item.number === null || item.number === undefined) return `${prefix}-…`
   return item.type === 'project' ? `${prefix}-${String(item.number).padStart(4, '0')}` : `${prefix}-${item.number}`
 }
+
+/** How an app's code last changed (docs/25 §7.1). */
+export type AppChangeVia = 'ui' | 'ai' | 'restore' | 'package' | 'mcp'
+
+/** An app's access: `read` is shown as *Use* (docs/25 §7.1). */
+export type AppAccess = 'read' | 'edit' | 'manage'
+
+/** An app (docs/25 §7.1): its code, what it reads, its flags; personal until shared. */
+export type AppRow = SyncedColumns & {
+  id: string
+  name: string
+  description: string | null
+  icon: string | null
+  code: string
+  datasets: string[]
+  contexts: ItemType[]
+  settings: { timeLimit?: number; refreshOnChange?: boolean } & Record<string, unknown>
+  write: boolean
+  saveNew: boolean
+  delete: boolean
+  ai: boolean
+  ownerUserId: string
+  version: number
+  codeChangedAt: string | null
+  codeChangedBy: string | null
+  codeChangedVia: AppChangeVia | null
+  access?: AppAccess | 'none'
+}
+
+/** An app shared with a group or with one user (docs/25 §7.1, D-N3). */
+export type AppShareRow = SyncedColumns & {
+  id: string
+  appId: string
+  groupId: string | null
+  userId: string | null
+  access: AppAccess
+}

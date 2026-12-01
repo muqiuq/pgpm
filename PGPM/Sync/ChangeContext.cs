@@ -3,7 +3,11 @@ using PGPM.Auth;
 namespace PGPM.Sync;
 
 /// <summary>Where a change of a synced row comes from (docs/02 §12 <c>change_log.source</c>).</summary>
-public enum ChangeSource { Ui, Mcp, Admin, Directory, Restore, System }
+/// <summary>
+/// <see cref="Ai"/>: the chat that writes apps (docs/25 §9.3); <see cref="App"/>: a change an app proposed and its user applied
+/// (docs/25 §8.3, <c>change_log.app_id</c>).
+/// </summary>
+public enum ChangeSource { Ui, Mcp, Admin, Directory, Restore, System, Ai, App }
 
 /// <summary>
 /// Who changes synced rows right now, for <see cref="SyncStampInterceptor"/> (<c>created_by</c>, <c>updated_by</c>) and
@@ -12,7 +16,8 @@ public enum ChangeSource { Ui, Mcp, Admin, Directory, Restore, System }
 /// batch, <c>change_log.batch_id</c>: the History's operations, docs/11 §2.1) and by restore; nothing outside a request (the
 /// CLI, seeds, background tasks) is the system.
 /// </summary>
-public sealed record ChangeContext(Guid? UserId, ChangeSource Source, string? CorrelationId, DateTime? ClientChangedAt = null, Guid? BatchId = null)
+public sealed record ChangeContext(Guid? UserId, ChangeSource Source, string? CorrelationId, DateTime? ClientChangedAt = null, Guid? BatchId = null,
+    Guid? AppId = null)
 {
     public static readonly ChangeContext System = new(null, ChangeSource.System, null);
 

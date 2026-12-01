@@ -24,6 +24,7 @@ describe('the menu (docs/01 §3)', () => {
       'Dashboard',
       'Initiatives',
       'Maps',
+      'Apps',
       'Projects',
       'Leads',
       'Ideas',
@@ -36,6 +37,7 @@ describe('the menu (docs/01 §3)', () => {
       'Users',
       'Groups & Rights',
       'MCP',
+      'AI',
       'Settings',
       'Statuses',
       'Sections & Fields',
@@ -55,6 +57,7 @@ describe('the menu (docs/01 §3)', () => {
   const holdingData = (types: ItemType[] = [], extra: Partial<Omit<NavPresence, 'items'>> = {}): NavPresence => ({
     items: new Set(types),
     maps: false,
+    apps: false,
     manages: false,
     ...extra,
   })
@@ -150,7 +153,7 @@ describe('the menu (docs/01 §3)', () => {
   it('shows the Trash with any Create right, or manage on an item or map', () => {
     expect(names(visibleNavigation(holding({}), holdingData(['project'], { maps: true })))).not.toContain('trash')
     expect(names(visibleNavigation(holding({}), holdingData([], { manages: true })))).toContain('trash')
-    for (const area of ['Notes', 'Ideas', 'Leads', 'Projects', 'Maps'] as const)
+    for (const area of ['Notes', 'Ideas', 'Leads', 'Projects', 'Maps', 'Apps'] as const)
       expect(names(visibleNavigation(holding({ [area]: 'Create' }), holdingData())), area).toContain('trash')
   })
 
@@ -235,6 +238,8 @@ describe('the menu (docs/01 §3)', () => {
       'microsoft',
       'maps',
       'system',
+      'apps',
+      'admin-ai',
     ]
     for (const item of navigation.flatMap((g) => g.items)) {
       const route = routes.find((r) => r.name === item.name)

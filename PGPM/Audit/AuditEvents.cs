@@ -88,6 +88,7 @@ public static class AuditEvents
     public const string McpItemUpdated = "mcp.item_updated";
     public const string McpItemConverted = "mcp.item_converted";
     public const string McpMapChanged = "mcp.map_changed";
+    public const string McpAppChanged = "mcp.app_changed";
 
     // The directory sync (docs/03 §8).
     public const string DirectorySyncRequested = "directory.sync_requested";
@@ -95,6 +96,17 @@ public static class AuditEvents
 
     // Administration → System (docs/03 §9): a device made to start over.
     public const string SystemClientReset = "system.client_reset";
+
+    // Administration → AI (docs/25 §4.7): the models, their test, a run stopped by an administrator.
+    public const string AiModelCreated = "ai.model_created";
+    public const string AiModelUpdated = "ai.model_updated";
+    public const string AiModelDeleted = "ai.model_deleted";
+    public const string AiModelTested = "ai.model_tested";
+    public const string AiRunStopped = "ai.run_stopped";
+
+    // Apps (docs/25 §7): sharing and the owner, as maps'.
+    public const string AppSharesChanged = "app.shares_changed";
+    public const string AppOwnerChanged = "app.owner_changed";
 }
 
 /// <summary>The types of subject an entry can be about (<c>audit_log.subject_type</c>).</summary>
@@ -107,6 +119,8 @@ public static class AuditSubjects
     public const string Map = "map";
     public const string Config = "config";
     public const string McpToken = "mcp_token";
+    public const string AiModel = "ai_model";
+    public const string App = "app";
 }
 
 /// <summary>The colour of an event's tag.</summary>
@@ -159,8 +173,12 @@ public static class AuditCatalog
         Add(null, AuditEvents.McpTokensRevoked);
         Add(AuditSubjects.Item, AuditEvents.McpItemCreated, AuditEvents.McpItemUpdated, AuditEvents.McpItemConverted);
         Add(AuditSubjects.Map, AuditEvents.McpMapChanged);
+        Add(AuditSubjects.App, AuditEvents.McpAppChanged);
         Add(null, AuditEvents.DirectorySyncRequested, AuditEvents.DirectorySyncFailed);
         Add(AuditSubjects.User, AuditEvents.SystemClientReset);
+        Add(AuditSubjects.AiModel, AuditEvents.AiModelCreated, AuditEvents.AiModelUpdated, AuditEvents.AiModelDeleted, AuditEvents.AiModelTested);
+        Add(null, AuditEvents.AiRunStopped);
+        Add(AuditSubjects.App, AuditEvents.AppSharesChanged, AuditEvents.AppOwnerChanged);
     }
 
     public static IReadOnlyList<AuditEventInfo> All => Entries;

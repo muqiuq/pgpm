@@ -12,6 +12,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import RightsTable from '@/components/RightsTable.vue'
 import { useActions } from '@/composables/useActions'
 import { useSession } from '@/stores/session'
+import AiUsageCard from './AiUsageCard.vue'
 import McpCard from './McpCard.vue'
 
 /**
@@ -175,6 +176,7 @@ async function revokeSessions() {
         </div>
       </section>
       <McpCard />
+      <AiUsageCard v-if="session.can('Ai', 'Use')" />
     </div>
   </div>
 </template>

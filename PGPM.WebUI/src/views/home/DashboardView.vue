@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
+import { useRoute } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
+import TabNav from '@/components/TabNav.vue'
+import { localDb } from '@/local/db'
+import type { AppRow } from '@/local/rows'
+import { useLive } from '@/local/useLive'
+import { pinnedApps } from '@/views/apps/pinned'
 import { useNow } from '@/composables/useNow'
 import { useSession } from '@/stores/session'
 import { orderedBlocks } from './blocks'
@@ -15,8 +21,35 @@ import WelcomeBox from './WelcomeBox.vue'
  * initiative with *Your initiatives*, the tiles, then the blocks of `blocks.ts` – two side by side from 1200 px on. All of
  * it from the local data, offline too.
  */
+const AppEmbed = defineAsyncComponent(() => import('@/views/apps/AppEmbed.vue'))
+
 const session = useSession()
+const route = useRoute()
 const now = useNow()
+// docs/25-apps.md §6.5: the apps one pinned, as tabs after *Overview*.
+const pinned = pinnedApps()
+const apps = useLive(
+  async () => {
+    const rows = (await localDb().synced('apps').bulkGet(pinned.value)) as unknown as (AppRow | undefined)[]
+    return rows.filter((a): a is AppRow => !!a && !a.deleted)
+  },
+  [] as AppRow[],
+  () => pinned.value.join(','),
+)
+// No router in the page's own tests: no app tab then.
+const appTab = computed(() => {
+  const wanted = route?.query.app
+  return typeof wanted === 'string' && apps.value.value.some((a) => a.id === wanted) ? wanted : null
+})
+const tabs = computed(() => [
+  { key: 'overview', label: 'Overview', icon: 'pi pi-home', to: { name: 'dashboard' } },
+  ...apps.value.value.map((a) => ({
+    key: a.id,
+    label: a.name,
+    icon: `pi pi-${a.icon ?? 'objects-column'}`,
+    to: { name: 'dashboard', query: { app: a.id } },
+  })),
+])
 const blocks = computed(() => orderedBlocks())
 const hello = computed(() => greeting(new Date(now.value), session.user?.displayName))
 const date = computed(() =>
@@ -36,13 +69,17 @@ const date = computed(() =>
         ><span class="muted date" data-testid="dashboard-date">{{ date }}</span></template
       >
     </PageHeader>
-    <p class="greeting" data-testid="greeting">{{ hello }}</p>
-    <WelcomeBox />
-    <InitiativeBox />
-    <DashboardTiles />
-    <div class="blocks">
-      <component :is="block.component" v-for="block in blocks" :key="block.key" :class="`block-${block.width}`" />
-    </div>
+    <TabNav v-if="apps.value.value.length" :items="tabs" :active="appTab ?? 'overview'" label="Dashboard" />
+    <AppEmbed v-if="appTab" :key="appTab" :app-id="appTab" />
+    <template v-else>
+      <p class="greeting" data-testid="greeting">{{ hello }}</p>
+      <WelcomeBox />
+      <InitiativeBox />
+      <DashboardTiles />
+      <div class="blocks">
+        <component :is="block.component" v-for="block in blocks" :key="block.key" :class="`block-${block.width}`" />
+      </div>
+    </template>
   </div>
 </template>
 

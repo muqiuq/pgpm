@@ -116,10 +116,14 @@ export class RepoTransaction {
   readonly db: PgpmDb
   readonly userId: string | null
 
-  constructor(db: PgpmDb, batch: string, userId: string | null) {
+  /** The app whose proposals these operations apply (docs/25-apps.md §8.3): every entry carries it. */
+  readonly via: OutboxEntry['via']
+
+  constructor(db: PgpmDb, batch: string, userId: string | null, via?: OutboxEntry['via']) {
     this.db = db
     this.batch = batch
     this.userId = userId
+    this.via = via
   }
 
   private entry(fields: Pick<OutboxEntry, 'table' | 'id' | 'op' | 'baseRev'> & Partial<OutboxEntry>): OutboxEntry {
@@ -129,6 +133,7 @@ export class RepoTransaction {
       changes: null,
       row: null,
       clientChangedAt: new Date().toISOString(),
+      ...(this.via ? { via: this.via } : {}),
       ...fields,
     }
   }
@@ -262,9 +267,12 @@ export class Repo {
    * Runs several operations in one Dexie transaction and one outbox batch (a create dialog's item and its shares). The
    * sync engine hears of it once, after the commit.
    */
-  async transaction<R>(run: (tx: RepoTransaction) => Promise<R>, options: { batch?: string } = {}): Promise<R> {
+  async transaction<R>(
+    run: (tx: RepoTransaction) => Promise<R>,
+    options: { batch?: string; via?: OutboxEntry['via'] } = {},
+  ): Promise<R> {
     const db = this.db()
-    const tx = new RepoTransaction(db, options.batch ?? uuidv7(), this.options.userId())
+    const tx = new RepoTransaction(db, options.batch ?? uuidv7(), this.options.userId(), options.via)
     const result = await db.transaction('rw', [...db.syncedTables(), db.outbox, db.conflicts, db.meta, db.blobs], () =>
       run(tx),
     )

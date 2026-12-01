@@ -49,16 +49,19 @@ public sealed class ToolConfig
     /// <summary>The visible fields as the score evaluator takes them, by key.</summary>
     public IReadOnlyDictionary<string, FieldSpec> Specs { get; }
 
-    public static async Task<ToolConfig> LoadAsync(ToolContext ctx, PgpmDbContext db, CancellationToken ct)
+    public static Task<ToolConfig> LoadAsync(ToolContext ctx, PgpmDbContext db, CancellationToken ct) => LoadAsync(ctx.Viewer, db, ct);
+
+    /// <summary>The same for any user (the apps' chat, docs/25 §9.3 <c>describe_data</c>).</summary>
+    public static async Task<ToolConfig> LoadAsync(Sharing.Viewer viewer, PgpmDbContext db, CancellationToken ct)
     {
-        var access = ctx.Access(db);
+        var access = new Sharing.AccessService(db);
         var statuses = await db.Statuses.AsNoTracking().Where(s => !s.Deleted).OrderBy(s => s.ItemType).ThenBy(s => s.SortOrder).ThenBy(s => s.Name)
             .ToListAsync(ct);
-        var sections = await access.VisibleSections(db.Sections.AsNoTracking(), ctx.Viewer).Where(s => !s.Deleted).OrderBy(s => s.SortOrder)
+        var sections = await access.VisibleSections(db.Sections.AsNoTracking(), viewer).Where(s => !s.Deleted).OrderBy(s => s.SortOrder)
             .ThenBy(s => s.Name).ToListAsync(ct);
-        var editable = await access.EditableSectionsAsync(ctx.Viewer, sections.Select(s => s.Id).ToList(), ct);
+        var editable = await access.EditableSectionsAsync(viewer, sections.Select(s => s.Id).ToList(), ct);
         var order = sections.Select((s, i) => (s.Id, i)).ToDictionary(x => x.Id, x => x.i);
-        var fields = (await access.VisibleFields(db.FieldDefinitions.AsNoTracking(), ctx.Viewer).Where(f => !f.Deleted).ToListAsync(ct))
+        var fields = (await access.VisibleFields(db.FieldDefinitions.AsNoTracking(), viewer).Where(f => !f.Deleted).ToListAsync(ct))
             .Where(f => order.ContainsKey(f.SectionId)).OrderBy(f => order[f.SectionId]).ThenBy(f => f.SortOrder).ThenBy(f => f.Key, StringComparer.Ordinal)
             .ToList();
         return new ToolConfig(statuses, sections, editable, fields);

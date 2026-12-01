@@ -1,0 +1,436 @@
+import { computed, ref, shallowRef } from 'vue'
+import type { Declaration } from './elements/registry'
+import type { Point } from './elements/drawing'
+import { deviceLocale } from './format'
+import {
+  datasetsOf,
+  interpret,
+  outputOpens,
+  runAnnouncement,
+  runInput,
+  type AppDefinition,
+  type Locale,
+  type RunRequest,
+  type RunResult,
+} from './runs'
+import type { AiAccess } from './sandbox/ai'
+import type { DatasetName, OfferedFile, OutputLine, Proposal, RunError, Trigger } from './sandbox/app'
+import { clampLimit, MIN_RUNNING_MS, runSandbox, type SandboxOptions, type SandboxResult } from './sandbox/run'
+import type { AppRunInput } from './sandbox/app'
+import { declaredFiles, normaliseValues, readFile, screenInputs, type ReadFile } from './screen'
+import { emptyValues, type AppValuesStore, type LastRun, type ScreenCache } from './stores'
+
+/**
+ * What runs an app behind its screen (docs/25-apps.md §5.2): PLM's presses, plus runs of the app's own.
+ *
+ * | Trigger | When | May write, download, ask the AI |
+ * |---|---|---|
+ * | `open` | the app opens; the code is saved; *Run* in the code view | no |
+ * | `input` | an input changed (`pgpm.changed` names it) | no |
+ * | `data` | the data changed, 2 s after the last change, while the app is visible | no |
+ * | `press` | *Run*, a button, a canvas click, an input's `onChange` | yes, with the flags |
+ *
+ * The last screen appears at once on opening (per device, {@link ScreenCache}), then the `open` run replaces it. Input
+ * values and `keep` values are per user ({@link AppValuesStore}). A run that fails keeps the last good screen, with the
+ * failure strip. A run started by the app itself that times out three times in a row stops re-running on data changes
+ * until the next opening. PLM's running state: a press shows Stop, dims after 300 ms, at least 250 ms.
+ */
+
+/** What the runner needs from its surroundings. */
+export interface RunnerEnv {
+  /** The datasets' JSON texts; `onBuild` names one that has to be built first (*Preparing data…*). */
+  data: (
+    names: readonly DatasetName[],
+    onBuild: (name: DatasetName) => void,
+  ) => Promise<Partial<Record<DatasetName, string>>>
+  /** Follows the datasets' tables; calls `onChange` when one changes. Returns the unsubscribe. */
+  watch?: (names: readonly DatasetName[], onChange: () => void) => () => void
+  screens: ScreenCache
+  values: AppValuesStore
+  sandbox?: (request: { input: AppRunInput; ai?: AiAccess | null }, options: SandboxOptions) => Promise<SandboxResult>
+  locale?: () => Locale
+  online?: () => boolean
+  /** What `pgpm.ai()` needs, when the app has the AI flag and the user *AI: Use*; null otherwise. */
+  ai?: () => AiAccess | null
+  context?: { type: string; id: string } | null
+}
+
+export interface RunningState {
+  trigger: Trigger
+  button: string
+  /** performance.now() when the press was made. */
+  since: number
+  /** The engine's clock, once it started. */
+  clock: { elapsed: () => number } | null
+  /** Waiting for the AI: since when, and which model. */
+  waiting: { since: number; model: string } | null
+  /** A press dims the old screen after 300 ms; a run of the app's own never does. */
+  dim: boolean
+  controller: AbortController
+}
+
+export interface FileInputState {
+  value: ReadFile | ReadFile[] | null
+  problem: string | null
+  reading: boolean
+}
+
+/** How long data changes settle before the app runs again (§5.2). */
+export const DATA_SETTLE_MS = 2000
+/** A press dims the old screen after this. */
+export const DIM_AFTER_MS = 300
+/** Runs started by the app itself that time out in a row before it stops re-running on data changes. */
+export const MAX_TIMEOUTS = 3
+
+export class AppRunner {
+  readonly app = shallowRef<AppDefinition>()
+  readonly screen = shallowRef<Declaration[]>([])
+  readonly lastRun = shallowRef<LastRun | null>(null)
+  readonly output = shallowRef<OutputLine[]>([])
+  readonly outputOpen = ref(false)
+  readonly proposals = shallowRef<Proposal[]>([])
+  readonly files = shallowRef<OfferedFile[]>([])
+  readonly taken = shallowRef<ReadonlySet<string>>(new Set())
+  readonly fileInputs = shallowRef<ReadonlyMap<string, FileInputState>>(new Map())
+  readonly values = shallowRef<Record<string, string | number | boolean>>({})
+  readonly kept = shallowRef<Record<string, unknown>>({})
+  /** `loading`: the values and the last screen; `preparing`: datasets being built for the first run. */
+  readonly phase = ref<'loading' | 'preparing' | 'ready'>('loading')
+  readonly preparing = ref<DatasetName | null>(null)
+  readonly running = shallowRef<RunningState | null>(null)
+  /** The last run failed: the strip above the last good screen. */
+  readonly failure = shallowRef<(RunError & { status: 'error' | 'timeout' | 'unavailable' }) | null>(null)
+  readonly announcement = ref('')
+  /** Data changes no longer run the app (three timeouts in a row). */
+  readonly dataStopped = ref(false)
+  /** When the data last brought a run: *Updated 14:32*. */
+  readonly updatedAt = ref<Date | null>(null)
+
+  /** Proposals not applied, or files not downloaded: leaving asks first. */
+  readonly unfinished = computed(
+    () => this.proposals.value.length > 0 || this.files.value.some((f) => !this.taken.value.has(f.name)),
+  )
+
+  private visible = true
+  private disposed = false
+  private timeouts = 0
+  private dataTimer: ReturnType<typeof setTimeout> | undefined
+  private unwatch: (() => void) | null = null
+  private queued: RunRequest | null = null
+  private codeOverride: string | null = null
+
+  constructor(
+    app: AppDefinition,
+    private readonly env: RunnerEnv,
+  ) {
+    this.app.value = { ...app, timeLimit: clampLimit(app.timeLimit) }
+  }
+
+  /** Loads the values and the last screen, shows it, then runs the app (`open`) and follows its data. */
+  async open(): Promise<void> {
+    const app = this.app.value!
+    const [values, last] = await Promise.all([
+      this.env.values.load(app.id).catch(() => emptyValues()),
+      this.env.screens.get(app.id).catch(() => null),
+    ])
+    if (this.disposed) return
+    this.values.value = normaliseValues(values.values)
+    this.kept.value = values.kept ?? {}
+    if (last) {
+      this.lastRun.value = last
+      this.screen.value = last.screen
+      this.output.value = last.output
+    }
+    this.phase.value = last ? 'ready' : 'preparing'
+    this.follow()
+    await this.run({ trigger: 'open' })
+  }
+
+  /** The app changed (its code saved, its datasets or flags): run it again, following its datasets. */
+  async update(app: AppDefinition): Promise<void> {
+    this.app.value = { ...app, timeLimit: clampLimit(app.timeLimit) }
+    this.codeOverride = null
+    this.follow()
+    await this.run({ trigger: 'open' })
+  }
+
+  /** *Run* in the code view: the editor's text, saved or not. */
+  async runCode(code: string): Promise<void> {
+    this.codeOverride = code
+    await this.run({ trigger: 'open' })
+  }
+
+  /** The page is shown or hidden: data changes run the app only while it is visible. */
+  setVisible(visible: boolean): void {
+    this.visible = visible
+    if (visible && this.pendingData) {
+      this.pendingData = false
+      this.scheduleData()
+    }
+  }
+
+  private pendingData = false
+
+  private follow(): void {
+    this.unwatch?.()
+    this.unwatch = null
+    if (!this.env.watch) return
+    this.unwatch = this.env.watch(datasetsOf(this.app.value!), () => this.dataChanged())
+  }
+
+  /** The data changed: the app runs again 2 s after the last change, while visible, unless stopped. */
+  dataChanged(): void {
+    if (this.disposed || this.dataStopped.value) return
+    if (!this.visible) {
+      this.pendingData = true
+      return
+    }
+    this.scheduleData()
+  }
+
+  private scheduleData(): void {
+    clearTimeout(this.dataTimer)
+    this.dataTimer = setTimeout(() => void this.run({ trigger: 'data' }), DATA_SETTLE_MS)
+  }
+
+  /** A press: Run, a button, a canvas click, a row action. The same press while running stops it. */
+  async press(
+    button: string,
+    extra: { point?: Point | null; row?: unknown; selection?: unknown[] } = {},
+  ): Promise<void> {
+    const running = this.running.value
+    if (running) {
+      if (running.trigger === 'press' && running.button === button) this.stop()
+      return
+    }
+    await this.run({ trigger: 'press', button, ...extra })
+  }
+
+  /**
+   * A value typed or chosen. `final`: the box was left, or a choice was made: the value is kept, and the app runs as the
+   * input says – `input` (default), a press of its `onChange`, or not at all (`runs: false`).
+   */
+  async change(name: string, raw: string | number | boolean, final = true): Promise<void> {
+    this.values.value = { ...this.values.value, [name]: raw }
+    if (!final) return
+    await this.saveValues()
+    const d = screenInputs(this.screen.value).find((one) => one.name === name)
+    if (!d) return
+    if (typeof d.onChange === 'string') await this.run({ trigger: 'press', button: d.onChange, changed: name })
+    else if (d.runs !== false) await this.run({ trigger: 'input', changed: name })
+  }
+
+  /** A file chosen for a file input: read on the device, held in memory only. */
+  async chooseFiles(d: Declaration, chosen: File | FileList | readonly File[]): Promise<void> {
+    const name = d.name as string
+    const set = (state: FileInputState) => {
+      const next = new Map(this.fileInputs.value)
+      next.set(name, state)
+      this.fileInputs.value = next
+    }
+    set({ value: this.fileInputs.value.get(name)?.value ?? null, problem: null, reading: true })
+    const read = await readFile(chosen as File | FileList, d)
+    if ('problem' in read) set({ value: null, problem: read.problem, reading: false })
+    else set({ value: read, problem: null, reading: false })
+    if (d.runs !== false && !('problem' in read)) {
+      if (typeof d.onChange === 'string') await this.run({ trigger: 'press', button: d.onChange, changed: name })
+      else await this.run({ trigger: 'input', changed: name })
+    }
+  }
+
+  removeFile(name: string): void {
+    const next = new Map(this.fileInputs.value)
+    next.delete(name)
+    this.fileInputs.value = next
+  }
+
+  /** Stop: the worker is terminated; nothing of the run is kept. */
+  stop(): void {
+    this.running.value?.controller.abort()
+  }
+
+  clearOutput(): void {
+    this.output.value = []
+  }
+
+  dismissProposals(): void {
+    this.proposals.value = []
+  }
+
+  dismissFiles(): void {
+    this.files.value = []
+    this.taken.value = new Set()
+  }
+
+  /** A file of this run was downloaded or shared. */
+  tookFile(name: string): void {
+    this.taken.value = new Set([...this.taken.value, name])
+  }
+
+  dispose(): void {
+    this.disposed = true
+    clearTimeout(this.dataTimer)
+    this.unwatch?.()
+    this.stop()
+  }
+
+  private async saveValues(): Promise<void> {
+    await this.env.values
+      .save(this.app.value!.id, { values: this.values.value, kept: this.kept.value })
+      .catch(() => undefined)
+  }
+
+  /**
+   * One run. While another runs, a run of the app's own waits for it (the last one asked for); a press is ignored (the
+   * screen's controls are disabled meanwhile).
+   */
+  async run(request: RunRequest): Promise<void> {
+    if (this.disposed) return
+    if (this.running.value) {
+      if (request.trigger !== 'press') this.queued = request
+      return
+    }
+    const app = this.app.value!
+    const code = this.codeOverride ?? app.code
+    const controller = new AbortController()
+    const state: RunningState = {
+      trigger: request.trigger,
+      button: request.button ?? 'run',
+      since: performance.now(),
+      clock: null,
+      waiting: null,
+      dim: false,
+      controller,
+    }
+    this.running.value = state
+    const dimTimer =
+      request.trigger === 'press'
+        ? setTimeout(() => {
+            if (this.running.value === state) this.running.value = { ...state, dim: true }
+          }, DIM_AFTER_MS)
+        : undefined
+    const patch = (change: Partial<RunningState>) => {
+      if (this.running.value?.controller === controller) this.running.value = { ...this.running.value, ...change }
+    }
+    try {
+      const data = await this.env.data(datasetsOf(app), (name) => {
+        this.preparing.value = name
+      })
+      this.preparing.value = null
+      const files = new Map([...this.fileInputs.value].map(([name, f]) => [name, f.value]))
+      const { input, missing } = runInput(
+        { ...app, code },
+        request,
+        {
+          screen: this.screen.value,
+          values: this.values.value,
+          kept: this.kept.value,
+          files,
+          context: this.env.context ?? null,
+        },
+        data,
+        { locale: this.env.locale?.() ?? deviceLocale(), online: this.env.online?.() ?? navigatorOnline() },
+      )
+      if (request.trigger === 'press' && missing.length) {
+        this.output.value = [
+          ...this.output.value,
+          { level: 'note', text: `A required input is empty: ${missing.join(', ')}. Nothing ran.` },
+        ]
+        this.outputOpen.value = true
+        return
+      }
+      // A new press drops what the last one proposed and offered.
+      if (request.trigger === 'press') {
+        this.proposals.value = []
+        this.dismissFiles()
+      }
+      const ai = request.trigger === 'press' && app.flags.ai ? (this.env.ai?.() ?? null) : null
+      const sandbox = this.env.sandbox ?? runSandbox
+      const ran = await sandbox(
+        { input, ai },
+        {
+          seconds: app.timeLimit,
+          signal: controller.signal,
+          onStart: (clock) => patch({ clock }),
+          onWait: (detail) => patch({ waiting: { since: performance.now(), model: detail.model ?? '' } }),
+          onResume: () => patch({ waiting: null }),
+        },
+      )
+      // The running state is shown for a quarter of a second at the least.
+      const shown = performance.now() - state.since
+      if (shown < MIN_RUNNING_MS) await new Promise((r) => setTimeout(r, MIN_RUNNING_MS - shown))
+      this.take(
+        request,
+        interpret(ran, { previous: this.screen.value, kept: this.kept.value, limit: app.timeLimit }),
+        ran,
+      )
+    } catch (err) {
+      this.failure.value = {
+        message: `The app could not run: ${(err as Error)?.message ?? err}`,
+        line: null,
+        column: null,
+        status: 'unavailable',
+      }
+    } finally {
+      clearTimeout(dimTimer)
+      this.preparing.value = null
+      if (this.running.value?.controller === controller) this.running.value = null
+      if (this.phase.value !== 'ready') this.phase.value = 'ready'
+      const next = this.queued
+      this.queued = null
+      if (next && !this.disposed) void this.run(next)
+    }
+  }
+
+  /** What a run came to, onto the screen. */
+  private take(request: RunRequest, result: RunResult, ran: SandboxResult): void {
+    this.announcement.value = runAnnouncement(result)
+    if (result.status === null) {
+      // Stopped, or the engine could not run: nothing is kept; Stop says so in the Output only.
+      if (ran.status === 'unavailable') {
+        this.failure.value = { message: result.message, line: null, column: null, status: 'unavailable' }
+      }
+      this.output.value = [...this.output.value, { level: 'note', text: result.message }]
+      return
+    }
+    const automatic = request.trigger !== 'press'
+    if (result.status === 'timeout' && automatic) {
+      this.timeouts += 1
+      if (this.timeouts >= MAX_TIMEOUTS) this.dataStopped.value = true
+    } else if (result.status !== 'timeout') this.timeouts = 0
+    const before = this.screen.value
+    this.screen.value = result.screen
+    this.output.value = result.output
+    this.outputOpen.value = outputOpens(result)
+    this.fileInputs.value = declaredFiles(this.fileInputs.value, before, result.screen)
+    if (request.trigger === 'press') {
+      this.proposals.value = result.proposals
+      this.files.value = result.files
+      this.taken.value = new Set()
+    }
+    this.failure.value =
+      result.status === 'ok'
+        ? null
+        : { ...(result.error ?? { message: 'The run failed.', line: null, column: null }), status: result.status }
+    if (request.trigger === 'data') this.updatedAt.value = new Date()
+    if (result.status === 'ok') {
+      this.kept.value = result.kept
+      void this.saveValues()
+    }
+    const last: LastRun = {
+      at: new Date().toISOString(),
+      ms: result.ms,
+      trigger: request.trigger,
+      button: request.button ?? 'run',
+      status: result.status,
+      screen: result.screen,
+      output: result.output,
+      error: result.error,
+    }
+    this.lastRun.value = last
+    // The code view's unsaved text is never the device's last screen of the app.
+    if (this.codeOverride === null) void this.env.screens.set(this.app.value!.id, last).catch(() => undefined)
+  }
+}
+
+const navigatorOnline = () => (typeof navigator === 'undefined' ? false : navigator.onLine)

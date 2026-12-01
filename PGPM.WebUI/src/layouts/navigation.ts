@@ -15,10 +15,12 @@ export interface NavPresence {
   maps: boolean
   /** *manage* on at least one item or map. */
   manages: boolean
+  /** At least one app the user may use (docs/25 §7.2). */
+  apps: boolean
 }
 
 /** Nothing on the device (yet). */
-export const noPresence: NavPresence = { items: new Set(), maps: false, manages: false }
+export const noPresence: NavPresence = { items: new Set(), maps: false, manages: false, apps: false }
 
 export interface NavItem {
   label: string
@@ -78,6 +80,14 @@ export const navigation: NavGroup[] = [
         name: 'maps',
         shows: (presence, allows) => presence.maps || allows(['Maps', 'Create']),
       },
+      // docs/25 §7.2: one's apps and those shared with one.
+      {
+        label: 'Apps',
+        icon: 'pi pi-objects-column',
+        to: '/apps',
+        name: 'apps',
+        shows: (presence, allows) => presence.apps || allows(['Apps', 'Create']),
+      },
       { label: 'Projects', icon: 'pi pi-briefcase', to: '/projects', name: 'projects', itemType: 'project' },
       { label: 'Leads', icon: 'pi pi-flag', to: '/leads', name: 'leads', itemType: 'lead' },
       { label: 'Ideas', icon: 'pi pi-lightbulb', to: '/ideas', name: 'ideas', itemType: 'idea' },
@@ -115,6 +125,8 @@ export const navigation: NavGroup[] = [
       { label: 'Users', icon: 'pi pi-users', to: '/admin/users', name: 'users', right: 'admin' },
       { label: 'Groups & Rights', icon: 'pi pi-sitemap', to: '/admin/groups', name: 'groups', right: 'admin' },
       { label: 'MCP', icon: 'pi pi-microchip-ai', to: '/admin/mcp', name: 'admin-mcp', right: ['Mcp', 'View'] },
+      // docs/25 §4.7: PNMTD's Admin → AI – requests, runs, settings, models.
+      { label: 'AI', icon: 'pi pi-sparkles', to: '/admin/ai', name: 'admin-ai', right: ['Ai', 'View'] },
       // doc 21 §2.7: the Dashboard's boxes, the logo.
       { label: 'Settings', icon: 'pi pi-cog', to: '/admin/settings', name: 'settings', right: configuration },
       { label: 'Statuses', icon: 'pi pi-tag', to: '/admin/statuses', name: 'statuses', right: configuration },

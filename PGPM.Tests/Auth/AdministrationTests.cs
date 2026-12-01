@@ -191,7 +191,7 @@ public sealed class AdministrationTests
         {
             "Notes:Create", "Ideas:Create", "Leads:Create", "Projects:Create", "Initiatives:Create<Manage", "Maps:Create", "History:View", "Persons:View<Edit",
             "Configuration:Manage",
-            "Directory:Manage", "Mcp:Use<View<Manage", "AuditLog:View", "System:View",
+            "Directory:Manage", "Mcp:Use<View<Manage", "AuditLog:View", "System:View", "Ai:Use<View<Manage", "Apps:Create", "AppWrites:Use<Create",
         }, shown);
     }
 

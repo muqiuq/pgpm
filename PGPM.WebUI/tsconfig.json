@@ -17,7 +17,7 @@
     "types": ["vite/client", "node"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "e2e/**/*.ts", "vite.config.ts", "playwright.config.ts"],
+  "include": ["src/**/*.ts", "src/**/*.vue", "e2e/**/*.ts", "evals/**/*.ts", "vite.config.ts", "playwright.config.ts"],
   // The service worker has the WebWorker library, not the DOM's: tsconfig.sw.json.
   "exclude": ["src/sw.ts"]
 }

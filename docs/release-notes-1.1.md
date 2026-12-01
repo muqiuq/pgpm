@@ -37,6 +37,33 @@ was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-s
   projects first, with key, status and the group's access, searched and paged; the delete dialog says how many.
 - One migration (`map_layers.locked_selectable`); no reset. A map template layer in a package may carry
   `lockedSelectable`.
+- **Apps** ([doc 25](25-apps.md)). *Work → Apps*: small apps that show your data as KPIs, charts (25 kinds), tables,
+  item cards, inputs and buttons. Describe one in a sentence and the AI writes it in a chat on the right of the page;
+  on the left the app or its code (Monaco, with suggestions), each change a version that shows at once, with *Diff*
+  and *Undo*. An app runs in each viewer's browser on their own data, in a sandbox (QuickJS as WebAssembly in a worker),
+  offline too. Personal until shared with groups or single persons (*Use*, *Edit*, *Manage*); versions with *Restore*;
+  pinned as tabs of the *Dashboard*; opened from an item's ⋯ → *Apps*. An app with the *Write* flag only proposes
+  changes, applied after confirming with the user's own access (the History says *via the app …*); a form on an item
+  (`pgpm.form`) shows its fields with the item page's controls and proposes what changed. Apps can read the
+  server's History, audit log, MCP log, AI spending, directory and task health online, each with its page's right.
+  MCP: `list_apps`, `get_app`, `edit_app_code`, `write_app_code` (35 tools).
+- **Administration → AI** (doc 25 §4): *Requests* (every call to a model with what was sent and answered, withheld
+  above the viewer's clearance), *Runs*, *Settings* (the providers, limits, the budget and the spending by purpose,
+  model and user) and *Models* (provider, thinking levels, transport, edit format, uses; *Test*). Budgets for the
+  instance (per month or day), per user and day and per run; each user's *AI usage* under *Security*.
+- **New rights, which nobody gets automatically**: *AI* (*Use* < *View* < *Manage*), *Apps* (*Create*), *Apps that
+  write* (*Use* < *Create*). Admins have them, as every right; give them per group under *Administration → Groups &
+  Rights* ([admin guide §6](admin-guide.md#6-users-groups-and-rights)). Until then only admins see *Apps*.
+- **The AI is off until configured**: `Ai__Enabled=true`, a provider's key (`Ai__ApiKey` for OpenRouter, or
+  `Ai__Providers__0__…`) and a model under *Administration → AI → Models*
+  ([admin guide §11](admin-guide.md#11-the-ai-and-apps), which also says what is sent to a provider). Apps work without
+  it, written by hand.
+- **The content security policy** adds `'wasm-unsafe-eval'` to `script-src`, so the browser may compile the apps'
+  engine; `eval` stays blocked. A proxy that sets a policy of its own must allow it too.
+- One set of migrations (`AiFoundation`: the AI's tables and the new rights' areas; `Apps`: `apps`, `app_shares`,
+  `app_versions`, `change_log.app_id` and its sources `ai` and `app`; `AppVersionsFromMcp`: a version's source `mcp`); no
+  reset. The browsers' local database moves to
+  version 9 by itself.
 
 **1.1.4** changes, against 1.1.3:
 - **Browsing the directory needs a right** ([doc 22](22-persons-view-right.md)). The new level *Persons: View*

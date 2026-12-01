@@ -22,7 +22,7 @@ namespace PGPM.Tests.Sync;
 [TestClass]
 public sealed class SyncSecurityTests
 {
-    private const string AllButPersonsAndConfiguration = "Notes:Create,Ideas:Create,Leads:Create,Projects:Create,Maps:Create";
+    private const string AllButPersonsAndConfiguration = "Notes:Create,Ideas:Create,Leads:Create,Projects:Create,Maps:Create,Apps:Create";
     private const string Everything = AllButPersonsAndConfiguration + ",Persons:Edit,History:View";
 
     private static TestApp app = null!;
@@ -67,6 +67,7 @@ public sealed class SyncSecurityTests
             (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
         var (projectSection, request) = (Ids.New(), Ids.New());
         var (report, reportFile) = (Ids.New(), Ids.New());
+        var (appId, appShare, appBatch) = (Ids.New(), Ids.New(), Ids.New());
         var reportType = await Content.ReportKit.ReportTypeAsync(app, "project");
         var batch = Ids.New();
         var mapBatch = Ids.New();
@@ -100,6 +101,9 @@ public sealed class SyncSecurityTests
             Insert("status_reports", report, Content.ReportKit.Report(project, reportType, "The owner's report")),
             Insert("files", reportFile, Row(("itemId", project.ToString()), ("reportId", report.ToString()), ("purpose", "attachment"), ("fileName", "r.txt"),
                 ("contentType", "text/plain"), ("sizeBytes", 3), ("sha256", new string('e', 64)))),
+            // docs/25 §7.1: the owner's app, shared with the team.
+            Insert("apps", appId, Row(("name", "Owner's app"), ("code", "pgpm.ui([])"), ("settings", new JsonObject())), appBatch),
+            Insert("app_shares", appShare, Row(("appId", appId.ToString()), ("groupId", team.ToString()), ("access", "edit")), appBatch),
         ]);
         Assert.IsTrue(created.Arr("results").All(r => r.Str("status") == "accepted"), created["results"]!.ToJsonString());
         await ownerClient.SyncAllAsync();
@@ -109,7 +113,7 @@ public sealed class SyncSecurityTests
             ("milestones", milestone), ("dod_items", dod), ("assignments", assignment), ("item_links", link), ("files", file), ("maps", map),
             ("map_shares", mapShare), ("map_layers", layer), ("map_elements", element), ("files", mapImage), ("saved_views", view),
             ("user_settings", setting), ("persons", person), ("item_sections", projectSection), ("form_requests", request),
-            ("status_reports", report), ("files", reportFile),
+            ("status_reports", report), ("files", reportFile), ("apps", appId), ("app_shares", appShare),
         };
         var before = await StateAsync(owned);
 
@@ -231,6 +235,13 @@ public sealed class SyncSecurityTests
             (PatchOf("files", reportFile, "fileName", "r.txt", "x.txt"), "missing_access"),
             (PatchOf("user_settings", setting, "value", new JsonObject { ["sort"] = "title" }, new JsonObject()), "missing_access"),
             (DeleteOf("user_settings", setting), "missing_access"),
+            // docs/25 §7.1, §8.2: an app that writes needs its right; the owner's app and its share stay the owner's.
+            (Insert("apps", Ids.New(), Row(("name", "Writes"), ("code", ""), ("settings", new JsonObject()), ("write", true))), "missing_right"),
+            (PatchOf("apps", appId, "name", "Owner's app", "Mine"), "missing_access"),
+            (DeleteOf("apps", appId), "missing_access"),
+            (Insert("app_shares", Ids.New(), Row(("appId", appId.ToString()), ("userId", stranger.ToString()), ("access", "manage"))), "missing_access"),
+            (PatchOf("app_shares", appShare, "access", "edit", "manage"), "missing_access"),
+            (DeleteOf("app_shares", appShare), "missing_access"),
         ]);
         var answer = await strangerClient.SyncAllAsync(cases.Select(c => c.Mutation));
         var results = answer.Arr("results");

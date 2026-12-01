@@ -325,6 +325,8 @@ const pending = computed(() =>
                   severity="secondary"
                   class="source"
                 />
+                <!-- docs/25-apps.md §8.3: a change an app proposed. -->
+                <span v-if="row.op.app" class="muted via-app">via {{ row.op.app.name }}</span>
               </span>
               <div class="what">
                 <template v-if="hasHeadline(row.op)">

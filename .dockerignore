@@ -12,6 +12,8 @@
 **/azds.yaml
 **/bin
 **/charts
+# …but not the apps' charts (docs/25 §6.2): Helm's charts are what the line above means.
+!PGPM.WebUI/src/components/charts
 **/docker-compose*
 **/Dockerfile*
 **/node_modules

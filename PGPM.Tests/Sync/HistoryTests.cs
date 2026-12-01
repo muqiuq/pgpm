@@ -441,7 +441,7 @@ public sealed partial class HistoryTests
     public void EveryColumnOfAnItemsTableIsLabelledOrHidden()
     {
         using var db = app.NewDb();
-        string[] notOfItems = ["persons", "maps", "map_layers", "map_elements"];
+        string[] notOfItems = ["persons", "maps", "map_layers", "map_elements", "apps"];
         var tables = SyncTables.All.Where(t => t.History && !notOfItems.Contains(t.Name)).ToList();
         CollectionAssert.AreEquivalent(HistoryCatalog.Tables.Keys.ToList(), tables.Select(t => t.Name).ToList());
         foreach (var table in tables)

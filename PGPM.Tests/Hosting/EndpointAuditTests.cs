@@ -201,6 +201,38 @@ public sealed class EndpointAuditTests
         // Administration → System (docs/03 §9): the status, and making a device start over.
         ["GET /api/v1/system"] = "System:View",
         ["DELETE /api/v1/system/clients/{id:guid}"] = "System:View",
+        // Administration → AI (docs/25 §4.7): the log and the status to view, the models to manage; choosing a model and one's usage to use.
+        ["GET /api/v1/ai/status"] = "Ai:View",
+        ["GET /api/v1/ai/requests"] = "Ai:View",
+        ["GET /api/v1/ai/requests/{id:long}"] = "Ai:View",
+        ["GET /api/v1/ai/models"] = "Ai:View",
+        ["GET /api/v1/ai/models/options"] = "Ai:View",
+        ["GET /api/v1/ai/models/choices"] = "Ai:Use",
+        ["POST /api/v1/ai/models"] = "Ai:Manage",
+        ["PUT /api/v1/ai/models/{id:guid}"] = "Ai:Manage",
+        ["DELETE /api/v1/ai/models/{id:guid}"] = "Ai:Manage",
+        ["POST /api/v1/ai/models/{id:guid}/test"] = "Ai:Manage",
+        ["GET /api/v1/ai/usage"] = "Ai:Use",
+        ["POST /api/v1/ai/complete"] = "Ai:Use",
+        // The apps' chat (docs/25 §9.2): one's own runs and chats; every run for AI: View; stopping another's for AI: Manage.
+        ["POST /api/v1/ai/runs"] = "Ai:Use",
+        ["GET /api/v1/ai/runs"] = "Ai:View",
+        ["GET /api/v1/ai/runs/{id:guid}/events"] = "Ai:Use",
+        ["POST /api/v1/ai/runs/{id:guid}/stop"] = "Ai:Use",
+        ["POST /api/v1/ai/runs/{id:guid}/stop-any"] = "Ai:Manage",
+        ["POST /api/v1/ai/runs/{id:guid}/tool-results"] = "Ai:Use",
+        ["GET /api/v1/ai/apps/{appId:guid}/chats"] = "Ai:Use",
+        ["GET /api/v1/ai/chats/{id:guid}/messages"] = "Ai:Use",
+        ["DELETE /api/v1/ai/chats/{id:guid}"] = "Ai:Use",
+        // Apps (docs/25 §7): the app's access decides, as for maps.
+        ["GET /api/v1/apps/{id:guid}/shares"] = "signed-in",
+        ["PUT /api/v1/apps/{id:guid}/shares"] = "signed-in",
+        ["GET /api/v1/apps/{id:guid}/shares/reach"] = "signed-in",
+        ["POST /api/v1/apps/{id:guid}/owner"] = "signed-in",
+        ["GET /api/v1/apps/{id:guid}/versions"] = "signed-in",
+        ["GET /api/v1/apps/data/{dataset}"] = "signed-in",
+        ["GET /api/v1/apps/{id:guid}/versions/{n:int}"] = "signed-in",
+        ["POST /api/v1/apps/{id:guid}/versions/{n:int}/restore"] = "signed-in",
     };
 
     /// <summary>
@@ -208,7 +240,8 @@ public sealed class EndpointAuditTests
     /// persons' reconcile is a lookup by what the user may see (docs/18 §5).
     /// </summary>
     private static readonly string[] ObjectAccessWrites =
-        ["/api/v1/sync", "/api/v1/items/", "/api/v1/trash/", "/api/v1/editing", "/api/v1/maps/", "/api/v1/files/", "/api/v1/persons/reconcile"];
+        ["/api/v1/sync", "/api/v1/items/", "/api/v1/trash/", "/api/v1/editing", "/api/v1/maps/", "/api/v1/files/", "/api/v1/persons/reconcile",
+            "/api/v1/apps/"];
 
     private sealed record EndpointInfo(string Key, string Method, string Pattern, RouteEndpoint Endpoint);
 
@@ -389,7 +422,8 @@ public sealed class EndpointAuditTests
     private static async Task<HttpStatusCode> CallAsync(string key, HttpClient? client)
     {
         var method = key[..key.IndexOf(' ')];
-        var path = System.Text.RegularExpressions.Regex.Replace(key[(key.IndexOf(' ') + 1)..], @"\{[^}]+\}", _ => Guid.NewGuid().ToString());
+        var path = System.Text.RegularExpressions.Regex.Replace(key[(key.IndexOf(' ') + 1)..], @"\{[^}]+\}",
+            m => m.Value.EndsWith(":long}", StringComparison.Ordinal) ? "1" : Guid.NewGuid().ToString());
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
         if (method is "POST" or "PUT")
         {

@@ -37,6 +37,8 @@ export interface OutboxEntry {
   clientChangedAt: string
   /** delete: the user chose *Delete anyway* (docs/03 §11.8). */
   force?: boolean
+  /** A change an app proposed and the user applied (docs/25-apps.md §8.3): which app, at which version. */
+  via?: { app: string; version: number | null }
   /**
    * Local only, never pushed: when a push first took the entry. A sent entry is never coalesced with later ones – the
    * server may have stored its result under its `mutationId` already.
@@ -166,7 +168,15 @@ export function coalesce(entries: readonly OutboxEntry[]): OutboxEntry[] {
     const at = lastOfRow(out, entryNow)
     const previous = at < 0 ? undefined : out[at]!
     const blocked = out.slice(at + 1).some((between) => between.op === 'insert' && mentions(entryNow, between.id))
-    if (!previous || blocked || entryNow.op !== 'patch' || overlap(previous.changes ?? {}, entryNow.changes!)) {
+    // A change an app proposed stays its own mutation: the server checks it and the History names the app.
+    const otherVia = JSON.stringify(previous?.via ?? null) !== JSON.stringify(entryNow.via ?? null)
+    if (
+      !previous ||
+      blocked ||
+      otherVia ||
+      entryNow.op !== 'patch' ||
+      overlap(previous.changes ?? {}, entryNow.changes!)
+    ) {
       out.push(entryNow)
     } else if (previous.op === 'insert' && previous.row) {
       out[at] = {

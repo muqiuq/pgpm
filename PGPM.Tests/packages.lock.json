@@ -513,6 +513,7 @@
       "pgpm": {
         "type": "Project",
         "dependencies": {
+          "Acornima": "[1.9.2, )",
           "EFCore.NamingConventions": "[10.0.1, )",
           "Markdig": "[1.6.0, )",
           "Microsoft.AspNetCore.Authentication.OpenIdConnect": "[10.0.15, )",
@@ -520,11 +521,17 @@
           "Microsoft.EntityFrameworkCore": "[10.0.15, )",
           "ModelContextProtocol.AspNetCore": "[2.4.0, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )",
-          "PGPM.Lib": "[0.1.0, )"
+          "PGPM.Lib": "[1.1.4, )"
         }
       },
       "pgpm.lib": {
         "type": "Project"
+      },
+      "Acornima": {
+        "type": "CentralTransitive",
+        "requested": "[1.9.2, )",
+        "resolved": "1.9.2",
+        "contentHash": "Nze/Lev8jf+ZB42rVb77pMyiwupDItiZyG7kWdP5O254nXt+EmJSgA8uGya72FjoxAyJ7/1TUqafvPrBlQiWsw=="
       },
       "EFCore.NamingConventions": {
         "type": "CentralTransitive",

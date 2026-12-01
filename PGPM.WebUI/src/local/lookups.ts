@@ -158,11 +158,12 @@ export function useNavPresence() {
         .synced('maps')
         .filter((m) => alive(m) && m.isTemplate !== true)
         .first())
+      const apps = !!(await db.synced('apps').filter(alive).first())
       const managed = (row: StoredRow) => row.access === 'manage'
       const manages =
         !creates.value &&
         (!!(await db.synced('items').filter(managed).first()) || !!(await db.synced('maps').filter(managed).first()))
-      return { items, maps, manages }
+      return { items, maps, manages, apps }
     },
     noPresence,
     () => creates.value,

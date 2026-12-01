@@ -25,7 +25,7 @@ import { repo } from '@/local/repo'
 import { mayReview, reportsOf, reviewStateOf } from '@/local/reports'
 import { localDb } from '@/local/db'
 import { useLive } from '@/local/useLive'
-import { itemKey, type InitiativeFormRow, type ItemType } from '@/local/rows'
+import { itemKey, type AppRow, type InitiativeFormRow, type ItemType } from '@/local/rows'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 import { submittedBanner } from '@/views/initiatives/submit'
@@ -180,7 +180,29 @@ async function remove() {
 const canDuplicate = computed(
   () => duplicable.includes(props.type) && canEdit.value && session.allows(info.value.create) && !item.value?.deleted,
 )
+// docs/25-apps.md §6.5: the apps that open with this type of item – ⋯ → Apps, the item as pgpm.context.
+const openWith = useLive(
+  async () =>
+    ((await localDb().synced('apps').toArray()) as unknown as AppRow[])
+      .filter((a) => !a.deleted && a.contexts?.includes(props.type))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  [] as AppRow[],
+  () => props.type,
+)
 const more = computed<MenuItem[]>(() => [
+  ...(openWith.value.value.length && item.value
+    ? [
+        {
+          label: 'Apps',
+          icon: 'pi pi-objects-column',
+          items: openWith.value.value.map((a) => ({
+            label: a.name,
+            icon: `pi pi-${a.icon ?? 'objects-column'}`,
+            command: () => router.push({ name: 'app', params: { id: a.id }, query: { item: item.value!.id } }),
+          })),
+        },
+      ]
+    : []),
   ...(canDuplicate.value
     ? [{ label: 'Duplicate…', icon: 'pi pi-copy', command: () => (duplicating.value = true) }]
     : []),

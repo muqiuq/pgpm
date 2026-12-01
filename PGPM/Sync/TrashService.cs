@@ -55,8 +55,24 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
                 b.Id, b.RootId, m.Kind, Title = m.Name, b.DeletedAt, b.DeletedBy,
                 Name = db.Users.Where(u => u.Id == b.DeletedBy).Select(u => u.DisplayName).FirstOrDefault(),
             }).ToListAsync(ct);
+        // Apps (docs/25 §7.1): the owner's and those shared with manage, with a group of theirs or with them.
+        var apps = await (
+            from b in db.DeleteBatches.AsNoTracking()
+            where b.RootKind == DeleteRootKind.App && b.RestoredAt == null && b.PurgedAt == null
+            join a in db.Apps.AsNoTracking() on b.RootId equals a.Id
+            where a.Deleted && a.DeleteBatchId == b.Id
+                && (admin || a.OwnerUserId == me
+                    || db.AppShares.Any(s => s.AppId == a.Id && !s.Deleted && s.Access == ItemAccess.Manage
+                        && (s.UserId == me || (s.GroupId != null && groups.Contains(s.GroupId.Value)))))
+                && (pattern == null || EF.Functions.ILike(a.Name, pattern, @"\"))
+            select new
+            {
+                b.Id, b.RootId, Title = a.Name, b.DeletedAt, b.DeletedBy,
+                Name = db.Users.Where(u => u.Id == b.DeletedBy).Select(u => u.DisplayName).FirstOrDefault(),
+            }).ToListAsync(ct);
         var entries = items.Select(t => new TrashItem(t.Id, "item", t.RootId, Data.EnumText.Of(t.Type), t.Title, t.DeletedAt, t.DeletedBy, t.Name))
-            .Concat(maps.Select(t => new TrashItem(t.Id, "map", t.RootId, Data.EnumText.Of(t.Kind), t.Title, t.DeletedAt, t.DeletedBy, t.Name)));
+            .Concat(maps.Select(t => new TrashItem(t.Id, "map", t.RootId, Data.EnumText.Of(t.Kind), t.Title, t.DeletedAt, t.DeletedBy, t.Name)))
+            .Concat(apps.Select(t => new TrashItem(t.Id, "app", t.RootId, "app", t.Title, t.DeletedAt, t.DeletedBy, t.Name)));
         var sorted = (field, descending) switch
         {
             ("title", false) => entries.OrderBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(t => t.DeletedAt).ThenBy(t => t.BatchId),
@@ -91,6 +107,7 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
         var skipped = 0;
         var reshared = new HashSet<Guid>();
         var remapped = new HashSet<Guid>();
+        var reapped = new HashSet<Guid>();
         foreach (var table in SyncTables.All)
         {
             foreach (var row in await table.InBatchAsync(db, batchId, ct))
@@ -111,6 +128,10 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
                 {
                     remapped.Add(mapShare.MapId);
                 }
+                if (row is Apps.AppShareEntity appShare)
+                {
+                    reapped.Add(appShare.AppId);
+                }
             }
             // Saved per table: the children's parent checks see their parents restored.
             await db.SaveChangesAsync(ct);
@@ -124,6 +145,10 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
         {
             await write.Access.RestampAsync("maps", mapId, ct);
         }
+        foreach (var appId in reapped)
+        {
+            await write.Access.RestampAsync("apps", appId, ct);
+        }
         batch.RestoredAt = Clock.UtcNow;
         batch.RestoredBy = viewer.UserId;
         var outcome = $"{restored} row(s) restored" + (skipped > 0 ? $", {skipped} left in the trash" : "");
@@ -135,6 +160,10 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
         else if (root is Maps.MapEntity map)
         {
             AuditLog.Record(db, AuditEvents.TrashRestored, $"Map {map.Name}: {outcome}", AuditWho.From(accessor), AuditTarget.Map(map.Id, map.Name));
+        }
+        else if (root is Apps.AppEntity app)
+        {
+            AuditLog.Record(db, AuditEvents.TrashRestored, $"App {app.Name}: {outcome}", AuditWho.From(accessor), AuditTarget.App(app.Id, app.Name));
         }
         await db.SaveChangesAsync(ct);
         await write.CommitAsync(ct);
@@ -171,10 +200,15 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
         {
             ItemEntity item => $"{ItemEntity.Prefix(item.Type)}-{item.Number} {item.Title}",
             Maps.MapEntity map => $"Map {map.Name}",
+            Apps.AppEntity app => $"App {app.Name}",
             _ => $"{batch.RootTable} {batch.RootId}",
         };
         AuditLog.Record(db, AuditEvents.TrashPurged, $"{title}: {removed.Count} row(s) deleted permanently", AuditWho.From(accessor),
-            root switch { ItemEntity i => AuditTarget.Item(i.Id, i.Title), Maps.MapEntity m => AuditTarget.Map(m.Id, m.Name), _ => null });
+            root switch
+            {
+                ItemEntity i => AuditTarget.Item(i.Id, i.Title), Maps.MapEntity m => AuditTarget.Map(m.Id, m.Name), Apps.AppEntity a => AuditTarget.App(a.Id, a.Name),
+                _ => null,
+            });
         await db.SaveChangesAsync(ct);
         await SyncCounter.RaiseHorizonAsync(db, horizon, ct);
         // No seq is spent, but the live connections should look: those behind the horizon reset.

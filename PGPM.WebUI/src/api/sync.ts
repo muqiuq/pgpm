@@ -22,6 +22,8 @@ export interface WireMutation {
   row: Row | null
   clientChangedAt: string
   force?: boolean
+  /** docs/25-apps.md §8.3: the app that proposed the change. */
+  via?: { app: string; version: number | null }
 }
 
 /** `POST /api/v1/sync` as the engine sends it. */

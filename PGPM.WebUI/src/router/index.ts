@@ -38,6 +38,8 @@ const views: Record<string, () => Promise<RouteComponent>> = {
   groups: () => import('@/views/admin/GroupsView.vue'),
   'audit-log': () => import('@/views/admin/AuditLogView.vue'),
   'admin-mcp': () => import('@/views/admin/mcp/McpView.vue'),
+  'admin-ai': () => import('@/views/admin/ai/AiView.vue'),
+  apps: () => import('@/views/apps/AppsView.vue'),
   microsoft: () => import('@/views/admin/MicrosoftView.vue'),
   ...Object.fromEntries(itemTypeList.map((t) => [itemTypes[t].list, itemList])),
   trash: () => import('@/views/trash/TrashView.vue'),
@@ -212,6 +214,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/views/admin/ReportTypesView.vue'),
     meta: { title: 'Report types', right: configuration, icon: 'pi pi-megaphone', crumbs: adminCrumbs },
   },
+  // An app (docs/25 §7.2): the app or its code on the left, the chat on the right; `?item=` its context (§6.5).
+  {
+    path: '/apps/:id',
+    name: 'app',
+    component: () => import('@/views/apps/AppView.vue'),
+    meta: { title: 'App' },
+  },
   // A map (docs/01 §12): the canvas or matrix host, `?focus=item:<id>` (docs/03 §13.1).
   {
     path: '/maps/:id',
@@ -293,6 +302,13 @@ export const routes: RouteRecordRaw[] = [
           name: 'dev-map',
           component: () => import('@/maps/playground/MapPlayground.vue'),
           meta: { title: 'Map playground', public: true },
+        },
+        // The app sandbox by hand (docs/25-apps.md §5): code, datasets, flags and the screen, on the device's data.
+        {
+          path: '/dev/app',
+          name: 'dev-app',
+          component: () => import('@/views/dev/AppSandboxView.vue'),
+          meta: { title: 'App sandbox' },
         },
       ]
     : []),

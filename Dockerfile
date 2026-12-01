@@ -29,6 +29,9 @@ COPY PGPM/ PGPM/
 COPY PGPM.Lib/ PGPM.Lib/
 # The configuration packages' schema, embedded into the app with the built-in packages (docs/03 §17).
 COPY spec/config-package.schema.json spec/
+# The apps' chat prompt: the generated reference and the example apps (PGPM.csproj embeds them).
+COPY PGPM.WebUI/src/apps/generated/ PGPM.WebUI/src/apps/generated/
+COPY PGPM.WebUI/src/apps/examples.md PGPM.WebUI/src/apps/examples.md
 COPY --from=web /web/dist PGPM/wwwroot/
 # The restore brought everything the publish needs; the publish, where the analyzers and source generators run, gets
 # no network either.

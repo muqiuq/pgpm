@@ -111,7 +111,11 @@ public sealed record HistoryRef(string Kind, string Name, bool Archived, bool De
 /// shows it for the first five, and builds the change lines itself), <see cref="Summary"/> a create's counts.
 /// </summary>
 public sealed record HistoryOperation(string Id, DateTime At, DateTime? ClientChangedAt, HistoryUser? User, string Source, string Kind, string Headline,
-    string? Summary, IReadOnlyList<HistoryEntry> Entries, IReadOnlyDictionary<string, HistoryRef> Refs);
+    string? Summary, IReadOnlyList<HistoryEntry> Entries, IReadOnlyDictionary<string, HistoryRef> Refs)
+{
+    /// <summary>The app whose proposal the change was (docs/25 §8.3, <c>source = app</c>): "via the app <i>Weekly review</i>".</summary>
+    public HistoryRef? App { get; init; }
+}
 
 /// <summary>A point of the timeline strip (docs/11 §2.3): <c>status</c>, <c>decision</c> or <c>done</c>, and its operation.</summary>
 public sealed record HistoryTimelineItem(DateTime At, string Kind, string Label, string Operation);

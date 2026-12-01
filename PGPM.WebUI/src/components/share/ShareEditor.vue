@@ -11,17 +11,25 @@ import GroupAccessList, { type GroupAccessEntry } from './GroupAccessList.vue'
  * dialog (online). `map`: a map's shares, which have no *report* (decision #9).
  */
 const props = withDefaults(
-  defineProps<{ groups: readonly GroupRow[]; disabled?: boolean; idPrefix?: string; map?: boolean }>(),
+  defineProps<{
+    groups: readonly GroupRow[]
+    disabled?: boolean
+    idPrefix?: string
+    map?: boolean
+    readLabel?: string
+  }>(),
   {
     disabled: false,
     idPrefix: 'share',
     map: false,
+    readLabel: 'Read',
   },
 )
 const shares = defineModel<ShareSpec[]>({ required: true })
 
 const levels = computed<{ label: string; value: Access }[]>(() => [
-  { label: 'Read', value: 'read' },
+  // An app's read access is *Use* (docs/25-apps.md §7.1).
+  { label: props.readLabel, value: 'read' },
   ...(props.map ? [] : [{ label: 'Report', value: 'report' as const }]),
   { label: 'Edit', value: 'edit' },
   { label: 'Manage', value: 'manage' },

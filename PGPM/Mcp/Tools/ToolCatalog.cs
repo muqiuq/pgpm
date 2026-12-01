@@ -22,6 +22,8 @@ public static class ToolCatalog
         .. MapTools.All,
         .. ConvertTools.All,
         .. LookupTools.All,
+        // docs/25 P38: apps, for the user's own assistant.
+        .. McpAppTools.All,
     ];
 
     private static readonly Dictionary<string, ToolSpec> ByName = All.ToDictionary(t => t.Name, StringComparer.Ordinal);

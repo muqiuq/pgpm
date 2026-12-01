@@ -122,6 +122,7 @@ public sealed class SyncWrite : IAsyncDisposable
         try
         {
             var table = SyncTables.Find(m.Table) ?? throw new SyncRejection(SyncCodes.NotSupported, $"No synced table {m.Table}.");
+            using var via = m.Via is { } from ? ChangeContext.Use(await ViaAsync(m, from, ct)) : null;
             result = m.Op switch
             {
                 SyncOp.Insert => await table.InsertAsync(this, m, ct),
@@ -160,6 +161,38 @@ public sealed class SyncWrite : IAsyncDisposable
         Db.ChangeTracker.Clear();
         await transaction.ReleaseSavepointAsync(Savepoint, ct);
         return result;
+    }
+
+    /// <summary>The tables an app's proposals may write (docs/25 §8.3): an item's data, never apps, maps, settings or persons.</summary>
+    public static readonly IReadOnlySet<string> AppWritable = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "items", "item_shares", "field_values", "item_sections", "milestones", "dod_items", "status_reports", "item_links", "assignments",
+    };
+
+    /// <summary>
+    /// A change an app proposed (docs/25 §8.3): the app exists and the user may use it, it has <i>Write</i> (and <i>Delete</i> for a
+    /// deletion), the user has <i>Apps that write: Use</i>, and the table is an item's. The change is then the app's in the History.
+    /// </summary>
+    private async Task<ChangeContext> ViaAsync(SyncMutationIn m, SyncVia via, CancellationToken ct)
+    {
+        var app = await Db.Apps.AsNoTracking().FirstOrDefaultAsync(a => a.Id == via.App && !a.Deleted, ct);
+        if (app is null || await Access.AppAccessAsync(Viewer, app.Id, ct) == Items.ItemAccess.None)
+        {
+            throw new SyncRejection(SyncCodes.MissingAccess, "The app doesn't exist (or you may not use it).");
+        }
+        if (!Viewer.Rights.Has(Auth.Rights.Area.AppWrites, Auth.Rights.Level.Use))
+        {
+            throw new SyncRejection(SyncCodes.MissingRight, $"You need {Auth.Rights.RightsCatalog.Of(Auth.Rights.Area.AppWrites).Label}: Use.");
+        }
+        if (!app.Write || (m.Op == SyncOp.Delete && !app.Delete))
+        {
+            throw new SyncRejection(SyncCodes.MissingRight, m.Op == SyncOp.Delete ? "This app may not delete." : "This app doesn't write.");
+        }
+        if (!AppWritable.Contains(m.Table))
+        {
+            throw new SyncRejection(SyncCodes.NotSupported, $"An app doesn't write {m.Table}.");
+        }
+        return Context(m.ClientChangedAt, m.Batch) with { Source = ChangeSource.App, AppId = app.Id };
     }
 
     private async Task RollBackAsync(int conflictsBefore, CancellationToken ct)
@@ -211,6 +244,7 @@ public sealed class SyncWrite : IAsyncDisposable
             ClientChangedAt = who.ClientChangedAt,
             CorrelationId = who.CorrelationId ?? correlationId,
             BatchId = who.BatchId,
+            AppId = who.AppId,
         });
     }
 

@@ -334,6 +334,80 @@ public sealed class AccessService(PgpmDbContext db)
             || db.UserGroups.Any(m => m.UserId == u.Id && groups.Contains(m.GroupId))), ct);
     }
 
+    // --- apps (docs/25 §7.1: personal, shared with groups or single users) -------------------------------------------
+
+    /// <summary>Apps the user may use, tombstones included: admins all, else owned, shared with a group of theirs or with them.</summary>
+    public IQueryable<Apps.AppEntity> ReadableApps(Viewer viewer) => ReadableApps(db.Apps, viewer);
+
+    public IQueryable<Apps.AppEntity> ReadableApps(IQueryable<Apps.AppEntity> apps, Viewer viewer)
+    {
+        if (viewer.IsAdmin)
+        {
+            return apps;
+        }
+        var me = viewer.UserId;
+        var groups = viewer.GroupIds.ToList();
+        return apps.Where(a => a.OwnerUserId == me
+            || db.AppShares.Any(s => s.AppId == a.Id && !s.Deleted && (s.UserId == me || (s.GroupId != null && groups.Contains(s.GroupId.Value)))));
+    }
+
+    public async Task<ItemAccess> AppAccessAsync(Viewer viewer, Guid appId, CancellationToken ct) =>
+        (await AppAccessAsync(viewer, [appId], ct)).GetValueOrDefault(appId, ItemAccess.None);
+
+    /// <summary>As maps: admins and the owner manage, everybody else the highest of their groups' and their own shares.</summary>
+    public async Task<Dictionary<Guid, ItemAccess>> AppAccessAsync(Viewer viewer, IReadOnlyCollection<Guid> appIds, CancellationToken ct)
+    {
+        var ids = appIds.Distinct().ToList();
+        var apps = await db.Apps.IgnoreQueryFilters().AsNoTracking().Where(a => ids.Contains(a.Id)).Select(a => new { a.Id, a.OwnerUserId }).ToListAsync(ct);
+        var me = viewer.UserId;
+        var groups = viewer.GroupIds.ToList();
+        var shares = viewer.IsAdmin ? []
+            : await db.AppShares.AsNoTracking()
+                .Where(s => ids.Contains(s.AppId) && !s.Deleted && (s.UserId == me || (s.GroupId != null && groups.Contains(s.GroupId.Value))))
+                .Select(s => new { s.AppId, s.Access }).ToListAsync(ct);
+        var byApp = shares.ToLookup(s => s.AppId, s => s.Access);
+        return apps.ToDictionary(a => a.Id, a =>
+        {
+            var access = viewer.IsAdmin || a.OwnerUserId == me ? ItemAccess.Manage : byApp[a.Id].DefaultIfEmpty(ItemAccess.None).Max();
+            return access > viewer.MaxAccess ? viewer.MaxAccess : access;
+        });
+    }
+
+    /// <summary>403 <c>missing_access</c> below <paramref name="needed"/>; 404 for an app that doesn't exist or that the user can't see.</summary>
+    public async Task RequireAppAsync(Viewer viewer, Guid appId, ItemAccess needed, CancellationToken ct)
+    {
+        var access = await db.Apps.IgnoreQueryFilters().AnyAsync(a => a.Id == appId, ct) ? await AppAccessAsync(viewer, appId, ct) : ItemAccess.None;
+        if (access == ItemAccess.None)
+        {
+            throw ApiException.NotFound("App");
+        }
+        if (access < needed)
+        {
+            throw MissingAccess(needed);
+        }
+    }
+
+    /// <summary>Every user who may use the app now.</summary>
+    public async Task<HashSet<Guid>> UsersWithAppAccessAsync(Guid appId, CancellationToken ct)
+    {
+        var owner = await db.Apps.IgnoreQueryFilters().Where(a => a.Id == appId).Select(a => (Guid?)a.OwnerUserId).FirstOrDefaultAsync(ct);
+        if (owner is null)
+        {
+            return [];
+        }
+        var groups = db.AppShares.Where(s => s.AppId == appId && !s.Deleted && s.GroupId != null).Select(s => s.GroupId!.Value);
+        var users = db.AppShares.Where(s => s.AppId == appId && !s.Deleted && s.UserId != null).Select(s => s.UserId!.Value);
+        return [.. await db.Users.Where(u => u.IsAdmin || u.Id == owner || users.Contains(u.Id) || db.UserGroups.Any(m => m.UserId == u.Id && groups.Contains(m.GroupId)))
+            .Select(u => u.Id).ToListAsync(ct)];
+    }
+
+    /// <summary>How many active users may use the app now (the Share dialog's reach).</summary>
+    public async Task<int> AppReachAsync(Guid appId, CancellationToken ct)
+    {
+        var users = await UsersWithAppAccessAsync(appId, ct);
+        return await db.Users.CountAsync(u => u.IsActive && users.Contains(u.Id), ct);
+    }
+
     // --- sections (docs/02 §7.3) ---------------------------------------------------------------------------------------
 
     /// <summary>

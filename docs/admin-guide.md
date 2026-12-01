@@ -8,7 +8,7 @@
 PGPM is one container (ASP.NET Core with the web app) and one PostgreSQL database. Browsers keep a local copy of
 everything their user may see (IndexedDB) and stay in sync over a WebSocket; attachments live in a folder on the host.
 This guide covers installing and running it, Microsoft Entra, users and rights, sharing, confidentiality, project
-owners and initiatives, configuration, upgrades, MCP, monitoring and troubleshooting.
+owners and initiatives, configuration, upgrades, MCP, the AI and apps, monitoring and troubleshooting.
 
 ## Contents
 
@@ -22,8 +22,9 @@ owners and initiatives, configuration, upgrades, MCP, monitoring and troubleshoo
 8. [Configuration packages](#8-configuration-packages)
 9. [Backup, restore, update](#9-backup-restore-update)
 10. [MCP for AI assistants](#10-mcp-for-ai-assistants)
-11. [Monitoring](#11-monitoring)
-12. [Troubleshooting](#12-troubleshooting)
+11. [The AI and apps](#11-the-ai-and-apps)
+12. [Monitoring](#12-monitoring)
+13. [Troubleshooting](#13-troubleshooting)
 
 ---
 
@@ -296,6 +297,26 @@ tells the browsers the sites and `Files:MaxVideoBytes`, so they check links and 
 | `Mcp:CallsPerMinute` / `WritesPerMinute` | 120 / 20 | rate limits per token |
 | `Mcp:LogEntries` / `MaxResultChars` | 10000 / 40000 | MCP log size / a tool result's cut-off |
 
+**AI** (section 11)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Ai:Enabled` | false | the AI: the apps' chat and AI questions inside apps; apps themselves work without it |
+| `Ai:BaseUrl` / `Ai:ApiKey` | `https://openrouter.ai/api/v1` / – | the provider `default` (any OpenAI-compatible server; `…/v1`) and its key |
+| `Ai:Providers:0:Id` / `Label` / `Url` / `Key` | – | more providers (`0`, `1`, …): an id of lower-case letters, digits, `-` and `_`, a name, the base URL, the key (empty for a local server without one). A bad URL, a duplicate id, or a key over plain http to a host outside a private network stops the start |
+| `Ai:TimeoutSeconds` / `IdleTimeoutSeconds` / `CallTimeoutMinutes` | 60 / 120 / 10 | a whole answer that isn't streamed / a streamed answer without a byte / any call at most |
+| `Ai:Budget:Usd` / `Budget:Period` | 30 / `month` | the instance's budget in USD per calendar month (or `day`) in `TZ`; 0: none |
+| `Ai:UserDailyUsd` | 2 | what one user may spend per day (0: no limit) |
+| `Ai:RunsPerHour` / `RunsPerUser` | 60 / 2 | chat runs a user may start per hour / have at once |
+| `Ai:MaxRounds` / `RunUsd` | 16 / 0.50 | model calls / USD per run; at either the run closes with a summary |
+| `Ai:Lanes` / `QueueCapacity` | 4 / 32 | runs worked on at once / waiting for a lane (more: *The AI is busy*) |
+| `Ai:ClientToolSeconds` | 60 | how long a run waits for the user's browser to answer its tools |
+| `Ai:MaxClearance` | 1 | the highest confidentiality level whose fields a sample sends to a model (1 Normal, 2 Confidential, 3 Strictly confidential) |
+| `Ai:DataCollection` | `deny` | OpenRouter's preference: `deny` excludes providers that store or train on prompts |
+| `Ai:LogEntries` | 10000 | the request log keeps the newest |
+| `Ai:ChatDays` | 180 | chats are deleted this many days after their last message |
+| `Ai:MaxInputChars` | 24000 | the most characters a message to the apps' chat may have |
+
 The compose variables of `.env` (`PGPM_DB_PASSWORD`, `PGPM_IMAGE`, `PGPM_IMAGE_TAG`, `PGPM_BIND_ADDRESS`, `PGPM_PORT`,
 `PGPM_FILES_DIR`, `PGPM_BACKUP_DIR`, `PGPM_BACKUP_KEEP`, `COMPOSE_PROJECT_NAME`) are described in
 [deploy/.env.example](../deploy/.env.example).
@@ -318,6 +339,9 @@ their groups:
 | Mcp | Use < View < Manage | own tokens · the MCP log of everyone · switching off others' tokens |
 | AuditLog | View | the audit log |
 | System | View | the System page |
+| AI | Use < View < Manage | chatting with the AI on apps one may edit, AI questions inside apps, one's own usage · also *Administration → AI*: the request log with what was sent and answered, the runs, spending, settings and models · also editing and testing the models, stopping other users' runs |
+| Apps | Create | creating apps (the creator owns them); using and editing an app come from its sharing |
+| Apps that write | Use < Create | opening and using apps that write – their proposals are applied with one's own access · also switching *Write* on for apps one manages, and changing the code of apps that write |
 
 **Who has *History: View*.** Without it a user has no History tab, `GET /api/v1/history` answers `403 missing_right`,
 and MCP doesn't offer `get_history`. Reading the item is unaffected, and so are the overview's *Created / Modified*
@@ -339,6 +363,14 @@ a person's page lead to the *Dashboard*, the global search offers no persons, an
 and maps show as plain names; `GET /api/v1/persons` answers `403 missing_right`. Picking a person or a new owner still
 searches the whole directory (from two characters, at most 30 hits), so everyone can assign anyone. Grant it per group
 under *Administration → Groups & Rights* to the groups that should browse the directory, e.g. *Members*.
+
+**Who has *AI*, *Apps* and *Apps that write*.** Nobody gets them automatically: not on a fresh installation, not on the
+upgrade, not from a package. Admins have them, as every right. Give *Apps: Create* to the groups that should build apps
+(an app shared with someone needs no right to use). *AI: Use* lets its holders spend the AI budget (section 11); *AI:
+View* shows other users' requests with what was sent, so give it to those who run or audit the AI only. *Apps that
+write: Use* to the users who may apply what apps propose; *Apps that write: Create* to few: it decides which apps may
+propose changes and who changes their code. Without *Apps that write: Use* an app that writes is listed with a lock and
+doesn't run.
 
 **Managing users.** *Administration → Users* (admins): add local users (a temporary password is shown once, valid for
 7 days, changed at the first sign-in), deactivate, reset passwords and 2FA, set the admin flag, link a Microsoft
@@ -752,6 +784,12 @@ bridge with `mcp-remote` (needs Node.js on that computer):
 milestones and criteria it accepts – by default those the report says are done; `create_report`'s `completes` and `meets`
 wait for that review, and `list_reports` filters `review` (`to_review`, `reviewed`).
 
+**Since doc 25: apps** (35 tools): `list_apps` and `get_app` (the code with line numbers, the version, datasets and
+flags) read the apps the user may use; with the write token `edit_app_code` (string replacements) and `write_app_code`
+(the whole code) change the apps the user may edit, given the version the assistant read. Each change is a version of
+the app and audited (`mcp.app_changed`). A token never carries *AI*, *Apps* or *Apps that write*: an assistant creates
+no app, sets no flag and never changes the code of an app that writes.
+
 **Administration → MCP** (*Mcp: View*): *Status* (enabled, limits, tokens on), *Tokens* (*Switch off…* with a reason,
 *Revoke all…* with *Mcp: Manage*), *Log* (every call with its arguments redacted, the result, the audit entries and the
 item history it caused), *Tools* (the catalogue). Changes through MCP go through the same validation and access checks
@@ -773,7 +811,102 @@ user's clearance, every level included. Write tokens may assign roles that grant
 an assignment whose role grants access is refused (`access_change_not_allowed`), like sharing. In the log, a call made
 with a higher clearance than the viewer's shows without its arguments, result and changes.
 
-## 11. Monitoring
+## 11. The AI and apps
+
+**Apps** are small programs in JavaScript that show a user's data as KPIs, charts, tables and buttons; they run in each
+viewer's browser, on the viewer's data, in a sandbox, and propose changes only (user guide section 20, design:
+[doc 25](25-apps.md)). Apps work without the AI, written by hand. **The AI** writes and changes them in a chat, and apps
+with the *AI* flag may ask it questions. PGPM calls the models of a provider you configure – OpenRouter by default, or any
+OpenAI-compatible server – and logs every call.
+
+**Switching it on.** The AI is off until three things are there:
+
+1. `Ai__Enabled=true` and a provider's key in `.env`, then `docker compose up -d`:
+
+   ```sh
+   Ai__Enabled=true
+   Ai__ApiKey=sk-or-…                 # the provider "default": Ai__BaseUrl, OpenRouter unless set
+   ```
+
+2. a **model** under *Administration → AI → Models* (*AI: Manage*): *Add model*, then **Test**;
+3. the **rights** (section 6): *AI: Use* for those who chat, *Apps: Create* for those who build apps.
+
+*Administration → AI → Settings* lists what is missing as warnings (no model, a model naming a provider `.env` doesn't
+have, OpenRouter without a key, no default model for a use).
+
+**Several providers.** Besides the `default` one, `.env` names more, each any OpenAI-compatible server (a local one
+too):
+
+```sh
+Ai__Providers__0__Id=local
+Ai__Providers__0__Label=Ollama on gpu-1
+Ai__Providers__0__Url=http://gpu-1:11434/v1
+Ai__Providers__0__Key=
+```
+
+A bad URL, an id used twice, or a key over plain http to a host outside a private network stops the start with one
+line. Keys stay in `.env`: PGPM never stores, logs or shows them (*Settings* says only whether one is set), follows no
+redirect with one, and cuts it out of a provider's error.
+
+**Models** (*AI → Models*). Each model names:
+
+| Setting | Meaning |
+|---|---|
+| *Label*, *Provider*, *Model* | what users see; a provider id of `.env`; the provider's name of the model (`anthropic/claude-sonnet-4.5`) |
+| *Family* | `anthropic`, `openai`, `google`, `deepseek`, `qwen`, `other`: a few lines of the prompt, and settings per family |
+| *Thinking levels offered*, *Default level* | the levels offered (`none` … `xhigh`, sent as OpenRouter's `reasoning.effort`); none: no thinking parameter; the default is used when a user doesn't choose (*medium* where offered) |
+| *Max tokens*, *Context tokens* | per answer, thinking included – generous: a reasoning model that spends it all on thinking answers nothing (the request ends *length*); the context size, for keeping long chats small |
+| *Temperature* | empty for reasoning models (not sent); Gemini 3: 1.0 |
+| *Streams its answers*, *Calls tools*, *Sees images*, *Cache breakpoints (Anthropic)*, *Zero data retention (OpenRouter)* | opt-in, as strict servers refuse what they don't know: the chat needs tools; images for models that see pictures; ZDR asks OpenRouter for providers that keep nothing |
+| *Transport* | *Chat Completions* (every OpenAI-compatible server) or *Responses (OpenRouter)* |
+| *Edit format* | *edit_code* (string replacement, every model) or *apply_patch* (OpenAI's patch format, only with *Responses*) |
+| *Stronger model* | what the chat offers when a change keeps failing |
+| *Used for*, *The default for* | `app.chat` (the chat), `app.ai` (questions inside apps); one default per use – choosing one takes it from another model |
+| *On: offered to users*, *Order* | a model switched off is offered to nobody; the order of the lists |
+
+**Test** sends one short question with one tool over the model's own transport and says whether it answered, called
+the tool and showed its thinking, with its time, cost and the request it made. Model changes and tests are in the audit
+log (`ai.model_*`).
+
+**Budgets and limits** (section 5). The instance's budget (`Ai__Budget__Usd`, 30 per month by default) is checked
+before every call; at 80, 90 and 100 % a warning is logged once, and once it is spent the chat and AI questions are
+refused until the period ends. Per user: `Ai__UserDailyUsd` (2), `Ai__RunsPerHour` (60), `Ai__RunsPerUser` (2) at once.
+Per run: `Ai__MaxRounds` (16) and `Ai__RunUsd` (0.50); a run at its cap closes with a summary. AI questions from apps:
+only when a button is pressed, at most 10 per run and 120 per user and hour, on the user's day limit. *Settings* shows
+the budget of the period, today and the last 30 days by purpose, model and user; each user sees their own day under
+*Security → AI usage*.
+
+**The request log** (*AI → Requests*, *AI: View*) has every call: purpose, user, model asked and answered, outcome,
+time, tokens (reasoning, cache read and written), cost, and **Sent** and **Answered** in full – the code, the user's
+words and what their browser sent of their data. Another user's request with a higher clearance than the viewer's shows
+without them. The newest `Ai__LogEntries` (10,000) are kept. *AI → Runs* lists the chat's open and recent runs; *Stop*
+(*AI: Manage*) ends one. Chats are their users' own and deleted `Ai__ChatDays` (180) after their last message.
+
+**What is sent to a provider.** With every chat round: PGPM's prompt (rules, the app language's reference, example
+apps), the user's words, the app's code, the configuration as the user sees it (types, statuses, field keys and
+labels), and what the user's browser returns: a few rows of a dataset (at most 20, texts cut, the fields of sections
+above `Ai__MaxClearance` and reports above it left out) and the app's screen as text. The screen text is what the app
+draws: an app that shows a confidential field's values sends them (docs/06 S-59, S-60). With an app's AI questions:
+whatever the app's code puts in its prompt. OpenRouter gets `Ai__DataCollection` (`deny`: no provider that stores or
+trains on prompts) and, per model, zero data retention. Choose providers and models accordingly; for data that must not
+leave the house, a provider in your own network.
+
+**Before changing models or the prompt: the evals.** `tools/app-evals.sh` asks the chat ~40 tasks on a running PGPM
+with a real model and grades each result as code; it costs money. The eval user needs *Apps: Create*, *Apps that
+write: Create* and *AI: Use* and no two-factor; the instance the `core` and `innovation-ai` packages and a model for
+`app.chat`:
+
+```sh
+EVAL_USER=eval EVAL_PASSWORD=… tools/app-evals.sh
+EVAL_TASKS='^chart-' EVAL_MODEL='Claude (OpenRouter)' EVAL_EFFORT=high tools/app-evals.sh
+EVAL_REPEAT=3 tools/app-evals.sh       # pass^3
+```
+
+The report goes to `PGPM.WebUI/evals/results/<time>/report.md`: the pass rate overall and by kind, rounds, failed
+steps, cost, time and the share of the input from the cache. Compare a new model, a thinking level or a changed prompt
+against the last report before offering it.
+
+## 12. Monitoring
 
 - **`GET /healthz`**: `200 ok` while the database answers, `503` otherwise; anonymous, for load balancers and uptime
   checks. The container's health check uses it.
@@ -794,7 +927,7 @@ with a higher clearance than the viewer's shows without its arguments, result an
 - **Logs**: `docker compose logs -f pgpm` (console, rotated by Docker: 3 × 10 MB). The **audit log**
   (*Administration → Audit log*) has sign-ins, refusals and every administrative change.
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 **The sync indicator never shows live / changes arrive only after seconds.** The live channel can't connect, and PGPM
 falls back to polling. Check the proxy: the WebSocket upgrade on `/api/v1/sync/live`, the idle timeout of 60 s or more,

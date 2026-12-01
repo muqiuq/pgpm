@@ -278,6 +278,7 @@ public sealed class ChangeLogInterceptor : SaveChangesInterceptor
                 ClientChangedAt = who.ClientChangedAt,
                 CorrelationId = who.CorrelationId,
                 BatchId = who.BatchId,
+                AppId = who.AppId,
             });
         }
     }

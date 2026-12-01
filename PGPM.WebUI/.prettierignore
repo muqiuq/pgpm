@@ -1,2 +1,4 @@
 src/api/schema.d.ts
 src/api/openapi.json
+# Written by src/apps/reference.gen.test.ts, byte for byte what the registry says.
+src/apps/generated/

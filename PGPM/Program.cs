@@ -1,5 +1,7 @@
 using System.Reflection;
+using PGPM.Ai;
 using PGPM.Api;
+using PGPM.Apps;
 using PGPM.Audit;
 using PGPM.Auth;
 using PGPM.Config;
@@ -43,6 +45,8 @@ public partial class Program
         builder.Services.AddSync(builder.Configuration);
         builder.Services.AddContent(builder.Configuration);
         builder.Services.AddPgpmMcp(builder.Configuration);
+        builder.Services.AddPgpmAi(builder.Configuration);
+        builder.Services.AddPgpmApps();
         builder.Services.AddDirectorySync(builder.Configuration);
 
         // First: every other hosted service starts on a migrated database. The live hub is no background task: it runs in

@@ -87,7 +87,7 @@ public sealed class SyncRegistryTests
         var cleared = await GroupAsync(app, "whitelist");
         await Content.ContentKit.ClearanceAsync(app, cleared, Sharing.Confidentiality.Confidential);
         var user = await UserAsync(app, "whitelist", cleared);
-        var client = new SyncClient(app.ClientFor(user, "Notes:Create,Persons:Edit,Configuration:Manage,Maps:Create"));
+        var client = new SyncClient(app.ClientFor(user, "Notes:Create,Persons:Edit,Configuration:Manage,Maps:Create,Apps:Create,AppWrites:Create"));
         var note = Ids.New();
         var person = Ids.New();
         var setting = Ids.New();
@@ -132,6 +132,7 @@ public sealed class SyncRegistryTests
                 Id = f.Line, MapId = f.Canvas, LayerId = f.Layer, Kind = ElementKind.Line, Width = 10, Height = 10, Points = "[[0,0],[1,1]]", Z = "a3",
             });
             db.SavedViews.Add(new SavedViewEntity { Id = f.View, OwnerUserId = user, ItemType = ViewItemType.Idea, Name = "Mine" });
+            db.Apps.Add(new Apps.AppEntity { Id = f.App, Name = "App", Code = "pgpm.ui([])", OwnerUserId = user, Version = 1 });
             db.ReportTypes.Add(new Reports.ReportTypeEntity { Id = f.ReportType, Name = $"RT type {f.Tag}", AppliesTo = ["project"] });
             db.ReportTypes.Add(new Reports.ReportTypeEntity { Id = f.ReportType2, Name = $"RT type 2 {f.Tag}", AppliesTo = ["idea", "project"] });
             db.StatusReports.Add(new Reports.StatusReportEntity
@@ -161,6 +162,7 @@ public sealed class SyncRegistryTests
             ["map_elements"] = _ => f.Line,
             ["form_requests"] = _ => f.Request,
             ["status_reports"] = _ => f.Report,
+            ["apps"] = _ => f.App,
         };
         // Values the tables' rules want (a status of the type, a file of the item, a line's points …).
         var samples = new Dictionary<(string, string), JsonNode?>
@@ -186,6 +188,10 @@ public sealed class SyncRegistryTests
             // doc 21 §4.8: the review marks it reviewed; then its note changes alone (the owner manages the project).
             [("status_reports", "reviewState")] = "reviewed",
             [("status_reports", "reviewNote")] = "Looks good.",
+            // docs/25 §7.1: an icon of the list, known datasets and item types.
+            [("apps", "icon")] = "chart-bar",
+            [("apps", "datasets")] = new JsonArray("items", "milestones"),
+            [("apps", "contexts")] = new JsonArray("project"),
         };
         // What a review accepts changes only together with marking the report reviewed (ReportReviewTests).
         var together = new HashSet<(string, string)> { ("status_reports", "acceptedMilestones"), ("status_reports", "acceptedCriteria") };
@@ -258,6 +264,7 @@ public sealed class SyncRegistryTests
         public Guid Layer2 { get; } = Ids.New();
         public Guid Rect { get; } = Ids.New();
         public Guid Line { get; } = Ids.New();
+        public Guid App { get; } = Ids.New();
         public Guid ReportType { get; } = Ids.New();
         public Guid ReportType2 { get; } = Ids.New();
         public Guid Report { get; } = Ids.New();

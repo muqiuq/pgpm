@@ -21,6 +21,8 @@
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
     <!-- Markdown → text/HTML on the server (MCP, search, export): referenced from phase 3. -->
     <PackageVersion Include="Markdig" Version="1.6.0" />
+    <!-- docs/25 §9.3.1: the server parses every edit of an app's code (the acorn port Jint uses). -->
+    <PackageVersion Include="Acornima" Version="1.9.2" />
     <!-- Tests: MSTest 4 on Microsoft.Testing.Platform (global.json), as in PNMTD. -->
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.0" />

@@ -33,6 +33,7 @@ installation may have changed or renamed parts of that configuration.
 17. [Finding persons](#17-finding-persons)
 18. [Walkthrough: the innovation funnel](#18-walkthrough-the-innovation-funnel)
 19. [Using PGPM with an AI assistant (MCP)](#19-using-pgpm-with-an-ai-assistant-mcp)
+20. [Apps](#20-apps)
 
 ---
 
@@ -91,14 +92,14 @@ PGPM is a Progressive Web App: installed, it opens in its own window and starts 
 
 ## 3. Finding your way around
 
-- **Sidebar:** *Work* (the Dashboard, Initiatives, Maps, Projects, Leads, Ideas, Notes, Reports, Trash), *Directory*
+- **Sidebar:** *Work* (the Dashboard, Initiatives, Maps, Apps, Projects, Leads, Ideas, Notes, Reports, Trash), *Directory*
   (Persons, with the right *Persons: View*) and, folded, *Administration* (visible only with the matching rights). A number on the **Dashboard** counts the
   form requests waiting for you (section 15). The ☰ button folds the sidebar to an icon rail; on phones it opens the
   menu as an overlay. Each browser remembers which groups are folded.
 - **Only what holds something for you:** the *Dashboard* is always there, *Persons* with *Persons: View*. A list such as *Projects* or
   *Initiatives* shows when you may create there or when at least one of its items is shared with you; *Maps* likewise;
-  *Reports* when you can read an idea, a lead or a project; *Trash* when you may create notes, ideas, leads, projects or
-  maps, or manage an item or a map. PGPM decides it from the data on your device, offline too: an entry appears with
+  *Apps* when you may create apps or one is shared with you (section 20); *Reports* when you can read an idea, a lead or
+  a project; *Trash* when you may create notes, ideas, leads, projects or maps, or manage an item or a map. PGPM decides it from the data on your device, offline too: an entry appears with
   the first item of its kind and goes with the last. A project owner who only reports sees *Dashboard, Projects,
   Reports* (and *Initiatives* if they may submit, *Persons* with *Persons: View*). A link to a hidden list still opens it and says *Nothing of
   this kind is shared with you.*
@@ -713,6 +714,10 @@ lands here after signing in. It is built from the data on your device, so it wor
 Blocks without content don't show; *My items* says *Nothing is assigned to you yet.* The number on the sidebar entry
 counts the open requests for you.
 
+**Apps on your Dashboard.** An app's ⋯ → **Show on my Dashboard** pins it (section 20). The Dashboard then has tabs:
+**Overview** (all of the above) and one per pinned app, which runs there as on its own page; **Open** goes to the app.
+**Remove from my Dashboard** in the app's ⋯ takes the tab away. Your pins follow you to your other devices.
+
 ## 13. The History
 
 The **History** tab of an item reads like a diary: what changed, in words, when, and by whom. It needs the right
@@ -1119,3 +1124,98 @@ week" or "write a progress report on P-42 with what we decided today".
 
 Changes made by an assistant reach everybody live, like your own, and the item's **History** shows them with the source
 *MCP*.
+
+**Apps.** An assistant can also list and read the apps you may use (section 20) – the code with line numbers, the
+version, the datasets and the flags – and, with the write token, change the code of the apps you may edit: a few
+replacements, or the whole code. Each change becomes a version of the app (with the assistant's summary), which you can
+restore. An assistant never creates an app, never switches a flag, and never changes an app that writes.
+
+## 20. Apps
+
+An **app** shows your data the way you want it: KPIs, charts, tables, item cards, inputs and buttons. You describe it in
+a sentence and the AI writes it; you change it by asking in the chat, or in its code. An app runs in your browser, on
+the data on your device, so it works offline and always shows each person **their own** data – share an app, and your
+colleagues see what they may see, not what you see. Apps live under **Apps** in the sidebar. Building one needs the
+right *Apps: Create*, the chat *AI: Use*; ask an administrator.
+
+**Make an app**
+1. **Apps** → **New app**.
+2. Give it a **Name** and, under *What should it do?*, describe it: "Show our projects by phase, the late milestones per
+   owner, and the reports still to review."
+3. **Make it**. The app opens with the chat already at work; the app appears on the left as soon as the first version
+   is there. Without a description (or without *AI: Use*) **Create** makes an empty app you can write by hand.
+
+**The page.** The app is on the left, the **chat** on the right. **App | Code** above the app switches to its code;
+on a wide screen **Split** shows both. The chat folds to a strip with » (✦ opens it again) and is made wider or
+narrower by dragging its edge. When the AI changes the app, the change shows on the left at once.
+
+**The chat**
+- Write what you want changed – "add a chart of ideas by status", "make the table sortable" – and press **Send**.
+  *Model* and *Thinking* above choose who answers and how long it thinks; the defaults are fine.
+- The answer shows each **step**: what the AI read, what it changed and how its checks went. A change says how many
+  lines it added and removed and its **version** (v15); **Diff** shows the change, **Undo** goes back to the version
+  before (as a new version). After each change the AI runs the app in your browser and reads what it shows; it repairs
+  what fails by itself.
+- When your request can be read several ways, the AI **asks back**: pick a choice or write your own answer, then
+  **Answer**.
+- While it works: **Stop** ends it (what it changed stays), a clock shows how long it takes. You may leave the page: the
+  work goes on and the chat picks it up when you come back. If the connection breaks, the chat says *Connection lost:
+  picking the answer up again…*.
+- Each answer shows its time and cost. Your administrators set a day's limit per person; *Security* → **AI usage**
+  shows yours.
+- **Past chats** lists your earlier chats about this app; **New** starts another; the bin deletes the chat open (the
+  app and its versions stay). Chats are yours alone.
+- Offline the chat says *The AI needs a connection. The app works as usual.*
+
+**What the AI sees.** The app's code, the names of your types, statuses and fields, a few rows of your data when it
+asks for them, and what the app shows when it runs – both without the fields of confidential sections. Everything is logged; see your
+administrators for which provider answers.
+
+**Using an app.** An app runs when you open it, when you change one of its inputs, and when the data changes (*Updated
+14:32*). Buttons run what they say; only a button (or **Run**) may propose changes, download files or ask the AI. A run
+that fails keeps the last good screen under a red strip with the error; **Fix with AI** hands it to the chat, **Show in
+code** opens the line. Charts have *Show as table* and downloads (PNG, SVG, CSV); a card's ⋯ has **Full screen** and,
+beside the chat, **Ask AI about this card**, which starts your message to the AI with that card. What you
+type into an app's inputs is kept for you, on all your devices.
+
+**The code.** **Code** shows the app's JavaScript in the same editor as PGPM's texts, with suggestions for the app's
+functions and your field keys, and problems underlined as you type. **Run** (Ctrl/⌘ Enter) tries your text without
+saving, **Save** (Ctrl/⌘ S) saves it as a new version, offline too. The chips above the editor are the data the app
+reads (items, milestones, reports …). The code is read-only while the AI changes the app (*The AI is changing the
+code…*), and when you may only use the app.
+
+**Apps that change data.** An app with the **Write** flag doesn't change anything by itself: when you press its
+button, it **proposes** changes, shown below the app as *Proposed changes (n)* – *New*, *Changed*, *Linked*, *Deleted and
+unlinked*, field by field (*Status: Idea → Prototype*). Untick what you don't want (what takes something away is never
+ticked for you), then **Apply n changes** and confirm; **Dismiss** drops them. They are saved with your own access, offline
+too; a proposal you may not make, or one whose object changed since the app ran, is refused and says why. The History
+of each item says the change came *via the app …*. An app with **Save new objects without asking** saves the new
+objects of a press at once: *Saved 38 new objects without asking.* – **Undo** moves them to the Trash.
+Some apps show a **form** for one item – its fields with the same controls as the item's page, read-only where you may
+not change them. **Save** (or the app's word for it) doesn't save: it proposes the change like any other, and you
+confirm it.
+Using an app that writes needs the right *Apps that write: Use*; without it the app shows a lock and doesn't run.
+Switching *Write* on, and changing the code of such an app, needs *Apps that write: Create*.
+
+**An app's settings** (⋯ → **Settings**, with *Manage*): name and description, **Open with** (below), the time limit of
+a run, and its flags – **Write**, **Save new objects without asking**, **Delete** (propose deletions, to the Trash) and
+**AI** (the app may ask the AI when a button is pressed; only for people with *AI: Use*, and it counts against their
+day's limit). The AI never sets a flag.
+
+**Sharing.** A new app is yours alone. **Share** (online, with *Manage*) shares it with **groups** and with **single
+persons** who have an account, each with:
+- **Use**: open and run it, see its code;
+- **Edit**: also change it and chat with the AI about it;
+- **Manage**: also share it, change its settings and flags, delete it.
+
+The dialog says how many people may use it, and also hands the app to a new owner. **Duplicate** (⋯) makes your own
+*Copy of …*; **Delete** (⋯) moves it to the Trash for everyone.
+
+**Versions.** Every change of the code is a version: ⋯ → **Versions** lists them with who made them, how (*Saved*,
+*AI*, *Assistant (MCP)*, *Restored*) and a summary. Pick one to see it against the current code; **Restore** brings it
+back as a new version.
+
+**On your Dashboard.** ⋯ → **Show on my Dashboard** adds the app as a tab of your Dashboard (section 12).
+
+**Open with an item.** In an app's settings, **Open with** names item types (projects, ideas …). Such an item's ⋯ then
+lists the app under **Apps**; it opens with that item, so the app can show what belongs to it.

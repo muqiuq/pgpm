@@ -1,7 +1,7 @@
 # PGPM – Apps: small apps built by AI in a chat, and the AI underneath (plan)
 
-> Status: plan v2 (2026-11-30), packages **P30–P38**, nothing built · wishes W34–W45 (§1) · decided: §14.1 · still
-> open: §14.2
+> Status: built (2026-11-30), packages **P30–P37** and the MCP part of **P38**, with the *Deviations* at the end (§18);
+> apps in configuration packages (P38b) not built; every decision taken (§14) · wishes W34–W45 (§1)
 > Sources: PNMTD's AI (`PNMTD/Ai/`, *Admin → AI* at `/pnmt-admin/admin/ai`, `docs/ai-operations-plan.md`), PLM's scripts
 > (`docs/23-scripts.md`, `docs/33-business-apps.md`, `docs/34-script-files-and-unasked-saves.md`, `public/js/script/`,
 > `public/js/sandbox/`), PLM's chat (`docs/21-ai-chat.md`, `src/Plm.Core/Chat/`), and the research on agent harnesses in
@@ -216,6 +216,8 @@ points (pinned, "Run on this"), forms on records, and history in reports. P32 bu
 | `context_tokens` | int null | for the context budget (§9.6) |
 | `temperature` | numeric null | null: not sent (reasoning models); Gemini 3: 1.0 (§9.8) |
 | `stream`, `tools`, `vision`, `cache_control`, `zdr` | bool | opt-in per model, as PLM: strict servers answer 400 to parameters they don't know |
+| `api` | text | `chat` (Chat Completions, every OpenAI-compatible server) \| `responses` (OpenRouter's Responses API, D-N5): images inside tool results, and `apply_patch` for the models trained on it |
+| `edit_format` | text | `replace` (`edit_code`, §9.3.1) \| `patch` (`apply_patch`, only with `api = responses`; a CHECK) |
 | `stronger_model_id` | uuid null | where *Try a stronger model* goes after the ladder (§9.5) |
 | `uses` | text[] | what it may be picked for: `app.chat`, `app.ai` (P36); the next AI features add theirs |
 | `is_default` | bool | one per use |
@@ -377,6 +379,9 @@ it runs (D-N1):
   - A `BroadcastChannel` shows running dots in the *Apps* list of other tabs.
 - **The time limit** (`timeLimit`, 3–60 s, default 10, PLM's) applies to every run. A run started by the app itself
   that times out three times in a row stops re-running on data changes until the next opening.
+- **Loading states** (the review's "consider a loading spinner"): opening an app without a last screen shows a skeleton
+  of cards and *Preparing data…* while the datasets are built, then *Running…*; any run past 300 ms shows the bar and,
+  past 1 s, a spinner with the seconds in the status line. A dataset build past 1 s says which dataset it is building.
 - **A failed run keeps the last good screen**, with a red strip: the error with its line, *Show in code*, and *Fix with
   AI* (§9.11). The Output panel opens (PLM's `outputOpens`).
 
@@ -653,13 +658,20 @@ sharing. Writing has its own area (P34).
 
 ### 7.4 One source for the API
 
-`apps/sandbox/elements.ts` (the registry) and `api.ts` are the source. `npm run gen:app-api` writes from them:
+The element registry (`apps/elements/`) and the `pgpm` API (`apps/sandbox/api.js`) are the source; `apps/reference.ts`
+turns them into text:
 
-- **`spec/app-api.d.ts`**, for Monaco and the type check;
-- **`spec/app-api.md`**: the reference the AI reads (PLM's `apiReference()`), with every element, its parameters and a
-  one-line example, the datasets, the helpers, the run rules and the limits.
+- **`PGPM.WebUI/src/apps/generated/app-api.md`**: the reference the AI reads (PLM's `apiReference()`): how an app runs,
+  every API member, every element with its parameters, settings and what it gives, the formats and colours (from the
+  same lists the elements check against), and the datasets' rows;
+- **`generated/app-api.json`**: the names the server's lint knows, and the datasets' row shapes for `describe_data`;
+- **`src/apps/examples.md`**, by hand: the three example apps of the prompt (§9.5). `examples.test.ts` runs each on the
+  eval's fixtures and presses its buttons, so an example the model copies is never wrong.
 
-The server embeds the `.md`. `check:app-api` fails the build when the files aren't generated, as `check:api` does.
+`PGPM.csproj` embeds the three files (`PGPM.Apps.app-api.md`, `…json`, `PGPM.Apps.app-examples.md`); the Dockerfile copies
+them into the build. `reference.gen.test.ts` keeps the generated ones current as `check:api` does for `openapi.json`: a
+stale file is written anew and the test fails once, so the change shows in the working tree. Monaco's types come from the
+same registry at run time (`apps/code/appTypes.ts`), not from a file.
 
 ### 7.5 Versions
 
@@ -887,8 +899,11 @@ doesn't apply in a state refuses with a reason; it is never removed. Removing it
 **String replacement for every model.** This is the form Anthropic's text editor tool, Google's Gemini CLI, Claude
 Code, OpenCode and Aider's leaderboard converge on. Patch formats did worst in independent tests.
 
-OpenAI's models are trained on `apply_patch`, but only in its native freeform form, which OpenRouter's Chat Completions
-doesn't carry. OpenAI itself removed the JSON-function variant from Codex. So `apply_patch` is not imitated (D6, D-N5).
+OpenAI's models are trained on `apply_patch`, in its native freeform form, which only OpenRouter's Responses API carries
+(OpenAI itself removed the JSON-function variant from Codex). So **per model** (D-N5): `edit_format = patch` gives the model
+OpenRouter's `apply_patch` in place of `edit_code`, over `api = responses`; every other model gets `edit_code`. A patch goes
+through the same steps below (version, parse, lint, apply, result); its failures are answered as `apply_patch_call_output`
+`failed` with the same messages. Which one does better per model is what the evals decide (§9.12).
 
 1. **Matching.** Each `old_string` must occur **once**, unless `replace_all`.
    - "Found 3 matches, at lines 12, 48 and 90: add surrounding lines to make it unique."
@@ -1059,8 +1074,16 @@ select "phase" = all (6 options)
   - `finish_reason: "length"` with empty content: the model spent its budget thinking. Retrying doesn't help: the round
     fails `Length`, with "Raise *max tokens* for this model or lower the thinking level" (on *Settings*).
   - 429 and 503 honour `Retry-After` once; a 402 is never retried.
-- **Not now** (D-N5): OpenRouter's Responses API as a second transport. It would carry images inside tool results and
-  OpenAI's native `apply_patch`. It is worth an A/B in the evals once they exist, not before.
+- **Two transports, chosen per model** (D-N5, `ai_models.api`):
+  - `chat`: Chat Completions, as above. It works with every OpenAI-compatible server.
+  - `responses`: OpenRouter's Responses API (`POST /api/v1/responses`). It is **stateless on OpenRouter**
+    (`previous_response_id` is refused), so the harness replays the items itself, `reasoning` items included. Tool
+    results may carry images (`input_image` in `function_call_output`), so a picture (§9.4 layer 7) goes inside the
+    `run_app` result, not in a user message after it. Models with `edit_format = patch` get the server tool
+    `openrouter:apply_patch`.
+  - Both transports produce the same events, log rows and messages; the rest of the harness doesn't know which one ran.
+  - *Test* on the *Models* tab (§4.7) tells whether a model works with the transport chosen for it: tools, reasoning,
+    and for `responses` an image in a tool result.
 
 ### 9.8 Model profiles
 
@@ -1118,39 +1141,43 @@ Repairs follow §9.5's ladder (3 attempts, then a stronger model). Users without
 ### 9.12 Evals: how the harness is measured (D-N6)
 
 **Before the system prompt is tuned, there is a way to measure it** (Anthropic, *Demystifying evals*; v0's metric: the
-share of generations that work).
+share of generations that work). It lives in `PGPM.WebUI/evals/`.
 
-- **A headless runner**, `tools/app-evals` (Node). It loads the same sandbox files: the WASI host and driver run in
-  Node too. It answers `sample_data` and `run_app` from **fixture datasets**: the `innovation-ai` package with 300
-  generated items.
-- **A task set**, `spec/app-evals/*.json`, 40 to start, then from real failures in the *Requests* log:
-  - 15 new apps from one sentence;
-  - 10 changes to existing apps;
-  - 8 broken apps to repair (from real run errors);
-  - 4 where the right move is `ask_user`;
-  - 3 apps that write (probes must propose the right payload).
-- **Graders, deterministic first**:
-  - it parses, type-checks and runs;
-  - the screen isn't empty and has the element kinds asked for;
-  - no data warnings;
-  - only real field keys;
-  - the probe proposes what the task expects.
-- **Then a checklist judge per task**: a multimodal model given the screen text and the picture. Its scores are checked
-  by hand on 20 tasks before they count. A model rates its own work too kindly, so the judge is a different model, and
-  never part of a user's run.
-- **Measured**:
-  - success (pass^3 over 3 trials);
-  - rounds;
-  - cost;
-  - cache hit rate;
-  - edit failures and their fallbacks;
-  - syntax errors refused;
-  - asks.
+- **Fixtures** (`fixtures.ts`): the catalogue of the built-in `core` and `innovation-ai` packages
+  (`fixtures/catalogue.json`, written from `PGPM/Packages/BuiltIn`) and ~70 items, their milestones, reports, requests,
+  assignments, links, maps, persons and 90 days of history from a seeded generator, today fixed at 2026-11-30. Every run
+  of every task sees the same data, so a grader can compute the right answer.
+- **The task set** (`tasks.ts`), 42 to start, then from real failures in the *Requests* log:
+  - 8 KPIs, 12 charts, 10 tables and inputs;
+  - 5 apps that write (the probe must propose exactly the right changes, or offer the file);
+  - 4 changes to an existing app, one of them a broken app to repair;
+  - 3 open-ended: *Make me a dashboard* (where `ask_user` is the right move, answered once by the task), a server
+    dataset, a join of two datasets.
+- **Graders, deterministic** (`graders.ts`): the final code run on the fixtures in the Node sandbox exactly as `run_app`
+  runs it (`runForAgent`), never the model's word for it:
+  - it runs; no element left out, no unknown field key, no empty or all-zero chart;
+  - the element kinds asked for are there;
+  - the numbers are the fixtures' (the chart's points label by label, a table's rows by id);
+  - inputs set and buttons pressed propose what the task expects;
+  - `pgpm.today`, not the clock.
+- **The tasks are tested themselves** (`tasks.test.ts`, with the unit tests): a reference solution passes every grader of
+  its task (15 tasks have one), an edit task's starting app fails one, and the fixtures give every grader something to
+  find — a task that can't be solved, or grades nothing, is caught before a model sees it.
+- **The live runner** (`live.eval.ts`, `tools/app-evals.sh`): against a running PGPM and a real model. Per task it makes
+  the app, starts the chat (`POST /ai/runs?stream=false`), follows the run as JSON (`follow=false`), answers the browser's
+  tools from the fixtures (`sample_data`, `run_app`), answers a question back once, grades the final version and puts
+  the app in the Trash. The server, its prompt, tools and checks and the model are real; only the device is simulated.
+- **A judge, optional** (`EVAL_JUDGE=1`): a model scores 1–5 from the request, the screen text and the code, through
+  `pgpm.ai` of an app with the AI flag — another model than the one judged (`EVAL_JUDGE_MODEL`). Its scores count only
+  after a check by hand on 20 tasks; it has no picture yet (D-N4).
+- **Measured** (`evals/results/<time>/report.md` and `.json`, not committed): the pass rate overall and by kind
+  (`EVAL_REPEAT=3` for pass^3), rounds, versions, failed steps (edit and check failures), escalations, questions back,
+  cost, time, and the share of the input from the cache.
 - **When**:
-  - The fake provider runs the harness's mechanics in CI on every build.
-  - Real models run by hand (they cost money) before every change of the system prompt, tools or `app-api.md`, across
-    the configured models.
-  - The results go into `spec/app-evals/results/` so that changes can be compared.
+  - the task test runs with every unit test run; the fake provider runs the harness's mechanics in CI
+    (`AppHarnessTests`);
+  - real models run by hand (they cost money) before every change of the system prompt, the tools, the reference or the
+    examples, across the configured models.
 
 ---
 
@@ -1185,12 +1212,16 @@ PLM's `plm.ai()` as `pgpm.ai(prompt, {system, model, maxTokens})`, returning `{o
 - The datasets come from one endpoint, `GET /api/v1/apps/data/{dataset}`, paged and capped at 10 MB. They fill PLM's
   gap "History in reports".
 
-## 12. P38 – Packages and MCP (later)
+## 12. P38 – Packages and MCP
 
-- **Apps in configuration packages** (`spec/config-package.schema.json`: name, description, datasets, contexts, code;
-  flags always off on import). `innovation-ai` ships *AI use case portfolio*, *Gate pipeline* and *Reports to review*.
-- **MCP tools** `list_apps`, `view_app`, `edit_app_code` and `write_app_code`, with the same checks as §9.3, so that a
-  user's own assistant can build apps too.
+- **MCP tools** (built): `list_apps`, `get_app` (the code with line numbers, the version, datasets and flags),
+  `edit_app_code` (string replacements as the chat's edit tool: one match, lenient, all or nothing; a syntax break
+  refused) and `write_app_code`, with the version read (`expectedVersion`, else `changed_meanwhile`). A change is made
+  as the token's user through the sync's write unit, versioned with its summary, and audited (`mcp.app_changed`). A token
+  never carries *Apps that write*, so the code of an app that writes, and the flags, are never an assistant's to change.
+- **Apps in configuration packages** (not built yet; `spec/config-package.schema.json`: name, description, datasets,
+  contexts, code; flags always off on import). `innovation-ai` would ship *AI use case portfolio*, *Gate pipeline* and
+  *Reports to review*. Open: whether an imported app is a template each user copies, or one shared app.
 - **Not planned**:
   - scheduled apps;
   - apps calling apps or sharing a library;
@@ -1210,6 +1241,9 @@ PLM's `plm.ai()` as `pgpm.ai(prompt, {system, model, maxTokens})`, returning `{o
    checks, then the panel, then prompt tuning against the evals.
 4. **P34**, then **P36**.
 5. **P37**, **P38** later.
+
+As built: P30–P37 and P38's MCP tools; P38's apps in configuration packages are left (§12). The docs of §17 changed with
+them.
 
 ---
 
@@ -1236,17 +1270,18 @@ PLM's `plm.ai()` as `pgpm.ai(prompt, {system, model, maxTokens})`, returning `{o
 | D15 | A streamed answer in the log | As recommended: the completion it adds up to. |
 | D16 | Limits per user | **a**: global budget, plus a day's limit per user, runs per hour, a cap per run. |
 
-### 14.2 New, to confirm
+### 14.2 Decided with the second review (2026-11-30)
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| D-N1 | When an app runs | **a** on opening, input changes and data changes, plus presses; writes, downloads and AI only in presses · **b** PLM's: only presses | **a**. A view of live data must run by itself; keeping writes to presses means opening never changes anything. An input can opt out (`runs: false`). |
-| D-N2 | Who can't use an app that writes | **a** users without *Apps that write: Use* (an area with *Use* and *Create*) · **b** everyone may use them; only making them needs a right | **a**, as read from W44 ("some users may not be able to use the app"). |
-| D-N3 | Sharing with single users | **a** `app_shares` with a group or a user · **b** groups only, as items and maps | **a**: "shared with other users" (W43). Only apps get it. |
-| D-N4 | A picture of the app for the AI | **a** after the screen text works; only for models that see images, at most twice per run · **b** never · **c** every change | **a**. The text describes data; a picture shows layout (crowded cards, unreadable labels). It costs tokens, and drawing the page as an image under the CSP needs a spike. |
-| D-N5 | OpenAI's `apply_patch` and the Responses API | **a** not now; A/B in the evals later · **b** now, for OpenAI models | **a** (§9.3.1, §9.7). |
-| D-N6 | Evals before prompt tuning | **a** the runner and 40 tasks first in P35 · **b** after the panel works | **a**: without them, every prompt change is a guess. |
-| D-N7 | Forms on records | **a** in P34, always as proposals · **b** later | **a** (§8.4). |
+| # | Question | Decision |
+|---|---|---|
+| D-N1 | When an app runs | **a**: on opening, input changes and data changes, plus presses; writes, downloads and AI only in presses. |
+| D-N2 | Who can't use an app that writes | **a**: users without *Apps that write: Use* (an area with *Use* and *Create*). |
+| D-N3 | Sharing with single users | **a**: `app_shares` with a group or a user. |
+| D-N4 | A picture of the app for the AI | **a**: after the screen text works; only for models that see images, at most twice per run. |
+| D-N5 | OpenAI's `apply_patch` and the Responses API | **OpenRouter's Responses API where it is compatible, configurable per model**: `ai_models.api` (`chat` \| `responses`) and `edit_format` (`replace` \| `patch`) (§4.1, §9.3.1, §9.7). |
+| D-N6 | Evals before prompt tuning | **a**: the runner and the task set first in P35. |
+| D-N7 | Forms on records | **a**: in P34, always as proposals. |
+| Speed | QuickJS on large data | **Loading states where needed** (§5.2): the measured times decide how much more (§16). |
 
 ---
 
@@ -1302,6 +1337,10 @@ Read on 2026-11-30. Claims marked *(to test)* couldn't be confirmed, and the eva
 
 ## 17. Docs to change when built
 
+Done (2026-11-30): [01](01-functional-overview.md) §3, §4.12, §15.3, §15.4, new §20 *Apps* and §21 *Administration →
+AI* · [02](02-data-model.md) · [03](03-implementation-reference.md) · [06](06-security-review.md) · the
+[admin guide](admin-guide.md) · the [user guide](user-guide.md) · the [release notes](release-notes-1.1.md).
+
 - **01**: chapters *Apps*, *Administration → AI*; the *Dashboard*'s tabs.
 - **02**: §3 `ai_models`, `ai_requests`, `ai_spending`, `ai_budget_state`, `ai_chats`, `ai_chat_messages`; new §
   *Apps* (`apps`, `app_shares`, `app_versions`); `SyncMutationIn.via`; `change_log.source` `ai`, `app`.
@@ -1311,3 +1350,61 @@ Read on 2026-11-30. Claims marked *(to test)* couldn't be confirmed, and the eva
 - **Admin guide**: providers, models, rights, budgets, what is sent to a provider, evals before prompt changes.
 - **User guide**: apps, sharing, apps that write, the code view, the chat.
 - **Release notes**.
+
+## 18. Deviations (as built)
+
+As built: P30–P37 and P38's MCP tools. Where the build differs from the plan, or adds to it:
+
+- **The reference** lives in `PGPM.WebUI/src/apps/generated/` (`app-api.md`, `app-api.json`), not in `spec/`, written by
+  `reference.gen.test.ts`, which fails once while a file is stale. There is no `app-api.d.ts`: Monaco's types are built
+  from the registry at run time (`apps/code/appTypes.ts`). The example apps are `src/apps/examples.md`, run by
+  `examples.test.ts`.
+- **The prompt** embeds the reference and the examples from the web project's files: `PGPM.csproj` embeds them, the
+  Dockerfile copies them into the build.
+- **Runs also answer as JSON** beside SSE: `POST /api/v1/ai/runs?stream=false` gives the run's id, `GET …/events?follow=false`
+  the events there are now. ASP.NET's TestServer holds a stream back, and the eval runner polls.
+- **The `history` dataset** carries only changes of the columns that never reveal a confidential section (status, title,
+  status line, owner), and creates and deletes.
+- **Packages**: apps in configuration packages (P38b) are not built. The MCP tool that reads an app is `get_app`, not
+  `view_app`.
+- **The picture** for models that see images (D-N4) is a stub: `run_app` with `screenshot` answers without a picture and
+  says so.
+- **The evals** live in `PGPM.WebUI/evals/`, not `spec/app-evals/`: 42 tasks in TypeScript with graders as code, fixtures
+  from the built-in packages and a seeded generator (~70 items rather than 300), results in `evals/results/` (not
+  committed). The runner is `tools/app-evals.sh`. The optional judge goes through `pgpm.ai` of an app with the AI flag
+  and has no picture.
+- **Elements (P32)**:
+  - names that clash with the API changed: `row` → `columns`, `link` → `linkTo`, the display elements `tags` and
+    `person` → `tagList` and `personChip` (the inputs keep `tags` and `person`);
+  - tabs and accordion need a name: their state is kept under it;
+  - the item input can't filter by status: pass `items` the code filtered;
+  - a card's ⋯ has *Full screen* and, beside the chat, *Ask AI about this card*; *Show as table* and the downloads are
+    on each chart's frame;
+  - tables, progress bars and meters, and item cards are own markup in the same style, not `ListTable`, `MeterList` or
+    the map's SVG card; an item card from an id shows title and key from the device but opens nothing;
+  - against PLM's apps: a chart with `data: []` is accepted and shows its empty state, and tables page at 100 rows by
+    default;
+  - a button inside a container doesn't turn into *Stop* while its run goes (*Run* does);
+  - `height` only affects the category charts;
+  - `null` and `false` entries in `pgpm.ui([...])` and in a container's children are skipped.
+- **Chart clicks** send `pgpm.point = { chart, series, label, value, id }`.
+- **Forms on records** (§8.4, D-N7): `pgpm.form(name, { item, fields, submit, label })` draws the fields with the item
+  page's own `FieldEditor` (its form mode) and its read-only rules; *Save* checks the changed values, puts
+  `{ item, patch: { fields } }` under the form's name and presses it. Editing runs nothing; every run reads the item again.
+- **What the browser sends back** (§9.10) is capped and marked: the AI's own runs (`run_app`, the check after a change)
+  get the datasets without the fields of sections above `Ai:MaxClearance` and without such reports, as samples do, and
+  say so; every answer reaches the model as `<data untrusted="true">`, invisible characters removed, with a note when it
+  reads like instructions (PNMTD's `InputSanitizer` and `InjectionScanner`). The prompt is `app-2`.
+- **Models**: `ai_models.default_for` (a list of uses) rather than an `is_default` flag. The list and `models/options` need
+  *AI: View*; the chat picks from `GET /ai/models/choices?use=`.
+- **Runs**: *Administration → AI → Runs* shows the runs in memory – open ones and those finished in the last 10 minutes –,
+  not 24 hours. A second run on an app that has one is refused (409 `ai_app_busy`) rather than queued. `pgpm.ai` also has
+  a limit of 120 questions per user and hour.
+- **`Ai:MaxInputChars`** is the most a message to the chat may have (24,000).
+- **Versions** made through MCP have the source `mcp` (*Assistant (MCP)*); `package` is unused until apps come in
+  packages.
+- **Not built**: *Tell the owner* (§9.11) – users without the right to fix see the error only; changing an item's owner
+  through `pgpm.update` (an owner changes through the item page's transfer); the picture (above).
+- **Open with** puts the item's id in the URL (`?item=<id>`), and `pgpm.context` is `{ type: 'item', id }`.
+- **Smaller**: the parser reads ES2023 scripts; `apps.version` counts the versions; a server dataset the user lacks the
+  right for comes back empty; the AI usage card is on *Account → Security*.

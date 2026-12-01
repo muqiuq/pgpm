@@ -6,7 +6,8 @@
 > persons on the device, report access and roles that grant access, status reports, form requests); its second round
 > as built (doc 20: *Report on* with milestones completed by a report, menus by access, initiatives with their forms
 > and conversion; labelled *(doc 20)*). Labels such as *(1.1)*, *since 1.2* name the roadmap's waves (doc 09 §4: 1.0.1
-> = P0, 1.1 = wave 1, 1.2 = wave 2, 1.3 = wave 3), not shipped versions; all of them are built on main.
+> = P0, 1.1 = wave 1, 1.2 = wave 2, 1.3 = wave 3), not shipped versions; all of them are built on main. Apps and the AI
+> under them as built ([25](25-apps.md)): §19, §20.
 > Related: [01-functional-overview.md](01-functional-overview.md) · [02-data-model.md](02-data-model.md) · [04-innovation-methodology.md](04-innovation-methodology.md) · [05-build-plan.md](05-build-plan.md) · [09-roadmap-1.x.md](09-roadmap-1.x.md)
 
 This document records **what PGPM takes over from existing projects**, where it
@@ -57,6 +58,10 @@ Paths below are relative to the respective project root.
 | Score fields, matrix maps, gates, configuration packages | NEW | – (method: doc 04) |
 | Confidentiality levels, report access and roles that grant access, status reports, form requests, persons on the device | NEW | – (the 1.x roadmap, docs 08–19; §6.4–§6.5, §8.4, §11.14, §12.11–§12.13, §13.9) |
 | Reports completing milestones, menus by access, initiatives and their forms | NEW | – (doc 20; §3.3, §6.6, §7.3–§7.4, §11.14, §12.14, §17) |
+| AI: options, request log, spending and budget, *Administration → AI* (Requests, Settings) | PNMTD | `PNMTD/Ai/` (`AiOptions`, `AiRequestLog`, `AiBudget`, `AiErrors`, `Untrusted.cs`), `FakeOpenRouter` (§19) |
+| AI: providers, models with thinking levels, streaming client, runs with SSE and replay, Stop | PLM + PNMTD Cookie | PLM `AiProviders`, `ChatModelClient`, `ChatRuns`, `chatrun.js`; Cookie's `reasoning_details` (§19) |
+| Apps: sandbox (QuickJS-WASM in a worker), the declarative screen, proposals, unasked saves, the canvas | PLM | `public/js/sandbox/`, `public/js/script/` (§20) |
+| Apps: elements beyond PLM, charts, the agent harness and its evals, server datasets | PNMTD charts + NEW | `PNMTD.WebUI/src/components/charts/`; docs/25 §6, §9, §11 (§20) |
 
 ---
 
@@ -216,6 +221,8 @@ same-origin WebSocket (`wss://<host>/api/v1/sync/live`, `app.UseWebSockets()`
 with `KeepAliveInterval = 25 s`); add the `wss://<host>` origin to `connect-src`
 explicitly (older Safari versions don't match `ws(s)` with `'self'`): taken from
 `PublicUrl` when set, else from the request's own host (`PGPM/Hosting/HostingSetup.cs`).
+Apps (doc 25 §5.1) add `'wasm-unsafe-eval'` to `script-src`: the page and the app's worker compile the sandbox's
+engine (QuickJS as WebAssembly, served from `'self'`); `eval` and `new Function` stay blocked (§20.1).
 The UI's CSP goes on every response but `/api` and `/healthz` (API CSP
 `default-src 'none'` + `no-store`). `Strict-Transport-Security: max-age=31536000` goes on every response of an https
 request and, with an https `PublicUrl`, on all of them (the browser saw the proxy's https; docs/06 S-04). The
@@ -702,6 +709,9 @@ decided by sharing (§6.3, data model §4).
 | `Mcp` | `Use` < `View` < `Manage` | Use: own tokens · View: MCP log of all users · Manage: switch off others' tokens |
 | `AuditLog` | `View` | |
 | `System` | `View` | sync clients, live connections, storage, versions |
+| `Ai` (doc 25) | `Use` < `View` < `Manage` | Use: chatting with the AI on apps one may edit (`POST /api/v1/ai/runs`), `pgpm.ai()` in apps (`POST /api/v1/ai/complete`), one's own usage · View: *Administration → AI* – the request log with what was sent and answered (withheld above one's clearance), the runs, spending, settings and models · Manage: editing and testing models, stopping other users' runs (§19) |
+| `Apps` (doc 25) | `Create` | create apps (the creator owns them); using and editing come from the app's sharing (§20) |
+| `AppWrites` (doc 25, *Apps that write*) | `Use` < `Create` | Use: opening and using apps with the *Write* flag – their proposals are applied with one's own access · Create: also switching *Write*, *Save new* and *Delete* on for apps one manages, and changing the code or datasets of an app that writes (§20.5) |
 
 Users, groups and rights themselves: **admin only** (as in PNMTD).
 
@@ -718,6 +728,9 @@ may submit) and `Manage` to *Members* (its fixed id or `core`'s key) and the *In
 `Initiatives:Create` out (the drawer's *Trash* needs one of the others); everyone lands on the *Dashboard* (doc 21).
 No group gets *Persons: View* automatically (doc 22, decision #1): no migration, no seed, no package grants it; levels are
 stored by name, so a group's `Persons:Edit` includes it. Admins give it to the groups that should browse the directory.
+The same for `Ai`, `Apps` and `AppWrites` (doc 25 §4.6, D9): the migration `AiFoundation` only widens the CHECK of
+`group_rights.area`; no seed, migration or package grants them (the package schema doesn't name them), and `McpRights`
+gives a token none of them. Admins have them, as every right.
 
 Rights don't change visibility, so a rights change needs no sync reset – only
 `SessionCache.Forget(user)` and a live `session/rights_changed` message so the
@@ -1020,8 +1033,15 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
   | `list_requests` (1.3) | `mine`, `sent` (neither: both), `state` (`open` default, `submitted`, `cancelled`, `all`), paging → item, section, person, requester, message, due date (*overdue*), state, revision | Read | item *read* |
   | `create_request` (1.3) | `item`, `section` (id or name), `person` (an id or an e-mail; assigned to the item, with an account of at least *report* that sees the section), `message`, `dueOn`; asking again while open edits it | Write | item *edit*, the section editable |
   | `submit_request` (1.3) | `id` – every required field of the section needs a value (the answer names those without) | Write | the requested person's user |
+  | `list_apps` (doc 25) | `text` (name or description), paging → id, name, description, your `access`, `writes`, `version`, `datasets`, link | Read | app *use* |
+  | `get_app` (doc 25) | `id` → name, description, `version`, `datasets`, `flags`, the code with line numbers (`12→…`, not part of it), link | Read | app *use* |
+  | `edit_app_code` (doc 25) | `id`, `expectedVersion` (required), `edits: [{old_string, new_string, replace_all}]`, `summary` – the chat's string replacement (§20.6): each `old_string` once, the lenient fallbacks, all or nothing; an edit that breaks code that parsed is refused with the error's frame → the new `version` and the lint's warnings | Write | app *edit*; never an app with `write` (a token has no *Apps that write*) |
+  | `write_app_code` (doc 25) | `id`, `expectedVersion`, `code`, `datasets`, `summary` → as `edit_app_code` | Write | 〃 |
 
-  Delete, sharing, owner and access-granting role tools are not offered (a write token never changes access).
+  Delete, sharing, owner and access-granting role tools are not offered (a write token never changes access). The app
+  tools change only `code` and `datasets` (`AppService.ChangeAsync`, source `mcp`: a version, *Saved* in the versions'
+  list, with the summary), audited `mcp.app_changed`; another version than `expectedVersion` is `changed_meanwhile`.
+  `McpRights` gives a token no *AI*, *Apps* or *Apps that write*: no app is created and no flag set through MCP.
 
 ### 7.4 Implementation (phase 6, pulled forward)
 
@@ -1307,7 +1327,8 @@ returned every row. Now a device holds only the persons of the data its user may
 | `FormRequestEndingsTask` | 10 min | NEW (1.3) | ends the open form requests whose person no longer qualifies and no service ended at once – a Microsoft sign-in's app roles, a person's link (§11.14); health key `task.form_request_endings` |
 | `FileCheckTask` | 1 h | PNMTD | the folder, free disk space (`Files:MinFreeMb`), missing or changed files |
 | `TombstonePruner` | 1 h | PLM | delete tombstones of `other` delete batches older than `Sync:TombstoneDays` (90) and rows of purged batches; update `sync_state.tombstone_horizon_seq`. Trash batches are never pruned automatically. |
-| `LogPruner` | daily | PNMTD | `mcp_log` (10,000), `sync_mutations` (30 d), `sync_evictions` (90 d), `change_log` map moves (90 d) |
+| `LogPruner` | daily | PNMTD | `mcp_log` (10,000), `sync_mutations` (30 d), `sync_evictions` (90 d), `change_log` map moves (90 d); since doc 25 also the apps' chats untouched (or deleted) for `Ai:ChatDays` (180, `AppChats.PruneAsync`) |
+| `AiRunWorker` | continuous | PLM (`ChatRunWorker`) | doc 25: `Ai:Lanes` (4) loops take the chat's runs from `AiRuns`' queue and run each in a DI scope of its own (`IAiRunner`, the apps' `AppHarness`); hosted always, in the tests too; on shutdown a run in flight fails `server_stopping` (§19.4) |
 
 All: `BackgroundService` + `PeriodicTimer` or signal, own DI scope per run,
 catch-and-log, task health timestamp in `key_values`.
@@ -1490,7 +1511,9 @@ PLM `public/sw.js` behaviours, implemented as `PGPM.WebUI/src/sw.ts` with
   The lazy editor chunks (Crepe, Monaco incl. its workers, Mermaid) are part of
   the precache so Markdown editing works offline, plus Monaco's icon font
   (`codicon-*.ttf`, ttf only); `maximumFileSizeToCacheInBytes`
-  raised to 10 MB (Monaco's chunk exceeds Workbox's 2 MB default).
+  raised to 10 MB (Monaco's chunk exceeds Workbox's 2 MB default). Since doc 25
+  `globPatterns` takes `wasm` too: the apps' engine (`qjs-wasi.wasm`, ~1.5 MB), so
+  apps run offline.
 - **Navigation**: network raced against 4 s (`PAGE_ANSWER_MS`); timeout or 5xx →
   cached `index.html` (PLM `navigate()`, L348). Late/5xx bodies are cancelled.
 - **Never handled by the SW**: `/api/*` (incl. sync and SSO start), `/mcp`,
@@ -3227,6 +3250,18 @@ ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
 | `Mcp:WriteRequiresTotp` / `StrikesToBlock` | true / 3 | PNMTD (phase 6) |
 | `Mcp:CallsPerMinute` / `WritesPerMinute` | 120 / 20 | PNMTD (phase 6) |
 | `Mcp:LogEntries` / `MaxResultChars` | 10000 / 40000 | PNMTD (phase 6) |
+| `Ai:Enabled` | false – the AI is off until set (doc 25 §4.1) | PNMTD |
+| `Ai:BaseUrl` / `ApiKey` | `https://openrouter.ai/api/v1` / – (together the provider `default`) | PNMTD |
+| `Ai:Providers:0:Id` / `Label` / `Url` / `Key` | – (more OpenAI-compatible servers); an id of lower-case letters, digits, `-` and `_` (≤ 40), each once; a bad URL, or a key over plain http outside a private network, stops the start (`AiProviderList.Parse`) | PLM |
+| `Ai:TimeoutSeconds` / `IdleTimeoutSeconds` / `CallTimeoutMinutes` | 60 / 120 / 10 – a whole answer not streamed / a streamed one without a byte / any call at most | PNMTD / PLM |
+| `Ai:MaxInputChars` / `LogEntries` | 24000 – the most a chat message may have / 10000 – the request log keeps the newest | PNMTD |
+| `Ai:Budget:Usd` / `Budget:Period` | 30 / `month` (or `day`) – the instance's budget in `TZ`; 0: none | PNMTD |
+| `Ai:DataCollection` | `deny` – OpenRouter's `provider.data_collection` | PNMTD |
+| `Ai:UserDailyUsd` / `RunsPerHour` / `RunsPerUser` | 2 (0: none) / 60 / 2 – per user | NEW (D16) |
+| `Ai:MaxRounds` / `RunUsd` | 16 / 0.50 – per run; at either a closing summary | NEW |
+| `Ai:Lanes` / `QueueCapacity` / `ClientToolSeconds` | 4 / 32 / 60 – runs worked on at once / waiting (then 503 `ai_queue_full`) / the browser's answer to a run's tools | PLM |
+| `Ai:MaxClearance` | 1 (Normal) – the highest level whose fields a sample sends to a model (§19.6) | NEW |
+| `Ai:ChatDays` | 180 – chats are deleted this long after their last message | NEW |
 | `BackgroundTasks:Enabled` | true | PNMTD |
 
 ## 15. Deliberate deviations from the sources
@@ -3328,6 +3363,12 @@ ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
 | 97 | Without *History: View*, MCP's `get_history` is not offered and a call is refused `not_available` with a strike (doc 11 §2.5: `missing_right`) | as every tool outside a token's rights (§7.2) |
 | 98 | `files.section_id` only for embedded images; attachments added from a Markdown field's editor stay the item's (doc 14 §3: files of a Markdown field) | levels for attachments are left for later (doc 14 decision #4) |
 | 99 | `items.status_line_changed_at/by` are null exactly when `status_line` is, and not in the History (`NotInHistory`) | neither a list nor MCP shows a date without a line; the entry's own user and time say who and when |
+| 100 | *Administration → AI → Runs* in place of PNMTD's *Queue*; no `ai_work` table (doc 25 D4) | the first AI feature has no background work; the queue comes with the first that has |
+| 101 | The chat's code changes are applied at once as versions, with *Undo* (a restore of the version before), not proposals with *Apply* as PLM's chat (D5) | the user sees the change on the left at once; every version can be restored |
+| 102 | Client tools are answered within the run (`client_call`, `POST …/tool-results`), not by ending it as PLM's do (D13) | the browser's checks belong to the change that needs them; one run per request |
+| 103 | A streamed answer is logged as the completion it adds up to, not as its chunks (D15) | the drawer shows one message; chunks would swamp the log |
+| 104 | An app runs by itself too – opening, an input, a data change – not only on a press as PLM's scripts; only a press may write, download or ask the AI (D-N1) | an app shows live data; opening one never changes anything or costs money |
+| 105 | `app_shares` name a group **or a single user** (maps and items: groups only) (D-N3) | apps are personal tools a user hands to a colleague |
 
 ## 16. Score evaluation [NEW]
 
@@ -3681,7 +3722,8 @@ offline. Unreferenced `embedded` files are deleted after 30 days (data model §6
   lazy chunks, loaded on first use **and precached** by the service worker
   (§11.1), so editing, previews and diagrams work offline (spike S4, doc 05).
 - Phones: Monaco is not used (textarea fallback, as in PNMTD).
-- The CSP stays `'self'`: workers are bundled, Mermaid fetches no fonts or icons.
+- The CSP stays `'self'`: workers are bundled, Mermaid fetches no fonts or icons
+  (since doc 25 `script-src` adds `'wasm-unsafe-eval'` for the apps' engine, §20.1).
   PGPM's `img-src` has no `data:` (PNMTD's has), so the placeholder of a pasted
   `data:` image while it uploads is a blob: URL; the built CSS has no `data:`
   URLs (`assetsInlineLimit: 0`).
@@ -3690,3 +3732,287 @@ offline. Unreferenced `embedded` files are deleted after 30 days (data model §6
   (ELK layout 1,499 kB, KaTeX 259 kB, cytoscape 442 kB …). With every chunk,
   the precache grows to about 268 entries / 12 MB.
   `build.chunkSizeWarningLimit` is 3,300 kB so that Monaco's chunk doesn't warn.
+
+## 19. AI [PNMTD + PLM] (doc 25 P30, P35, P36)
+
+The first AI feature, built general: the next one reuses the models, the log, the budgets, the runs and the chat's
+transport (`PGPM/Ai/`). Plan, decisions and deviations: [doc 25](25-apps.md) §4, §9, §18. Off until `Ai:Enabled`; the
+keys are in §14.
+
+### 19.1 Providers and models
+
+- **Providers** come from `.env` only (`AiOptions`, `AiProviderList`): PNMTD's `Ai__BaseUrl` with `Ai__ApiKey` is the
+  provider `default`; `Ai__Providers__n__Id/Label/Url/Key` add any OpenAI-compatible server (`…/v1`; `chat/completions`
+  and `responses` below it). Checked once at the start (`ValidateOnStart`): a bad URL, a duplicate or malformed id, or a
+  key over plain http to a host outside a private network stops it with one line. A key is never stored, logged or
+  shown; *Settings* says only whether one is set.
+- **Models** are rows of `ai_models` (docs/02 §3), written on *Administration → AI → Models* (`AiModels`, *AI: Manage*,
+  audited `ai.model_*`). Every choice is checked on the server (`AiModels.ResolveAsync`, PLM's `Resolve`): a model that is
+  unknown, off, not for the use or whose provider `.env` no longer has is 400 `ai_model_unknown`; with `Ai:Enabled` off
+  409 `ai_off`; a thinking level the model doesn't offer becomes its default (else `medium`, else its first). Uses:
+  `app.chat`, `app.ai`; one default per use (`default_for`, taken from any other model on save). Users see the models
+  of a use through `GET /api/v1/ai/models/choices?use=` – id, label, levels, the default level, vision, default – never
+  a URL or key.
+
+### 19.2 The client and its two transports
+
+`AiClient.CallAsync` (PNMTD's `ChatClient` by name and log, PLM's `ChatModelClient` inside): one call over the model's
+transport, streamed when `stream` is on (`IdleTimeoutSeconds` without a byte, `CallTimeoutMinutes` in all) or whole
+(`TimeoutSeconds`). Text, reasoning and tool-call starts go to the caller as they come (`ModelDelta`); the answer is
+folded; **every call is written to the request log** with its outcome, tokens and cost – a Stop too (`stopped`, its
+tokens counted). Nothing is thrown but the caller's own cancellation. Headers `Authorization: Bearer`, `X-Title: PGPM`,
+`HTTP-Referer`, and OpenRouter's `x-session-id` (the chat's id, so its cache stays warm); the HTTP handler follows **no
+redirect** (the key would go along; a 3xx is an error that says so). 429 and 503 honour a `Retry-After` of up to 20 s
+once; an error's text is the provider's words, up to 400 characters, with the key replaced (`Unkeyed`).
+
+- **`ChatWire`** (`api = chat`): Chat Completions in a cache-stable order; `tools`, `parallel_tool_calls`,
+  `reasoning: {effort}` for models with levels, `temperature` only when set, `max_tokens`; OpenRouter's `provider`
+  `{require_parameters: true, data_collection: Ai:DataCollection, zdr: true per model}`; tool calls assembled by index,
+  `reasoning_details` merged by index for the replay, usage with cost and cache tokens from the last chunk, an error
+  chunk after a 200 a failed round.
+- **`ResponsesWire`** (`api = responses`): OpenRouter's Responses API, stateless there – every request carries the
+  turn's items, the model's output items (reasoning included) replayed as they came; tool results may carry pictures
+  (`input_image` in `function_call_output`); a model with `edit_format = patch` gets `openrouter:apply_patch`, whose
+  `apply_patch_call` items PGPM applies and answers with `apply_patch_call_output`.
+- **`length`** with no text and no tool call is the outcome `length` ("raise its max tokens, or lower the thinking
+  level"), never retried.
+
+### 19.3 Request log, spending, budgets
+
+- **`AiRequestLog`** (PNMTD's): the request body as sent (never the header) and the answer as the completion it adds up
+  to, gzipped, each cut at 1 MiB; written in a context of its own (a failed save elsewhere can't take an entry with it);
+  the newest `Ai:LogEntries` kept, trimmed every 25 writes. PGPM adds user, chat, run, subject and the caller's
+  `clearance` – for the chat `min(viewer's clearance, Ai:MaxClearance)`, for `pgpm.ai` the viewer's. `GET
+  /api/v1/ai/requests/{id}` withholds **Sent** and **Answered** of another user's request whose clearance is above the
+  viewer's (`withheld`), as the MCP log does (§7.4).
+- **`AiBudget`** (PNMTD's): `ai_spending` per local day, purpose, model and user (a call without a user under the empty
+  uuid); before a run, before every round and before a `pgpm.ai` question, the instance's `Ai:Budget:Usd` per calendar
+  month (or day) in `TZ` and the user's `Ai:UserDailyUsd` – spent: 429 `ai_budget_exhausted` / `ai_user_budget_exhausted`
+  with `until`. The 80, 90 and 100 % marks are logged once per period (`ai_budget_state`); *Settings* warns.
+- **Per run** (`AiRuns.Admit`): at most `Ai:RunsPerUser` open runs per user and `Ai:RunsPerHour` started an hour (429
+  `ai_run_limit`), at most `Ai:QueueCapacity` waiting (503 `ai_queue_full`); `Ai:MaxRounds` and `Ai:RunUsd` end a run
+  with a closing summary (§20.6).
+
+### 19.4 Runs
+
+PLM's `ChatRuns` (`Ai/Runs/`): `AiRuns` keeps the runs **in memory**, each an `AiRun` with a numbered event log; a
+finished run is kept 10 minutes, so a client that lost its connection picks the answer up. `AiRunWorker` (§9) runs
+`Ai:Lanes` of them at once through `IAiRunner` (the apps' `AppHarness`). States `queued, running, waiting_client,
+waiting_user, done, failed, stopped`. Events: `queued, run, round, text, reasoning, tool_started, message, tool_result,
+code, client_call, escalated, usage, ask_user, done, failed, stopped`, and over SSE a `ping` every 15 s repeating the
+last id. Text and reasoning deltas are merged into the event before them; `message` events are the truth, stored as
+they settle (`ai_chat_messages`). Subscribers get bounded channels; one that falls behind is dropped and resumes from
+the log. **Stop** cancels the lane's token, which cancels the provider's request. **Client tools** are answered within
+the run: the round's browser calls go out in one `client_call`, the device that started the run answers them in one
+`POST …/tool-results`; after `Ai:ClientToolSeconds` without an answer each tool gets *The browser didn't answer*. One
+run changes an app at a time: a second is refused 409 `ai_app_busy`.
+
+### 19.5 Endpoints
+
+| Endpoint | Right | Notes |
+|---|---|---|
+| `GET /api/v1/ai/status` | AI: View | the configuration as read (providers without keys), warnings, the budget of the period, spending today and 30 days by purpose, model and user, the cache hit rate, edit failures |
+| `GET /api/v1/ai/requests?purpose&role&model&outcome&userId&runId&page&pageSize` · `GET …/requests/{id}` | AI: View | paged, newest first / the detail with the bodies (withheld above the viewer's clearance) and up to 100 other requests of the run |
+| `GET /api/v1/ai/models` · `GET …/models/options` | AI: View | every model with its settings / the providers, families, levels and uses to choose from |
+| `GET /api/v1/ai/models/choices?use=` | AI: Use | the models a user may pick for a use, the default first |
+| `POST /api/v1/ai/models` · `PUT …/{id}` · `DELETE …/{id}` · `POST …/{id}/test` | AI: Manage | audited `ai.model_created/updated/deleted/tested`; *Test* sends one short question with one tool (`ping`) over the model's own transport → `{ok, outcome, detail, durationMs, cost, modelServed, toolCall, reasoning, requestId}`, logged as `ai.test` |
+| `GET /api/v1/ai/usage` | AI: Use | one's own: today, the day's limit and when it starts again, the last 31 days |
+| `POST /api/v1/ai/complete` | AI: Use | `pgpm.ai()` (§20.7) |
+| `POST /api/v1/ai/runs[?stream=false]` | AI: Use | `{appId, chatId?, text, modelId?, effort?, answer?, lastRun?}` → the run's SSE stream from event 0 (`X-Run-Id`, `X-Accel-Buffering: no`), or JSON `{runId, chatId}` |
+| `GET /api/v1/ai/runs/{id}/events?after=[&follow=false]` | AI: Use | one's own run: SSE from `after` until it ends, or JSON `{state, finished, events}` |
+| `POST /api/v1/ai/runs/{id}/stop` · `…/tool-results` | AI: Use | one's own run; `tool-results` `{callId, results}`, 409 `ai_not_waiting` |
+| `POST /api/v1/ai/runs/{id}/stop-any` · `GET /api/v1/ai/runs` | AI: Manage · AI: View | another user's run, audited `ai.run_stopped` / the runs in memory |
+| `GET /api/v1/ai/apps/{appId}/chats` · `GET …/chats/{id}/messages` · `DELETE …/chats/{id}` | AI: Use | one's own chats of an app one may edit (losing *edit* hides them) |
+
+All in `EndpointAuditTests`. `PGPM.Tests/Ai/FakeOpenRouter.cs` plays the provider in the tests: streamed chunks, tool
+calls split across chunks, `reasoning_details`, usage with cost and cache tokens, errors mid-stream, `length`, a stream
+cut without `[DONE]`, the Responses API (`AiFoundationTests`, `AppHarnessTests`).
+
+### 19.6 What reaches a provider
+
+The chat sends the static prompt (§20.6), the user's words, the build notes, the app's code and **what the browser's
+tools return**: `sample_data` rows (at most 20 per call, texts cut at 300 characters, the fields of sections above
+`Ai:MaxClearance` and reports above it left out on the device, wrapped as `<data untrusted="true">`) and `run_app`'s
+result – the screen the app draws as text, its warnings and console. `describe_data` names every field the user sees,
+those above `Ai:MaxClearance` marked as never sent. `pgpm.ai` sends what the app's code puts in its prompt. Everything
+sent is in the request log.
+
+## 20. Sandbox and apps [PLM + NEW] (doc 25 P31–P37)
+
+Apps are small programs in JavaScript that run in the viewer's browser on the viewer's data (docs/01 §20). The code is
+`PGPM.WebUI/src/apps/` (client) and `PGPM/Apps/` (server). Plan, decisions and deviations: [doc 25](25-apps.md) §5–§12,
+§18.
+
+### 20.1 The sandbox (`apps/sandbox/`, PLM's `public/js/sandbox/` in TypeScript)
+
+- **The engine**: QuickJS-NG 0.17.0 compiled to WASI (`sandbox/engine/qjs-wasi.wasm`), the same file as PLM's, its
+  SHA-256 pinned in `engine/VERSION` and checked by `tools/quickjs.sh` and `engine.test.ts`; imported with `?url` (hashed
+  by Vite) and precached (§11.1).
+- **One module worker per run** (`run.ts`, `spawn.ts`, `worker.ts`), terminated when the run ends however it ends: the
+  time limit or *Stop* is the one stop no code inside can argue with. The page compiles the engine once and posts the
+  `WebAssembly.Module` to each worker, a fresh instance per run. The clock counts only while the engine runs (not while
+  it waits for `pgpm.ai`).
+- **No way out**: `wasi.ts` hands in the imports the engine needs, no preopens, no sockets; the driver (`driver.js`,
+  `api.js`, `prologue.js`) reads the run's input from stdin, deletes `std`, `os` and `bjson`, freezes
+  `Error.prepareStackTrace` and the built-ins it relies on, and prints the answer as one marked line; the page checks the
+  answer again. No DOM, no network, no timers, no storage, no `Intl`.
+- **Limits** (`sandbox/app.ts`): 256 MiB memory, 128 KiB stack, 32 MiB input, a 2 MiB screen (about 5,000 table rows),
+  1,000 proposals, 500 console lines of 1,000 characters, 10 downloads of up to 16 MiB, 10 AI questions per run, a time
+  limit of 3–60 s (default 10).
+- **CSP**: `script-src 'self' 'wasm-unsafe-eval'` – compiling WebAssembly, never `eval` (§3.1). The browser test
+  `e2e/apps.spec.ts` runs an app under the production policy.
+
+### 20.2 Apps on the server
+
+- **Synced tables** `apps` and `app_shares` (`Apps/AppTables.cs`, docs/02 §15), in `SyncTables.All` after the maps; the
+  pull filter `AccessService.ReadableApps` (admin, owner, a share with a group of the user's or with the user); the
+  computed `access` (`AppAccessAsync`: owner and admins *manage*, otherwise the highest share, capped by
+  `Viewer.MaxAccess`). Delete root `app`: apps go to the Trash and come back with their shares; losing access evicts
+  (`sync_evictions` `app`).
+- **The rules** of docs/02 §15: *Apps: Create* to insert, *edit* to patch, *manage* for flags and deletes; *Apps that
+  write: Create* for the writing flags and for the code or datasets of an app that writes; flags never with `source ai`.
+  `AfterInsertAsync`/`AfterPatchAsync` write the version in the same unit (`app_versions`, the newest 200), its source
+  from the change's (`ai`, `restore`, `package` for admin and system writes, else `ui`) and its summary from
+  `AppVersionNote` (the chat's message, MCP's summary, *Restored vN*, else *Saved*).
+- **`AppService`** (`AppsController`, online): shares with groups and users (`PUT /api/v1/apps/{id}/shares`, the full
+  list; re-stamps the app, evicts users who lost it, audited `app.shares_changed`), `GET …/shares`, `…/shares/reach`
+  (active users who may use it), the owner (`POST …/owner`, audited `app.owner_changed`), the versions (`GET
+  …/versions`, `…/versions/{n}`, *use*) and their restore (`POST …/versions/{n}/restore`, *edit*: code and datasets as a
+  new version, the flags as they are). `ChangeAsync` changes an app's code, datasets, name, description or contexts as a
+  user through one `SyncWriter` unit, with the version the change was made on (`changed_meanwhile` otherwise) – the
+  chat's tools, a restore and MCP use it.
+
+### 20.3 Runs, datasets, the screen (P31, P33, P37)
+
+- **The run model** (`runner.ts`, `runs.ts`): triggers `open` (opening, a save, *Run*), `input`, `data` (2 s after the
+  last change of a dataset's tables while visible) and `press` (*Run*, a button, a chart or canvas click, a row action,
+  an input's `onChange`); `pgpm.trigger` names it, and the API refuses a write, a download or `pgpm.ai` outside a press
+  at its line. A run started by the app that times out three times in a row stops re-running on data changes until the
+  next opening.
+- **What is kept** (`stores.ts`, `deviceStores.ts`): the last screen per device in the local store `app_screens`
+  (docs/02 §14, never synced), shown at once on opening; input and `keep` values per user in `user_settings`
+  `app:<id>`.
+- **Datasets** (`local/appData.ts`): built from the device's tables (so within the viewer's access and clearance),
+  names not ids, option labels, scores computed, long texts cut at 2,000 characters; each kept as its JSON text and
+  rebuilt only when one of its tables changes; handed in on stdin as they are. The `catalogue` and `me` always.
+- **Server datasets** (`AppServerData`, `GET /api/v1/apps/data/{dataset}`, online only, kept a minute on the device):
+  each needs the right of its page (403 `missing_right`, which the app sees as an empty dataset) – `history` (*History:
+  View*; `change_log` of the items the viewer reads, only the columns that never reveal a confidential section: status,
+  title, status line, owner, and creates and deletes), `audit` (*Audit log: View*), `mcpLog` (*MCP: View*; no arguments
+  or results), `aiUsage` (*AI: View*; `ai_spending`), `directory` (*Persons: View*; every person, at most 10,000),
+  `system` (*System: View*; the tasks' health); the last 90 days, at most 5,000 rows, newest first.
+- **The screen** (`screen.ts`, `elements/`, `render/`): the declarative answer checked against the element registry
+  (`elements/registry.ts` – PLM's 23 elements plus layout, content, 25 chart kinds, tables that act and more inputs, about
+  75 in all); a bad element is left out with an error at its line, an unknown settings key throws. Drawn with PGPM's
+  components; the charts are PNMTD's hand-made SVG (`components/charts/`, `chartScale.ts`), each with *Show as table*
+  and PNG, SVG and CSV downloads. Colours are names (tones and `c0`–`c9`).
+- **One source for the API** (§7.4 of doc 25): the registry and `sandbox/api.js` are the source; `reference.ts` writes
+  `generated/app-api.md` (the reference the chat reads) and `generated/app-api.json` (the names the server's lint
+  knows), kept current by `reference.gen.test.ts`; Monaco's types are built from the same registry at run time
+  (`code/appTypes.ts`), with a second part per user naming this instance's field keys and their types.
+
+### 20.4 Pages (client)
+
+`views/apps/AppsView.vue` (`/apps`, *Work → Apps*: shown with *Apps: Create* or an app on the device, §12.2),
+`AppView.vue` (`/apps/:id`: *App*, *Code*, *Split* from 1,400 px; the chat `apps/chat/AppChatPanel.vue` on the right,
+320–720 px; `?item=` an item as `pgpm.context`), `AppShareDialog.vue` (groups and persons with an account, the owner),
+`VersionsDrawer.vue` (Monaco's diff, *Restore*), `AppEmbed.vue` (a pinned app's tab on the *Dashboard*; `pinned.ts`,
+`user_settings` `apps:pinned`), the code view `apps/code/AppCodeEditor.vue` (Monaco with the TypeScript service, `checkJs`,
+lazily loaded; read-only while the chat changes the app). An item's ⋯ → *Apps* lists the apps whose `contexts` name its
+type. *Administration → AI* is `views/admin/ai/` (§19), the *AI usage* card on *Security* `views/account/AiUsageCard.vue`.
+
+### 20.5 Apps that write (P34)
+
+- **Proposals** (`apps/proposals/proposals.ts`, `ProposalsPanel.vue`): what a press proposed (`pgpm.create`, `update`,
+  `link`, `unlink`, `delete`), described field by field and checked with PGPM's own rules and the viewer's access before
+  anything is saved; refused ones say why. *Apply* writes the ticked ones through the outbox in **one batch**, in PLM's
+  order (create, update, unlink, link, delete), each patch with the `baseRev` the run saw (a row changed since is
+  refused, not overwritten), each entry with `via: {app, version}` – never coalesced with another entry (docs/02 §14.1).
+- **The server's check** (`SyncWrite.ViaAsync`): the app exists and the user may use it, the user has *Apps that write:
+  Use*, the app has *Write* (and *Delete* for a delete), and the table is one of an item's (`AppWritable`); the change is
+  then written with `ChangeSource.App` and `change_log.app_id`, and the History presenter names the app (`App` on the
+  operation: *via the app …*).
+- **Save new without asking** saves only what one *Undo* takes back whole – creates, changes of the new rows, links to
+  them – at the end of a good press; *Undo* moves them to the Trash, keeping those changed since.
+- **Who**: a user without *Apps that write: Use* gets no run of an app with `write` (the page and the Dashboard's tab
+  say *This app changes data*).
+
+### 20.6 The harness (P35, `Apps/Harness/`)
+
+- **Starting** (`AppChats.StartAsync`): *AI: Use*, *edit* on the app (and *Apps that write: Create* for an app that
+  writes), the app not in the Trash nor busy, the model resolved (§19.1), the budgets (§19.3); a new chat or one's own;
+  the run admitted. Its user message is stored when a lane takes it.
+- **The prompt** (`AppPrompt`, version `app-1` in the log): a static prefix byte-identical across users, chats and rounds
+  – the rules, the reference and the example apps embedded from the web project (`PGPM.csproj`), a few lines per model
+  family – with a cache breakpoint; then the session part (`AppCatalogue.Summary`: types, statuses, field keys, about
+  3,000 characters), cached too; then the turn: the build notes, the current code as the truth (whole up to 40,000
+  characters), the last run on the device, today, the time zone and the language, the user's words. Within a turn the
+  model's messages are replayed exactly as received (`native`: content, tool calls, `reasoning_details` or the
+  Responses items); earlier turns are only the build notes (the last 12 turns, at most 8,000 characters).
+- **The tools** (`AppTools`), byte-identical in every request of a format: `view_app` (the code with line numbers, a
+  range), `describe_data` (the datasets' rows and this instance's catalogue as the user sees it, `ToolConfig`),
+  `sample_data` and `run_app` (the browser's), `edit_code` (or OpenRouter's `apply_patch` for `edit_format = patch`),
+  `write_code` (with optional name, description and datasets), `ask_user` (ends the run in `waiting_user`; the answer
+  continues the turn). Every result ends with `[round n of 16]`; results are cut at 32,000 characters.
+- **Every change** (`CodeEdits`, `JsCheck`): string replacement for every model – each `old_string` once unless
+  `replace_all`, otherwise the matches' lines or the closest lines; lenient fallbacks in order (line endings, trailing
+  whitespace, indentation, over-escaped text), used only when one candidate results; all edits of a call or none; refused
+  when the app changed since the version the model last saw. Parsed with **Acornima** at the level QuickJS takes (ES2023,
+  a script): an edit that breaks code that parsed is refused with its line, column and a numbered frame; a `write_code`
+  with a syntax error is saved and flagged. Linted from the tree: globals the sandbox lacks, `pgpm.*` names the API
+  doesn't have, datasets not named, field keys the catalogue doesn't have, no `pgpm.ui` (at most 20). Then written as the
+  user (`AppService.ChangeAsync`, source `ai`, the message and summary on the version), and the browser asked to `check`
+  it (up to `min(Ai:ClientToolSeconds, 15)` s): run as an `open` run, type-checked, the screen as text with its warnings
+  – all in the change's own result.
+- **The browser's side** (`apps/chat/clientTools.ts`, `apps/agent.ts`, `apps/snapshot.ts`): `check` and `run_app` run
+  the app as the device has it (waiting up to 5 s for the new version to arrive), never with the AI flag, probes setting
+  inputs and pressing buttons with proposals captured and **never applied**; Monaco's TypeScript service checks the code
+  (`code/typecheck.ts`, the first 20 problems); the screen as text, one line per element, with data warnings (a chart
+  without points, `NaN` or `undefined` shown, a column empty in most rows, a key that names no field, rows cut).
+  `sample_data` gives a header and one line per row. The picture for vision models is a stub (doc 25 §18).
+- **The loop** (`AppHarness`): per round the budgets, one call (streamed into the run), the round's tools in order – the
+  server's at once, consecutive browser tools in one `client_call`. It ends when the model answers without a tool call;
+  past `Ai:MaxRounds` or `Ai:RunUsd` a last call with `tool_choice: none` asks for a summary. The **ladder**: the same
+  failed check (error and line, else the first warning) a third time raises the thinking level once (`escalated`), a
+  fourth ends the run (`repair_cap`) with the model's `stronger_model_id` offered. Past 60 % of the model's context, older
+  tool results are stubbed in one chunk (the last three stay). After the first turn a cheap call titles the chat
+  (`app.title`).
+- **The chat's client** (`apps/chat/chatRun.ts`, PLM's `chatrun.js`): the run outlives the screen; per app the run and
+  its last event are kept in localStorage, and it is picked up again after a reload, when the tab is shown, when the
+  connection is back and on a schedule (1, 3, 10, 30, 60 s); when the stream goes quiet for 20 s (a proxy holding SSE
+  back) it polls `events?follow=false`. The browser's tools are answered from wherever the user is.
+
+### 20.7 AI inside apps (P36)
+
+`pgpm.ai(prompt, {system, model, maxTokens})` → `{ok, text, error}`, never throws: only in a press, only for an app
+with the `ai` flag and a viewer with *AI: Use*. The engine can't await a promise, so the driver writes the question as a
+marked line and waits in a read; the worker (`sandbox/ai.ts`) sends it as a synchronous XHR to `POST /api/v1/ai/complete`
+with the CSRF token the page handed it – only with the flag and the right; nothing of it reaches the engine. The server
+(`AppAi`) checks *use* on the app and its flag, at most 120 questions per user and hour, the model (`app.ai`'s default or
+`model` by label), the budgets, and logs the call as `app.ai` with the app's id. Errors as PLM's: `offline,
+not_configured, budget, rate_limited, denied, failed`. At most 10 questions per run, each up to 120 s with the run's
+clock held.
+
+### 20.8 Evals (doc 25 §9.12)
+
+`PGPM.WebUI/evals/`: the fixtures (`fixtures.ts`: the catalogue of the built-in `core` and `innovation-ai` packages and
+about 70 items with their milestones, reports, requests, assignments, links, maps, persons and 90 days of history from
+a seeded generator, today fixed at 2026-11-30), 42 tasks (`tasks.ts`) and graders as code (`graders.ts`: the final code
+run on the fixtures in the Node sandbox as `run_app` runs it). `tasks.test.ts` runs with the unit tests: a reference
+solution passes its task's graders, an edit task's starting app fails one. `live.eval.ts`, started by
+`tools/app-evals.sh` (`EVAL_USER`, `EVAL_PASSWORD`, `EVAL_MODEL`, `EVAL_EFFORT`, `EVAL_TASKS`, `EVAL_REPEAT`,
+`EVAL_JUDGE` …), runs each task against a running PGPM and a real model through the JSON form of the run endpoints,
+answers the browser's tools from the fixtures, grades the final version and puts the app in the Trash; the report goes
+to `evals/results/<time>/` (not committed). Run it by hand, across the configured models, before changing the prompt,
+the tools, the reference or the examples.
+
+### 20.9 Tests
+
+Server: `PGPM.Tests/Ai/AiFoundationTests.cs` (models, transports, logging, limits, withholding, the start's checks),
+`AppHarnessTests.cs` (the prompt's parts, edits and fallbacks, the patch, parse and lint, a run end to end with the fake
+provider, a refused edit, a question back, Stop, a missing browser, apps that write, `pgpm.ai`, own chats),
+`PGPM.Tests/Content/AppTests.cs` (rights, sharing with users and groups, flags, versions and restore, `via`, server
+datasets, the Trash), `PGPM.Tests/Mcp/McpAppToolTests.cs`; the endpoint audit matrix. Client: `apps/sandbox/engine.test.ts`
+and `run.test.ts` (PLM's guarantees: no network or storage, the stack thief, tampering only lies to its own run, limits,
+the clock), the registry, screen, snapshot, runner, agent, chat and examples tests; `e2e/apps.spec.ts` (an app in the
+sandbox under the production CSP, Monaco, axe).

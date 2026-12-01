@@ -3,3 +3,6 @@ dist/
 dev-dist/
 test-results/
 playwright-report/
+
+# The app evals’ reports (tools/app-evals.sh)
+evals/results/

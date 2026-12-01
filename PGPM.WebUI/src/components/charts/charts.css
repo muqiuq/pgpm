@@ -1,0 +1,142 @@
+/*
+ * The charts' colours (PNMTD's chart tokens, docs/25-apps.md §6.2): ten series colours c0–c9, told apart in light and
+ * dark, and a sequential blue in seven steps for one-hue charts (bars, meters). Apps name them (c0…c9) and never give a
+ * colour of their own: every chart stays in PGPM's design and readable in dark mode.
+ */
+:root {
+  --pgpm-chart-c0: #3b59a5;
+  --pgpm-chart-c1: #e07b39;
+  --pgpm-chart-c2: #2f9e8f;
+  --pgpm-chart-c3: #c2415d;
+  --pgpm-chart-c4: #7a5cc2;
+  --pgpm-chart-c5: #c99a1f;
+  --pgpm-chart-c6: #3d8fd1;
+  --pgpm-chart-c7: #8a6a4d;
+  --pgpm-chart-c8: #5c9e3f;
+  --pgpm-chart-c9: #8c8c8c;
+  --pgpm-chart-seq-1: #cde2fb;
+  --pgpm-chart-seq-2: #9ec5f4;
+  --pgpm-chart-seq-3: #6da7ec;
+  --pgpm-chart-seq-4: #3987e5;
+  --pgpm-chart-seq-5: #256abf;
+  --pgpm-chart-seq-6: #184f95;
+  --pgpm-chart-seq-7: #0d366b;
+  --pgpm-chart-grid: var(--pgpm-border);
+}
+
+:root.pgpm-dark {
+  --pgpm-chart-c0: #8ea3d6;
+  --pgpm-chart-c1: #f0a06a;
+  --pgpm-chart-c2: #5cc4b4;
+  --pgpm-chart-c3: #e7768f;
+  --pgpm-chart-c4: #a98ce6;
+  --pgpm-chart-c5: #e3c45a;
+  --pgpm-chart-c6: #74b5ec;
+  --pgpm-chart-c7: #c3a283;
+  --pgpm-chart-c8: #8cc96e;
+  --pgpm-chart-c9: #b3b3b3;
+  --pgpm-chart-seq-1: #0d366b;
+  --pgpm-chart-seq-2: #184f95;
+  --pgpm-chart-seq-3: #256abf;
+  --pgpm-chart-seq-4: #3987e5;
+  --pgpm-chart-seq-5: #6da7ec;
+  --pgpm-chart-seq-6: #9ec5f4;
+  --pgpm-chart-seq-7: #cde2fb;
+}
+
+.chart-c0 {
+  --chart: var(--pgpm-chart-c0);
+}
+.chart-c1 {
+  --chart: var(--pgpm-chart-c1);
+}
+.chart-c2 {
+  --chart: var(--pgpm-chart-c2);
+}
+.chart-c3 {
+  --chart: var(--pgpm-chart-c3);
+}
+.chart-c4 {
+  --chart: var(--pgpm-chart-c4);
+}
+.chart-c5 {
+  --chart: var(--pgpm-chart-c5);
+}
+.chart-c6 {
+  --chart: var(--pgpm-chart-c6);
+}
+.chart-c7 {
+  --chart: var(--pgpm-chart-c7);
+}
+.chart-c8 {
+  --chart: var(--pgpm-chart-c8);
+}
+.chart-c9 {
+  --chart: var(--pgpm-chart-c9);
+}
+
+/* What every chart shares: its title above it, Show as table, the table. */
+.pgpm-chart {
+  margin: 0;
+  min-width: 0;
+}
+
+.pgpm-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pgpm-space-2);
+  margin-bottom: var(--pgpm-space-1);
+}
+
+.pgpm-chart-title {
+  font-weight: 600;
+}
+
+.pgpm-chart-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.929rem;
+}
+
+.pgpm-chart-table th,
+.pgpm-chart-table td {
+  padding: 3px var(--pgpm-space-2);
+  border-bottom: 1px solid var(--pgpm-border);
+  text-align: left;
+}
+
+.pgpm-chart-table thead th {
+  color: var(--pgpm-muted);
+  font-weight: 500;
+}
+
+.pgpm-chart-table tbody th {
+  font-weight: 400;
+}
+
+.pgpm-chart-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/*
+ * Tones (docs/25-apps.md §6): a mark coloured by what it means, not by its place – neutral, info, success, warn, danger –
+ * from PGPM's status tokens, so that they read the same in light and dark.
+ */
+.chart-tone-neutral {
+  --chart: var(--pgpm-none);
+}
+.chart-tone-info {
+  --chart: var(--p-primary-color);
+}
+.chart-tone-success {
+  --chart: var(--pgpm-ok);
+}
+.chart-tone-warn {
+  --chart: var(--pgpm-warn);
+}
+.chart-tone-danger {
+  --chart: var(--pgpm-fail);
+}

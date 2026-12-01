@@ -12,7 +12,8 @@
 > `status_reports.completes_milestones` / `meets_criteria`, `report_types.for_milestones`,
 > initiatives – `items.initiative_form_id`, the four initiative form tables (§7.13),
 > the area `initiatives` –, `statuses.on_convert`; IndexedDB version 6; the migrations
-> `ReportOnMilestones`, `Initiatives`, `OnConvert`)
+> `ReportOnMilestones`, `Initiatives`, `OnConvert`); apps and the AI as built ([25](25-apps.md): §3 `ai_*`, §15
+> `apps`, `app_shares`, `app_versions`, `change_log.app_id`; IndexedDB version 9; the migrations `AiFoundation`, `Apps`, `AppVersionsFromMcp`)
 > Related: [01-functional-overview.md](01-functional-overview.md) · [03-implementation-reference.md](03-implementation-reference.md) · [04-innovation-methodology.md](04-innovation-methodology.md) · [05-build-plan.md](05-build-plan.md)
 
 ## 1. Conventions
@@ -58,6 +59,7 @@ not stored:
 |---|---|---|
 | `items` | `access` | `read` \| `report` \| `edit` \| `manage` (shares and roles, §4.1) |
 | `maps` | `access` | `read` \| `edit` \| `manage` |
+| `apps` | `access` | `read` (shown as *Use*) \| `edit` \| `manage` (doc 25, §15) |
 | `sections` | `can_edit` | bool (the section's own rule; an open form request is the item's, §7.12) |
 | `groups` | `managed_by_entra` | bool: an Entra app role manages the members (the picker's *Microsoft* tag); the app role itself is not delivered |
 
@@ -130,6 +132,14 @@ erDiagram
     map_elements }o--o| persons : "person card"
     map_elements }o--o| files : "image, video"
     map_elements }o--o| map_elements : "connector ends"
+
+    apps ||--o{ app_shares : ""
+    groups ||--o{ app_shares : "or"
+    users ||--o{ app_shares : "or"
+    apps ||--o{ app_versions : ""
+    users ||--o{ ai_chats : ""
+    ai_chats ||--o{ ai_chat_messages : ""
+    ai_models }o--o| ai_models : "stronger model"
 ```
 
 ## 3. Identity
@@ -199,7 +209,7 @@ The current user's group ids are part of `/auth/me`.
 | Column | Type | Notes |
 |---|---|---|
 | `group_id` | uuid → groups | PK part, cascade |
-| `area` | text | PK part; catalogue in doc 03 §6.2; lower-case with a CHECK (`notes`, `ideas`, `leads`, `projects`, `initiatives`, `maps`, `history`, `persons`, `configuration`, `directory`, `mcp`, `auditlog`, `system`) |
+| `area` | text | PK part; catalogue in doc 03 §6.2; lower-case with a CHECK (`notes`, `ideas`, `leads`, `projects`, `initiatives`, `maps`, `history`, `persons`, `configuration`, `directory`, `mcp`, `auditlog`, `system`, `ai`, `apps`, `appwrites`) |
 | `level` | text | ordered per area; higher includes lower; `create` \| `edit` \| `use` \| `view` \| `manage` (CHECK) |
 
 Rights are capabilities (create, configure, administer). **Visibility is decided
@@ -211,7 +221,9 @@ docs/01 §19.4): `create` submits initiatives, `manage` also changes their statu
 and converts them. The migration `Initiatives` granted `create` to every live group
 and raised it to `manage` for *Members* (its fixed id or `core`'s key) and the
 *Innovation team* (`innovation-ai`'s key only); `SeedGroups` gives a new
-database's *Members* `manage` and *Viewers* `create`.
+database's *Members* `manage` and *Viewers* `create`. The areas `ai` (`use` <
+`view` < `manage`), `apps` (`create`) and `appwrites` (*Apps that write*, `use` <
+`create`) came with doc 25 (migration `AiFoundation`); nothing grants them.
 
 ### `mcp_tokens` (PNMTD)
 
@@ -248,6 +260,62 @@ confidentiality levels add `clearance` smallint not null default 1 (CHECK 1–3)
 the caller's clearance for a `tools/call`; the log shows another user's call with
 a higher clearance than the viewer's without arguments, result and error
 (`withheld`, doc 03 §7.4).
+
+### The AI (doc 25 §4, §9.9; PNMTD's AI tables; migration `AiFoundation`)
+
+Server-only, nothing synced. Providers and their keys are in `.env` (`Ai__*`, doc 03 §14), never in the database.
+
+**`ai_models`** – the models administrators offer (*Administration → AI → Models*), audited (`ai.model_*`):
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `label` | text | 1–100, unique: *Claude (OpenRouter)* |
+| `provider_id` | text | an id of `.env`'s providers (`default`: `Ai__BaseUrl`/`Ai__ApiKey`); one `.env` no longer has makes the model unavailable, not an error |
+| `model` | text | the provider's name of the model (`anthropic/claude-sonnet-4.5`) |
+| `family` | text | `anthropic` \| `openai` \| `google` \| `deepseek` \| `qwen` \| `other`: the prompt's profile |
+| `efforts` | text[] | the thinking levels offered, from `none, minimal, low, medium, high, xhigh`; empty: no `reasoning` sent |
+| `default_effort` | text null | one of `efforts` |
+| `max_tokens` | int | per answer, thinking included (256–1,000,000; default 16,000) |
+| `context_tokens` | int null | |
+| `temperature` | numeric null | null: not sent |
+| `stream`, `tools`, `vision`, `cache_control`, `zdr` | bool | opt-in per model |
+| `api` | text | `chat` (Chat Completions) \| `responses` (OpenRouter's Responses API) |
+| `edit_format` | text | `replace` \| `patch`; `patch` only with `api = responses` (CHECK `ck_ai_models_patch`) |
+| `stronger_model_id` | uuid null → ai_models | *Try a stronger model*; set null when that model is deleted |
+| `uses` | text[] | what it may be picked for: `app.chat`, `app.ai` |
+| `default_for` | text[] | the uses it is the default for; saving a model takes them from any other (one default per use) |
+| `enabled`, `sort_order` | bool, int | |
+| `created_at`, `updated_at` | timestamptz | |
+
+**`ai_requests`** – every call to a model (PNMTD's, `[NotAudited]`): `id` bigint identity PK, `at`, `work_id` uuid null,
+`purpose` (≤ 64: `app.chat`, `app.title`, `app.ai`, `ai.test`), `role` (`main` \| `verify` \| `guard`; every call is
+`main`), `attempt`, `model_asked`, `model_served`, `provider`, `generation_id`, `prompt_version`, `request` and `response`
+(bytea, gzipped, each cut at 1 MiB; never the key), `truncated`, `http_status`, `outcome` (`ok` \| `http_error` \|
+`timeout` \| `connect_error` \| `invalid_output` \| `blocked_by_guard` \| `stopped` \| `length`), `error` (≤ 1,000, the
+provider's words without the key), `duration_ms`, `prompt_tokens`, `completion_tokens`, `reasoning_tokens`,
+`cached_tokens`, `cache_write_tokens`, `cost` numeric(12,6); PGPM adds `user_id`, `chat_id`, `run_id`, `subject_type`
+(≤ 32: `app`) and `subject_id` (no foreign keys), and `clearance` smallint not null default 1 (CHECK 1–3): the bodies are
+withheld from another user's view below it. A streamed answer is stored as the completion it added up to. Indexes
+(`at`), (`user_id`), (`run_id`). The newest `Ai:LogEntries` (10,000) are kept, trimmed every 25 writes and by the log
+pruner.
+
+**`ai_spending`** – PK (`day` date, `purpose`, `model`, `user_id`), `requests`, `cost` numeric(12,6): per local day (`TZ`);
+a call without a user counts under the empty uuid. The budget and the users' day limits read it.
+
+**`ai_budget_state`** – `period` text PK (`2026-11` or a day), `notified80`, `notified90`, `notified100`: each mark of the
+instance's budget is logged once per period.
+
+**`ai_chats`** – a user's chat about an app (`[NotAudited]`): `id`, `user_id` → users (cascade), `subject_type` (CHECK
+`app`), `subject_id`, `title` (written by `app.title`), `model_id`, `effort`, `notes` (the build notes the next turn
+starts from), `created_at`, `updated_at`, `deleted_at` (a chat the user deleted). Indexes (`user_id`, `subject_type`,
+`subject_id`), (`updated_at`). The log pruner deletes chats untouched for `Ai:ChatDays` (180).
+
+**`ai_chat_messages`** – `id`, `chat_id` → ai_chats (cascade), `seq` (unique per chat), `turn`, `role` (CHECK `user` \|
+`assistant` \| `tool`), `content`, `reasoning` (≤ 12,000 characters, shown, never sent back), `native` jsonb and
+`native_api` (`chat` \| `responses`: the model's message in its transport's form, replayed within its turn), `tool_calls`
+jsonb, `tool_call_id`, `tool_name`, `version` (the app version a change made), `checks` jsonb, `stopped`, `error`,
+`request_ids` bigint[], `tokens_in`, `tokens_out`, `cost`, `created_at`.
 
 ### `key_values` (PNMTD)
 
@@ -291,6 +359,10 @@ narrow field visibility/editability further. Maps know no `report` and no roles.
   does a new item whose origin is an initiative.
 - MCP tokens cap the result (read token *read*, write token *edit*); write tokens
   never add, change or remove an assignment whose role grants access.
+- **Apps** (doc 25, §15) follow the map rule with one addition: a share names a
+  group **or a single user** (`app_shares.user_id`), and the user's own shares
+  count beside their groups'. No *report*, no roles. An app with no share is
+  its owner's (and the admins') alone.
 
 ### `item_shares` [S, ro after creation]
 
@@ -1207,14 +1279,15 @@ columns let a share insert find its item's insert in an earlier request.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | = `delete_batch_id` on the rows |
-| `root_kind` | text | `item` \| `map` \| `other` |
+| `root_kind` | text | `item` \| `map` \| `other` \| `app` (doc 25) |
 | `root_table` | text | the root row's table (wire name): a restore needs the right to delete that row |
 | `root_id` | uuid | the deleted item or map (for `other`: the row the delete started with) |
 | `deleted_at`, `deleted_by` | | |
 | `restored_at`, `restored_by` | null | set on restore |
 | `purged_at`, `purged_by` | null | set on permanent delete |
 
-- **Trash** = batches with `root_kind` `item`/`map`, not restored, not purged.
+- **Trash** = batches with `root_kind` `item`/`map`/`app`, not restored, not purged
+  (an app's for its owner and those who manage it).
 - **Restore** un-deletes all rows of the batch (new `seq`, `rev + 1`), skipping
   rows whose parent no longer exists (e.g. cards on a map that is itself deleted)
   and duplicates of unique pairs.
@@ -1233,13 +1306,13 @@ columns let a share insert find its item's insert in an earlier request.
   physically removed. A cursor below it resets only if the horizon rose after the
   device's last pull from 0.
 - `sync_evictions`: `id` bigint PK, `user_id`, `seq` (from `sync_counter`),
-  `root_kind` (`item` \| `map` \| `report`), `root_id`, `at`. Written when a user
-  **loses** access to an item or map, or when a status report's level is raised
+  `root_kind` (`item` \| `map` \| `report` \| `app`), `root_id`, `at`. Written when a user
+  **loses** access to an item, map or app, or when a status report's level is raised
   above their clearance (`report`: the report and its files); delivered with the
   pull/live feed to that user only; the client deletes the root and everything
   below it. Pruned after 90 days (older cursors reset anyway).
-  `delete_batches.root_kind` keeps its three kinds: reports and requests are
-  deleted with their item.
+  `delete_batches.root_kind` has no `report`: reports and requests are deleted
+  with their item.
 
 ### 11.5 Visibility in the pull and access changes
 
@@ -1251,6 +1324,7 @@ columns let a share insert find its item's insert in an earlier request.
 | `files` (item) | item readable, and the section visible (`section_id`), and the report's level within the clearance (`report_id`) |
 | `status_reports` | item readable **and** `level` ≤ the user's clearance |
 | `maps`, `map_shares`, `map_layers`, `map_elements`, `files` (map) | map readable, or map is a template |
+| `apps`, `app_shares` | app usable: admin, owner, or shared with a group of the user's or with the user (§15) |
 | `persons` | a `person_refs` row makes the person visible (§5): own, of a live readable item (section visible), of a live readable map |
 | `groups`, configuration tables | always (`sections`, `field_definitions`, `template_field_defaults`, `initiative_form_fields`: only if visible) |
 | `saved_views` | own or shared |
@@ -1258,7 +1332,7 @@ columns let a share insert find its item's insert in an earlier request.
 
 | Change | Handling |
 |---|---|
-| Share **added or raised** (item/map) | **re-stamp** the root and all rows below it → normal pull/live feed delivers them (with the new computed `access`) |
+| Share **added or raised** (item/map/app) | **re-stamp** the root and all rows below it → normal pull/live feed delivers them (with the new computed `access`) |
 | Share **removed or lowered** | re-stamp (users keeping access get the new `access`); for users who **lost** access entirely: insert `sync_evictions` rows |
 | An item assignment with a granting role added, its role raised, lowered or removed | as a share: re-stamp the item's subtree; evictions for users who lost access entirely |
 | Owner transferred | re-stamp; eviction for the old owner if no access remains |
@@ -1279,7 +1353,7 @@ Reset = the client pushes its outbox, wipes the synced stores and pulls from 0.
 | `id` | bigint identity PK | |
 | `at` | timestamptz | |
 | `user_id` | uuid null | null for system jobs |
-| `source` | text | `ui` \| `mcp` \| `admin` \| `directory` \| `restore` \| `system` |
+| `source` | text | `ui` \| `mcp` \| `admin` \| `directory` \| `restore` \| `system` \| `ai` (the apps' chat changing an app's code, doc 25 §9.3) \| `app` (a change an app proposed and its user applied, doc 25 §8.3) |
 | `entity`, `entity_id` | text, uuid | |
 | `item_id` | uuid null | root item for the History tab |
 | `map_id` | uuid null | |
@@ -1288,6 +1362,7 @@ Reset = the client pushes its outbox, wipes the synced stores and pulls from 0.
 | `client_changed_at` | timestamptz null | |
 | `correlation_id` | text | |
 | `batch_id` | uuid null | the outbox batch (§14.1) of a browser's push; null for MCP, admin and system writes (grouped by `correlation_id`) |
+| `app_id` | uuid null | `source = app`: the app whose proposal this was (no foreign key); the History says *via the app …* (migration `Apps`) |
 
 Indexes (`item_id`, `at desc`), (`map_id`, `at desc`), (`entity`, `entity_id`),
 (`item_id`, `batch_id`). Map element moves are logged compactly and pruned after
@@ -1338,6 +1413,10 @@ offline) becomes a patch of `value` – the later one wins, no conflict.
 { "shares": [ { "groupId": "…", "access": "edit" } ] }
 // share:recent – the last 10 groups picked to share with, most recent first (the group picker)
 { "groupIds": ["…"] }
+// app:<id> – an app's input values and what its runs kept (pgpm.keep), the user's own (doc 25 §5.2)
+{ "values": { "phase": "PoC" }, "kept": { "lastExport": "2026-11-30" } }
+// apps:pinned – the apps shown as tabs on the user's Dashboard, in order (doc 25 §6.5)
+{ "ids": ["…"] }
 ```
 
 Device-local UI state (theme, sidebar, column widths, Markdown editor modes
@@ -1364,7 +1443,7 @@ No row: the defaults.
 ## 14. Client database (IndexedDB, Dexie)
 
 Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
-`dbVersion` 8).
+`dbVersion` 9).
 
 | Store | Key | Indexes | Content |
 |---|---|---|---|
@@ -1374,6 +1453,7 @@ Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
 | `blobs` | file `id` | `cached_at`, `held` | file bytes (cover/map images eager, attachments on demand; 200 MB budget); `held`: the files of a status report or an initiative not submitted yet, by the draft that holds them (no `files` row yet) |
 | `uploads` | file `id` | `error` | a map video's upload bookkeeping (next chunk, refusal, waiting) beside its bytes, so progress never rewrites the video |
 | `drafts` | key | | unsaved description/create-dialog state, report drafts, an initiative's submission per form (`new:initiatives:<form>:<id>`, swept after 30 days) |
+| `app_screens` | `appId` | | an app's last screen on this device (doc 25 §5.2), shown at once while it runs again; never synced, it shows the viewer's data |
 | `meta` | key | | `cursor`, `accessEpoch`, `clientId`, `lastSyncAt`, `userId` (whose data it is), `resolved` (decisions not reported yet), `personsReconciledAt` and `personsUnknown` (the persons' reconcile, §11.5); the cached `/auth/me` stays in localStorage (read synchronously at start) |
 
 | Version | Adds |
@@ -1386,6 +1466,7 @@ Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
 | 6 | `initiative_forms`; `initiative_form_fields`, `initiative_form_shares`, `initiative_form_groups` (index `formId`, below their form) |
 | 7 | `app_settings` (doc 21 §2.8) |
 | 8 | the index `status_reports.reviewState` (doc 21 §4.7: the reports to review) |
+| 9 | `apps` (index `ownerUserId`), `app_shares` (indexes `appId`, `groupId`, `userId`, below their app); the local store `app_screens` (doc 25) |
 
 Rows are stored whole, so new columns without an index need no version:
 `field_values.comment`, `items.statusLine…`, `sections.level`,
@@ -1410,9 +1491,16 @@ locally, never pushed.
     "style.fill": { "old": "#fff",    "new": "#fde68a" }
   },
   "row": null,                    // insert: complete row
-  "clientChangedAt": "2026-11-26T09:12:00Z"
+  "clientChangedAt": "2026-11-26T09:12:00Z",
+  "via": { "app": "0193…", "version": 12 }  // only on a change an app proposed (doc 25 §8.3)
 }
 ```
+
+`via` (`SyncMutationIn.Via`) marks a change an app proposed and its user applied. The server accepts it only when the app
+exists and the user may use it, the user has *Apps that write: Use*, the app has *Write* (and *Delete* for a delete), and
+the table is one of an item's (`items`, `item_shares`, `field_values`, `item_sections`, `milestones`, `dod_items`,
+`status_reports`, `item_links`, `assignments`); the change is then written with `change_log.source = 'app'` and
+`app_id`. An entry with `via` is never coalesced with one without, or with another app's.
 
 Locally the entry also carries `seq` (the store key) and `sentAt` (set when a push takes it; a sent
 entry is never coalesced again); neither is pushed. A stored row keeps its bookkeeping in
@@ -1455,3 +1543,67 @@ merged entry keeps the first one's `mutationId`, `seq`, `batch` and `baseRev`):
 
 *Keep mine* creates a new patch with `old = theirs`, `new = mine`; *Keep theirs*
 drops the entry; *Edit* creates a patch with the edited value.
+
+## 15. Apps (doc 25 §7; migration `Apps`)
+
+### `apps` [S]
+
+Small programs in JavaScript that run in the viewer's browser on the viewer's data (docs/01 §20). Synced, so that apps
+open, run and are edited offline.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | v7, from the client |
+| `name` | text | 1–120 (CHECK) |
+| `description` | text null | ≤ 2,000 |
+| `icon` | text null | one of a fixed list (`chart-bar`, `table`, `gauge`, … – `AppsTable.Icons`) |
+| `code` | text | ≤ 256 KB (CHECK `char_length(code) <= 262144`); not in the History (its versions are) |
+| `datasets` | text[] | what it reads, each once: `items`, `milestones`, `reports`, `requests`, `assignments`, `links`, `maps`, `persons`, and the server's `history`, `audit`, `mcpLog`, `aiUsage`, `directory`, `system` |
+| `contexts` | text[] | item types it opens with (*Open with*): `note`, `idea`, `lead`, `project`, `initiative` |
+| `settings` | jsonb | `{ "timeLimit": 10 }` – an object, `timeLimit` 3–60 s |
+| `write`, `save_new`, `delete`, `ai` | bool | the flags; `save_new` and `delete` need `write` (CHECK `ck_apps_flags`) |
+| `owner_user_id` | uuid | server-owned: the creator; no foreign key (an app outlives its owner's account, as a map) |
+| `version` | int | server-owned: the current version's number (`app_versions.n`), 1 for a new app |
+| `code_changed_at`, `code_changed_by`, `code_changed_via` | timestamptz, uuid, text null | server-owned, set when the code changes; `via` `ui` \| `ai` \| `restore` \| `package` \| `mcp` |
+| + synced-row columns; *`access`* computed (§1.2) | | |
+
+- **Insert**: *Apps: Create*; the flags `write`, `save_new`, `delete` need *Apps that write: Create* too.
+- **Patch**: *edit* access; a flag needs *manage*, and `write`, `save_new` or `delete` also *Apps that write: Create*;
+  `code` or `datasets` of an app with `write` need *Apps that write: Create*; a flag changed with `source = ai` is
+  refused (`missing_right`: the AI never sets a flag). **Delete**: *manage*, to the Trash (`root_kind` `app`).
+- **Every change of `code`, `datasets` or a flag** – by the sync, the chat, MCP or a restore – adds an `app_versions` row
+  in the same unit and raises `version`.
+
+### `app_shares` [S, ro after creation]
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `app_id` | uuid → apps | cascade |
+| `group_id` | uuid null → groups | restrict |
+| `user_id` | uuid null → users | cascade; exactly one of `group_id` and `user_id` (CHECK `ck_app_shares_target`) – a share with one user exists for apps only |
+| `access` | text | `read` (shown as *Use*) \| `edit` \| `manage` |
+| + synced-row columns | | |
+
+Unique (`app_id`, `group_id`) and (`app_id`, `user_id`) where not deleted and set; indexes (`group_id`, `app_id`),
+(`user_id`, `app_id`). As `map_shares`: inserted by a client only with a new app in the same batch, later through
+`PUT /api/v1/apps/{id}/shares` (*manage*, audited `app.shares_changed`), which re-stamps the app and evicts it from users
+who lost it; kept when the app is deleted; no History.
+
+### `app_versions` (server-only)
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `app_id` | uuid → apps | cascade |
+| `n` | int | unique per app (`app_id`, `n`) |
+| `code`, `datasets` | text, text[] | as they were |
+| `flags` | jsonb | `{ "write", "saveNew", "delete", "ai" }` |
+| `source` | text | `ui` (the sync) \| `ai` \| `restore` \| `package` (unused until apps come in packages) \| `mcp` |
+| `user_id` | uuid null | who |
+| `chat_message_id` | uuid null | the chat message whose tool call made it |
+| `summary` | text null | one line: the AI's, MCP's, *Saved*, *Restored v12* |
+| `created_at` | timestamptz | |
+
+The newest 200 per app are kept. Read through `GET /api/v1/apps/{id}/versions` (*Use*); a restore (*edit*) writes a
+version's code and datasets back as a new version, the flags as they are.

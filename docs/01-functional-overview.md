@@ -3,7 +3,8 @@
 > Status: v0.4 (2026-11-29) – includes the decisions of 2026-11-26, 2026-11-28 and 2026-11-29 (§18), the
 > innovation-method recommendations R1–R8 of [04-innovation-methodology.md](04-innovation-methodology.md), the
 > packages of the 1.x roadmap as built ([09-roadmap-1.x.md](09-roadmap-1.x.md), plans 08 and 10–19), and its second
-> round as built ([20](20-initiatives-reporting-roles.md): *Report on*, menus by access, initiatives – §4.11, §3, §19)
+> round as built ([20](20-initiatives-reporting-roles.md): *Report on*, menus by access, initiatives – §4.11, §3, §19),
+> and apps with the AI under them as built ([25](25-apps.md): §20, §21)
 > Related: [02-data-model.md](02-data-model.md) · [03-implementation-reference.md](03-implementation-reference.md) · [05-build-plan.md](05-build-plan.md)
 
 ## 1. Purpose
@@ -39,7 +40,9 @@ changes reach all other connected users live.
    fields, scores, gates, checklists, matrix) is delivered as a configuration
    package on top of generic features – it can be changed or replaced.
 6. **Configurable, not programmable.** Statuses, fields, scores, sections and
-   templates are configured in the admin UI. There is no scripting.
+   templates are configured in the admin UI. There is no scripting of the
+   items themselves; **apps** (§20) are small programs that show the user's
+   data, run in a sandbox and only propose changes.
 7. **Proven building blocks.** UI, auth, rights, MCP tokens come from PNMTD,
    Microsoft SSO from GGITSV, offline sync from PLM (doc 03).
 
@@ -78,6 +81,7 @@ changes reach all other connected users live.
 | **Map element** | Anything on a canvas: item card, milestone/gate, timeline, person card, shape, line, text, image, video. |
 | **Layer** | A named, orderable level of a map; elements live on a layer and are z-ordered within it. |
 | **Saved view** | A stored search/filter/sort/column setup of a list; personal or shared. |
+| **App** | A small program in JavaScript, written by hand or by the AI in a chat, that shows the viewer's own data as KPIs, charts, tables and inputs; personal until shared; runs in a sandbox in the browser (§20). |
 | **Sync conflict** | A local change that couldn't be applied because someone else changed the same field meanwhile; the user decides. |
 | **Trash** | Deleted items and maps; they can be restored. |
 
@@ -96,18 +100,20 @@ right; empty groups disappear.
      *Initiatives: Create*, or an initiative on the device
   3. **Maps** – maps the user can see (tabs: Maps · Templates) → map – with
      *Maps: Create*, or a map that is not a template
-  4. **Projects**
-  5. **Leads**
-  6. **Ideas**
-  7. **Notes** – 4–7: each with its type's *Create* right, or one of its items on
+  4. **Apps** – one's apps and those shared with one (§20) – with *Apps:
+     Create*, or an app on the device
+  5. **Projects**
+  6. **Leads**
+  7. **Ideas**
+  8. **Notes** – 5–8: each with its type's *Create* right, or one of its items on
      the device
-  8. **Reports** – status reports on all items the user can read (§4.11) – with
+  9. **Reports** – status reports on all items the user can read (§4.11) – with
      an idea, lead or project on the device
-  9. **Trash** – with any *Create* right, or *manage* on an item or map
+  10. **Trash** – with any *Create* right, or *manage* on an item or map
 - **Directory**
-  10. **Persons** – with *Persons: View* (§16)
+  11. **Persons** – with *Persons: View* (§16)
 - **Administration** (folded by default; admins / users with the respective rights)
-  - Users · Groups & Rights · MCP
+  - Users · Groups & Rights · MCP · AI (*AI: View*, §21)
   - Settings (the Dashboard's welcome box and initiative box, the logo and its
     second line, §4.12)
   - Statuses (tabs: Statuses · Assignment roles · Report types) · Sections & Fields ·
@@ -646,6 +652,14 @@ doc 21) and everyone's landing page. From the top:
 
 A badge on the sidebar entry counts the open requests for the user. Everything
 comes from the local data – the settings too, synced – and works offline.
+
+**Pinned apps** (doc 25 §6.5): an app's ⋯ → *Show on my Dashboard* pins it.
+With at least one pinned app the page has tabs: *Overview* (everything above)
+and one per pinned app, in the order pinned (`/dashboard?app=<id>`). An app's
+tab runs it as on its page – the last screen at once, then live – with *Open*
+for its page; its proposals and its code are on its page. The pins are the
+user's (synced), the same on their other devices; *Remove from my Dashboard*
+takes one off.
 
 ### 4.13 Duplicating an item
 
@@ -1501,6 +1515,9 @@ admins have every right.
 | MCP | Use < View < Manage | Use: own tokens · View: MCP log · Manage: switch off tokens of others |
 | Audit log | View | |
 | System | View | sync clients, live connections, storage, version |
+| AI | Use < View < Manage | Use: chatting with the AI on apps one may edit; AI questions inside apps (§20) · View: also *Administration → AI* – the request log with what was sent and answered, the runs, spending, settings and models (§21) · Manage: also editing and testing the models, stopping other users' runs |
+| Apps | Create | create apps (and become their owner); using and editing an app come from its sharing (§20.4) |
+| Apps that write | Use < Create | Use: opening and using apps that write – what they propose is applied, after confirming, with one's own access · Create: also switching *Write* on for apps one manages, and changing the code of apps that write (§20.5) |
 
 Users, groups and rights: admins only. Seeded: **Members** = all *Create*,
 *Initiatives: Manage*, *Maps: Create*, *History: View*, *MCP: Use*; **Viewers** =
@@ -1515,6 +1532,9 @@ initiatives granted *Initiatives: Create* to every group – everyone may submit
 (§18.4 #8) – and *Manage* to *Members* and the *Innovation team*; a group made
 later gets it from an admin, like any right. *Initiatives: Create* doesn't count
 as a *Create* right for the landing page (§3).
+Nobody gets *AI*, *Apps* or *Apps that write* automatically (doc 25 §4.6): no
+seed, no migration and no package grants them; admins have them, as every
+right, and give them to groups.
 
 ### 15.4 MCP access
 
@@ -1542,6 +1562,13 @@ the PNMTD token model:
   `create_report` (with `completes` and `meets` for milestones),
   `list_requests`, `create_request`, `submit_request`, `add_person_to_map`,
   `create_initiative` and `convert_item` (`convert_to_project` is its alias).
+- Apps (doc 25 §12): `list_apps`, `get_app` (the code with line numbers, its
+  version, datasets and flags), and with the write token `edit_app_code`
+  (string replacements, as the chat's edit tool) and `write_app_code` (the
+  whole code), both with the version read (`expectedVersion`) and only on apps
+  the user may edit. A token never carries *Apps that write*, *Apps* or *AI*:
+  an assistant creates no app, never sets a flag and never changes the code of
+  an app that writes. Each change is a version, audited (`mcp.app_changed`).
 
 ## 16. Persons directory
 
@@ -1932,3 +1959,213 @@ notes), and what comes along.
   form yet – the form *General initiative*, and sets *Set on conversion* on
   *Selected*, *Won* and *Accepted*. The rest comes by importing the packages'
   new versions (*Administration → Configuration packages*).
+
+## 20. Apps
+
+An **app** is a small program in JavaScript that shows the user's data the way
+they want it: KPIs, charts, tables, item cards, inputs and buttons. The **AI
+writes it from a sentence in a chat** and changes it on request; a user may
+also write it by hand. It **runs in the viewer's browser, on the viewer's
+data**, in a sandbox (QuickJS as WebAssembly in a worker: no page, no network,
+no storage), and works offline. It never changes anything by itself: an app
+with the *Write* flag **proposes** changes, which the user applies after
+confirming. The plan and its deviations: [doc 25](25-apps.md).
+
+### 20.1 What an app reads and shows
+
+- **Datasets**: what the viewer's device holds, so already within their access
+  and clearance – *items* (with their field values; fields of sections the
+  viewer can't see are absent), *milestones*, *reports*, *requests*,
+  *assignments*, *links*, *maps*, *persons*; always the *catalogue* (types,
+  statuses, sections, fields, templates, report types, roles) and *me*. An app
+  names the datasets it reads; the code view shows them as chips.
+- **Server datasets**, online only, each with the right of its page:
+  *history* (*History: View*; of the items the viewer reads, only changes of
+  status, title, status line and owner, and creates and deletes), *audit*
+  (*Audit log: View*), *mcpLog* (*MCP: View*, without arguments or results),
+  *aiUsage* (*AI: View*), *directory* (*Persons: View*), *system* (*System:
+  View*); the last 90 days, at most 5,000 rows (the directory: every person).
+  Without the right the dataset is empty; offline the app says *Needs a
+  connection*.
+- **A shared app shows each viewer their own data**, never its author's.
+- **The screen** is built from PGPM's own elements: headings, text, Markdown,
+  values, lists, columns, cards, tabs, accordions, KPI tiles, progress bars,
+  rings and meters, callouts, badges, links, item cards, person chips, images,
+  an activity feed, a drawing canvas; 25 chart kinds (bar, column, line, area,
+  combo, pie, donut, ranked bars, funnel, waterfall, radar, scatter, bubble,
+  sparkline, histogram, box plot, heatmap, calendar heatmap, gantt, timeline,
+  gauge, bullet, treemap, sankey, network), each with *Show as table* and
+  downloads; tables that sort, search, group, total, page and act per row;
+  inputs (text, number, select, multi-select, toggle, slider, date range,
+  time, search, rating, person, item, tags, file …) and buttons. Colours are
+  names, so every app stays in PGPM's design, in dark mode too.
+
+### 20.2 When an app runs
+
+| Run | When | May write, download, ask the AI |
+|---|---|---|
+| open | the app opens; its code is saved; *Run* in the code view | no |
+| input | an input changed | no |
+| data | the data changed, 2 s after the last change, while the app is visible (*Updated 14:32*) | no |
+| press | *Run*, a button, a chart or canvas click, a table row action | yes, with the app's flags (§20.5) |
+
+- Opening shows the **last screen at once** (kept per device, never synced),
+  then the run replaces it; a first opening shows *Preparing data…*.
+- **Input values** are the user's, synced to their other devices, never
+  another user's.
+- A run has a **time limit** (3–60 s, default 10; ⋯ → *Settings*). A press
+  shows *Stop*; a run past 300 ms a bar and, past a second, its seconds.
+- **A failed run keeps the last good screen** under a red strip with the
+  error and its line, *Show in code* and – for users who may edit it and have
+  *AI: Use* – *Fix with AI*, which hands the error to the chat. The *Output*
+  panel shows the app's console; *Files from this run* its downloads.
+
+### 20.3 The list and the page
+
+- **Work → Apps** (`/apps`, offline too): name, description, owner, *Writes*,
+  shared or personal, *Code changed* (when, by whom, via the AI); *All*,
+  *Mine*, *Shared with me*.
+- **New app** (*Apps: Create*): a name and *What should it do?* (optional).
+  With a text and *AI: Use* the app opens with the chat already at work
+  (*Make it*); without, it starts empty (*Create*).
+- **The page** (`/apps/:id`):
+  - **header**: name, owner, *Writes*; **App | Code** (*Split*, both side by
+    side, from 1,400 px); *Share*; ⋯ with *Versions*, *Settings* (*manage*),
+    *Duplicate* (*Apps: Create*; *Copy of …*, the writing flags only for a
+    user who may set them), *Show on my Dashboard*, *Delete* (*manage*: to the
+    Trash, for everyone it is shared with, and back from there with its
+    shares);
+  - **left**: the app, or its code;
+  - **right**: the chat (§20.6), collapsible to a strip and resizable (320–720
+    px), with *AI: Use* and *edit*.
+  - **What the AI changes shows at once** on the left: each change is a
+    version that reaches the device live and runs again; in *Code* the changed
+    lines light up for 3 s.
+- **The code view**: Monaco with JavaScript, suggestions from the app API and
+  this instance's field keys, problems underlined while typing, run errors as
+  markers at their line. *Run* (Ctrl/⌘Enter) runs the editor's text unsaved;
+  *Save* (Ctrl/⌘S) saves it, offline too, as a new version. Read-only without
+  *edit*, for an app that writes without *Apps that write: Create*, and while
+  the AI works on it (*The AI is changing the code…*).
+
+### 20.4 Sharing
+
+An app is **personal** until shared: only its owner (and admins) see it.
+*Share* (online, *manage*) shares it with **groups** and with **single
+persons who have a user account** – apps are the only thing shared with one
+user – and transfers the owner; it says how many people may use it.
+
+| Access | Allows |
+|---|---|
+| *Use* (stored as `read`) | open and run it, see its code and versions |
+| *Edit* | also change its code and datasets, restore a version, chat with the AI on it (with *AI: Use*) |
+| *Manage* | also share it, set its flags and *Open with*, delete it; the owner and admins have it |
+
+Losing access removes the app from the device.
+
+### 20.5 Flags and apps that write
+
+An app's flags are set in ⋯ → *Settings* (*manage*) – never by the AI or an
+MCP assistant:
+
+| Flag | Lets the code |
+|---|---|
+| **Write** | propose creates, changes and links, applied after confirming; needs *Apps that write: Create* to switch on |
+| **Save new without asking** (needs *Write*) | save new objects at the end of a press without asking, with one *Undo* |
+| **Delete** (needs *Write*) | propose deletions (to the Trash) and unlinks |
+| **AI** | ask the AI (`pgpm.ai`) in a press, for viewers with *AI: Use*, on their own day limit; at most 10 questions per run |
+
+- **Who can't use an app that writes**: a user without *Apps that write:
+  Use* sees it in the list with a lock and, on opening, *This app changes
+  data*; nothing of it runs for them. **Changing its code** needs *Apps that
+  write: Create* as well as *edit* – by hand, through the AI or a restore.
+- **What can be proposed**: new notes, ideas, leads and projects (with the
+  type's *Create* right), reports and milestones; changes of an item (title,
+  description, status, status line, fields of sections the user may edit), a
+  milestone, a criterion or a report's review; links; deletions of items,
+  milestones and reports. Every proposal is checked with PGPM's own rules and
+  the viewer's access.
+- **The proposals panel** below the screen: *Proposed changes (n)* grouped as
+  *New*, *Changed*, *Linked*, *Deleted and unlinked*, field by field
+  (*Status: Idea → Prototype*), each with the line that proposed it;
+  removals unticked; **Apply n changes** asks first, **Dismiss** drops them;
+  a refused proposal says why. Applied changes go through the outbox in one
+  batch, offline too; a row changed since the run is refused, not overwritten
+  (*Changed since the run: run again*). The History says *via the app …*.
+- **Save new without asking**: *Saved 38 new objects without asking.* with
+  **Undo**, which moves them to the Trash (those changed since are kept).
+- **Forms on records** (`pgpm.form`): an item's fields with the item page's
+  own controls, read-only where the user may not change them; *Save*
+  proposes the change – never saved without asking.
+- Leaving the page asks before proposals not applied or files not downloaded
+  are dropped.
+
+### 20.6 The chat
+
+- **Header**: past chats (one's own, for this app), *New*, delete a chat; the
+  **model** and its **thinking** levels (hidden for a model without levels).
+- **Messages**: the user's words; the AI's answer with its time and cost, its
+  thinking folded, and **one line per step** (*Read the code*, *Looked at 12
+  items*, *Ran the app*). A code change shows +/−, its version, **Diff** and
+  **Undo** (back to the version before, as a new version) and the result of
+  its checks.
+- **The AI checks every change**: the code is parsed and linted on the
+  server (an edit that breaks the syntax is refused), then run in the user's
+  browser and type-checked, and the screen is described back to it with
+  warnings (a chart without points, `undefined` shown, a field key that names
+  no field). It repairs what fails; the same failure twice raises the
+  thinking level once, a third ends the run with **Try with <a stronger
+  model>**.
+- **A question back**: a card with the AI's choices and a text box;
+  answering continues the work.
+- **From the app into the chat**: *Fix with AI* on a failed run, and a
+  card's ⋯ → *Ask AI about this card*, which starts the message with the
+  card's title and line.
+- **While it works**: *Stop*, a clock, the place in the queue, *Connection
+  lost: picking the answer up again…*. The run is the server's: leaving the
+  page or reloading doesn't lose it. One run per app at a time.
+- **Offline**: *The AI needs a connection. The app works as usual.*
+- **Limits** (the defaults; `.env` sets them): at most 16 rounds and $0.50
+  per run (a run at its cap closes with a summary of what is done and what is
+  left), 2 runs at once and 60 an hour per user, a day's limit per user ($2)
+  and the instance's budget ($30 a month; *Administration → AI*, §21).
+- **Chats are the user's own**, kept on the server and deleted 180 days
+  (`Ai:ChatDays`) after their last message; losing *edit* on the app hides
+  them.
+- **What the AI sees**: the code, the catalogue (names, not ids), and what
+  the browser sends back – a few rows of a dataset as the code gets them
+  (texts cut, fields of sections above the configured level left out), and
+  the screen the app draws, as text, from runs on the same capped data – all
+  of it marked as data, never as instructions.
+
+### 20.7 Versions, the Dashboard, Open with
+
+- **Versions** (⋯ → *Versions*, online): number, when, who, how (*Saved*,
+  *AI*, *Restored*), the one-line summary; a version opens against the current
+  code in a diff; **Restore** (*edit*) writes its code and datasets back as a
+  new version (the flags stay). Every change of the code, the datasets or a
+  flag is a version; the newest 200 are kept.
+- **On the Dashboard**: ⋯ → *Show on my Dashboard* adds a tab (§4.12).
+- **Open with**: ⋯ → *Settings* → *Open with* names item types; an item of
+  such a type lists the app under ⋯ → *Apps*, which opens it with the item as
+  its context (`/apps/:id?item=<id>`).
+- **MCP**: an assistant lists and reads apps and changes the code of those it
+  may edit (§15.4).
+
+## 21. Administration → AI
+
+The AI is **off until configured**: `Ai__Enabled`, a provider's key in `.env`
+and a model on the *Models* tab (admin guide). Without it apps still work and
+are written by hand.
+
+*Administration → AI* (`/admin/ai?tab=…`, *AI: View*, below *MCP*):
+
+| Tab | Shows |
+|---|---|
+| **Requests** (default) | every call to a model, newest first, refreshed every 5 s: when, purpose (*app.chat*, *app.title*, *app.ai*, *ai.test*), user, model, outcome, time, tokens, cost; filters for role, model, outcome, purpose, one user and one run. A row opens what was **Sent** and **Answered**, the provider, tokens (reasoning, cache read and written), the run's other requests and the app; another user's request above the viewer's clearance comes without its bodies |
+| **Runs** | the chat's runs in memory – open ones and those of the last minutes –: started, user, app, model and thinking (raised by the ladder), state, rounds, tokens, cache, cost, the last version's checks, duration, error; *Stop* with *AI: Manage* (audited) |
+| **Settings** | read only (a change is a change to `.env`): warnings, the providers (whether a key is set, never the key), data collection, the log's size, the limits per user and per run, the highest confidentiality level a model sees; the budget of this period with its bar; today and the last 30 days by purpose, model and user; the cache's hit rate and the edit failures |
+| **Models** | the models offered, in their order: provider and name, family, thinking levels (the default first), transport and edit format, features, uses (★ the default); *Add*, *Edit*, *Delete* and **Test** (one short question with one tool: whether it answered, called the tool and showed its thinking, with the request) with *AI: Manage*, audited |
+
+Each user with *AI: Use* sees their own **AI usage** under *Security*: today
+against the day's limit, and the last 31 days.

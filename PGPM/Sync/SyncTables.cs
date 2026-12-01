@@ -74,6 +74,9 @@ public static class SyncTables
         new ItemSharesTable(),
         new MapsTable(),
         new MapSharesTable(),
+        // Apps (docs/25 §7.1).
+        new Apps.AppsTable(),
+        new Apps.AppSharesTable(),
         // Status reports (doc 16) before files: a report's files hang below it.
         new StatusReportsTable(),
         new FilesTable(),

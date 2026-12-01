@@ -246,6 +246,9 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
     {
         public Dictionary<Guid, Guid> ValueFields { get; init; } = [];
 
+        /// <summary>The apps the page's changes came through (docs/25 §8.3): name, and whether deleted.</summary>
+        public Dictionary<Guid, (string Name, bool Deleted)> AppNames { get; init; } = [];
+
         public Dictionary<Guid, FieldDefinitionEntity> Fields { get; init; } = [];
 
         public Dictionary<Guid, (string Name, bool Archived, bool Deleted)> Sections { get; init; } = [];
@@ -321,7 +324,12 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             var user = first.UserId is { } u ? new HistoryUser(u, users.GetValueOrDefault(u, FormerUser)) : null;
             var (kind, headline, summary) = Describe(itemId, item.Type, item.Number, group, entries, refs, lookups, completed);
             result.Add(new HistoryOperation(key, group.Max(p => p.Row.At), group.Select(p => p.Row.ClientChangedAt).Min(), user,
-                first.Source.ToString().ToLowerInvariant(), kind, headline, summary, entries, refs));
+                first.Source.ToString().ToLowerInvariant(), kind, headline, summary, entries, refs)
+            {
+                App = first.AppId is { } app
+                    ? lookups.AppNames.TryGetValue(app, out var named) ? new HistoryRef("app", named.Name, false, named.Deleted) : new HistoryRef("app", "an app", false, true)
+                    : null,
+            });
         }
         return result;
     }
@@ -338,8 +346,11 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         var reportIds = Of("status_reports");
         var roleIds = parsed.Where(p => p.Row.Entity == "assignments").SelectMany(p => p.List).Where(c => Field(c) == "roleId")
             .SelectMany(c => IdsIn(c["old"]).Concat(IdsIn(c["new"]))).Distinct().ToList();
+        var appIds = parsed.Where(p => p.Row.AppId != null).Select(p => p.Row.AppId!.Value).Distinct().ToList();
         var lookups = new Lookups
         {
+            AppNames = appIds.Count == 0 ? []
+                : await db.Apps.IgnoreQueryFilters().AsNoTracking().Where(a => appIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => (a.Name, a.Deleted), ct),
             RoleGrants = roleIds.Count == 0 ? []
                 : await db.AssignmentRoles.AsNoTracking().Where(r => roleIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Grants, ct),
             ValueFields = (await db.FieldValues.AsNoTracking().Where(v => valueIds.Contains(v.Id)).Select(v => new { v.Id, v.FieldId }).ToListAsync(ct))

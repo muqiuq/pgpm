@@ -232,6 +232,1057 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiStatus"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    purpose?: string;
+                    role?: components["schemas"]["AiRole"];
+                    model?: string;
+                    outcome?: components["schemas"]["AiOutcome"];
+                    userId?: string;
+                    runId?: string;
+                    page?: number;
+                    pageSize?: number;
+                    sort?: string;
+                    search?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PagedOfAiRequestItem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiRequestDetail"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    use?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiModelChoiceItem"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiModelItem"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AiModelInput"];
+                    "text/json": components["schemas"]["AiModelInput"];
+                    "application/*+json": components["schemas"]["AiModelInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiModelItem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiModelOptions"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AiModelInput"];
+                    "text/json": components["schemas"]["AiModelInput"];
+                    "application/*+json": components["schemas"]["AiModelInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiModelItem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/models/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiModelTestResult"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AppAiRequest"];
+                    "text/json": components["schemas"]["AppAiRequest"];
+                    "application/*+json": components["schemas"]["AppAiRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AppAiAnswer"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiUsageReport"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiRunItem"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: {
+                    stream?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AiRunRequest"];
+                    "text/json": components["schemas"]["AiRunRequest"];
+                    "application/*+json": components["schemas"]["AiRunRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/runs/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    after?: number;
+                    follow?: boolean;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/runs/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/runs/{id}/stop-any": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/runs/{id}/tool-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AiToolResultsRequest"];
+                    "text/json": components["schemas"]["AiToolResultsRequest"];
+                    "application/*+json": components["schemas"]["AiToolResultsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/apps/{appId}/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    appId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiChatItem"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/chats/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AiChatMessageItem"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/chats/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AppShareItem"][];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AppShareRequest"][];
+                    "text/json": components["schemas"]["AppShareRequest"][];
+                    "application/*+json": components["schemas"]["AppShareRequest"][];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AppShareItem"][];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/shares/reach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ShareReachItem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ItemOwnerRequest"];
+                    "text/json": components["schemas"]["ItemOwnerRequest"];
+                    "application/*+json": components["schemas"]["ItemOwnerRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/data/{dataset}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JsonArray"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AppVersionItem"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/versions/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    n: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AppVersionDetail"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/versions/{n}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    n: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AppVersionItem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -4841,6 +5892,353 @@ export interface components {
             level: components["schemas"]["Level"];
             from: string[];
         };
+        /** @enum {unknown} */
+        AiApi: "chat" | "responses";
+        AiBudgetStatus: {
+            /** Format: double */
+            usd: number;
+            period: string;
+            periodKey: string;
+            /** Format: double */
+            spent: number;
+            /** Format: double */
+            share: null | number;
+            /** Format: date-time */
+            periodEndsAt: string;
+        };
+        AiChatItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            appId: string;
+            title: null | string;
+            /** Format: uuid */
+            modelId: null | string;
+            effort: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: uuid */
+            activeRunId: null | string;
+        };
+        AiChatMessageItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            seq: number;
+            /** Format: int32 */
+            turn: number;
+            role: string;
+            content: null | string;
+            reasoning: null | string;
+            toolCalls: null | components["schemas"]["JsonNode"];
+            toolCallId: null | string;
+            toolName: null | string;
+            /** Format: int32 */
+            version: null | number;
+            checks: null | components["schemas"]["JsonNode"];
+            stopped: boolean;
+            error: null | string;
+            /** Format: int32 */
+            tokensIn: number;
+            /** Format: int32 */
+            tokensOut: number;
+            /** Format: double */
+            cost: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @enum {unknown} */
+        AiEditFormat: "replace" | "patch";
+        AiModelChoiceItem: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            efforts: string[];
+            defaultEffort: null | string;
+            vision: boolean;
+            isDefault: boolean;
+        };
+        AiModelInput: {
+            label: string;
+            providerId: string;
+            model: string;
+            family: string;
+            efforts: string[];
+            defaultEffort: null | string;
+            /** Format: int32 */
+            maxTokens: number;
+            /** Format: int32 */
+            contextTokens: null | number;
+            /** Format: double */
+            temperature: null | number;
+            stream: boolean;
+            tools: boolean;
+            vision: boolean;
+            cacheControl: boolean;
+            zdr: boolean;
+            api: components["schemas"]["AiApi"];
+            editFormat: components["schemas"]["AiEditFormat"];
+            /** Format: uuid */
+            strongerModelId: null | string;
+            uses: string[];
+            defaultFor: string[];
+            enabled: boolean;
+            /** Format: int32 */
+            sortOrder: number;
+        };
+        AiModelItem: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            providerId: string;
+            providerFound: boolean;
+            model: string;
+            family: string;
+            efforts: string[];
+            defaultEffort: null | string;
+            /** Format: int32 */
+            maxTokens: number;
+            /** Format: int32 */
+            contextTokens: null | number;
+            /** Format: double */
+            temperature: null | number;
+            stream: boolean;
+            tools: boolean;
+            vision: boolean;
+            cacheControl: boolean;
+            zdr: boolean;
+            api: components["schemas"]["AiApi"];
+            editFormat: components["schemas"]["AiEditFormat"];
+            /** Format: uuid */
+            strongerModelId: null | string;
+            uses: string[];
+            defaultFor: string[];
+            enabled: boolean;
+            /** Format: int32 */
+            sortOrder: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        AiModelOptions: {
+            providers: components["schemas"]["AiProviderItem"][];
+            families: string[];
+            efforts: string[];
+            uses: string[];
+        };
+        AiModelTestResult: {
+            ok: boolean;
+            outcome: components["schemas"]["AiOutcome"];
+            detail: string;
+            /** Format: int32 */
+            durationMs: number;
+            /** Format: double */
+            cost: null | number;
+            modelServed: null | string;
+            toolCall: boolean;
+            reasoning: boolean;
+            /** Format: int64 */
+            requestId: null | number;
+        };
+        /** @enum {unknown} */
+        AiOutcome: "ok" | "http_error" | "timeout" | "connect_error" | "invalid_output" | "blocked_by_guard" | "stopped" | "length";
+        AiProviderItem: {
+            id: string;
+            label: string;
+            baseUrl: string;
+            keySet: boolean;
+            isOpenRouter: boolean;
+        };
+        AiRequestDetail: {
+            item: components["schemas"]["AiRequestItem"];
+            request: null | string;
+            response: null | string;
+            truncated: boolean;
+            withheld: boolean;
+            promptVersion: null | string;
+            generationId: null | string;
+            /** Format: int32 */
+            reasoningTokens: null | number;
+            sameRun: components["schemas"]["AiRequestItem"][];
+        };
+        AiRequestItem: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            purpose: string;
+            role: components["schemas"]["AiRole"];
+            /** Format: int32 */
+            attempt: number;
+            modelAsked: string;
+            modelServed: null | string;
+            provider: null | string;
+            outcome: components["schemas"]["AiOutcome"];
+            /** Format: int32 */
+            httpStatus: null | number;
+            /** Format: int32 */
+            durationMs: number;
+            /** Format: int32 */
+            promptTokens: null | number;
+            /** Format: int32 */
+            completionTokens: null | number;
+            /** Format: int32 */
+            cachedTokens: null | number;
+            /** Format: int32 */
+            cacheWriteTokens: null | number;
+            /** Format: double */
+            cost: null | number;
+            /** Format: uuid */
+            workId: null | string;
+            error: null | string;
+            /** Format: uuid */
+            userId: null | string;
+            userName: null | string;
+            /** Format: uuid */
+            chatId: null | string;
+            /** Format: uuid */
+            runId: null | string;
+            subjectType: null | string;
+            /** Format: uuid */
+            subjectId: null | string;
+        };
+        /** @enum {unknown} */
+        AiRole: "main" | "verify" | "guard";
+        AiRunItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string;
+            userName: null | string;
+            /** Format: uuid */
+            appId: string;
+            appName: null | string;
+            model: string;
+            effort: null | string;
+            state: components["schemas"]["AiRunState"];
+            /** Format: int32 */
+            rounds: number;
+            /** Format: int32 */
+            tokensIn: number;
+            /** Format: int32 */
+            tokensOut: number;
+            /** Format: int32 */
+            cacheRead: number;
+            /** Format: double */
+            cost: number;
+            escalated: boolean;
+            checked: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            startedAt: null | string;
+            /** Format: date-time */
+            finishedAt: null | string;
+            error: null | string;
+        };
+        AiRunRequest: {
+            /** Format: uuid */
+            appId?: string;
+            /** Format: uuid */
+            chatId?: null | string;
+            text?: string;
+            /** Format: uuid */
+            modelId?: null | string;
+            effort?: null | string;
+            answer?: boolean;
+            lastRun?: null | string;
+        };
+        /** @enum {unknown} */
+        AiRunState: "Queued" | "Running" | "WaitingClient" | "WaitingUser" | "Done" | "Failed" | "Stopped";
+        AiSpendingRow: {
+            name: string;
+            /** Format: int32 */
+            requests: number;
+            /** Format: double */
+            cost: number;
+        };
+        AiSpendingSummary: {
+            /** Format: double */
+            today: number;
+            /** Format: int32 */
+            requestsToday: number;
+            /** Format: double */
+            last30Days: number;
+            /** Format: int32 */
+            requests30Days: number;
+            byPurpose: components["schemas"]["AiSpendingRow"][];
+            byModel: components["schemas"]["AiSpendingRow"][];
+            byUser: components["schemas"]["AiSpendingRow"][];
+            /** Format: double */
+            cacheHitRate: null | number;
+            /** Format: int32 */
+            editFailures30Days: number;
+            /** Format: double */
+            cleanRunShare: null | number;
+        };
+        AiStatus: {
+            enabled: boolean;
+            providers: components["schemas"]["AiProviderItem"][];
+            /** Format: int32 */
+            models: number;
+            dataCollection: string;
+            /** Format: int32 */
+            logEntries: number;
+            /** Format: double */
+            userDailyUsd: number;
+            /** Format: int32 */
+            runsPerHour: number;
+            /** Format: int32 */
+            maxRounds: number;
+            /** Format: double */
+            runUsd: number;
+            /** Format: int32 */
+            runsPerUser: number;
+            /** Format: int32 */
+            maxClearance: number;
+            /** Format: int32 */
+            chatDays: number;
+            warnings: string[];
+            budget: components["schemas"]["AiBudgetStatus"];
+            spending: components["schemas"]["AiSpendingSummary"];
+        };
+        AiToolResultsRequest: {
+            callId?: string;
+            results?: components["schemas"]["JsonArray"];
+        };
+        AiUsageDay: {
+            /** Format: date */
+            day: string;
+            /** Format: int32 */
+            requests: number;
+            /** Format: double */
+            cost: number;
+        };
+        AiUsageReport: {
+            /** Format: double */
+            today: number;
+            /** Format: double */
+            dayLimit: null | number;
+            /** Format: date-time */
+            todayEndsAt: string;
+            days: components["schemas"]["AiUsageDay"][];
+        };
+        AppAiAnswer: {
+            text: string;
+            model: string;
+        };
+        AppAiRequest: {
+            /** Format: uuid */
+            appId?: string;
+            prompt?: string;
+            system?: null | string;
+            model?: null | string;
+            /** Format: int32 */
+            maxTokens?: null | number;
+        };
+        /** @enum {unknown} */
+        AppChangeVia: "ui" | "ai" | "restore" | "package" | "mcp";
         AppInfo: {
             name: string;
             version: string;
@@ -4873,8 +6271,46 @@ export interface components {
             initiativeText?: null | string;
             logoText?: null | string;
         };
+        AppShareItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            groupId: null | string;
+            /** Format: uuid */
+            userId: null | string;
+            name: string;
+            access: components["schemas"]["ItemAccess"];
+        };
+        AppShareRequest: {
+            /** Format: uuid */
+            groupId?: null | string;
+            /** Format: uuid */
+            userId?: null | string;
+            access?: null | components["schemas"]["ItemAccess"];
+        };
+        AppVersionDetail: {
+            version: components["schemas"]["AppVersionItem"];
+            code: string;
+            datasets: string[];
+            flags: components["schemas"]["JsonObject"];
+        };
+        AppVersionItem: {
+            /** Format: int32 */
+            n: number;
+            source: components["schemas"]["AppChangeVia"];
+            /** Format: uuid */
+            userId: null | string;
+            userName: null | string;
+            summary: null | string;
+            /** Format: uuid */
+            chatMessageId: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int32 */
+            lines: number;
+        };
         /** @enum {unknown} */
-        Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Initiatives" | "Maps" | "History" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System";
+        Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Initiatives" | "Maps" | "History" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System" | "Ai" | "Apps" | "AppWrites";
         /** @enum {unknown} */
         AuditActor: "User" | "Mcp" | "System" | "Entra";
         AuditChange: {
@@ -5233,6 +6669,7 @@ export interface components {
             refs: {
                 [key: string]: components["schemas"]["HistoryRef"];
             };
+            app?: null | components["schemas"]["HistoryRef"];
         };
         HistoryOverview: {
             /** Format: date-time */
@@ -5370,6 +6807,7 @@ export interface components {
         };
         /** @enum {unknown} */
         ItemType: "note" | "idea" | "lead" | "project" | "initiative";
+        JsonArray: unknown[];
         JsonNode: unknown;
         JsonObject: {
             [key: string]: unknown;
@@ -5649,6 +7087,15 @@ export interface components {
             package?: null | components["schemas"]["JsonObject"];
             builtIn?: null | string;
             overwrite?: null | string[];
+        };
+        PagedOfAiRequestItem: {
+            items: components["schemas"]["AiRequestItem"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalCount: number;
         };
         PagedOfAuditEntryItem: {
             items: components["schemas"]["AuditEntryItem"][];
@@ -5964,6 +7411,7 @@ export interface components {
             /** Format: date-time */
             clientChangedAt?: null | string;
             force?: null | boolean;
+            via?: null | components["schemas"]["SyncVia"];
         };
         SyncMutationResult: {
             /** Format: uuid */
@@ -6031,6 +7479,12 @@ export interface components {
         };
         /** @enum {unknown} */
         SyncStatus: "accepted" | "partial" | "conflict" | "rejected";
+        SyncVia: {
+            /** Format: uuid */
+            app?: string;
+            /** Format: int32 */
+            version?: null | number;
+        };
         SystemClientItem: {
             /** Format: uuid */
             id: string;

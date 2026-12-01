@@ -141,7 +141,10 @@
         "Directory": { "enum": ["Manage"] },
         "Mcp": { "enum": ["Use", "View", "Manage"] },
         "AuditLog": { "enum": ["View"] },
-        "System": { "enum": ["View"] }
+        "System": { "enum": ["View"] },
+        "Ai": { "enum": ["Use", "View", "Manage"] },
+        "Apps": { "enum": ["Create"] },
+        "AppWrites": { "enum": ["Use", "Create"] }
       }
     },
 
