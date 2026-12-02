@@ -25,7 +25,7 @@ import { useNavPresence, useUserPersons } from '@/local/lookups'
 import { mapNameError, type MapRecord } from '@/local/maps'
 import { repo } from '@/local/repo'
 import { useLive } from '@/local/useLive'
-import { previewSrc } from '@/maps/preview'
+import MapThumbnail from '@/maps/MapThumbnail.vue'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 import { KIND_ICONS, KIND_LABELS, mapsOfTab, type NewMapMode } from './mapList'
@@ -224,8 +224,7 @@ const open = (map: MapRecord) => router.push({ name: 'map', params: { id: map.id
     <ul v-else-if="phone" class="mobile-maps panel" aria-label="Maps">
       <li v-for="m in byName" :key="m.id">
         <button type="button" class="preview small-preview" :aria-label="`Open ${m.name}`" @click="open(m)">
-          <img v-if="previewSrc(m.preview)" :src="previewSrc(m.preview)!" alt="" />
-          <i v-else :class="KIND_ICONS[m.kind]" aria-hidden="true" />
+          <MapThumbnail :preview="m.preview" :icon="KIND_ICONS[m.kind]" />
         </button>
         <div class="mobile-text">
           <RouterLink :to="{ name: 'map', params: { id: m.id } }" class="strong ellipsis">{{ m.name }}</RouterLink>
@@ -241,8 +240,7 @@ const open = (map: MapRecord) => router.push({ name: 'map', params: { id: map.id
       <Column header="" style="width: 7.5rem">
         <template #body="{ data }">
           <button type="button" class="preview" :aria-label="`Open ${data.name}`" @click="open(data)">
-            <img v-if="previewSrc(data.preview)" :src="previewSrc(data.preview)!" alt="" />
-            <i v-else :class="KIND_ICONS[data.kind as MapRecord['kind']]" aria-hidden="true" />
+            <MapThumbnail :preview="data.preview" :icon="KIND_ICONS[data.kind as MapRecord['kind']]" />
           </button>
         </template>
       </Column>

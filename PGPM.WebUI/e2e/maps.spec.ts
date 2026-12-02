@@ -430,3 +430,55 @@ test('a map that is no longer shared disappears from the other device', async ({
   await ben.goto(`/maps/${id}`)
   await expect(ben.getByText('This map is not on this device.')).toBeVisible()
 })
+
+test('the map list shows a saved preview under the UI’s CSP, on desktop and phone; a map without one its icon (doc 27)', async ({
+  browser,
+}) => {
+  const ana = await device(browser, team.users[0]!)
+  const violations: string[] = []
+  await ana.exposeFunction('pgpmCspViolation', (v: string) => violations.push(v))
+  // The list is reached inside the app, without a new document: the listener goes on the current one.
+  await ana.evaluate(() =>
+    document.addEventListener('securitypolicyviolation', (e) =>
+      (window as unknown as { pgpmCspViolation: (v: string) => void }).pgpmCspViolation(
+        `${e.violatedDirective} ${e.blockedURI}`,
+      ),
+    ),
+  )
+  // A map without a preview: made on the server, never opened in an editor.
+  const bare = 'No preview ' + uuidv7()
+  const layer = uuidv7()
+  const bareId = uuidv7()
+  expect(
+    await pushInserts(team.admin, [
+      { table: 'maps', row: { id: bareId, kind: 'canvas', name: bare, settings: { grid: false } } },
+      { table: 'map_shares', row: { id: uuidv7(), mapId: bareId, groupId: team.group.id, access: 'edit' } },
+      {
+        table: 'map_layers',
+        row: { id: layer, mapId: bareId, name: 'Base', sortOrder: 'a0', isVisible: true, isLocked: false },
+      },
+    ]),
+  ).toEqual(['accepted', 'accepted', 'accepted'])
+  // A map with a shape, left through the app: its preview is drawn and saved.
+  const drawn = 'Previewed ' + uuidv7()
+  await createCanvas(ana, drawn)
+  await drawRectangle(ana)
+  await expect(ana.locator('g.map-element.shape')).toHaveCount(1)
+  await ana.getByRole('complementary', { name: 'Navigation' }).getByRole('link', { name: 'Maps', exact: true }).click()
+
+  const thumbnail = (name: string) => ana.getByRole('button', { name: `Open ${name}` })
+  const decoded = async () => {
+    const img = thumbnail(drawn).locator('img')
+    await expect(img).toHaveAttribute('src', /^blob:/)
+    await expect
+      .poll(() => img.evaluate((el: HTMLImageElement) => [el.complete, el.naturalWidth, el.naturalHeight]))
+      .toEqual([true, 320, 200])
+    await expect(thumbnail(bare).locator('img')).toHaveCount(0)
+    await expect(thumbnail(bare).locator('i.pi')).toBeVisible()
+  }
+  await decoded()
+  await ana.setViewportSize({ width: 390, height: 844 })
+  await expect(ana.getByRole('list', { name: 'Maps' })).toBeVisible()
+  await decoded()
+  expect(violations).toEqual([])
+})

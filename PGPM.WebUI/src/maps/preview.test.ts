@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drawPreview, previewColor, previewScene, previewSrc, type PreviewContext } from './preview'
+import { drawPreview, previewColor, previewBlob, previewScene, type PreviewContext } from './preview'
 import { BASE, elements, ITEMS, layer, TOP } from './testFixtures'
 
 describe('the map list’s preview (data model §9 maps.preview)', () => {
@@ -63,8 +63,11 @@ describe('the map list’s preview (data model §9 maps.preview)', () => {
   it('resolves colours, and the image type of a stored preview', () => {
     expect(previewColor('#123456', null)).toBe('#123456')
     expect(previewColor('var(--x)', '#fff')).toBe('#fff')
-    expect(previewSrc('UklGRiQ')).toBe('data:image/webp;base64,UklGRiQ')
-    expect(previewSrc('iVBORw0')).toBe('data:image/png;base64,iVBORw0')
-    expect(previewSrc(null)).toBeNull()
+    // A Blob for an object URL, not a data: URL, which the UI's CSP blocks (doc 27).
+    expect(previewBlob('UklGRiQA')).toMatchObject({ type: 'image/webp', size: 6 })
+    expect(previewBlob('iVBORw0K')).toMatchObject({ type: 'image/png', size: 6 })
+    expect(previewBlob('/9j/4AAQ')).toMatchObject({ type: 'image/jpeg', size: 6 })
+    expect(previewBlob(null)).toBeNull()
+    expect(previewBlob('not base64!')).toBeNull()
   })
 })

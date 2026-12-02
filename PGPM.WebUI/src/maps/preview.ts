@@ -1,6 +1,6 @@
 import { compareKeyThenId } from '@/domain/fractional'
 import { iconOf } from './icons'
-import { toBase64 } from '@/local/images'
+import { fromBase64, toBase64 } from '@/local/images'
 import { NOTE_COLORS, TYPE_COLORS } from './cards'
 import { boundsOf, padBox, type Box, type Rect } from './geometry'
 import type { ElementRow, ItemRow, LayerRow } from './types'
@@ -273,9 +273,16 @@ export async function renderPreview(scene: PreviewScene): Promise<string | null>
   return toBase64(new Uint8Array(await blob.arrayBuffer()))
 }
 
-/** A stored preview as an `<img>` source: the type from its first bytes. */
-export function previewSrc(preview: string | null | undefined): string | null {
+/**
+ * A stored preview as a Blob for an object URL (MapThumbnail): the UI's CSP allows `img-src 'self' blob:`, no `data:`
+ * (doc 27). The type comes from its first bytes; null without a preview or for one that is no base64.
+ */
+export function previewBlob(preview: string | null | undefined): Blob | null {
   if (!preview) return null
   const type = preview.startsWith('iVBOR') ? 'image/png' : preview.startsWith('/9j/') ? 'image/jpeg' : 'image/webp'
-  return `data:${type};base64,${preview}`
+  try {
+    return new Blob([fromBase64(preview)], { type })
+  } catch {
+    return null
+  }
 }
