@@ -1,6 +1,6 @@
 # PGPM 1.1 – Release Notes
 
-> Release 1.1.5 · image `ghcr.io/muqiuq/pgpm:v1.1.5` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
+> Release 1.1.6 · image `ghcr.io/muqiuq/pgpm:v1.1.6` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
@@ -12,6 +12,30 @@ into ideas, projects or notes, and editors that save without closing. The packag
 ship together (P13 of doc 20 was not built: its §2 explains assignment roles as they are); each has its plan with what
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
+
+**1.1.6** changes, against 1.1.5:
+- **Type rights and Manage All** ([doc 26](26-rights-system-analysis.md)). Notes, ideas, leads, projects and maps offer
+  *None → Create → Manage All*; initiatives *None → Create → Triage → Manage All*. **Manage All** gives *Manage* on every
+  object of the type, also those shared with nobody. **The old *Initiatives: Manage* becomes *Triage*** by the migration:
+  status changes and conversion on the initiatives one can edit, as before; *Manage All* is a separate choice. Packages
+  that name *Manage* for initiatives are read as *Triage*.
+- **Default Share** per group and type (*Groups & Rights → <group> → Default Share*): the members get the level on every
+  existing and future object of the type, whoever created it. It starts *Off* everywhere. A manager can give such a group
+  a stronger share on one object; the Share dialog shows the inherited level locked above the group shares. *Preselect
+  for new items* is now *Suggest this group when members create items*, an editable suggestion as before.
+- **People with access and direct shares**: managers see, online, everyone with access to an item, map or app once,
+  with the effective level and every source (owner, admin, group, Default Share, Manage All, role, direct share), and
+  can give a single person a level of their own on an item or a map. Share no longer lists assigned persons
+  separately: their role shows as a source.
+- **Rights matrices**: a read-only tab in *Groups & Rights*: groups against users (membership, local or Entra) or the
+  objects of a type (the access each group contributes and from where). A cell explains itself and links to where it
+  changes.
+- **Map thumbnails show again** ([doc 27](27-map-list-preview.md)): the list built `data:` URLs, which the content
+  security policy blocks; the stored previews now show through `blob:` URLs, offline too. No regeneration.
+- Light mode marks selections more clearly, and the user menu has a **High Contrast** switch.
+- One migration (`ObjectAccess`: `default_shares`, `direct_shares`, the levels *Triage* and *Manage All*, initiatives'
+  *Manage* renamed *Triage*); no reset. Development: `./reset-password.sh` resets a user's password on the
+  `./start.sh` stack.
 
 **1.1.5** changes, against 1.1.4:
 - **Duplicating** ([doc 23](23-duplicating-and-disabling-templates.md)). *Duplicate* copies a project template or an
@@ -312,7 +336,7 @@ on GitHub's runners, then the push to Docker Hub). Against 1.1.0 it changes:
 
 ## Upgrading from 1.0
 
-With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.5` takes a backup, pulls the image and starts it; the database is **migrated
+With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.6` takes a backup, pulls the image and starts it; the database is **migrated
 automatically** at the start, and the browsers upgrade their local database by themselves
 ([admin guide §9](admin-guide.md#9-backup-restore-update) lists what each migration does). No new first sync: devices
 receive the rows the migrations changed (one reset for some users, below). What changes for whom:
