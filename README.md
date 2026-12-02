@@ -171,6 +171,7 @@ Needs Podman (or Docker with `ENGINE=docker`), the .NET 10 SDK and Python 3 for 
 ./start.sh            # builds the image, starts PostgreSQL and PGPM: http://localhost:7330/
 WEB=dev ./start.sh    # …plus Vite with hot reload: http://localhost:5173/
 ./stop.sh             # stops everything (./stop.sh --data also offers to delete the data)
+./reset-password.sh   # a temporary password for admin (or ./reset-password.sh <username>), shown once
 ```
 
 The first run writes `dev.env` (gitignored) with a generated database password and first-admin password, and prints
