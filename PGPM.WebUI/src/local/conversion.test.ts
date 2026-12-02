@@ -20,9 +20,9 @@ const local = { _local: { serverRev: 1, pending: false } }
 
 const statuses = [...configStatuses, ...initiativeStatuses]
 
-/** A triager: every target's Create and Initiatives: Manage. */
+/** A triager: every target's Create and Initiatives: Triage. */
 const triager = (right: AreaLevel) =>
-  ['Ideas:Create', 'Projects:Create', 'Notes:Create', 'Initiatives:Manage'].includes(right.join(':'))
+  ['Ideas:Create', 'Projects:Create', 'Notes:Create', 'Initiatives:Triage'].includes(right.join(':'))
 
 /** *Use case profile*: a section of initiatives and ideas (doc 20 §6.8), its values come along into an idea. */
 const shared: SectionRow = {
@@ -228,15 +228,15 @@ describe('converting an initiative (doc 20 §6.7)', () => {
     expect((await db.synced('items').get(initiative.id))?.statusId).toBe('s-initiative-accepted')
   })
 
-  it('refuses what the user may not: another type, without Initiatives: Manage, without the target’s Create', async () => {
+  it('refuses what the user may not: another type, without Initiatives: Triage, without the target’s Create', async () => {
     const initiative = await submitted()
     const without = (missing: string) => (right: AreaLevel) => right.join(':') !== missing && triager(right)
     await expect(convertItem(repo, initiative.id, statuses, { to: 'lead' as never, allows: triager })).rejects.toThrow(
       'An initiative doesn’t become a lead.',
     )
     await expect(
-      convertItem(repo, initiative.id, statuses, { to: 'idea', allows: without('Initiatives:Manage') }),
-    ).rejects.toThrow('Converting an initiative takes Initiatives: Manage.')
+      convertItem(repo, initiative.id, statuses, { to: 'idea', allows: without('Initiatives:Triage') }),
+    ).rejects.toThrow('Converting an initiative takes Initiatives: Triage.')
     await expect(
       convertItem(repo, initiative.id, statuses, { to: 'note', allows: without('Notes:Create') }),
     ).rejects.toThrow('Converting into a note takes Notes: Create.')

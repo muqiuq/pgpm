@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sharedGroupLabel } from '@/local/sharing'
 import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import Tag from 'primevue/tag'
@@ -97,11 +98,7 @@ const shareList = computed(() =>
     name: groups.value.find((g) => g.id === s.groupId)?.name ?? 'Unknown group',
   })),
 )
-const shareText = computed(() => {
-  const list = shareList.value
-  if (!list.length) return 'Private'
-  return list.length <= 2 ? list.map((s) => s.name).join(', ') : `${list.length} groups`
-})
+const shareText = computed(() => sharedGroupLabel(groups.value, shareList.value, 'Maps'))
 const conflicts = computed(() =>
   sync.conflicts.filter((c) => c.mapId === props.id || (c.table === 'maps' && c.rowId === props.id)),
 )
@@ -447,7 +444,7 @@ onBeforeUnmount(() => {
             <template #map-sharing>
               <section class="sharing">
                 <h3>Sharing</h3>
-                <p v-if="!shareList.length" class="muted small">Private: only the owner and admins see it.</p>
+                <p v-if="!shareList.length" class="muted small">No group shares.</p>
                 <ul v-else>
                   <li v-for="s in shareList" :key="s.groupId">{{ s.name }} · {{ s.access }}</li>
                 </ul>
@@ -498,7 +495,7 @@ onBeforeUnmount(() => {
             <template #map-sharing>
               <section class="sharing">
                 <h3>Sharing</h3>
-                <p v-if="!shareList.length" class="muted small">Private: only the owner and admins see it.</p>
+                <p v-if="!shareList.length" class="muted small">No group shares.</p>
                 <ul v-else>
                   <li v-for="s in shareList" :key="s.groupId">{{ s.name }} · {{ s.access }}</li>
                 </ul>

@@ -67,7 +67,7 @@ public static class SyncReader
             await transaction.CommitAsync(ct);
             return PullPage.ResetAt(head, horizon);
         }
-        var scope = new PullScope(db, viewer, new AccessService(db));
+        var scope = new PullScope(db, viewer, await AccessService.ForPullAsync(db, viewer, ct));
         var changes = new Dictionary<string, List<JsonObject>>(StringComparer.Ordinal);
         var full = new List<long>();
         for (var i = 0; i < SyncTables.All.Count; i++)

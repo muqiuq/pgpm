@@ -169,9 +169,9 @@ describe('the create dialog (docs/01 §4.4)', () => {
       .synced('groups')
       .bulkPut([{ ...synced, id: 'g-team', name: 'Innovation team', description: null, preselectForNewItems: false }])
     open('note')
-    await until(() => !!dialog() && dialog().textContent!.includes('Only you and admins will see it.'), 'private')
+    await until(() => !!dialog() && dialog().textContent!.includes('No explicit group shares.'), 'private')
     expect(dialog().querySelectorAll('li[data-group]')).toHaveLength(0)
-    expect(dialog().textContent).toContain('Not shared with any group.')
+    expect(dialog().textContent).toContain('No explicit group shares.')
   })
 
   it('waits for the first sync after signing in: it says so, and Create is off until it is done', async () => {

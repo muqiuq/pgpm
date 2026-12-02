@@ -155,7 +155,7 @@ public sealed class InitiativeFormTests
         Assert.AreEqual(HttpStatusCode.NotFound, (await SendAsync(Admin, HttpMethod.Get, $"{Url}/{unused}")).Status);
 
         // Configuration: Manage only.
-        Assert.AreEqual(HttpStatusCode.Forbidden, (await SendAsync(app.ClientWithRights("Initiatives:Manage"), HttpMethod.Get, Url)).Status);
+        Assert.AreEqual(HttpStatusCode.Forbidden, (await SendAsync(app.ClientWithRights("Initiatives:Triage"), HttpMethod.Get, Url)).Status);
         Assert.AreEqual(HttpStatusCode.OK, (await SendAsync(app.ClientWithRights("Configuration:Manage"), HttpMethod.Get, Url)).Status);
     }
 
@@ -215,7 +215,7 @@ public sealed class InitiativeFormTests
         Assert.AreEqual(HttpStatusCode.OK, createdDraft, Errors(drafted));
         Assert.IsTrue(drafted.Bool("isArchived"));
 
-        Assert.AreEqual(HttpStatusCode.Forbidden, (await SendAsync(app.ClientWithRights("Initiatives:Manage"), HttpMethod.Post, $"{Url}/{id}/duplicate")).Status);
+        Assert.AreEqual(HttpStatusCode.Forbidden, (await SendAsync(app.ClientWithRights("Initiatives:Triage"), HttpMethod.Post, $"{Url}/{id}/duplicate")).Status);
         Assert.AreEqual(HttpStatusCode.NotFound, (await SendAsync(Admin, HttpMethod.Post, $"{Url}/{Ids.New()}/duplicate")).Status);
 
         static async Task<(HttpStatusCode, string?)> CodeAsync(HttpMethod method, string url, JsonNode? body = null)

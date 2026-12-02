@@ -100,7 +100,7 @@ const canEdit = computed(() => !!current.value && allowsAccess(current.value.acc
 const mayReport = computed(() => mayWriteReports(current.value))
 const reportOn = () => current.value && router.push(reportOnRoute(current.value, route.fullPath))
 const info = computed(() => (current.value ? itemTypes[current.value.type] : null))
-// An initiative's status needs Initiatives: Manage besides edit (doc 20 §6.5), as on its page.
+// An initiative's status needs Initiatives: Triage besides edit (doc 20 §6.5), as on its page.
 const session = useSession()
 const canChangeStatus = computed(
   () => canEdit.value && (!info.value?.statusRight || session.allows(info.value.statusRight)),

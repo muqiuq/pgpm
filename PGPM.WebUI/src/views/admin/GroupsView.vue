@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { rightLevelLabel } from '@/api/rights'
+import TabNav from '@/components/TabNav.vue'
+import RightsMatrix from './RightsMatrix.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Tag from 'primevue/tag'
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { adminApi, adminKeys, type GroupItem } from '@/api/admin'
 import { ApiError } from '@/api/client'
 import FilterBar from '@/components/FilterBar.vue'
@@ -29,6 +32,12 @@ import { useSession } from '@/stores/session'
  * groups. What a user *sees* is decided by sharing, not here (docs/03 §6.2).
  */
 const router = useRouter()
+const route = useRoute()
+const matrixTab = computed(() => route.query.tab === 'matrix')
+const tabs = [
+  { key: 'groups', label: 'Groups', icon: 'pi pi-users', to: { name: 'groups' } },
+  { key: 'matrix', label: 'Rights matrices', icon: 'pi pi-table', to: { name: 'groups', query: { tab: 'matrix' } } },
+]
 const session = useSession()
 const { notify } = useActions()
 const table = useServerTable<GroupItem>({
@@ -44,7 +53,7 @@ function summary(g: GroupItem) {
   const rights = g.rights as Record<string, string>
   const parts = session.catalogue
     .filter((a) => rights[a.area])
-    .map((a) => `${labels.value.get(a.area)} ${rights[a.area]}`)
+    .map((a) => `${labels.value.get(a.area)} ${rightLevelLabel(rights[a.area]!)}`)
   return parts.length === 0
     ? 'No rights'
     : parts.length <= 3
@@ -85,75 +94,80 @@ async function create() {
 <template>
   <div class="page">
     <PageHeader title="Groups & Rights" :crumbs="[{ label: 'Administration' }]">
-      <template #actions>
+      <template v-if="!matrixTab" #actions>
         <Button label="New group" icon="pi pi-plus" size="small" @click="creating = true" />
       </template>
     </PageHeader>
-    <p class="muted intro">
-      A group gives its members a level in each area – what they may <em>do</em>; a member of several has the highest of
-      them. What they may <em>see</em> is decided by sharing items and maps with groups. Admins have every right.
-    </p>
-    <FilterBar v-model:search="table.search.value" placeholder="Search name, description or app role" />
-    <ListTable
-      :table="table"
-      what="groups"
-      selectable
-      empty-text="No groups found."
-      @select="(g) => router.push({ name: 'group', params: { id: g.id } })"
-    >
-      <Column field="name" header="Group" sortable>
-        <template #body="{ data }">
-          <RouterLink :to="{ name: 'group', params: { id: data.id } }" class="strong">{{ data.name }}</RouterLink>
-          <div v-if="data.description" class="muted small ellipsis">{{ data.description }}</div>
+    <TabNav :items="tabs" :active="matrixTab ? 'matrix' : 'groups'" label="Groups and rights" />
+    <RightsMatrix v-if="matrixTab" />
+    <template v-else>
+      <p class="muted intro">
+        A group gives its members a level in each area – what they may <em>do</em>; a member of several has the highest
+        of them. What they may <em>see</em> is decided by sharing – with a group, its Default Share, or one person – and
+        by assignments. Admins have every right.
+      </p>
+      <FilterBar v-model:search="table.search.value" placeholder="Search name, description or app role" />
+      <ListTable
+        :table="table"
+        what="groups"
+        selectable
+        empty-text="No groups found."
+        @select="(g) => router.push({ name: 'group', params: { id: g.id } })"
+      >
+        <Column field="name" header="Group" sortable>
+          <template #body="{ data }">
+            <RouterLink :to="{ name: 'group', params: { id: data.id } }" class="strong">{{ data.name }}</RouterLink>
+            <div v-if="data.description" class="muted small ellipsis">{{ data.description }}</div>
+          </template>
+        </Column>
+        <Column field="members" header="Members" sortable style="width: 8rem">
+          <template #body="{ data }">{{ data.members }}</template>
+        </Column>
+        <Column header="Rights">
+          <template #body="{ data }"
+            ><span class="muted">{{ summary(data) }}</span></template
+          >
+        </Column>
+        <Column header="Microsoft app role" style="width: 14rem">
+          <template #body="{ data }">
+            <Tag v-if="data.entraAppRole" :value="data.entraAppRole" severity="secondary" class="mono" />
+            <span v-else class="muted">–</span>
+          </template>
+        </Column>
+        <Column header="Preselect" style="width: 8rem">
+          <template #body="{ data }">
+            <Tag v-if="data.preselectForNewItems" value="New items" severity="info" />
+            <span v-else class="muted">–</span>
+          </template>
+        </Column>
+        <Column field="clearance" header="Clearance" sortable style="width: 11rem">
+          <template #body="{ data }">
+            <Tag
+              v-if="levelTag(data.clearance)"
+              :value="levelTag(data.clearance)!.label"
+              :severity="levelTag(data.clearance)!.severity"
+              icon="pi pi-shield"
+            />
+            <span v-else class="muted">Normal</span>
+          </template>
+        </Column>
+        <Column field="created" header="Created" sortable style="width: 9rem">
+          <template #body="{ data }"><RelativeTime :value="data.createdAt" /></template>
+        </Column>
+        <template #mobile="{ item }">
+          <div class="mobile-line">
+            <span class="strong ellipsis">{{ item.name }}</span>
+            <Tag v-if="item.preselectForNewItems" value="New items" severity="info" />
+            <Tag
+              v-if="levelTag(item.clearance)"
+              :value="levelTag(item.clearance)!.label"
+              :severity="levelTag(item.clearance)!.severity"
+            />
+            <span class="muted right">{{ item.members }} members</span>
+          </div>
         </template>
-      </Column>
-      <Column field="members" header="Members" sortable style="width: 8rem">
-        <template #body="{ data }">{{ data.members }}</template>
-      </Column>
-      <Column header="Rights">
-        <template #body="{ data }"
-          ><span class="muted">{{ summary(data) }}</span></template
-        >
-      </Column>
-      <Column header="Microsoft app role" style="width: 14rem">
-        <template #body="{ data }">
-          <Tag v-if="data.entraAppRole" :value="data.entraAppRole" severity="secondary" class="mono" />
-          <span v-else class="muted">–</span>
-        </template>
-      </Column>
-      <Column header="Preselect" style="width: 8rem">
-        <template #body="{ data }">
-          <Tag v-if="data.preselectForNewItems" value="New items" severity="info" />
-          <span v-else class="muted">–</span>
-        </template>
-      </Column>
-      <Column field="clearance" header="Clearance" sortable style="width: 11rem">
-        <template #body="{ data }">
-          <Tag
-            v-if="levelTag(data.clearance)"
-            :value="levelTag(data.clearance)!.label"
-            :severity="levelTag(data.clearance)!.severity"
-            icon="pi pi-shield"
-          />
-          <span v-else class="muted">Normal</span>
-        </template>
-      </Column>
-      <Column field="created" header="Created" sortable style="width: 9rem">
-        <template #body="{ data }"><RelativeTime :value="data.createdAt" /></template>
-      </Column>
-      <template #mobile="{ item }">
-        <div class="mobile-line">
-          <span class="strong ellipsis">{{ item.name }}</span>
-          <Tag v-if="item.preselectForNewItems" value="New items" severity="info" />
-          <Tag
-            v-if="levelTag(item.clearance)"
-            :value="levelTag(item.clearance)!.label"
-            :severity="levelTag(item.clearance)!.severity"
-          />
-          <span class="muted right">{{ item.members }} members</span>
-        </div>
-      </template>
-    </ListTable>
+      </ListTable>
+    </template>
 
     <Dialog v-model:visible="creating" header="New group" modal :style="{ width: 'min(28rem, 100vw)' }">
       <form id="new-group" class="form" novalidate @submit.prevent="create">

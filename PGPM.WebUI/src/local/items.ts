@@ -421,7 +421,7 @@ export interface ConversionOptions {
   /** Projects: the start (anchors the template's milestones; default today with a template). */
   startDate?: string | null
   /**
-   * The user's rights (the session's `allows`): when given, the target's *Create* is needed, and *Initiatives: Manage*
+   * The user's rights (the session's `allows`): when given, the target's *Create* is needed, and *Initiatives: Triage*
    * for an initiative – as the server refuses the push otherwise.
    */
   allows?: (right: AreaLevel) => boolean
@@ -669,7 +669,7 @@ const withArticle = (label: string) => `${/^[aeiou]/i.test(label) ? 'an' : 'a'} 
  * for a project, the template's sections, defaults and milestones (local/templates.ts). A note has no sections: its text
  * is the description followed by *From initiative IN-12* and the submitted values as a list ({@link noteContent}). Needs
  * *edit* on the source (its status changes), and – checked with `allows` – the target's *Create* right and, for an
- * initiative, *Initiatives: Manage*. The cover is set by a patch after the copy's insert: the server takes only an image
+ * initiative, *Initiatives: Triage*. The cover is set by a patch after the copy's insert: the server takes only an image
  * file of the item itself as its `imageFileId`. Images embedded in the texts are copied too, and the texts'
  * `/api/v1/files/{id}/…` links point at the copies (attachment chips as well) – the new item doesn't depend on the
  * source's files.

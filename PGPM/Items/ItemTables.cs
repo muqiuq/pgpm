@@ -19,7 +19,7 @@ namespace PGPM.Items;
 /// leads, projects and initiatives need a status of their type (the server fills in the default when none is sent), a
 /// project's one allowed by its template. Only projects have a status line (doc 10). An initiative (doc 20 §6.5) is submitted
 /// with a form available to the user (<see cref="Initiatives.InitiativeRules"/>): its status is the form's default, its shares
-/// the form's; its status changes with <i>Initiatives: Manage</i>.
+/// the form's; its status changes with <i>Initiatives: Triage</i>.
 /// </summary>
 public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
 {
@@ -105,14 +105,22 @@ public sealed partial class ItemsTable() : SyncTable<ItemEntity>("items")
         {
             await Initiatives.InitiativeRules.AuthorizeInsertAsync(w, row, ct);
         }
-        // doc 20 §6.5: converting an initiative is triage – Initiatives: Manage, as its status. An origin the user can't read is
+        // doc 20 §6.5: converting an initiative is triage – Initiatives: Triage, as its status. An origin the user can't read is
         // refused by the validation, without saying what it is.
         if (row.OriginItemId is { } originId
             && await w.Db.Items.AsNoTracking().Where(i => i.Id == originId && !i.Deleted).Select(i => (ItemType?)i.Type).FirstOrDefaultAsync(ct)
-                is ItemType.Initiative
-            && await w.Access.ItemAccessAsync(w.Viewer, originId, ct) >= ItemAccess.Read)
+                is ItemType.Initiative)
         {
+            var access = await w.Access.ItemAccessAsync(w.Viewer, originId, ct);
+            if (access < ItemAccess.Read)
+            {
+                return; // Origin validation rejects an unreadable item without revealing its type.
+            }
             Initiatives.InitiativeRules.AuthorizeConversion(w);
+            if (access < ItemAccess.Edit)
+            {
+                throw new SyncRejection(SyncCodes.MissingAccess, "Converting an initiative requires edit access to it.");
+            }
         }
     }
 

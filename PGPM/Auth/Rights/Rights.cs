@@ -3,10 +3,8 @@ using System.Security.Claims;
 namespace PGPM.Auth.Rights;
 
 /// <summary>
-/// What a group gives rights in (docs/03 §6.2): capabilities only – what a user may <i>do</i>; what they may <i>see</i>
-/// is decided by sharing. <i>History: View</i> (docs/11 §2.5) shows the History of the items sharing lets one read, never
-/// more. Users, groups and rights themselves are no area: only the admin flag manages them. <i>Initiatives</i> (doc 20 §6.5):
-/// submitting them (<i>Create</i>, every group's by default) and triaging them (<i>Manage</i>: their status, their conversion).
+/// The feature rights a group can grant. Manage All also grants object management on every object of the selected type.
+/// Initiative Triage allows status changes and conversion on editable initiatives. Only admins manage users and groups.
 /// <i>Persons: View</i> (doc 22) browses the directory – the Persons page, a person's page –; picking a person searches all of
 /// it without a right.
 /// </summary>
@@ -16,7 +14,7 @@ public enum Area { Notes, Ideas, Leads, Projects, Initiatives, Maps, History, Pe
 /// The levels, by name. Each area has its own ordered list of them (<see cref="RightsCatalog"/>); a level includes the
 /// ones before it in its area's list. <see cref="None"/> only appears in requests: "nothing in this area".
 /// </summary>
-public enum Level { None, Create, Edit, Use, View, Manage }
+public enum Level { None, Create, Edit, Use, View, Manage, Triage, ManageAll }
 
 /// <summary>An area, its levels in order, and what each allows (the text of docs/03 §6.2, for the group page and Your access).</summary>
 public sealed record AreaInfo(Area Area, string Label, IReadOnlyList<(Level Level, string Allows)> Levels)
@@ -30,14 +28,15 @@ public static class RightsCatalog
 {
     public static readonly IReadOnlyList<AreaInfo> Areas =
     [
-        new(Area.Notes, "Notes", [(Level.Create, "Create notes (and become their owner).")]),
-        new(Area.Ideas, "Ideas", [(Level.Create, "Create ideas (and become their owner).")]),
-        new(Area.Leads, "Leads", [(Level.Create, "Create leads (and become their owner).")]),
-        new(Area.Projects, "Projects", [(Level.Create, "Create projects (and become their owner); converting an idea or a lead into a project.")]),
+        new(Area.Notes, "Notes", [(Level.Create, "Create notes (and become their owner)."), (Level.ManageAll, "Create and manage every note.")]),
+        new(Area.Ideas, "Ideas", [(Level.Create, "Create ideas (and become their owner)."), (Level.ManageAll, "Create and manage every idea.")]),
+        new(Area.Leads, "Leads", [(Level.Create, "Create leads (and become their owner)."), (Level.ManageAll, "Create and manage every lead.")]),
+        new(Area.Projects, "Projects", [(Level.Create, "Create projects (and become their owner); converting an idea or a lead into a project."), (Level.ManageAll, "Create and manage every project.")]),
         new(Area.Initiatives, "Initiatives", [
             (Level.Create, "Submit initiatives with the forms available to one (and become their owner)."),
-            (Level.Manage, "Create, plus triage: set the status of the initiatives one may edit, and convert them.")]),
-        new(Area.Maps, "Maps", [(Level.Create, "Create maps (and become their owner).")]),
+            (Level.Triage, "Create, plus triage: set the status of the initiatives one may edit, and convert them."),
+            (Level.ManageAll, "Create, triage and manage every initiative.")]),
+        new(Area.Maps, "Maps", [(Level.Create, "Create maps (and become their owner)."), (Level.ManageAll, "Create and manage every map.")]),
         new(Area.History, "History", [(Level.View, "The History of the items one can read: who changed what, when.")]),
         new(Area.Persons, "Persons", [
             (Level.View, "The directory: the Persons page with its list and filters, and a person's page. Picking a person searches all persons without it."),

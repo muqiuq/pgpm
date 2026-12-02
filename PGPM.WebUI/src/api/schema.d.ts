@@ -4658,6 +4658,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sharing/{kind}/{id}/audience": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                    sort?: string;
+                    search?: string;
+                };
+                header?: never;
+                path: {
+                    kind: string;
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PagedOfAudienceUser"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/{kind}/{id}/users/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: string;
+                    id: string;
+                    userId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ShareLevelRequest"];
+                    "text/json": components["schemas"]["ShareLevelRequest"];
+                    "application/*+json": components["schemas"]["ShareLevelRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config/packages": {
         parameters: {
             query?: never;
@@ -5240,6 +5328,128 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/default-shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DefaultShareSetting"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/default-shares/{area}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    area: components["schemas"]["Area"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ShareLevelRequest"];
+                    "text/json": components["schemas"]["ShareLevelRequest"];
+                    "application/*+json": components["schemas"]["ShareLevelRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    axis?: string;
+                    groupPage?: number;
+                    columnPage?: number;
+                    groupSearch?: string;
+                    columnSearch?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RightsMatrix"];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -6311,6 +6521,14 @@ export interface components {
         };
         /** @enum {unknown} */
         Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Initiatives" | "Maps" | "History" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System" | "Ai" | "Apps" | "AppWrites";
+        AudienceUser: {
+            /** Format: uuid */
+            userId: string;
+            name: string;
+            username: string;
+            access: components["schemas"]["ItemAccess"];
+            sources: components["schemas"]["GrantSource"][];
+        };
         /** @enum {unknown} */
         AuditActor: "User" | "Mcp" | "System" | "Entra";
         AuditChange: {
@@ -6396,6 +6614,12 @@ export interface components {
             hasMicrosoftAccount: boolean;
             /** Format: int16 */
             clearance: number;
+        };
+        DefaultShareSetting: {
+            area: components["schemas"]["Area"];
+            access: components["schemas"]["ItemAccess"];
+            /** Format: int32 */
+            objects: number;
         };
         DirectoryCountsItem: {
             /** Format: int32 */
@@ -6528,6 +6752,11 @@ export interface components {
             rev: number;
             /** Format: int64 */
             seq: number;
+        };
+        GrantSource: {
+            source: string;
+            label: string;
+            access: components["schemas"]["ItemAccess"];
         };
         GroupCandidate: {
             /** Format: uuid */
@@ -6813,7 +7042,7 @@ export interface components {
             [key: string]: unknown;
         };
         /** @enum {unknown} */
-        Level: "None" | "Create" | "Edit" | "Use" | "View" | "Manage";
+        Level: "None" | "Create" | "Edit" | "Use" | "View" | "Manage" | "Triage" | "ManageAll";
         LoginRequest: {
             username?: null | string;
             password?: null | string;
@@ -6826,6 +7055,26 @@ export interface components {
             videoSites: string[];
             /** Format: int64 */
             maxVideoBytes: number;
+        };
+        MatrixCell: {
+            /** Format: uuid */
+            groupId: string;
+            /** Format: uuid */
+            columnId: string;
+            source: string;
+            access: null | components["schemas"]["ItemAccess"];
+        };
+        MatrixColumn: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            key: null | string;
+        };
+        MatrixGroup: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            managedByEntra: boolean;
         };
         McpAccountItem: {
             enabled: boolean;
@@ -7097,6 +7346,15 @@ export interface components {
             /** Format: int32 */
             totalCount: number;
         };
+        PagedOfAudienceUser: {
+            items: components["schemas"]["AudienceUser"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalCount: number;
+        };
         PagedOfAuditEntryItem: {
             items: components["schemas"]["AuditEntryItem"][];
             /** Format: int32 */
@@ -7135,6 +7393,24 @@ export interface components {
         };
         PagedOfJsonObject: {
             items: components["schemas"]["JsonObject"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalCount: number;
+        };
+        PagedOfMatrixColumn: {
+            items: components["schemas"]["MatrixColumn"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalCount: number;
+        };
+        PagedOfMatrixGroup: {
+            items: components["schemas"]["MatrixGroup"][];
             /** Format: int32 */
             page: number;
             /** Format: int32 */
@@ -7253,6 +7529,11 @@ export interface components {
             level: components["schemas"]["Level"];
             allows: string;
         };
+        RightsMatrix: {
+            groups: components["schemas"]["PagedOfMatrixGroup"];
+            columns: components["schemas"]["PagedOfMatrixColumn"];
+            cells: components["schemas"]["MatrixCell"][];
+        };
         RoleItem: {
             /** Format: uuid */
             id: string;
@@ -7324,6 +7605,9 @@ export interface components {
             /** Format: date-time */
             signedInUntil: null | string;
             authMethod: components["schemas"]["AuthMethod"];
+        };
+        ShareLevelRequest: {
+            access: null | components["schemas"]["ItemAccess"];
         };
         ShareReachItem: {
             /** Format: int32 */

@@ -94,15 +94,15 @@ Uploads, videos included, come in chunks of 4 MiB, so the body limit of 32 MB st
    `Auth__TotpPolicy=RequiredForAdmins` enforces it.
 3. The first start imported the built-in **configuration packages**:
    - `core` 1.4.0: statuses for ideas, leads, general projects and initiatives; the groups **Members** (create notes,
-     ideas, leads, projects and maps; submit and triage initiatives, *Initiatives: Manage*; *History: View*; use MCP;
-     *Preselect for new items*) and **Viewers** (*Initiatives: Create* only); the template *General project*;
+     ideas, leads, projects and maps; submit and triage initiatives, *Initiatives: Triage*; *History: View*; use MCP;
+     *Suggest this group when members create items*) and **Viewers** (*Initiatives: Create* only); the template *General project*;
      assignment roles (*Responsible*, *Contact*, *Contributor*, and *Project owner* and *Submitter*, which grant
      *report* access and receive requests); 15 status report types (*Milestone reached* suggested for milestone
      reports); the view *Learnings*; the initiative form *General initiative*.
    - `innovation-ai` 1.3.0 (the digitalswitzerland AI playbook, [doc 04](04-innovation-methodology.md)): assessment
      sections, ratings and scores (feasibility index), statuses, the templates *AI use case* and *AI ambition* with
-     gates and checklists, the groups **Innovation team** (*History: View*, *Preselect for new items*, *Initiatives:
-     Manage*), **Review board** and **Compliance** (*Initiatives: Create*), more assignment roles, the report type
+     gates and checklists, the groups **Innovation team** (*History: View*, *Suggest this group when members create items*, *Initiatives:
+     Triage*), **Review board** and **Compliance** (*Initiatives: Create*), more assignment roles, the report type
      *Experiment result*, saved views, map templates, the matrix preset *Prioritization matrix*, and for initiatives
      the form *AI use case proposal*, the section *Triage* and the view *Initiatives to triage*.
 
@@ -323,15 +323,12 @@ The compose variables of `.env` (`PGPM_DB_PASSWORD`, `PGPM_IMAGE`, `PGPM_IMAGE_T
 
 ## 6. Users, groups and rights
 
-**Rights are capabilities** – what a user may *do*; what they may *see* is decided by sharing (section 7). A user is
-either an **admin** (every right; alone manages users, groups and rights) or has the highest level of each area over
-their groups:
+Administrators manage users, groups and rights. A user receives the highest level granted by their groups in each area.
 
 | Area | Levels | Allows |
 |---|---|---|
-| Notes, Ideas, Leads, Projects | Create | creating items of the type (the creator owns them); converting needs the target's *Create* (an idea or a lead: *Projects*) |
-| Initiatives | Create < Manage | submitting initiatives with the forms available to one (the submitter owns them) · also triage: the status of the initiatives one may edit, and converting them |
-| Maps | Create | creating maps |
+| Notes, Ideas, Leads, Projects, Maps | None → Create → Manage All | Create gives ownership of new objects. Manage All also grants Manage access to every object of the selected type. |
+| Initiatives | None → Create → Triage → Manage All | Create allows submission through available forms. Triage adds status changes and conversion on initiatives the user can edit. Conversion needs Create on the target type. Manage All also grants Manage access to every initiative. |
 | Persons | View < Edit | the directory: the Persons page with its list and filters, and a person's page (picking a person searches all persons without it) · also manual persons, and notes on persons |
 | History | View | the History tab of the items one can read (and MCP's `get_history`) |
 | Configuration | Manage | statuses, assignment roles, report types, sections and fields, templates, initiative forms, map templates, shared saved views, configuration packages |
@@ -350,12 +347,13 @@ existing group with any *Create* right (Notes, Ideas, Leads, Projects or Maps), 
 *Viewers* or of groups without rights no longer see the History. Admins have it, as every right. Grant or take it away
 per group under *Administration → Groups & Rights*.
 
-**Who has *Initiatives*.** Everyone may submit: a fresh installation seeds *Initiatives: Create* for *Viewers* and
-*Manage* for *Members*; `innovation-ai` gives *Innovation team* *Manage* and *Review board* and *Compliance* *Create*.
-The upgrade to 1.1 granted *Create* to every existing group and *Manage* to *Members* and *Innovation team* (by their
-package keys). A group you create later starts without it: grant *Create* where its members should submit, and take
-it away from groups that shouldn't. *Manage* includes *Create*; it sets the status of the initiatives the user may
-edit and converts them, so give it to the triage teams. Everyone lands on the *Dashboard* after signing in, whatever their rights.
+**Who has Initiatives.** The built-in groups give Viewers, Review board and Compliance Create, and Members and Innovation team Triage. The rights upgrade translates existing initiative Manage grants to Triage, including grants in older packages. Administrators can grant Manage All separately. Section restrictions and confidentiality clearance still apply.
+
+**Default Share.** Under **Administration → Groups & Rights**, open a group and set its Default Share for each object type below its rights, then **Save**. Each row names how many existing objects it reaches, and the rule also applies to future objects from every creator. Items support Read, Report, Edit and Manage. Maps support Read, Edit and Manage. Apps call Read **Use**. Choose Off to remove the inherited grant. Group suggestions in creation dialogs are independently editable.
+
+**Rights matrices.** Open the **Rights matrices** tab in Groups & Rights to inspect group membership or select an object type. Search either axis; select a cell to see its sources, each with a link to where it changes (the group's members, Default Share or rights, or the object's sharing). Object cells show the access this group contributes. A manager can open the object's Share dialog to see an individual's combined access across all sources.
+
+Everyone lands on the *Dashboard* after signing in, whatever their rights.
 
 **Who has *Persons: View*.** Nobody gets it automatically: not on a fresh installation, not on the upgrade. Admins have
 it, as every right, and *Persons: Edit* includes it. Without it a user has no *Persons* in the drawer, `/persons` and
@@ -380,7 +378,7 @@ account. A user's groups show as chips; *Add group* searches them, and groups an
 (name, members, clearance, created) and paged on the server, with the columns *Members*, *Rights*, *Microsoft app
 role*, *Preselect* and *Clearance*. A group's page has:
 - *Name*, *Description*, *Entra app role* (section 3) and the rights (a level per area);
-- **Preselect for new items**: new items of the group's members are shared with it at *Edit*, unless the member set a
+- **Suggest this group when members create items**: new items of the group's members are shared with it at *Edit*, unless the member set a
   default sharing of their own or a template says otherwise (section 7);
 - **Clearance**: the highest confidentiality level its members see (section 7);
 - *Members (n)*: searched and paged; *Add members (search)* picks several users (name, username or e-mail) and adds
@@ -410,34 +408,24 @@ to 60). Every change to users, groups, rights and clearances is in the audit log
 
 ## 7. Sharing model
 
-- Every **item** (note, idea, lead, project, initiative) and every **map** has an owner and is shared with **groups**
-  at *read*, *report* (items only), *edit* or *manage*. Not shared means private to its owner (and admins, and persons
-  with an access-granting role, below).
-- **Owner** and **admins** always have *manage*. *Manage* may change sharing, transfer the owner, delete and restore.
-  *Edit* changes content; *report* reads, writes status reports (which may complete a project's milestones and meet
-  their criteria, applied by the server) and fills out sections requested from the user; *read* only reads. A user's
-  access is the highest of: admin or owner, their groups' shares, and the roles of their person's assignments on the
-  item. MCP tokens are capped as before.
+- Items and maps can be shared with groups or individual accounts. Both support Read, Edit and Manage. Items also support Report. Group Default Share rules and Manage All apply across the selected type.
+- **Owner** and **admins** always have Manage. Manage allows sharing changes, ownership transfer, deletion and restoration. Edit allows content changes. Report allows reporting and filling requested sections. Each account receives the highest of its direct, group, role and type-wide grants. MCP tokens keep their own access ceiling.
 - Milestones, attachments, assignments, links, field values, status reports and form requests follow their item; map
   layers and elements follow their map. Placing an item on a map needs *read* on the item; the card shows only what
   the viewer may see. A person card makes that person visible to the map's readers.
 - **Sections** of ideas, projects and initiatives may be limited to groups (*Sections & Fields → access*: *View* or
   *Edit* per group, e.g. the review-board decision) and have a **confidentiality level** (below). Both must let a user
   in. Enforced on the server, in the History and in MCP; what a user may not see never reaches their device.
-- **Default sharing of new items**, in this order: a project template's default shares; else the creator's personal
-  default (*Account → Default sharing*); else the creator's groups flagged **Preselect for new items**, at *Edit*; else
-  none – the item is private. The create dialog shows the preselection, and the creator may change it. The upgrade to
-  1.1 sets no flag: until you set one (or import `core` 1.4.0, which preselects *Members*), new items are private unless
-  the creator has a default sharing.
+- **Creation suggestions.** The dialog uses a project template's default shares first, then the creator's personal default, then the creator's groups flagged as suggestions at Edit. The creator can change these explicit shares. Locked Default Share rules apply independently.
 - **Initiatives** are shared as their form's *Goes to* says, whatever the device sends: the server adds the form's
   shares and forces the form's default status at submission. The submitter owns the initiative (*manage*): they edit
-  it, may share it further afterwards and delete it. Its status and its conversion need *Initiatives: Manage* besides
-  *edit*. A conversion carries the initiative's shares and persons with their roles to the new item – the *Submitter*
+  it, may share it further afterwards and delete it. Its status and its conversion need *Initiatives: Triage* besides
+  *edit*. A conversion carries the initiative's explicit group shares and persons with their roles to the new item – the *Submitter*
   too, so the submitter keeps *report* access to what their initiative became.
-- The *Share* dialog shows how many people have access now and the *Access through roles*.
+- Online managers can use **Share → People with access** to see the count, search for an account and inspect its grants, roles on the item among them.
 - Losing access removes the data from that user's devices live (evictions); gaining access delivers it.
-- Admins see everything. Rights never widen visibility by themselves: *History: View* shows the History of readable
-  items only. But some configuration decides access: a section's groups and level (*Configuration: Manage*), a group's
+- Admins see everything. Manage All grants visibility across its type. *History: View* shows the History of readable
+  items only. Other settings also control access, including a section's groups and level (*Configuration: Manage*), a group's
   clearance (admins) and what an assignment role grants (*Configuration: Manage*, below). Give *Configuration: Manage*
   only to people you trust with that.
 
@@ -508,7 +496,7 @@ parts of them, report on them, fill out their milestones and what is asked of th
 5. **Assignment.** On each project: *Persons → Assign person* → the owner (the picker finds the whole directory online)
    → role *Project owner* → *Assign*. It needs *edit* on the project. A person without an account gets the access at
    their first sign-in.
-6. **Check.** The project's *Share* dialog lists them under *Access through roles*. Signed in, they land on the *Dashboard*,
+6. **Check.** The project's *Share* dialog lists them under *People with access*, with the role as a source. Signed in, they land on the *Dashboard*,
    see the project read-only with *Read and report* in its header, its sections up to *Normal*, the *Reports* tab with
    *New report*, and the sections requested from them. On the Milestones tab they set a milestone's status and tick
    the Definition of Done with notes (not a gate's status or decision, nothing of the plan); *Report on this project*
@@ -518,7 +506,7 @@ parts of them, report on them, fill out their milestones and what is asked of th
 
 **Setting up initiatives, step by step.** Users submit initiatives with a form; the groups the form goes to triage them,
 set their status and convert them into an idea, a project or a note (user guide section 16).
-1. **Rights.** Check *Initiatives* per group (section 6): *Create* for those who submit, *Manage* for the triage team.
+1. **Rights.** Check *Initiatives* per group (section 6): *Create* for those who submit, *Triage* for the triage team.
 2. **Statuses.** *Statuses* → *Initiatives*: `core` brings *Submitted* (default, max. 14 days: lists mark initiatives
    waiting longer), *In review*, *Accepted* (*Set on conversion*), *Declined* and *Duplicate*.
 3. **Sections.** A form can only ask fields of sections that apply to initiatives (*Sections & Fields → \<section\> →
@@ -622,13 +610,13 @@ and forms aren't exported). `tools/check-packages.py` validates a package file o
 them at its first start. An existing one doesn't: the list shows *1.4.0 available* next to a package imported in an
 older version. To take them over, as an admin (both change groups): **Dry run** of *Core*, check the differences,
 **Apply**; then the same for *Innovation – AI use cases*. They bring:
-- `core`: *Members* with *History: View*, *Initiatives: Manage* and *Preselect for new items* (so members' new items
+- `core`: *Members* with *History: View*, *Initiatives: Triage* and *Suggest this group when members create items* (so members' new items
   are shared with Members at *Edit* again); *Viewers* with *Initiatives: Create*; the roles *Project owner* and
   *Submitter* (*report*, receive requests); the 15 report types, *Milestone reached* suggested for milestone reports;
   the initiative statuses, *Set on conversion* on *Selected*, *Won* and *Accepted*; the form *General initiative*
   (title, description and attachments, going to *Members* at *Edit*). The statuses, the role and the form the upgrade
   created are adopted by name and show as *unchanged*.
-- `innovation-ai`: *Innovation team* with *History: View*, *Preselect for new items* and *Initiatives: Manage*,
+- `innovation-ai`: *Innovation team* with *History: View*, *Suggest this group when members create items* and *Initiatives: Triage*,
   *Review board* and *Compliance* with *Initiatives: Create*; the report type *Experiment result*; *Initiatives* in
   the *Applies to* of *Use case profile*, *Value* and *Risk & responsibility*; the option *Initiative form* of *Source
   of the idea*; the section *Triage* (*Triage outcome*, *Triage feedback*; default for initiatives, editable by
@@ -677,7 +665,7 @@ attachments, so they grow it – and every backup archive – quickly. Plan the 
 `PGPM_IMAGE=uisach/pgpm` or `deploy/` is still 1.0's, set `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` first.
 `./update.sh --tag v1.1.5` takes the backup and starts the new release, which migrates the database at its start. The
 migrations:
-- add field comments, the status line, person and video map elements, the group flag *Preselect for new items* (off
+- add field comments, the status line, person and video map elements, the group flag *Suggest this group when members create items* (off
   everywhere), `change_log.batch_id`, `person_refs`, levels and clearances (all *Normal*), the *report* level,
   `assignment_roles.grants` (*None*) and `receives_requests` (off), form requests, report types and status reports
   (with the milestones and criteria a report completes, and a report type's *Suggested for milestone reports*, off),
@@ -687,7 +675,7 @@ migrations:
   other (section 6);
 - link existing **assignments to the configured role** of the same name (`role_id`, ignoring case and surrounding
   spaces); every role grants *None*, so nobody's access changes;
-- grant **Initiatives: Create** to every group, and **Initiatives: Manage** to *Members* and *Innovation team* (by
+- grant **Initiatives: Create** to every group, and **Initiatives: Triage** to *Members* and *Innovation team* (by
   their package keys), so everyone may submit (section 6);
 - seed what initiatives need, as `core` 1.4.0 has it: the five initiative statuses (unless there are some), the role
   *Submitter* (unless a role of that name exists; free-text assignments named so stay text) and, when *Members*
@@ -705,11 +693,13 @@ migrations:
   devices receive them with the new columns;
 - add the instance's settings (`app_settings`: the Dashboard's boxes, the logo and its second line – empty until you
   set them, section 2), the reviews of status reports – every existing report is marked **reviewed**, with what it
-  completed as accepted, so no project starts with a pile to review – and icons and files on maps.
+  completed as accepted, so no project starts with a pile to review – and icons and files on maps;
+- rename every group's **Initiatives: Manage** to **Initiatives: Triage** and add *Manage All*, *Default Share* (off
+  everywhere) and direct shares to single users (1.1.6, `ObjectAccess`): nobody's access changes.
 
 The browsers upgrade their local database by themselves. After the update, as an admin:
-1. Import `core` 1.4.0 and `innovation-ai` 1.3.0 (section 8), or set *Preselect for new items* on the groups you want –
-   until then, new items are private unless their creator set a default sharing. `core` flags *Milestone reached* as
+1. Import `core` 1.4.0 and `innovation-ai` 1.3.0 (section 8), or set *Suggest this group when members create items* on the groups you want –
+   the creator can also choose explicit group shares. `core` flags *Milestone reached* as
    suggested for milestone reports; `innovation-ai` brings the form *AI use case proposal* and *Triage*.
 2. Check who has *History: View* and *Initiatives* (section 6): every group may submit now; take it away where that
    isn't wanted.
@@ -801,8 +791,8 @@ completes milestones and meets criteria by title, as the report editor does), `l
 `create_request` and `submit_request`, `create_initiative` (needs *Initiatives: Create* and a form available to the
 user; the form's fields only, its required ones given; it assigns no *Submitter*, the user owns the initiative anyway)
 and `convert_item` (an idea or a lead into a project, an initiative into an idea, a project or a note, with the target's
-*Create* right and, for an initiative, *Initiatives: Manage*; `convert_to_project` stays as its alias). The write
-token's ceiling includes *Initiatives: Manage*, so an assistant can triage with `update_item` (an initiative's status).
+*Create* right and, for an initiative, *Initiatives: Triage*; `convert_to_project` stays as its alias). The write
+token's ceiling includes *Initiatives: Triage*, so an assistant can triage with `update_item` (an initiative's status).
 `get_item`, `search_items`, `update_item` and the create tools know the status line (`statusLine`) and field comments
 (`field_comments`); `get_item` also lists the latest reports and a section's open requests; `list_config include=groups`
 returns at most 100 groups, searched with `groupQuery`, and says `groupsTruncated` when there are more;
@@ -964,13 +954,12 @@ and the logs; once requests get through, the note goes and the user sees *… ch
 
 **A user has no History tab.** None of their groups has *History: View* (section 6).
 
-**A project owner doesn't see their project.** Check on the project's *Share* dialog under *Access through roles*:
+**A project owner doesn't see their project.** Check on the project's *Persons* panel and *Share → People with access*:
 the role must grant access (*Statuses → Assignment roles*), the assignment must be on the project, not a milestone,
 and the person must be linked to the user (*No account yet: access at first sign-in* until their first Microsoft
 sign-in). Free-text roles (*Other: …*) grant nothing. Sections above their clearance stay hidden by design.
 
-**New items are private.** No template shares, no personal default sharing and none of the creator's groups has
-*Preselect for new items* (section 7).
+**New items have no suggested groups.** Check the template, the creator’s personal default and the suggestion setting on their groups. Use the Share dialog to inspect who has access (section 7).
 
 **A section's level can't be raised.** The 409 names the scores (`score_inputs_above_level`) or matrix maps
 (`used_by_matrix`) that would give the section away; change them first (section 7). The same for initiative forms
@@ -983,7 +972,7 @@ upgrade has no *Initiatives* right until you grant it (section 6). A submission 
 or no longer available, or `daily_limit` (`Initiatives:MaxPerUserPerDay`) – went back to the user's device as a draft
 with the reason.
 
-**A triage member can't set an initiative's status or convert it.** It needs *Initiatives: Manage* and *edit* on the
+**A triage member can't set an initiative's status or convert it.** It needs *Initiatives: Triage* and *edit* on the
 initiative (a share through the form's *Goes to*), and for converting the target type's *Create* right (section 7).
 The submitter owns the initiative but can't do either.
 

@@ -23,7 +23,7 @@ public static class InitiativeTools
         "Submits an initiative with an initiative form available to you (list_config include=initiativeForms has them, with their " +
         "fields): its title and description (under the form's labels) and the form's fields by key – required ones must be given, " +
         "presets are the form's own. You become its owner; it goes to the form's groups (its shares are the form's, exactly) with the " +
-        "form's default status, which only Initiatives: Manage changes. At most a few initiatives per day.",
+        "form's default status, which only Initiatives: Triage changes. At most a few initiatives per day.",
         ToolArgs.Schema([
             Text("form", "The form: its id or name (list_config include=initiativeForms); may be left out when only one is available to you"),
             ItemKinds.Title.Schema with { Required = true },

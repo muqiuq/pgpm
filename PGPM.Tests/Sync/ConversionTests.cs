@@ -11,15 +11,15 @@ namespace PGPM.Tests.Sync;
 
 /// <summary>
 /// Conversions through the sync (docs/01 §8, doc 20 §6.7): the origin rules – ideas and leads become projects, initiatives ideas,
-/// projects or notes, nothing else –, converting an initiative needs <i>Initiatives: Manage</i> (its submitter, its owner, can't),
+/// projects or notes, nothing else –, converting an initiative needs <i>Initiatives: Triage</i> (its submitter, its owner, can't),
 /// the origin marked <i>converted to</i>, the sections an idea gets that the converting user can't see (the server's
 /// <c>ItemCompletion</c>) and the History's <i>Created idea I-43 from initiative IN-12</i>.
 /// </summary>
 [TestClass]
 public sealed class ConversionTests
 {
-    /// <summary>What a triage user has: every target's <i>Create</i> and <i>Initiatives: Manage</i>.</summary>
-    private const string Triage = "Initiatives:Manage,Ideas:Create,Projects:Create,Notes:Create,Leads:Create,History:View";
+    /// <summary>What a triage user has: every target's <i>Create</i> and <i>Initiatives: Triage</i>.</summary>
+    private const string Triage = "Initiatives:Triage,Ideas:Create,Projects:Create,Notes:Create,Leads:Create,History:View";
 
     private static TestApp app = null!;
 
@@ -140,7 +140,7 @@ public sealed class ConversionTests
 
     /// <summary>
     /// doc 20 §6.5, decision #9: converting an initiative is triage. Its submitter – its owner, with manage access – and a user of the
-    /// form's group with edit but without <i>Initiatives: Manage</i> are refused (<c>missing_right</c>) whatever the target's right;
+    /// form's group with edit but without <i>Initiatives: Triage</i> are refused (<c>missing_right</c>) whatever the target's right;
     /// nothing is marked converted.
     /// </summary>
     [TestMethod]

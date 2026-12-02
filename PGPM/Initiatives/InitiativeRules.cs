@@ -14,7 +14,7 @@ namespace PGPM.Initiatives;
 /// The server's rules for initiatives (doc 20 §6.5), which <c>ItemsTable</c> and <c>ItemSharesTable</c> apply: a submission
 /// needs <i>Initiatives: Create</i> (checked with the type's area), a live form available to the user and room under the daily
 /// limit; its status is the form's default and its shares are exactly the form's (the server adds them with the item, a share
-/// the batch carries must be one of them); its status changes with <i>Initiatives: Manage</i> only. The submitter owns it.
+/// the batch carries must be one of them); its status changes with <i>Initiatives: Triage</i> only. The submitter owns it.
 /// </summary>
 public static class InitiativeRules
 {
@@ -108,26 +108,26 @@ public static class InitiativeRules
         }
     }
 
-    /// <summary>An initiative's status changes with <i>Initiatives: Manage</i> (and edit, checked before).</summary>
+    /// <summary>An initiative's status changes with <i>Initiatives: Triage</i> (and edit, checked before).</summary>
     public static void AuthorizeStatusChange(SyncWrite w)
     {
-        if (!w.Viewer.Rights.Has(Area.Initiatives, Level.Manage))
+        if (!w.Viewer.Rights.Has(Area.Initiatives, Level.Triage))
         {
             throw new SyncRejection(SyncCodes.MissingRight,
-                $"Only {RightsCatalog.Of(Area.Initiatives).Label}: Manage changes an initiative's status: its submitter can't.");
+                $"Only {RightsCatalog.Of(Area.Initiatives).Label}: Triage changes an initiative's status: its submitter can't.");
         }
     }
 
     /// <summary>
     /// An idea, project or note converted from an initiative (doc 20 §6.7) – an insert with the initiative as its origin – needs
-    /// <i>Initiatives: Manage</i> besides the target's <i>Create</i> (checked before).
+    /// <i>Initiatives: Triage</i> besides the target's <i>Create</i> (checked before).
     /// </summary>
     public static void AuthorizeConversion(SyncWrite w)
     {
-        if (!w.Viewer.Rights.Has(Area.Initiatives, Level.Manage))
+        if (!w.Viewer.Rights.Has(Area.Initiatives, Level.Triage))
         {
             throw new SyncRejection(SyncCodes.MissingRight,
-                $"Only {RightsCatalog.Of(Area.Initiatives).Label}: Manage converts an initiative: its submitter can't.");
+                $"Only {RightsCatalog.Of(Area.Initiatives).Label}: Triage converts an initiative: its submitter can't.");
         }
     }
 }

@@ -19,23 +19,22 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
     /// <summary>The deleted items and maps the user may manage (admins: all), newest first by default, paged in memory.</summary>
     public async Task<Paged<TrashItem>> ListAsync(Viewer viewer, PageQuery query, CancellationToken ct)
     {
-        var me = viewer.UserId;
-        var groups = viewer.GroupIds.ToList();
-        var admin = viewer.IsAdmin;
+        var access = new AccessService(db);
+        var itemGrants = access.GrantsFor(viewer, "items").Where(g => g.Access == ItemAccess.Manage).Select(g => g.ObjectId);
+        var mapGrants = access.GrantsFor(viewer, "maps").Where(g => g.Access == ItemAccess.Manage).Select(g => g.ObjectId);
+        var appGrants = access.GrantsFor(viewer, "apps").Where(g => g.Access == ItemAccess.Manage).Select(g => g.ObjectId);
+        var managedTypes = Enum.GetValues<ItemType>().Where(t => viewer.Rights.Has(ItemsTable.AreaOf(t), Auth.Rights.Level.ManageAll)).ToArray();
+        var manageMaps = viewer.Rights.Has(Auth.Rights.Area.Maps, Auth.Rights.Level.ManageAll);
         var configures = viewer.Rights.Has(Auth.Rights.Area.Configuration, Auth.Rights.Level.Manage);
+        var admin = viewer.IsAdmin;
         var (field, descending) = Paging.Sort(query.Sort, "-deletedAt", "deletedat", "title");
         var pattern = SearchText.Pattern(query.Search);
-        // A role granting manage, assigned on the item and deleted with it (doc 15 §2.2).
-        var person = viewer.PersonId ?? Guid.Empty;
-        var managing = db.AssignmentRoles.Where(r => !r.Deleted && r.Grants == ItemAccess.Manage);
         var items = await (
             from b in db.DeleteBatches.AsNoTracking()
             where b.RootKind == DeleteRootKind.Item && b.RestoredAt == null && b.PurgedAt == null
             join i in db.Items.AsNoTracking() on b.RootId equals i.Id
             where i.Deleted && i.DeleteBatchId == b.Id
-                && (admin || i.OwnerUserId == me
-                    || db.ItemShares.Any(s => s.ItemId == i.Id && !s.Deleted && s.Access == ItemAccess.Manage && groups.Contains(s.GroupId))
-                    || db.Assignments.Any(a => a.ItemId == i.Id && a.PersonId == person && a.DeleteBatchId == b.Id && managing.Any(r => r.Id == a.RoleId)))
+                && (admin || managedTypes.Contains(i.Type) || itemGrants.Contains(i.Id))
                 && (pattern == null || EF.Functions.ILike(i.Title, pattern, @"\"))
             select new
             {
@@ -47,8 +46,7 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
             where b.RootKind == DeleteRootKind.Map && b.RestoredAt == null && b.PurgedAt == null
             join m in db.Maps.AsNoTracking() on b.RootId equals m.Id
             where m.Deleted && m.DeleteBatchId == b.Id
-                && (admin || m.OwnerUserId == me || (m.IsTemplate && configures)
-                    || db.MapShares.Any(s => s.MapId == m.Id && !s.Deleted && s.Access == ItemAccess.Manage && groups.Contains(s.GroupId)))
+                && (admin || manageMaps || (m.IsTemplate && configures) || mapGrants.Contains(m.Id))
                 && (pattern == null || EF.Functions.ILike(m.Name, pattern, @"\"))
             select new
             {
@@ -61,9 +59,7 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
             where b.RootKind == DeleteRootKind.App && b.RestoredAt == null && b.PurgedAt == null
             join a in db.Apps.AsNoTracking() on b.RootId equals a.Id
             where a.Deleted && a.DeleteBatchId == b.Id
-                && (admin || a.OwnerUserId == me
-                    || db.AppShares.Any(s => s.AppId == a.Id && !s.Deleted && s.Access == ItemAccess.Manage
-                        && (s.UserId == me || (s.GroupId != null && groups.Contains(s.GroupId.Value)))))
+                && (admin || appGrants.Contains(a.Id))
                 && (pattern == null || EF.Functions.ILike(a.Name, pattern, @"\"))
             select new
             {

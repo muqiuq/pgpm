@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ShareAudience from './ShareAudience.vue'
+import type { Area } from '@/api/rights'
 import AutoComplete from 'primevue/autocomplete'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
@@ -9,10 +11,8 @@ import { sharingApi, type ShareSpec } from '@/api/sync'
 import { useActions } from '@/composables/useActions'
 import { engine } from '@/local/boot'
 import { localDb } from '@/local/db'
-import { assignmentsOf } from '@/local/items'
-import { useGroups, useOnline, usePersons, useRoles, useUserPersons } from '@/local/lookups'
-import { assignmentGrants } from '@/local/roles'
-import type { Access, AssignmentRow, ItemShareRow, PersonRow, Stored } from '@/local/rows'
+import { useGroups, useOnline, useUserPersons } from '@/local/lookups'
+import type { Access, ItemShareRow, PersonRow } from '@/local/rows'
 import { rememberRecentGroups } from '@/local/sharing'
 import { useLive } from '@/local/useLive'
 import ShareEditor from './ShareEditor.vue'
@@ -24,10 +24,11 @@ import ShareEditor from './ShareEditor.vue'
  * Changing them needs *manage* and a connection (`PUT …/shares`, `POST …/owner`); the server re-stamps the item, so
  * everyone's devices get the change (and lose the item, where access is gone). With less than *manage*, the sharing is
  * shown read-only. With *manage* and online, it says how many people have access now (a server count, `GET
- * …/shares/reach`): over-sharing shows. An item's *Access through roles* (doc 15 §2.2) lists the persons whose role
- * gives them access – read-only here, the persons panel changes it.
+ * …/shares/reach`): over-sharing shows. *People with access* (ShareAudience) lists everyone with their sources, roles on
+ * the item among them (doc 26 §3).
  */
 const props = defineProps<{
+  area?: Area
   itemId?: string
   mapId?: string
   title: string
@@ -58,31 +59,6 @@ const current = useLive(
       .map((s) => ({ groupId: s.groupId, access: s.access })),
   [] as ShareSpec[],
   () => target.value.id,
-)
-
-const persons = usePersons()
-const roles = useRoles()
-const assignments = useLive(
-  () => (props.itemId && !props.mapId ? assignmentsOf(localDb(), props.itemId) : Promise.resolve([])),
-  [] as Stored<AssignmentRow>[],
-  () => (props.mapId ? '' : (props.itemId ?? '')),
-)
-/** The persons with access through their role on the item, with the role and its level. */
-const throughRoles = computed(() =>
-  assignments.value.value.flatMap((a) => {
-    const grants = assignmentGrants(a, roles.byId.value)
-    if (grants === 'none') return []
-    const person = persons.byId.value.get(a.personId)
-    return [
-      {
-        id: a.id,
-        name: person?.displayName ?? 'Unknown person',
-        role: a.role ?? roles.byId.value.get(a.roleId!)?.name ?? '',
-        level: grants,
-        noAccount: !!person && !person.userId,
-      },
-    ]
-  }),
 )
 
 const manage = computed(() => props.access === 'manage')
@@ -153,7 +129,7 @@ function pickOwner(value: unknown) {
 }
 const summary = computed(() =>
   draft.value.length === 0
-    ? 'Private: only the owner and admins see it.'
+    ? 'No group shares.'
     : `Shared with ${draft.value.length} group${draft.value.length === 1 ? '' : 's'}.`,
 )
 
@@ -225,6 +201,7 @@ function close() {
         <span class="label">Groups</span>
         <ShareEditor
           v-model="draft"
+          :area="mapId ? 'Maps' : area"
           :groups="groups"
           :disabled="!manage || !online"
           :map="!!mapId"
@@ -237,18 +214,13 @@ function close() {
           <i class="pi pi-users" aria-hidden="true" /> {{ reachText(reach) }}
         </small>
       </div>
-      <div v-if="throughRoles.length" class="field" data-testid="access-through-roles">
-        <span id="share-roles-label" class="label">Access through roles</span>
-        <ul class="roles" aria-labelledby="share-roles-label">
-          <li v-for="r in throughRoles" :key="r.id">
-            <span class="ellipsis">{{ r.name }}</span>
-            <span class="muted ellipsis">{{ r.role }}</span>
-            <span class="level">{{ r.level }}</span>
-            <small v-if="r.noAccount" class="muted no-account">No account yet: access at first sign-in</small>
-          </li>
-        </ul>
-        <small class="field-hint">Assigned with a role that grants access. Change it under Persons on the item.</small>
-      </div>
+      <ShareAudience
+        v-if="visible && manage && online"
+        :id="target.id"
+        :kind="mapId ? 'maps' : 'items'"
+        @changed="readReach"
+      />
+      <small v-else-if="manage && !online" class="field-hint">Everyone with access is listed online.</small>
       <div class="field">
         <label id="share-owner-label" for="share-owner">Owner</label>
         <AutoComplete
@@ -306,28 +278,5 @@ function close() {
   display: flex;
   align-items: center;
   gap: var(--pgpm-space-1);
-}
-
-.roles {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.roles li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: var(--pgpm-space-2);
-  align-items: center;
-  min-height: 32px;
-  border-bottom: 1px solid var(--pgpm-border);
-}
-
-.roles li:last-child {
-  border-bottom: none;
-}
-
-.no-account {
-  grid-column: 1 / -1;
 }
 </style>

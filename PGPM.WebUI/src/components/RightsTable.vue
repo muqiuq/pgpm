@@ -2,7 +2,7 @@
 import SelectButton from 'primevue/selectbutton'
 import { computed } from 'vue'
 import type { RightsAreaItem } from '@/api/auth'
-import type { Area, Level } from '@/api/rights'
+import { rightLevelLabel, type Area, type Level } from '@/api/rights'
 
 /**
  * Rights as one table, a row per area (PNMTD): editable, a level per area from None up (a group's page); or read-only,
@@ -30,11 +30,11 @@ const rows = computed(() =>
       level,
       options: [
         { value: 'None' as Level, label: 'None' },
-        ...a.levels.map((l) => ({ value: l.level, label: l.level })),
+        ...a.levels.map((l) => ({ value: l.level, label: rightLevelLabel(l.level) })),
       ],
       allows: a.levels.find((l) => l.level === level)?.allows,
       // A level includes the ones below it: what they allow is part of it.
-      below: index > 0 ? a.levels.slice(0, index).map((l) => l.level) : [],
+      below: index > 0 ? a.levels.slice(0, index).map((l) => rightLevelLabel(l.level)) : [],
     }
   }),
 )
@@ -65,7 +65,7 @@ function set(area: Area, level: Level | null) {
           :aria-label="row.label"
           @update:model-value="(v: Level) => set(row.area, v)"
         />
-        <strong v-else>{{ row.level }}</strong>
+        <strong v-else>{{ rightLevelLabel(row.level) }}</strong>
         <small v-if="row.allows" class="allows">
           {{ row.allows }}<template v-if="row.below.length"> Includes {{ row.below.join(' and ') }}.</template>
         </small>

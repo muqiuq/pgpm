@@ -1,4 +1,5 @@
 import { computed } from 'vue'
+import type { Area } from '@/api/rights'
 import type { ShareSpec } from '@/api/sync'
 import { useSession } from '@/stores/session'
 import { localDb } from './db'
@@ -17,6 +18,34 @@ import { useLive } from './useLive'
 export const DEFAULT_SHARING_KEY = 'share:default'
 export const RECENT_GROUPS_KEY = 'share:recent'
 export const RECENT_GROUPS_MAX = 10
+
+/** The groups whose Default Share reaches every object of the type, with the level an explicit share may raise. */
+export function inheritedShares(
+  groups: readonly GroupRow[],
+  area: Area | undefined,
+  shares: readonly ShareSpec[] = [],
+): { groupId: string; name: string; level: Access; effective: Access }[] {
+  if (!area) return []
+  const rank: Access[] = ['read', 'report', 'edit', 'manage']
+  return groups.flatMap((g) => {
+    const level = g.defaultShares?.[area]
+    if (!level || g.deleted) return []
+    const explicit = shares.find((s) => s.groupId === g.id)?.access
+    const effective = explicit && rank.indexOf(explicit) > rank.indexOf(level) ? explicit : level
+    return [{ groupId: g.id, name: g.name, level, effective }]
+  })
+}
+
+/** Group names for the Share button, including per-type defaults. */
+export function sharedGroupLabel(groups: readonly GroupRow[], shares: readonly ShareSpec[], area: Area) {
+  const ids = new Set([
+    ...shares.map((s) => s.groupId),
+    ...groups.filter((g) => !g.deleted && g.defaultShares?.[area]).map((g) => g.id),
+  ])
+  if (!ids.size) return 'No group shares'
+  if (ids.size > 2) return `${ids.size} groups`
+  return [...ids].map((id) => groups.find((g) => g.id === id)?.name ?? 'Unknown group').join(', ')
+}
 
 /** Where a create dialog's preselection comes from. */
 export type ShareSource = 'template' | 'personal' | 'preselected' | 'private'

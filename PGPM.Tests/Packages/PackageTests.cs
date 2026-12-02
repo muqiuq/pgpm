@@ -280,7 +280,7 @@ public sealed class PackageImportTests
         var members = await db.Groups.Include(g => g.Rights).SingleAsync(g => g.Id == GroupEntity.MembersId);
         Assert.AreEqual(core["groups"]!["group:members"]!["description"]!.GetValue<string>(), members.Description);
         Assert.AreEqual(8, members.Rights.Count);
-        Assert.IsTrue(members.Rights.Any(r => r.Area == Area.Initiatives && r.Level == Level.Manage), "core: Members triage initiatives (doc 20 §6.5)");
+        Assert.IsTrue(members.Rights.Any(r => r.Area == Area.Initiatives && r.Level == Level.Triage), "core: Members triage initiatives (doc 20 §6.5)");
         // The migration's initiative statuses and role Submitter, adopted by name: no second of them.
         Assert.AreEqual(5, await db.Statuses.CountAsync(s => s.ItemType == ItemType.Initiative && !s.Deleted));
         Assert.AreEqual(1, await db.AssignmentRoles.CountAsync(r => r.Name == "Submitter" && !r.Deleted));
@@ -662,7 +662,7 @@ public sealed class PackageImportTests
             var team = await db.Groups.Include(g => g.Rights).SingleAsync(g => g.Name == "Innovation team");
             var access = await db.SectionGroups.AsNoTracking().SingleAsync(g => g.SectionId == triage.Id);
             Assert.AreEqual((team.Id, SectionAccess.Edit), (access.GroupId, access.Access), "only the innovation team edits Triage");
-            Assert.AreEqual(Level.Manage, team.Rights.Single(r => r.Area == Area.Initiatives).Level, "the innovation team triages");
+            Assert.AreEqual(Level.Triage, team.Rights.Single(r => r.Area == Area.Initiatives).Level, "the innovation team triages");
             Assert.AreEqual(Level.Create, await db.GroupRights.Where(r => r.Area == Area.Initiatives && db.Groups.Any(g => g.Id == r.GroupId && g.Name == "Review board"))
                 .Select(r => r.Level).SingleAsync(), "everyone may submit (decision #8)");
             Assert.AreEqual(ViewItemType.Initiative, await db.SavedViews.Where(v => v.Name == "Initiatives to triage").Select(v => v.ItemType).SingleAsync());
@@ -673,6 +673,8 @@ public sealed class PackageImportTests
         Assert.AreEqual("initiative", export["initiativeForms"]!["initiative_form:ai_use_case_proposal"]!["fields"]![5]!.Str("value"));
         export["name"] = "innovation-ai";
         export["requires"] = new JsonArray("core");
+        // An older package uses Manage for the same triage capability.
+        export["groups"]!["group:innovation_team"]!["rights"]!["Initiatives"] = "Manage";
         var back = await PostAsync(Admin(), "/api/v1/config/packages/dry-run", new JsonObject { ["package"] = export });
         Assert.AreEqual("", string.Join("\n", back.Arr("entries").Where(e => e.Str("action") != "unchanged").Select(e => $"{e.Str("key")} {e.Str("action")}")));
 

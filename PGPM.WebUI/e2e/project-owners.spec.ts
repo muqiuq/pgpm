@@ -136,7 +136,9 @@ test('a project owner reports on their project only: the Dashboard, read-only, n
   await expect(panel.locator('li', { hasText: olga!.name })).not.toContainText('No account yet')
   // The Share dialog lists her access through the role.
   await admin.getByRole('button', { name: /^Share · / }).click()
-  await expect(admin.getByTestId('access-through-roles')).toContainText(olga!.name)
+  await expect(admin.getByTestId('share-audience').locator('li', { hasText: olga!.name })).toContainText(
+    `${roleName} (role)`,
+  )
   await admin.getByRole('button', { name: 'Cancel' }).click()
 
   // The server: her pull holds the project, not the staff section's value.

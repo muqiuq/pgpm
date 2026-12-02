@@ -3,12 +3,12 @@ import type { RightsAreaItem } from '@/api/auth'
 /** The server's rights catalogue (GET /api/v1/rights, docs/03 §6.2), as the tests' fixture. */
 export const catalogue: RightsAreaItem[] = (
   [
-    ['Notes', 'Notes', ['Create']],
-    ['Ideas', 'Ideas', ['Create']],
-    ['Leads', 'Leads', ['Create']],
-    ['Projects', 'Projects', ['Create']],
-    ['Initiatives', 'Initiatives', ['Create', 'Manage']],
-    ['Maps', 'Maps', ['Create']],
+    ['Notes', 'Notes', ['Create', 'ManageAll']],
+    ['Ideas', 'Ideas', ['Create', 'ManageAll']],
+    ['Leads', 'Leads', ['Create', 'ManageAll']],
+    ['Projects', 'Projects', ['Create', 'ManageAll']],
+    ['Initiatives', 'Initiatives', ['Create', 'Triage', 'ManageAll']],
+    ['Maps', 'Maps', ['Create', 'ManageAll']],
     ['History', 'History', ['View']],
     ['Persons', 'Persons', ['View', 'Edit']],
     ['Configuration', 'Configuration', ['Manage']],

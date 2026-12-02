@@ -323,7 +323,9 @@ export const routes: RouteRecordRaw[] = [
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
-  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+  scrollBehavior: (to, _from, saved) =>
+    saved ??
+    (['#members-title', '#default-share-title', '#rights-title'].includes(to.hash) ? { el: to.hash } : { top: 0 }),
 })
 
 router.beforeEach(async (to) => {

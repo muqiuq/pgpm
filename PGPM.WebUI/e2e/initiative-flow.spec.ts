@@ -18,7 +18,7 @@ import {
 
 /**
  * Initiatives end to end (doc 20 §6.11) with the seeded configuration of the e2e stack's first start: `innovation-ai`
- * 1.3.0's form *AI use case proposal*, its groups *Innovation team* (Initiatives: Manage) and *Review board* (the form's
+ * 1.3.0's form *AI use case proposal*, its groups *Innovation team* (Initiatives: Triage) and *Review board* (the form's
  * read share), the section *Triage* (editable by the innovation team only) and the shared view *Initiatives to triage*.
  *
  * A user whose only right is *Initiatives: Create* submits the form offline through its page and sees the red

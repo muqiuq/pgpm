@@ -36,7 +36,7 @@ describe('initiatives, the fifth item type (doc 20 §6.2)', () => {
       create: ['Initiatives', 'Create'],
       createDialog: false,
       hasStatus: true,
-      statusRight: ['Initiatives', 'Manage'],
+      statusRight: ['Initiatives', 'Triage'],
       hasSections: true,
       hasReports: false,
       descriptionLabel: 'Description',

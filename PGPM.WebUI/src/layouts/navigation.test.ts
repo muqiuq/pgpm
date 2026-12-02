@@ -189,7 +189,7 @@ describe('the menu (docs/01 §3)', () => {
     expect(names(visibleNavigation(holding({}), holdingData(['initiative'])))).toContain('initiatives')
     // A submitter who may create nothing else and holds nothing else: no Maps, no Trash (doc 20 §5.1).
     expect(names(visibleNavigation(holding({ Initiatives: 'Create' })))).toEqual(['dashboard', 'initiatives'])
-    expect(names(visibleNavigation(holding({ Initiatives: 'Manage' })))).toContain('initiatives')
+    expect(names(visibleNavigation(holding({ Initiatives: 'Triage' })))).toContain('initiatives')
     expect(names(visibleNavigation(holding({ Ideas: 'Create' })))).not.toContain('initiatives')
     // The list is every reader's, as the other item lists (doc 20 §5.1: the routes stay reachable).
     const route = routes.find((r) => r.name === 'initiatives')

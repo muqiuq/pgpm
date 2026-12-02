@@ -65,7 +65,7 @@ public sealed class McpServerTests
         Assert.IsFalse(ToolCatalog.KindAllows(ToolCatalog.Find("update_item")!, McpTokenKind.Read));
         var convert = ToolCatalog.Find("convert_to_project")!;
         Assert.AreEqual((ToolKind.Action, Area.Projects, Level.Create), (convert.Kind, convert.Requires.Single().Area, convert.Requires.Single().Level));
-        // convert_item: one of the targets' Create rights; the call checks its own (and Initiatives: Manage for initiatives).
+        // convert_item: one of the targets' Create rights; the call checks its own (and Initiatives: Triage for initiatives).
         var convertItem = ToolCatalog.Find("convert_item")!;
         Assert.AreEqual("Ideas: Create, Projects: Create or Notes: Create", convertItem.RightText);
         Assert.IsTrue(convertItem.Allows(new UserRights(false, new Dictionary<Area, Level> { [Area.Notes] = Level.Create })));

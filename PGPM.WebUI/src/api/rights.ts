@@ -8,6 +8,10 @@ import type { Schemas } from './client'
 export type Area = Schemas['Area']
 export type Level = Schemas['Level']
 
+export function rightLevelLabel(level: string) {
+  return level === 'ManageAll' ? 'Manage All' : level
+}
+
 /** A level in an area. */
 export type AreaLevel = readonly [Area, Level]
 

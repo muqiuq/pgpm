@@ -131,6 +131,7 @@ public sealed class InitiativeFormPackageTests
         {
             // What the upgrade's migration did to an installation with 1.2.0: every group submits, the innovation team triages.
             await db.Database.ExecuteSqlRawAsync(InitiativesMigration.GrantRights);
+            await db.Database.ExecuteSqlRawAsync(PGPM.Data.Migrations.ObjectAccess.RenameTriage);
             profile = await db.Sections.Where(s => s.Name == "Use case profile").Select(s => s.Id).SingleAsync();
             problem = await db.FieldDefinitions.Where(f => f.Key == "problem").Select(f => f.Id).SingleAsync();
             source = await db.FieldDefinitions.Where(f => f.Key == "idea_source").Select(f => f.Id).SingleAsync();

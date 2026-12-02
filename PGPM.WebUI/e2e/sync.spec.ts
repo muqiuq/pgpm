@@ -380,7 +380,7 @@ test.describe('sync between two browsers', () => {
     const dialog = ana.page.getByRole('dialog', { name: 'Share Soon private' })
     await dialog.getByRole('button', { name: `Remove ${team.group.name}` }).click()
     await dialog.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(ana.page.getByRole('button', { name: 'Share · Private' })).toBeVisible()
+    await expect(ana.page.getByRole('button', { name: 'Share · No group shares' })).toBeVisible()
 
     await expect(ben.page.getByText('This note is not on this device.')).toBeVisible()
     await expect(ben.page.getByText('Access to “Soon private” was removed')).toBeVisible()
@@ -389,7 +389,7 @@ test.describe('sync between two browsers', () => {
     await expect(ben.page.getByRole('link', { name: 'Soon private', exact: true })).toHaveCount(0)
 
     // Shared again, read only (an added group starts at Read): back at Ben without edit.
-    await ana.page.getByRole('button', { name: 'Share · Private' }).click()
+    await ana.page.getByRole('button', { name: 'Share · No group shares' }).click()
     await dialog.getByRole('combobox', { name: 'Add group' }).fill(team.group.name)
     await ana.page.getByRole('option', { name: `${team.group.name}, Your group`, exact: true }).click()
     await expect(dialog.locator('li', { hasText: team.group.name }).getByRole('combobox')).toContainText('Read')

@@ -21,7 +21,7 @@ public static class McpRights
         [Area.Ideas] = Level.Create,
         [Area.Leads] = Level.Create,
         [Area.Projects] = Level.Create,
-        [Area.Initiatives] = Level.Manage,
+        [Area.Initiatives] = Level.Triage,
         [Area.Maps] = Level.Create,
         [Area.History] = Level.View,
         [Area.Persons] = Level.View,

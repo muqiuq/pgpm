@@ -15,7 +15,7 @@ namespace PGPM.Tests.Mcp;
 /// Initiatives through MCP (doc 20 §6.10): <c>create_initiative</c> with <i>Initiatives: Create</i> and the server's rules (a form
 /// available to the user, its fields only – required ones given, presets the form's –, the form's status and shares), the forms in
 /// <c>list_config</c>, the kind in <c>search_items</c>, <c>get_item</c> (key <c>IN-12</c>) and <c>update_item</c>, whose status
-/// change needs <i>Initiatives: Manage</i>.
+/// change needs <i>Initiatives: Triage</i>.
 /// </summary>
 [TestClass]
 public sealed class McpInitiativeToolTests
@@ -111,7 +111,7 @@ public sealed class McpInitiativeToolTests
         Assert.AreEqual("Automated invoice recognition (v2)",
             (await OkAsync(client, "update_item", new { id = id.ToString(), title = "Automated invoice recognition (v2)" })).S("title"));
 
-        // A member of the triage group triages (Members: Initiatives: Manage).
+        // A member of the triage group triages (Members: Initiatives: Triage).
         var (_, _, triagerWrite) = await WriterAsync(app, "mcp-in-tri", triage);
         await using var triager = await ClientAsync(app, triagerWrite);
         Assert.AreEqual(review.ToString(), (await OkAsync(triager, "update_item", new { id = id.ToString(), status = review.ToString() })).GetProperty("status").S("id"));

@@ -97,9 +97,9 @@ async function duplicate() {
       </div>
       <div class="field">
         <span class="label">Share with</span>
-        <ShareEditor v-model="shares" :groups="groups" id-prefix="duplicate-share" />
+        <ShareEditor v-model="shares" :area="info.create[0]" :groups="groups" id-prefix="duplicate-share" />
         <small class="field-hint">
-          {{ shares.length ? 'Members of these groups will see it.' : 'Only you and admins will see it.' }}
+          {{ shares.length ? 'Members of these groups will see it.' : 'No group shares.' }}
         </small>
       </div>
       <div v-if="project" class="field">

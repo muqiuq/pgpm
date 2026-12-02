@@ -19,7 +19,7 @@ namespace PGPM.Tests.Sync;
 /// <summary>
 /// Initiatives (doc 20 §6): the item type (key <c>IN-12</c>, its rights area), the submission's rules in the items table – the
 /// right, a live form available to the user, the form's status and exactly its shares, the daily limit –, status changes with
-/// <i>Initiatives: Manage</i> only, no reports nor milestones, sections, values and form requests as on ideas, and who pulls
+/// <i>Initiatives: Triage</i> only, no reports nor milestones, sections, values and form requests as on ideas, and who pulls
 /// what. The forms' endpoints and rules (and the section changes they refuse) are <see cref="InitiativeFormTests"/>', the
 /// upgrade <see cref="InitiativeUpgradeTests"/>'.
 /// </summary>
@@ -27,7 +27,7 @@ namespace PGPM.Tests.Sync;
 public sealed class InitiativeTests
 {
     private const string Submit = "Initiatives:Create";
-    private const string Triage = "Initiatives:Manage";
+    private const string Triage = "Initiatives:Triage";
 
     private static TestApp app = null!;
 
@@ -71,7 +71,7 @@ public sealed class InitiativeTests
 
     /// <summary>
     /// A triage group the form sends its initiatives to (edit), a submitter in a group without rights who may only submit, a
-    /// triager of the triage group with <i>Initiatives: Manage</i>, and two initiative statuses (the form's default first).
+    /// triager of the triage group with <i>Initiatives: Triage</i>, and two initiative statuses (the form's default first).
     /// </summary>
     private sealed record Setup(Guid TriageGroup, Guid Form, Guid Submitted, Guid InReview, Guid Submitter, SyncClient SubmitterClient, Guid Triager,
         SyncClient TriagerClient);
@@ -111,7 +111,7 @@ public sealed class InitiativeTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => ItemEntity.Prefix((ItemType)99));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => ItemsTable.AreaOf((ItemType)99));
         Assert.Contains(ItemType.Initiative, ItemsTable.Creatable);
-        CollectionAssert.AreEqual(new[] { Level.Create, Level.Manage }, RightsCatalog.Of(Area.Initiatives).Levels.Select(l => l.Level).ToArray());
+        CollectionAssert.AreEqual(new[] { Level.Create, Level.Triage, Level.ManageAll }, RightsCatalog.Of(Area.Initiatives).Levels.Select(l => l.Level).ToArray());
 
         // Keys of one or two letters, the whole prefix: IN is an initiative's, I an idea's.
         var key = ItemKinds.KeyPattern().Match("IN-12");
@@ -123,7 +123,7 @@ public sealed class InitiativeTests
         CollectionAssert.AreEqual(new[] { "idea", "project", "initiative" }, SectionTypes.Names.ToArray());
         Assert.IsTrue(ItemKinds.HasSections(ItemType.Initiative));
         Assert.IsFalse(ItemKinds.HasSections(ItemType.Lead));
-        Assert.AreEqual(Level.Manage, McpRights.For(new UserRights(false, new Dictionary<Area, Level> { [Area.Initiatives] = Level.Manage }),
+        Assert.AreEqual(Level.Triage, McpRights.For(new UserRights(false, new Dictionary<Area, Level> { [Area.Initiatives] = Level.Triage }),
             McpTokenKind.Write).Levels[Area.Initiatives]);
     }
 
@@ -241,7 +241,7 @@ public sealed class InitiativeTests
         Assert.HasCount(2, await SharesAsync(bare));
     }
 
-    /// <summary>doc 20 §6.5: the status changes with <i>Initiatives: Manage</i> and edit – never its submitter's, though they own it.</summary>
+    /// <summary>doc 20 §6.5: the status changes with <i>Initiatives: Triage</i> and edit – never its submitter's, though they own it.</summary>
     [TestMethod]
     public async Task OnlyInitiativesManageChangesTheStatus()
     {

@@ -58,8 +58,8 @@ public sealed class InitiativeUpgradeTests
         db.GetService<IMigrator>().Migrate();
 
         var rights = db.GroupRights.AsNoTracking().Where(r => r.Area == Area.Initiatives).ToDictionary(r => r.GroupId, r => r.Level);
-        Assert.AreEqual(Level.Manage, rights[Guid.Parse(Members)], "Members triage");
-        Assert.AreEqual(Level.Manage, rights[team], "the Innovation team (innovation-ai's key) triages");
+        Assert.AreEqual(Level.Triage, rights[Guid.Parse(Members)], "Members triage");
+        Assert.AreEqual(Level.Triage, rights[team], "the Innovation team (innovation-ai's key) triages");
         Assert.AreEqual(Level.Create, rights[Guid.Parse(Viewers)], "everyone submits (decision #8)");
         Assert.AreEqual(Level.Create, rights[custom]);
         Assert.IsFalse(rights.ContainsKey(gone), "not a deleted group");

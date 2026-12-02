@@ -192,9 +192,9 @@ function visibleChanged(open: boolean) {
       <details class="share">
         <summary>
           Share with ·
-          {{ shares.length ? `${shares.length} group${shares.length === 1 ? '' : 's'}` : 'only you and admins' }}
+          {{ shares.length ? `${shares.length} group${shares.length === 1 ? '' : 's'}` : 'no explicit group shares' }}
         </summary>
-        <ShareEditor v-model="shares" :groups="groups" id-prefix="place-share" />
+        <ShareEditor v-model="shares" :area="info.create[0]" :groups="groups" id-prefix="place-share" />
       </details>
       <Button
         type="submit"

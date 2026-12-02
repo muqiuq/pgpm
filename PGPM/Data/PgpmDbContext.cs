@@ -105,6 +105,7 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        ConfigureSharing(modelBuilder);
         modelBuilder.Entity<KeyValueEntity>(e =>
         {
             e.ToTable("key_values");

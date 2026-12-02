@@ -13,8 +13,9 @@ import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
 import { useActions } from '@/composables/useActions'
+import InheritedShares from '@/components/share/InheritedShares.vue'
 import { localDb } from '@/local/db'
-import { useUserPersons } from '@/local/lookups'
+import { useGroups, useUserPersons } from '@/local/lookups'
 import { repo } from '@/local/repo'
 import type { AppRow, AppShareRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
@@ -29,6 +30,8 @@ import { useSession } from '@/stores/session'
 const router = useRouter()
 const session = useSession()
 const users = useUserPersons()
+const groups = useGroups()
+const appDefaults = computed(() => groups.value.filter((g) => !g.deleted && g.defaultShares?.Apps))
 const { notify } = useActions()
 
 const apps = useLive(
@@ -165,7 +168,9 @@ async function create() {
           {{
             sharedCount.get(data.id)
               ? `${sharedCount.get(data.id)} share${sharedCount.get(data.id) === 1 ? '' : 's'}`
-              : 'Personal'
+              : appDefaults.length
+                ? 'Default Share'
+                : 'Not shared'
           }}
         </template>
       </Column>
@@ -208,6 +213,11 @@ async function create() {
             >The AI writes it and shows it at once; you change it in the chat or in the code.</small
           >
         </div>
+        <div v-if="appDefaults.length" class="field">
+          <span class="label">Shared with</span>
+          <InheritedShares :groups="groups" area="Apps" />
+          <small class="field-hint">Every app is shared with these groups (their Default Share).</small>
+        </div>
       </form>
       <template #footer>
         <Button label="Cancel" severity="secondary" text @click="creating = false" />
@@ -224,6 +234,10 @@ async function create() {
 </template>
 
 <style scoped>
+.label {
+  font-weight: 500;
+}
+
 .name {
   display: inline-flex;
   align-items: center;

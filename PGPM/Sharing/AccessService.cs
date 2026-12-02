@@ -57,95 +57,96 @@ public sealed record Viewer(Guid UserId, bool IsAdmin, IReadOnlyList<Guid> Group
 }
 
 /// <summary>
-/// Object sharing (docs/03 §6.3, docs/02 §4): access of a user to an item (admins and the owner manage, everybody else the
-/// highest level of their groups' shares and of the access-granting roles their person is assigned to the item with, doc 15
-/// §2.2), the predicates the pull filters by, and what follows a change of access – the re-stamp of a subtree (new seqs,
-/// same revs, so every client receives it again with its computed <c>access</c>), evictions for users who lost access, and
-/// <c>access_epoch</c> bumps (a reset of the user's clients).
+/// Resolves ownership, shares, roles, template access and type-wide rights. Sync uses the same grants to select
+/// readable objects, refresh access levels and evict objects whose last grant has been removed.
 /// </summary>
 public sealed class AccessService(PgpmDbContext db)
 {
+    private sealed record RoleSnapshot(Guid PersonId, Guid[] Items, Dictionary<Guid, ItemAccess> Levels);
+    private RoleSnapshot? roleSnapshot;
+
+    /// <summary>Resolve a person's grants once in the pull's repeatable-read transaction. Larger sets stay in SQL.</summary>
+    internal static async Task<AccessService> ForPullAsync(PgpmDbContext db, Viewer viewer, CancellationToken ct)
+    {
+        var access = new AccessService(db);
+        if (!viewer.IsAdmin && viewer.PersonId is { } person)
+        {
+            const int maxSnapshot = 1024;
+            var rows = await db.ObjectGrants.Where(g => g.Kind == "items" && g.PersonId == person)
+                .Select(g => new { g.ObjectId, g.Access }).Take(maxSnapshot + 1).ToListAsync(ct);
+            if (rows.Count <= maxSnapshot)
+            {
+                var levels = rows.GroupBy(g => g.ObjectId).ToDictionary(g => g.Key, g => g.Max(x => x.Access));
+                access.roleSnapshot = new RoleSnapshot(person, [.. levels.Keys], levels);
+            }
+        }
+        return access;
+    }
+
     /// <summary>The context the predicates query (for tables whose visibility joins another table).</summary>
     public PgpmDbContext Db => db;
 
-    /// <summary>Items the user may read, tombstones included (a deleted item keeps its shares).</summary>
+    /// <summary>All grants from the signed-in account, its groups and its linked person.</summary>
+    internal IQueryable<ObjectGrant> GrantsFor(Viewer viewer, string kind)
+    {
+        var groups = viewer.GroupIds.ToArray();
+        var rows = db.ObjectGrants.Where(g => g.Kind == kind);
+        var grants = rows.Where(g => g.UserId == viewer.UserId || (g.GroupId != null && groups.Contains(g.GroupId.Value)));
+        if (kind == "items" && viewer.PersonId is { } person)
+        {
+            return grants.Concat(rows.Where(g => g.PersonId == person));
+        }
+        return kind == "maps" ? grants.Concat(rows.Where(g => g.Source == "template")) : grants;
+    }
+
     public IQueryable<ItemEntity> ReadableItems(Viewer viewer) => Readable(db.Items, viewer);
 
-    /// <summary>
-    /// <paramref name="items"/> filtered to those the user may read (docs/03 §6.3): <c>is_admin OR owner_user_id = @me OR
-    /// EXISTS (a live share with one of the user's groups) OR id IN (the items the user's person is assigned to with a role
-    /// that grants access)</c> (doc 15 §4) – a set the database reads once per query, not per row (docs/07 §1.1). A deleted
-    /// item keeps the assignments deleted with it, as it keeps its shares: they say who sees the tombstone.
-    /// </summary>
     public IQueryable<ItemEntity> Readable(IQueryable<ItemEntity> items, Viewer viewer)
     {
         if (viewer.IsAdmin)
         {
             return items;
         }
-        var me = viewer.UserId;
-        var groups = viewer.GroupIds.ToList();
-        if (viewer.PersonId is not { } person)
+        var groups = viewer.GroupIds.ToArray();
+        var managed = Enum.GetValues<ItemType>().Where(t => viewer.Rights.Has(ItemsTable.AreaOf(t), Level.ManageAll)).ToArray();
+        var groupGrants = db.ObjectGrants.Where(g => g.Kind == "items" && g.GroupId != null && groups.Contains(g.GroupId.Value)).Select(g => g.ObjectId);
+        var direct = db.DirectShares.Where(s => s.UserId == viewer.UserId && s.ItemId != null).Select(s => s.ItemId);
+        if (roleSnapshot is { } snapshot && viewer.PersonId == snapshot.PersonId)
         {
-            return items.Where(i => i.OwnerUserId == me || db.ItemShares.Any(s => s.ItemId == i.Id && !s.Deleted && groups.Contains(s.GroupId)));
+            var assigned = snapshot.Items;
+            return items.Where(i => i.OwnerUserId == viewer.UserId || managed.Contains(i.Type)
+                || groupGrants.Contains(i.Id) || direct.Contains(i.Id) || assigned.Contains(i.Id));
         }
-        var granting = GrantingRoles();
-        var mine = db.Assignments.Where(a => a.PersonId == person && a.ItemId != null && granting.Any(r => r.Id == a.RoleId));
-        var live = mine.Where(a => !a.Deleted).Select(a => a.ItemId);
-        return items.Where(i => i.OwnerUserId == me || db.ItemShares.Any(s => s.ItemId == i.Id && !s.Deleted && groups.Contains(s.GroupId))
-            || live.Contains(i.Id)
-            || (i.Deleted && mine.Any(a => a.ItemId == i.Id && a.Deleted && a.DeleteBatchId == i.DeleteBatchId)));
+        // Keep the person's assignments in their own subquery. A pull can reuse this small set across the item page.
+        var roles = db.ObjectGrants.Where(g => g.Kind == "items" && viewer.PersonId != null && g.PersonId == viewer.PersonId).Select(g => g.ObjectId);
+        return items.Where(i => i.OwnerUserId == viewer.UserId || managed.Contains(i.Type)
+            || groupGrants.Contains(i.Id) || direct.Contains(i.Id) || roles.Contains(i.Id));
     }
 
-    /// <summary>The live roles that grant access (doc 15 §2.2): an item assignment with one of them is an access path.</summary>
     public IQueryable<AssignmentRoleEntity> GrantingRoles() => db.AssignmentRoles.Where(r => !r.Deleted && r.Grants != ItemAccess.None);
 
-    /// <summary>The user's access to an item; <see cref="ItemAccess.None"/> for one that doesn't exist.</summary>
     public async Task<ItemAccess> ItemAccessAsync(Viewer viewer, Guid itemId, CancellationToken ct) =>
-        (await ItemAccessAsync(viewer, [itemId], ct)).GetValueOrDefault(itemId, ItemAccess.None);
+        (await ItemAccessAsync(viewer, [itemId], ct)).GetValueOrDefault(itemId);
 
-    /// <summary>
-    /// The highest of owner (and admin), the groups' shares and the person's granting roles; capped at <see cref="Viewer.MaxAccess"/>.
-    /// The shares and the roles come in one query (the pull computes this per page, docs/07 §1.1).
-    /// </summary>
-    public async Task<Dictionary<Guid, ItemAccess>> ItemAccessAsync(Viewer viewer, IReadOnlyCollection<Guid> itemIds, CancellationToken ct)
+    public Task<Dictionary<Guid, ItemAccess>> ItemAccessAsync(Viewer viewer, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        EffectiveAsync(viewer, "items", ids, ct);
+
+    private async Task<Dictionary<Guid, ItemAccess>> EffectiveAsync(Viewer viewer, string kind, IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
-        var ids = itemIds.Distinct().ToList();
-        var owners = await db.Items.IgnoreQueryFilters().AsNoTracking().Where(i => ids.Contains(i.Id))
-            .Select(i => new { i.Id, i.OwnerUserId, i.Deleted, i.DeleteBatchId }).ToListAsync(ct);
-        var groups = viewer.GroupIds.ToList();
-        var person = viewer.PersonId;
-        List<Grant> grants = [];
-        if (!viewer.IsAdmin && (groups.Count > 0 || person is not null))
+        var wanted = ids.Distinct().ToList();
+        var objects = await db.ShareObjects.Where(o => o.Kind == kind && wanted.Contains(o.Id)).Select(o => new { o.Id, o.Area }).ToListAsync(ct);
+        var cachedRoles = kind == "items" && roleSnapshot is { } snapshot && viewer.PersonId == snapshot.PersonId ? snapshot.Levels : null;
+        var principal = cachedRoles is null ? viewer : viewer with { PersonId = null };
+        var grants = viewer.IsAdmin ? [] : await GrantsFor(principal, kind).Where(g => wanted.Contains(g.ObjectId))
+            .Select(g => new { g.ObjectId, g.Access, g.Source }).ToListAsync(ct);
+        var levels = grants.ToLookup(g => g.ObjectId, g => g.Source == "template" && viewer.Rights.Has(Area.Configuration, Level.Manage)
+            ? ItemAccess.Manage : g.Access);
+        return objects.ToDictionary(o => o.Id, o =>
         {
-            var shares = db.ItemShares.AsNoTracking().Where(s => ids.Contains(s.ItemId) && !s.Deleted && groups.Contains(s.GroupId))
-                .Select(s => new Grant { ItemId = s.ItemId, Access = s.Access, Deleted = false, BatchId = null });
-            var roles = db.Assignments.AsNoTracking().Where(a => person != null && a.PersonId == person && a.ItemId != null && ids.Contains(a.ItemId.Value))
-                .Join(GrantingRoles(), a => a.RoleId, r => (Guid?)r.Id,
-                    (a, r) => new Grant { ItemId = a.ItemId!.Value, Access = r.Grants, Deleted = a.Deleted, BatchId = a.DeleteBatchId });
-            grants = await shares.Concat(roles).ToListAsync(ct);
-        }
-        var byItem = grants.ToLookup(g => g.ItemId);
-        return owners.ToDictionary(o => o.Id, o =>
-        {
-            // A role's assignment counts while live, and on a deleted item when deleted with it (as the item keeps its shares).
-            var access = viewer.IsAdmin || o.OwnerUserId == viewer.UserId ? ItemAccess.Manage
-                : byItem[o.Id].Where(g => !g.Deleted || (o.Deleted && g.BatchId == o.DeleteBatchId)).Select(g => g.Access)
-                    .DefaultIfEmpty(ItemAccess.None).Max();
-            return access > viewer.MaxAccess ? viewer.MaxAccess : access;
+            var level = viewer.IsAdmin || viewer.Rights.Has(o.Area, Level.ManageAll)
+                ? ItemAccess.Manage : levels[o.Id].Append(cachedRoles?.GetValueOrDefault(o.Id) ?? ItemAccess.None).Max();
+            return level > viewer.MaxAccess ? viewer.MaxAccess : level;
         });
-    }
-
-    /// <summary>A level an item's share or a role's assignment gives (<see cref="ItemAccessAsync(Viewer, IReadOnlyCollection{Guid}, CancellationToken)"/>).</summary>
-    private sealed class Grant
-    {
-        public Guid ItemId { get; init; }
-
-        public ItemAccess Access { get; init; }
-
-        public bool Deleted { get; init; }
-
-        public Guid? BatchId { get; init; }
     }
 
     /// <summary>403 <c>missing_access</c> below <paramref name="needed"/>; 404 for an item that doesn't exist.</summary>
@@ -165,33 +166,20 @@ public sealed class AccessService(PgpmDbContext db)
         new(StatusCodes.Status403Forbidden, SyncCodes.MissingAccess, $"You need {needed.ToString().ToLowerInvariant()} access.",
             extensions: new Dictionary<string, object?> { ["level"] = needed.ToString().ToLowerInvariant() });
 
-    /// <summary>
-    /// Every user who may read the item now (admins, the owner, the members of its shares' groups, the users of the persons
-    /// assigned to it with a role that grants access).
-    /// </summary>
-    public async Task<HashSet<Guid>> UsersWithItemAccessAsync(Guid itemId, CancellationToken ct)
+    /// <summary>The audience behind both reach and revocation. Resolve each grant to accounts in the database.</summary>
+    internal IQueryable<UserEntity> Audience(string kind, Guid id)
     {
-        var item = await db.Items.IgnoreQueryFilters().Where(i => i.Id == itemId).Select(i => new { i.OwnerUserId, i.Deleted, i.DeleteBatchId })
-            .FirstOrDefaultAsync(ct);
-        if (item is null)
-        {
-            return [];
-        }
-        var owner = item.OwnerUserId;
-        var groups = db.ItemShares.Where(s => s.ItemId == itemId && !s.Deleted).Select(s => s.GroupId);
-        var persons = RolePersons(itemId, item.Deleted, item.DeleteBatchId);
-        return [.. await db.Users.Where(u => u.IsAdmin || u.Id == owner || db.UserGroups.Any(m => m.UserId == u.Id && groups.Contains(m.GroupId))
-                || db.Persons.Any(p => p.UserId == u.Id && persons.Contains(p.Id)))
-            .Select(u => u.Id).ToListAsync(ct)];
+        var grants = db.ObjectGrants.Where(g => g.Kind == kind && g.ObjectId == id);
+        var members = from g in grants join m in db.UserGroups on g.GroupId equals (Guid?)m.GroupId select m.UserId;
+        var assigned = from g in grants join p in db.Persons on g.PersonId equals (Guid?)p.Id where !p.Deleted select p.UserId;
+        return db.Users.Where(u => (u.IsAdmin && db.ShareObjects.Any(o => o.Kind == kind && o.Id == id)) || grants.Any(g => g.UserId == u.Id || g.Source == "template")
+            || members.Contains(u.Id) || assigned.Contains(u.Id));
     }
 
-    /// <summary>The persons assigned to the item with a role that grants access (on a deleted item: those deleted with it).</summary>
-    private IQueryable<Guid> RolePersons(Guid itemId, bool deleted, Guid? batch)
-    {
-        var granting = GrantingRoles();
-        return db.Assignments.Where(a => a.ItemId == itemId && (!a.Deleted || (deleted && a.DeleteBatchId == batch)) && granting.Any(r => r.Id == a.RoleId))
-            .Select(a => a.PersonId);
-    }
+    private async Task<HashSet<Guid>> AudienceIdsAsync(string kind, Guid id, CancellationToken ct) =>
+        [.. await Audience(kind, id).Select(u => u.Id).ToListAsync(ct)];
+
+    public Task<HashSet<Guid>> UsersWithItemAccessAsync(Guid id, CancellationToken ct) => AudienceIdsAsync("items", id, ct);
 
     /// <summary>
     /// Re-stamps an item (or a map, a section) and every live row below it (docs/02 §11.5): new seqs from the counter, in the
@@ -238,45 +226,19 @@ public sealed class AccessService(PgpmDbContext db)
 
     public IQueryable<MapEntity> ReadableMaps(IQueryable<MapEntity> maps, Viewer viewer)
     {
-        if (viewer.IsAdmin)
+        if (viewer.IsAdmin || viewer.Rights.Has(Area.Maps, Level.ManageAll))
         {
             return maps;
         }
-        var me = viewer.UserId;
-        var groups = viewer.GroupIds.ToList();
-        return maps.Where(m => m.IsTemplate || m.OwnerUserId == me || db.MapShares.Any(s => s.MapId == m.Id && !s.Deleted && groups.Contains(s.GroupId)));
+        var ids = GrantsFor(viewer, "maps").Select(g => g.ObjectId);
+        return maps.Where(m => ids.Contains(m.Id));
     }
 
-    public async Task<ItemAccess> MapAccessAsync(Viewer viewer, Guid mapId, CancellationToken ct) =>
-        (await MapAccessAsync(viewer, [mapId], ct)).GetValueOrDefault(mapId, ItemAccess.None);
+    public async Task<ItemAccess> MapAccessAsync(Viewer viewer, Guid id, CancellationToken ct) =>
+        (await MapAccessAsync(viewer, [id], ct)).GetValueOrDefault(id);
 
-    /// <summary>
-    /// As items: admins and the owner manage, everybody else the highest share of their groups. A template is read by
-    /// everybody and managed with <i>Configuration: Manage</i>. Capped at <see cref="Viewer.MaxAccess"/> (an MCP token's).
-    /// </summary>
-    public async Task<Dictionary<Guid, ItemAccess>> MapAccessAsync(Viewer viewer, IReadOnlyCollection<Guid> mapIds, CancellationToken ct)
-    {
-        var ids = mapIds.Distinct().ToList();
-        var maps = await db.Maps.IgnoreQueryFilters().AsNoTracking().Where(m => ids.Contains(m.Id)).Select(m => new { m.Id, m.OwnerUserId, m.IsTemplate })
-            .ToListAsync(ct);
-        var groups = viewer.GroupIds.ToList();
-        var shares = viewer.IsAdmin || groups.Count == 0 ? []
-            : await db.MapShares.AsNoTracking().Where(s => ids.Contains(s.MapId) && !s.Deleted && groups.Contains(s.GroupId))
-                .Select(s => new { s.MapId, s.Access }).ToListAsync(ct);
-        var byMap = shares.ToLookup(s => s.MapId, s => s.Access);
-        var configures = viewer.Rights.Has(Area.Configuration, Level.Manage);
-        return maps.ToDictionary(m => m.Id, m =>
-        {
-            var access = viewer.IsAdmin || m.OwnerUserId == viewer.UserId || (m.IsTemplate && configures) ? ItemAccess.Manage
-                : byMap[m.Id].DefaultIfEmpty(ItemAccess.None).Max();
-            if (m.IsTemplate && access < ItemAccess.Read)
-            {
-                access = ItemAccess.Read;
-            }
-            // As items: an MCP token's access is capped (read token read, write token edit).
-            return access > viewer.MaxAccess ? viewer.MaxAccess : access;
-        });
-    }
+    public Task<Dictionary<Guid, ItemAccess>> MapAccessAsync(Viewer viewer, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        EffectiveAsync(viewer, "maps", ids, ct);
 
     /// <summary>403 <c>missing_access</c> below <paramref name="needed"/>; 404 for a map that doesn't exist.</summary>
     public async Task RequireMapAsync(Viewer viewer, Guid mapId, ItemAccess needed, CancellationToken ct)
@@ -291,48 +253,11 @@ public sealed class AccessService(PgpmDbContext db)
         }
     }
 
-    /// <summary>Every user who may read the map now; for a template everybody.</summary>
-    public async Task<HashSet<Guid>> UsersWithMapAccessAsync(Guid mapId, CancellationToken ct)
-    {
-        var map = await db.Maps.IgnoreQueryFilters().Where(m => m.Id == mapId).Select(m => new { m.OwnerUserId, m.IsTemplate }).FirstOrDefaultAsync(ct);
-        if (map is null)
-        {
-            return [];
-        }
-        if (map.IsTemplate)
-        {
-            return [.. await db.Users.Select(u => u.Id).ToListAsync(ct)];
-        }
-        var groups = db.MapShares.Where(s => s.MapId == mapId && !s.Deleted).Select(s => s.GroupId);
-        return [.. await db.Users.Where(u => u.IsAdmin || u.Id == map.OwnerUserId || db.UserGroups.Any(m => m.UserId == u.Id && groups.Contains(m.GroupId)))
-            .Select(u => u.Id).ToListAsync(ct)];
-    }
+    public Task<HashSet<Guid>> UsersWithMapAccessAsync(Guid id, CancellationToken ct) => AudienceIdsAsync("maps", id, ct);
 
-    /// <summary>
-    /// How many active users may read the item now (the Share dialog's reach, docs/12 §3.2): the admins, the owner, the
-    /// members of its shares' groups and the users assigned with an access-granting role (doc 15 §2.2), each once.
-    /// </summary>
-    public async Task<int> ItemReachAsync(Guid itemId, CancellationToken ct)
-    {
-        var owner = await db.Items.IgnoreQueryFilters().Where(i => i.Id == itemId).Select(i => (Guid?)i.OwnerUserId).FirstOrDefaultAsync(ct);
-        var groups = db.ItemShares.Where(s => s.ItemId == itemId && !s.Deleted).Select(s => s.GroupId);
-        var persons = RolePersons(itemId, false, null);
-        return await db.Users.CountAsync(u => u.IsActive && (u.IsAdmin || u.Id == owner || db.UserGroups.Any(m => m.UserId == u.Id && groups.Contains(m.GroupId))
-            || db.Persons.Any(p => p.UserId == u.Id && persons.Contains(p.Id))), ct);
-    }
+    public Task<int> ItemReachAsync(Guid id, CancellationToken ct) => Audience("items", id).CountAsync(u => u.IsActive, ct);
 
-    /// <summary>The same for a map; a template's reach is every active user.</summary>
-    public async Task<int> MapReachAsync(Guid mapId, CancellationToken ct)
-    {
-        var map = await db.Maps.IgnoreQueryFilters().Where(m => m.Id == mapId).Select(m => new { m.OwnerUserId, m.IsTemplate }).FirstOrDefaultAsync(ct);
-        if (map is null)
-        {
-            return 0;
-        }
-        var groups = db.MapShares.Where(s => s.MapId == mapId && !s.Deleted).Select(s => s.GroupId);
-        return await db.Users.CountAsync(u => u.IsActive && (map.IsTemplate || u.IsAdmin || u.Id == map.OwnerUserId
-            || db.UserGroups.Any(m => m.UserId == u.Id && groups.Contains(m.GroupId))), ct);
-    }
+    public Task<int> MapReachAsync(Guid id, CancellationToken ct) => Audience("maps", id).CountAsync(u => u.IsActive, ct);
 
     // --- apps (docs/25 §7.1: personal, shared with groups or single users) -------------------------------------------
 
@@ -345,33 +270,15 @@ public sealed class AccessService(PgpmDbContext db)
         {
             return apps;
         }
-        var me = viewer.UserId;
-        var groups = viewer.GroupIds.ToList();
-        return apps.Where(a => a.OwnerUserId == me
-            || db.AppShares.Any(s => s.AppId == a.Id && !s.Deleted && (s.UserId == me || (s.GroupId != null && groups.Contains(s.GroupId.Value)))));
+        var ids = GrantsFor(viewer, "apps").Select(g => g.ObjectId);
+        return apps.Where(a => ids.Contains(a.Id));
     }
 
-    public async Task<ItemAccess> AppAccessAsync(Viewer viewer, Guid appId, CancellationToken ct) =>
-        (await AppAccessAsync(viewer, [appId], ct)).GetValueOrDefault(appId, ItemAccess.None);
+    public async Task<ItemAccess> AppAccessAsync(Viewer viewer, Guid id, CancellationToken ct) =>
+        (await AppAccessAsync(viewer, [id], ct)).GetValueOrDefault(id);
 
-    /// <summary>As maps: admins and the owner manage, everybody else the highest of their groups' and their own shares.</summary>
-    public async Task<Dictionary<Guid, ItemAccess>> AppAccessAsync(Viewer viewer, IReadOnlyCollection<Guid> appIds, CancellationToken ct)
-    {
-        var ids = appIds.Distinct().ToList();
-        var apps = await db.Apps.IgnoreQueryFilters().AsNoTracking().Where(a => ids.Contains(a.Id)).Select(a => new { a.Id, a.OwnerUserId }).ToListAsync(ct);
-        var me = viewer.UserId;
-        var groups = viewer.GroupIds.ToList();
-        var shares = viewer.IsAdmin ? []
-            : await db.AppShares.AsNoTracking()
-                .Where(s => ids.Contains(s.AppId) && !s.Deleted && (s.UserId == me || (s.GroupId != null && groups.Contains(s.GroupId.Value))))
-                .Select(s => new { s.AppId, s.Access }).ToListAsync(ct);
-        var byApp = shares.ToLookup(s => s.AppId, s => s.Access);
-        return apps.ToDictionary(a => a.Id, a =>
-        {
-            var access = viewer.IsAdmin || a.OwnerUserId == me ? ItemAccess.Manage : byApp[a.Id].DefaultIfEmpty(ItemAccess.None).Max();
-            return access > viewer.MaxAccess ? viewer.MaxAccess : access;
-        });
-    }
+    public Task<Dictionary<Guid, ItemAccess>> AppAccessAsync(Viewer viewer, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        EffectiveAsync(viewer, "apps", ids, ct);
 
     /// <summary>403 <c>missing_access</c> below <paramref name="needed"/>; 404 for an app that doesn't exist or that the user can't see.</summary>
     public async Task RequireAppAsync(Viewer viewer, Guid appId, ItemAccess needed, CancellationToken ct)
@@ -387,26 +294,9 @@ public sealed class AccessService(PgpmDbContext db)
         }
     }
 
-    /// <summary>Every user who may use the app now.</summary>
-    public async Task<HashSet<Guid>> UsersWithAppAccessAsync(Guid appId, CancellationToken ct)
-    {
-        var owner = await db.Apps.IgnoreQueryFilters().Where(a => a.Id == appId).Select(a => (Guid?)a.OwnerUserId).FirstOrDefaultAsync(ct);
-        if (owner is null)
-        {
-            return [];
-        }
-        var groups = db.AppShares.Where(s => s.AppId == appId && !s.Deleted && s.GroupId != null).Select(s => s.GroupId!.Value);
-        var users = db.AppShares.Where(s => s.AppId == appId && !s.Deleted && s.UserId != null).Select(s => s.UserId!.Value);
-        return [.. await db.Users.Where(u => u.IsAdmin || u.Id == owner || users.Contains(u.Id) || db.UserGroups.Any(m => m.UserId == u.Id && groups.Contains(m.GroupId)))
-            .Select(u => u.Id).ToListAsync(ct)];
-    }
+    public Task<HashSet<Guid>> UsersWithAppAccessAsync(Guid id, CancellationToken ct) => AudienceIdsAsync("apps", id, ct);
 
-    /// <summary>How many active users may use the app now (the Share dialog's reach).</summary>
-    public async Task<int> AppReachAsync(Guid appId, CancellationToken ct)
-    {
-        var users = await UsersWithAppAccessAsync(appId, ct);
-        return await db.Users.CountAsync(u => u.IsActive && users.Contains(u.Id), ct);
-    }
+    public Task<int> AppReachAsync(Guid id, CancellationToken ct) => Audience("apps", id).CountAsync(u => u.IsActive, ct);
 
     // --- sections (docs/02 §7.3) ---------------------------------------------------------------------------------------
 

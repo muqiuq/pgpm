@@ -9,6 +9,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import AttachmentsPanel from '@/components/files/AttachmentsPanel.vue'
 import CoverImage from '@/components/files/CoverImage.vue'
 import InlineField from '@/components/InlineField.vue'
+import InheritedShares from '@/components/share/InheritedShares.vue'
 import AssignmentsPanel from '@/components/items/AssignmentsPanel.vue'
 import ColorPicker from '@/components/items/ColorPicker.vue'
 import ItemSections from '@/components/items/ItemSections.vue'
@@ -27,6 +28,7 @@ import { daysInStatus, overdueReason, selectableStatuses } from '@/local/items'
 import { useGroups, useStatuses, useUserPersons } from '@/local/lookups'
 import { mayWriteReports, reportOnRoute } from '@/local/reports'
 import { repo } from '@/local/repo'
+import { inheritedShares } from '@/local/sharing'
 import {
   allowsAccess,
   itemKey,
@@ -51,7 +53,7 @@ import { formatDay, formatValue } from './itemList'
  * lead's and the project's fields), the cover image, the assigned persons and the
  * facts – the origin with its own (doc 20 §6.7: *idea I-43 …, from initiative IN-12 …*), what it was converted to, an
  * initiative's owner and creation as *Submitted by* and *Submitted on* (doc 20 §6.2), its status changed only
- * with *Initiatives: Manage* (§6.5). Every change is a patch of the local data (offline too); with *read* access it is
+ * with *Initiatives: Triage* (§6.5). Every change is a patch of the local data (offline too); with *read* access it is
  * all read-only.
  */
 const props = defineProps<{
@@ -82,7 +84,7 @@ const mayReport = computed(() => mayWriteReports(props.item) && !props.item.dele
 const reportOnly = computed(() => mayReport.value && !allowsAccess(props.item.access, 'edit'))
 const boxOffersReport = computed(() => props.item.type === 'project' && reportOnly.value && !props.item.statusLine)
 const reportOn = () => router.push(reportOnRoute(props.item, route.fullPath))
-// An initiative's status needs Initiatives: Manage besides edit (doc 20 §6.5): its submitter sees it read-only.
+// An initiative's status needs Initiatives: Triage besides edit (doc 20 §6.5): its submitter sees it read-only.
 const canChangeStatus = computed(
   () => props.canEdit && (!info.value.statusRight || session.allows(info.value.statusRight)),
 )
@@ -110,11 +112,15 @@ const options = computed(() =>
 )
 const overdue = computed(() => overdueReason(props.item, status.value, now.value))
 const days = computed(() => daysInStatus(props.item, now.value))
+const inherited = computed(() => inheritedShares(groups.value, info.value.create[0], props.shares))
+// A group with a Default Share is listed once, with its effective level (InheritedShares).
 const shareList = computed(() =>
-  props.shares.map((s) => ({
-    name: groups.value.find((g) => g.id === s.groupId)?.name ?? 'Unknown group',
-    access: s.access,
-  })),
+  props.shares
+    .filter((s) => !inherited.value.some((g) => g.groupId === s.groupId))
+    .map((s) => ({
+      name: groups.value.find((g) => g.id === s.groupId)?.name ?? 'Unknown group',
+      access: s.access,
+    })),
 )
 
 function invalid(field: string, message: string): never {
@@ -399,7 +405,8 @@ const fixed = computed<Fixed[]>(() => {
             <dd>{{ people.nameOf(item.ownerUserId, '–') }}</dd>
             <dt>Shared with</dt>
             <dd>
-              <span v-if="!shareList.length" class="muted">Nobody (private)</span>
+              <InheritedShares :area="info.create[0]" :groups="groups" :shares="shares" inline />
+              <span v-if="!shareList.length && !inherited.length" class="muted">No group shares</span>
               <span v-for="s in shareList" :key="s.name" class="share"
                 >{{ s.name }} <small class="muted">{{ s.access }}</small></span
               >

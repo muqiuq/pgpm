@@ -16,7 +16,7 @@ import {
 /**
  * Converting initiatives (doc 20 §6.7) against the e2e stack: an admin makes a section of initiatives and ideas with a
  * text and a select, and a form asking for them that goes to a triage group. A submitter submits two initiatives through
- * the API, assigning herself as *Submitter* (core's role: report, requests). A triager with *Initiatives: Manage* and the
+ * the API, assigning herself as *Submitter* (core's role: report, requests). A triager with *Initiatives: Triage* and the
  * right to create ideas and notes – not projects – converts the first into an idea: the dialog offers *Idea* and *Note*
  * only (axe-core's WCAG 2.1 A and AA rules check it), the idea has the values in its section and shows its origin, the
  * initiative reads *Accepted* and *Converted to I-…*. The second becomes a note, the values as text. The submitter
@@ -30,7 +30,7 @@ let submitters: Team
 const contexts: BrowserContext[] = []
 
 test.beforeEach(async ({ baseURL }) => {
-  triage = await createTeam(baseURL, ['Tara'], { Initiatives: 'Manage', Ideas: 'Create', Notes: 'Create' })
+  triage = await createTeam(baseURL, ['Tara'], { Initiatives: 'Triage', Ideas: 'Create', Notes: 'Create' })
   submitters = await createTeam(baseURL, ['Sam'], { Initiatives: 'Create' })
 })
 

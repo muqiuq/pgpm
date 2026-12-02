@@ -1019,7 +1019,7 @@ namespace PGPM.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'initiatives', 'maps', 'history', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system', 'ai', 'apps', 'appwrites')");
 
-                            t.HasCheckConstraint("ck_group_rights_level", "level IN ('create', 'edit', 'use', 'view', 'manage')");
+                            t.HasCheckConstraint("ck_group_rights_level", "level IN ('create', 'edit', 'use', 'view', 'manage', 'triage', 'manageall')");
                         });
                 });
 
@@ -2145,6 +2145,80 @@ namespace PGPM.Data.Migrations
                     b.ToTable("template_statuses", (string)null);
                 });
 
+            modelBuilder.Entity("PGPM.Data.DefaultShare", b =>
+                {
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<string>("Area")
+                        .HasColumnType("text")
+                        .HasColumnName("area");
+
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("access");
+
+                    b.HasKey("GroupId", "Area")
+                        .HasName("pk_default_shares");
+
+                    b.ToTable("default_shares", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_default_shares_access", "access IN ('read','edit','manage') OR (access = 'report' AND area NOT IN ('maps','apps'))");
+
+                            t.HasCheckConstraint("ck_default_shares_area", "area IN ('notes','ideas','leads','projects','initiatives','maps','apps')");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Data.DirectShare", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("access");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<Guid?>("MapId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("map_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_direct_shares");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_direct_shares_user_id");
+
+                    b.HasIndex("ItemId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_direct_shares_item_id_user_id")
+                        .HasFilter("item_id IS NOT NULL");
+
+                    b.HasIndex("MapId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_direct_shares_map_id_user_id")
+                        .HasFilter("map_id IS NOT NULL");
+
+                    b.ToTable("direct_shares", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_direct_shares_access", "access IN ('read','edit','manage') OR (access = 'report' AND item_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_direct_shares_object", "num_nonnulls(item_id, map_id) = 1");
+                        });
+                });
+
             modelBuilder.Entity("PGPM.Data.KeyValueEntity", b =>
                 {
                     b.Property<string>("Key")
@@ -2164,6 +2238,83 @@ namespace PGPM.Data.Migrations
                         .HasName("pk_key_values");
 
                     b.ToTable("key_values", (string)null);
+                });
+
+            modelBuilder.Entity("PGPM.Data.ObjectGrant", b =>
+                {
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("access");
+
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("label");
+
+                    b.Property<Guid>("ObjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("object_id");
+
+                    b.Property<Guid?>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("source");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("object_grants", (string)null);
+                });
+
+            modelBuilder.Entity("PGPM.Data.ShareObject", b =>
+                {
+                    b.Property<string>("Area")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("area");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("share_objects", (string)null);
                 });
 
             modelBuilder.Entity("PGPM.Files.FileEntity", b =>
@@ -5573,6 +5724,38 @@ namespace PGPM.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_template_statuses_project_templates_template_id");
+                });
+
+            modelBuilder.Entity("PGPM.Data.DefaultShare", b =>
+                {
+                    b.HasOne("PGPM.Auth.GroupEntity", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_default_shares_groups_group_id");
+                });
+
+            modelBuilder.Entity("PGPM.Data.DirectShare", b =>
+                {
+                    b.HasOne("PGPM.Items.ItemEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_direct_shares_items_item_id");
+
+                    b.HasOne("PGPM.Maps.MapEntity", null)
+                        .WithMany()
+                        .HasForeignKey("MapId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_direct_shares_maps_map_id");
+
+                    b.HasOne("PGPM.Auth.UserEntity", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_direct_shares_users_user_id");
                 });
 
             modelBuilder.Entity("PGPM.Files.FileEntity", b =>

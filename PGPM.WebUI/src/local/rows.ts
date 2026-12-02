@@ -105,6 +105,7 @@ export type ItemShareRow = SyncedColumns & {
 export type GroupRow = SyncedColumns & {
   name: string
   description: string | null
+  defaultShares?: Partial<Record<string, Access>>
   preselectForNewItems?: boolean
   managedByEntra?: boolean
 }

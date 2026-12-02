@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sharedGroupLabel } from '@/local/sharing'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import ProgressSpinner from 'primevue/progressspinner'
@@ -44,7 +45,7 @@ import { useItemFields } from './useItemFields'
  * Milestones (projects: ItemMilestones) · Links · Maps · History (with *History: View*), each with its own route
  * (`/<list>/:id/<tab>`; a report's `…/reports/<id>`). The ⋯ menu has *Duplicate…* (doc 23 §6: notes, ideas, leads and
  * projects, with *edit* and the type's *Create*) and *Delete*. Ideas and leads offer *Convert to project*, initiatives
- * *Convert…* into an idea, a project or a note (doc 20 §6.7: with *Initiatives: Manage*, into a type the user may
+ * *Convert…* into an idea, a project or a note (doc 20 §6.7: with *Initiatives: Triage*, into a type the user may
  * create); once converted, the header says *Converted to I-43*. An initiative's header names the form it was submitted
  * with (doc 20 §6.2); just submitted, it says who will look at it (§6.3) until that is dismissed or the page left.
  * Everything is written to the local data and synced; with *read*
@@ -136,11 +137,7 @@ const overdue = computed(() => {
   const timeboxes = fields.catalogue.value.fields.filter((f) => f.config?.timebox === true)
   return timeboxReason(timeboxes, fields.byKey.value, today(now.value), status.value?.category === 'closed')
 })
-const shareText = computed(() => {
-  if (!shares.value.length) return 'Private'
-  const names = shares.value.map((s) => groups.value.find((g) => g.id === s.groupId)?.name ?? 'a group')
-  return names.length <= 2 ? names.join(', ') : `${names.length} groups`
-})
+const shareText = computed(() => sharedGroupLabel(groups.value, shares.value, info.value.create[0]))
 const crumbs = computed(() => [{ label: info.value.plural, to: { name: info.value.list } }])
 // What the user may convert it into: the types it becomes that they may create – an initiative only with Initiatives:
 // Manage, as its status (doc 20 §6.5).
@@ -331,6 +328,7 @@ const more = computed<MenuItem[]>(() => [
       <ShareDialog
         v-model:visible="sharing"
         :item-id="id"
+        :area="info.create[0]"
         :title="item.title"
         :owner-user-id="item.ownerUserId"
         :access="item.access"

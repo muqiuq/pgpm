@@ -24,6 +24,8 @@ import {
   type UserItem,
 } from '@/api/admin'
 import { ApiError } from '@/api/client'
+import { objectAccess, type ShareLevel } from '@/api/objectAccess'
+import type { Area } from '@/api/rights'
 import ErrorState from '@/components/ErrorState.vue'
 import MoreMenu from '@/components/MoreMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -34,9 +36,10 @@ import { confidentialityLevels, levelOf, type ConfidentialityLevel } from '@/dom
 import { itemRoute, itemTypes } from '@/domain/itemTypes'
 import type { ItemType } from '@/local/rows'
 import { useSession } from '@/stores/session'
+import DefaultShares from './DefaultShares.vue'
 
 /**
- * A group's page (PNMTD, docs/12 §3.4): its name, description, Entra app role, *Preselect for new items* and *Clearance* –
+ * A group's page (PNMTD, docs/12 §3.4): its name, description, Entra app role, *Suggest in new-item sharing* and *Clearance* –
  * the confidentiality level its members are cleared for (docs/14 §2.2; a change resets the devices of the members whose
  * own clearance changes) –, its rights
  * as one table (a level per area from the server's catalogue), and its members – searched and paged on the server
@@ -127,8 +130,23 @@ watch(
   },
   { immediate: true },
 )
+// --- Default Share (doc 26 §2): a level per type, saved with the page --------------------------------------------
+const defaults = useQuery({
+  queryKey: computed(() => ['defaultShares', props.id]),
+  queryFn: () => objectAccess.defaults(props.id),
+})
+const defaultLevels = ref<Partial<Record<Area, ShareLevel>>>({})
+watch(
+  () => defaults.data.value,
+  (rows) => (defaultLevels.value = Object.fromEntries((rows ?? []).map((r) => [r.area, r.access]))),
+  { immediate: true },
+)
+const changedDefaults = computed(() =>
+  (defaults.data.value ?? []).filter((r) => (defaultLevels.value[r.area] ?? r.access) !== r.access),
+)
+
 const sorted = (r: Rights) => JSON.stringify(Object.entries(r).sort())
-const dirty = computed(() => {
+const groupDirty = computed(() => {
   const g = group.data.value
   return (
     !!g &&
@@ -140,21 +158,29 @@ const dirty = computed(() => {
       sorted(g.rights) !== sorted(form.value.rights))
   )
 })
+const dirty = computed(() => groupDirty.value || changedDefaults.value.length > 0)
 const managed = computed(() => !!group.data.value?.entraAppRole)
 
 async function save() {
   errors.value = {}
   try {
-    await adminApi.groups.update(props.id, {
-      name: form.value.name.trim(),
-      description: form.value.description.trim() || null,
-      entraAppRole: form.value.entraAppRole.trim() || null,
-      preselectForNewItems: form.value.preselect,
-      clearance: form.value.clearance,
-      rights: form.value.rights,
-    })
+    if (groupDirty.value)
+      await adminApi.groups.update(props.id, {
+        name: form.value.name.trim(),
+        description: form.value.description.trim() || null,
+        entraAppRole: form.value.entraAppRole.trim() || null,
+        preselectForNewItems: form.value.preselect,
+        clearance: form.value.clearance,
+        rights: form.value.rights,
+      })
+    for (const row of changedDefaults.value)
+      await objectAccess.setDefault(props.id, row.area, defaultLevels.value[row.area]!)
     notify.success(`${form.value.name} saved`, 'Its members have the new rights from their next request.')
-    await queryClient.invalidateQueries({ queryKey: adminKeys.groups })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: adminKeys.groups }),
+      queryClient.invalidateQueries({ queryKey: ['defaultShares', props.id] }),
+      queryClient.invalidateQueries({ queryKey: ['rightsMatrix'] }),
+    ])
   } catch (e) {
     if (e instanceof ApiError && (Object.keys(e.errors).length || e.code === 'duplicate_key')) {
       errors.value = {
@@ -300,13 +326,31 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
         </template>
       </PageHeader>
       <div class="columns">
-        <section class="panel" aria-labelledby="rights-title">
-          <div id="rights-title" class="panel-header">Rights</div>
-          <div class="panel-body">
-            <small v-if="errors.rights" class="field-error">{{ errors.rights }}</small>
-            <RightsTable v-model="form.rights" :catalog="session.catalogue" />
-          </div>
-        </section>
+        <div class="main">
+          <section class="panel" aria-labelledby="rights-title">
+            <div id="rights-title" class="panel-header">Rights</div>
+            <div class="panel-body">
+              <small v-if="errors.rights" class="field-error">{{ errors.rights }}</small>
+              <RightsTable v-model="form.rights" :catalog="session.catalogue" />
+            </div>
+          </section>
+          <section class="panel" aria-labelledby="default-share-title">
+            <div id="default-share-title" class="panel-header">Default Share</div>
+            <div class="panel-body defaults-body">
+              <p class="muted intro">
+                What the members get on every object of a type, existing and new, whoever created it. A manager can add
+                a stronger share on one object; only this setting lowers it.
+              </p>
+              <ErrorState
+                v-if="defaults.isError.value"
+                :error="defaults.error.value"
+                what="the default sharing"
+                @retry="defaults.refetch()"
+              />
+              <DefaultShares v-else-if="defaults.data.value" v-model="defaultLevels" :settings="defaults.data.value" />
+            </div>
+          </section>
+        </div>
         <div class="side">
           <section class="panel" aria-labelledby="group-title">
             <div id="group-title" class="panel-header">Group</div>
@@ -338,7 +382,7 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
               <div class="field">
                 <span class="switch-row">
                   <ToggleSwitch v-model="form.preselect" input-id="g-preselect" />
-                  <label for="g-preselect">Preselect for new items</label>
+                  <label for="g-preselect">Suggest this group when members create items</label>
                 </span>
                 <small class="field-hint"
                   >A member's new items are shared with this group at Edit, unless the member set a default sharing of
@@ -616,9 +660,14 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
   align-items: start;
 }
 
+.main,
 .side {
   display: grid;
   gap: var(--pgpm-space-4);
+}
+
+.defaults-body .intro {
+  margin: 0 0 var(--pgpm-space-2);
 }
 
 .switch-row {

@@ -115,7 +115,18 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
         // Parsed again from its text: duplicate keys are refused, and the request's nodes stay untouched.
         try
         {
-            return BuiltInPackages.Parse(request.Package.ToJsonString()).AsObject();
+            var package = BuiltInPackages.Parse(request.Package.ToJsonString()).AsObject();
+            if (package["groups"] is JsonObject groups)
+            {
+                foreach (var (_, value) in groups)
+                {
+                    if (value is JsonObject group && group["rights"] is JsonObject rights && rights["Initiatives"]?.ToString() == "Manage")
+                    {
+                        rights["Initiatives"] = "Triage";
+                    }
+                }
+            }
+            return package;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
@@ -839,10 +850,16 @@ public sealed class PackageImporter(PgpmDbContext db, SyncWriter writer, ConfigS
                 var rights = Obj(e, "rights").Select(r => (Area: Enum.Parse<Area>(r.Key), Level: Enum.Parse<Level>(r.Value!.GetValue<string>()))).ToList();
                 if (!rights.ToHashSet().SetEquals(group.Rights.Select(r => (r.Area, r.Level))))
                 {
+                    var members = await db.UserGroups.Where(m => m.GroupId == id).Select(m => m.UserId).ToListAsync(ct);
+                    if (!rights.Where(r => r.Level == Level.ManageAll).Select(r => r.Area).ToHashSet()
+                        .SetEquals(group.Rights.Where(r => r.Level == Level.ManageAll).Select(r => r.Area)))
+                    {
+                        await AccessService.BumpAccessEpochAsync(db, members, ct);
+                    }
                     db.GroupRights.RemoveRange(group.Rights);
                     await db.SaveChangesAsync(ct);
                     group.Rights = rights.Select(r => new GroupRightEntity { GroupId = id, Area = r.Area, Level = r.Level }).ToList();
-                    forget.UnionWith(await db.UserGroups.Where(m => m.GroupId == id).Select(m => m.UserId).ToListAsync(ct));
+                    forget.UnionWith(members);
                 }
                 break;
             }

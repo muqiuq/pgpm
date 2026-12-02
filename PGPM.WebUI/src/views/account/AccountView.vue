@@ -106,7 +106,7 @@ async function save() {
               >Without groups here: {{ preselected.join(', ') }} at Edit, as an administrator preselected
               them.</template
             >
-            <template v-else>Without groups here, only you and admins see what you create.</template>
+            <template v-else>No personal group shares are selected.</template>
           </small>
           <div class="form-actions">
             <Button label="Save" icon="pi pi-check" size="small" :loading="saving" :disabled="!changed" @click="save" />

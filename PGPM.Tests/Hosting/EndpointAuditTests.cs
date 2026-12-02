@@ -88,6 +88,11 @@ public sealed class EndpointAuditTests
         ["POST /api/v1/users/{id:guid}/unlock"] = "admin",
         ["PUT /api/v1/users/{id:guid}/microsoft-account"] = "admin",
         ["DELETE /api/v1/users/{id:guid}/microsoft-account"] = "admin",
+        ["GET /api/v1/groups/matrix"] = "admin",
+        ["GET /api/v1/groups/{id:guid}/default-shares"] = "admin",
+        ["PUT /api/v1/groups/{id:guid}/default-shares/{area}"] = "admin",
+        ["GET /api/v1/sharing/{kind}/{id:guid}/audience"] = "signed-in",
+        ["PUT /api/v1/sharing/{kind}/{id:guid}/users/{userId:guid}"] = "signed-in",
         ["GET /api/v1/groups"] = "admin",
         ["POST /api/v1/groups"] = "admin",
         ["GET /api/v1/groups/{id:guid}"] = "admin",
@@ -241,7 +246,7 @@ public sealed class EndpointAuditTests
     /// </summary>
     private static readonly string[] ObjectAccessWrites =
         ["/api/v1/sync", "/api/v1/items/", "/api/v1/trash/", "/api/v1/editing", "/api/v1/maps/", "/api/v1/files/", "/api/v1/persons/reconcile",
-            "/api/v1/apps/"];
+            "/api/v1/apps/", "/api/v1/sharing/{kind}/{id:guid}/users/{userId:guid}"];
 
     private sealed record EndpointInfo(string Key, string Method, string Pattern, RouteEndpoint Endpoint);
 

@@ -8,7 +8,7 @@ namespace PGPM.Data.CustomMigrations;
 
 /// <summary>
 /// The seeded groups of docs/03 §6.2, with fixed ids, once per database (a key_values marker, so a group an admin deleted
-/// stays deleted): <b>Members</b> (Notes, Ideas, Leads, Projects: Create; Initiatives: Manage; Maps: Create; History: View; MCP:
+/// stays deleted): <b>Members</b> (Notes, Ideas, Leads, Projects: Create; Initiatives: Triage; Maps: Create; History: View; MCP:
 /// Use) and <b>Viewers</b> (Initiatives: Create – everyone may submit, doc 20 decision #8; otherwise they see what is shared
 /// with them). Phase 4's <c>core</c> configuration package takes them over.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed class SeedGroups : ICustomMigration
             (GroupEntity.MembersId, "Members",
                 "Create notes, ideas, leads, projects and maps; submit and triage initiatives; see their History; own MCP tokens.",
                 new[] { Area.Notes, Area.Ideas, Area.Leads, Area.Projects, Area.Maps }.Select(a => (a, Level.Create))
-                    .Append((Area.Initiatives, Level.Manage)).Append((Area.History, Level.View)).Append((Area.Mcp, Level.Use)).ToArray()),
+                    .Append((Area.Initiatives, Level.Triage)).Append((Area.History, Level.View)).Append((Area.Mcp, Level.Use)).ToArray()),
             (GroupEntity.ViewersId, "Viewers", "Submit initiatives; otherwise they see what is shared with them.",
                 new[] { (Area.Initiatives, Level.Create) }),
         };

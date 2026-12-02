@@ -23,7 +23,7 @@ namespace PGPM.Mcp.Tools;
 /// and values (with their comments) that apply to it (not those of sections the user may not edit) – a project the template's
 /// sections, defaults and milestones too –; a note the submitted values as a list below the description, as there are no
 /// sections. The source moves to its type's status <i>Set on conversion</i> where there is one. Needs edit on the source, the
-/// target's <i>Create</i> right and, for an initiative, <i>Initiatives: Manage</i>; an item is converted once.
+/// target's <i>Create</i> right and, for an initiative, <i>Initiatives: Triage</i>; an item is converted once.
 /// </summary>
 public static class ConvertTools
 {
@@ -37,7 +37,7 @@ public static class ConvertTools
             "project also the field values (and their comments) that apply to it, a project with template the template's sections, defaults, " +
             "milestones and gates (due startDate + offsets); a note the initiative's submitted values as a list below its text. The source " +
             "moves to its status set on conversion (Selected, Won, Accepted) and links to the new item. Converting an initiative needs " +
-            "Initiatives: Manage; an item is converted once.",
+            "Initiatives: Triage; an item is converted once.",
             ToolArgs.Schema(
                 Text("item", "The idea, lead or initiative: id or key (I-12, L-3, IN-7)", required: true),
                 Choice("to", "What it becomes: a project (ideas, leads, initiatives), an idea or a note (initiatives)", Targets, required: true),
@@ -87,9 +87,9 @@ public static class ConvertTools
         {
             throw new ToolException("missing_right", $"Converting into a {label} needs {RightsCatalog.Of(area).Label}: Create.");
         }
-        if (source.Type == ItemType.Initiative && !ctx.Rights.Has(Area.Initiatives, Level.Manage))
+        if (source.Type == ItemType.Initiative && !ctx.Rights.Has(Area.Initiatives, Level.Triage))
         {
-            throw new ToolException("missing_right", $"Converting an initiative needs {RightsCatalog.Of(Area.Initiatives).Label}: Manage.");
+            throw new ToolException("missing_right", $"Converting an initiative needs {RightsCatalog.Of(Area.Initiatives).Label}: Triage.");
         }
         // convert_to_project's answer names the project, as before.
         var refKey = fixedTarget is null ? "item" : "project";

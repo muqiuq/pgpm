@@ -293,10 +293,10 @@ async function create() {
       <p v-if="templateCopy" class="field-hint">A template is for everybody who may make maps.</p>
       <div v-else class="field">
         <span class="label">Share with</span>
-        <ShareEditor v-model="shares" :groups="groups" map id-prefix="new-map-share" />
+        <ShareEditor v-model="shares" area="Maps" :groups="groups" map id-prefix="new-map-share" />
         <small class="field-hint">
           {{ shareHint }}
-          {{ shares.length ? 'Members of these groups will see it.' : 'Only you and admins will see it.' }}
+          {{ shares.length ? 'Members of these groups will see it.' : 'No group shares.' }}
           Later changes need a connection.
         </small>
       </div>

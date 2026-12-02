@@ -49,7 +49,7 @@ interface FormItem {
 let triage: Team
 
 test.beforeEach(async ({ baseURL }) => {
-  triage = await createTeam(baseURL, ['Tia'], { Initiatives: 'Manage' })
+  triage = await createTeam(baseURL, ['Tia'], { Initiatives: 'Triage' })
 })
 
 test.afterEach(async () => {

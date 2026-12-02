@@ -174,10 +174,10 @@ async function create() {
       </div>
       <div class="field">
         <span class="label">Share with</span>
-        <ShareEditor v-model="shares" :groups="groups" :id-prefix="`${formId}-share`" />
+        <ShareEditor v-model="shares" :area="info.create[0]" :groups="groups" :id-prefix="`${formId}-share`" />
         <small class="field-hint">
           {{ shareHint }}
-          {{ shares.length ? 'Members of these groups will see it.' : 'Only you and admins will see it.' }}
+          {{ shares.length ? 'Members of these groups will see it.' : 'No explicit group shares.' }}
           Later changes need a connection.
         </small>
       </div>

@@ -70,7 +70,7 @@ public static class ItemTools
         new("update_item", "Update an item",
             "Changes the given fields of an item you may edit; the others stay: its own fields (a project's statusLine among them: one line on " +
             "where it stands, not its status), status (id or name; a project's must be allowed by its template, an initiative's needs " +
-            "Initiatives: Manage) and, for ideas, projects and initiatives, " +
+            "Initiatives: Triage) and, for ideas, projects and initiatives, " +
             "field values and their comments in sections you may edit – with report access, those of a section a form request asks you to " +
             "fill out (list_requests; submit_request when done). With expectedRev (the rev you read) a change " +
             "made meanwhile is refused with changed_meanwhile and the current values, so you can read again and decide.",

@@ -22,7 +22,7 @@ import RoleInput from './RoleInput.vue'
 
 /**
  * The bulk actions of a list (docs/01 §4.3) on the picked items: assign a person (with a role), change the status (an
- * initiative's with *Initiatives: Manage*, doc 20 §6.5), change the colour, add to a canvas map (a card each, in a grid
+ * initiative's with *Initiatives: Triage*, doc 20 §6.5), change the colour, add to a canvas map (a card each, in a grid
  * around the map's centre; with *Maps: Create* or a canvas the user may edit, doc 20 §5.2), delete (to the Trash). Each
  * is one outbox batch, offline too; items the user may not change are skipped and counted.
  */

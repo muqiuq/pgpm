@@ -30,7 +30,7 @@ let submitters: Team
 const contexts: BrowserContext[] = []
 
 test.beforeEach(async ({ baseURL }) => {
-  staff = await createTeam(baseURL, ['Tara'], { Initiatives: 'Manage' })
+  staff = await createTeam(baseURL, ['Tara'], { Initiatives: 'Triage' })
   // A group whose only right is to submit (decision #8).
   submitters = await createTeam(baseURL, ['Sam'], { Initiatives: 'Create' })
 })

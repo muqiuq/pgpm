@@ -4598,6 +4598,137 @@
         }
       }
     },
+    "/api/v1/sharing/{kind}/{id}/audience": {
+      "get": {
+        "tags": [
+          "ObjectAccess"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedOfAudienceUser"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sharing/{kind}/{id}/users/{userId}": {
+      "put": {
+        "tags": [
+          "ObjectAccess"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLevelRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLevelRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLevelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": { }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config/packages": {
       "get": {
         "tags": [
@@ -5169,6 +5300,153 @@
                   "items": {
                     "$ref": "#/components/schemas/ReportTypeItem"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/default-shares": {
+      "get": {
+        "tags": [
+          "RightsMatrix"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DefaultShareSetting"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{id}/default-shares/{area}": {
+      "put": {
+        "tags": [
+          "RightsMatrix"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "area",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Area"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLevelRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLevelRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLevelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": { }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/matrix": {
+      "get": {
+        "tags": [
+          "RightsMatrix"
+        ],
+        "parameters": [
+          {
+            "name": "axis",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "groupPage",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "columnPage",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "groupSearch",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "columnSearch",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RightsMatrix"
                 }
               }
             }
@@ -7469,6 +7747,37 @@
           "AppWrites"
         ]
       },
+      "AudienceUser": {
+        "required": [
+          "userId",
+          "name",
+          "username",
+          "access",
+          "sources"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "access": {
+            "$ref": "#/components/schemas/ItemAccess"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantSource"
+            }
+          }
+        }
+      },
       "AuditActor": {
         "enum": [
           "User",
@@ -7858,6 +8167,26 @@
           "clearance": {
             "type": "integer",
             "format": "int16"
+          }
+        }
+      },
+      "DefaultShareSetting": {
+        "required": [
+          "area",
+          "access",
+          "objects"
+        ],
+        "type": "object",
+        "properties": {
+          "area": {
+            "$ref": "#/components/schemas/Area"
+          },
+          "access": {
+            "$ref": "#/components/schemas/ItemAccess"
+          },
+          "objects": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -8357,6 +8686,25 @@
           "seq": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "GrantSource": {
+        "required": [
+          "source",
+          "label",
+          "access"
+        ],
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "access": {
+            "$ref": "#/components/schemas/ItemAccess"
           }
         }
       },
@@ -9519,7 +9867,9 @@
           "Edit",
           "Use",
           "View",
-          "Manage"
+          "Manage",
+          "Triage",
+          "ManageAll"
         ]
       },
       "LoginRequest": {
@@ -9577,6 +9927,81 @@
           "maxVideoBytes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "MatrixCell": {
+        "required": [
+          "groupId",
+          "columnId",
+          "source",
+          "access"
+        ],
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "columnId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string"
+          },
+          "access": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemAccess"
+              }
+            ]
+          }
+        }
+      },
+      "MatrixColumn": {
+        "required": [
+          "id",
+          "name",
+          "key"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "key": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "MatrixGroup": {
+        "required": [
+          "id",
+          "name",
+          "managedByEntra"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "managedByEntra": {
+            "type": "boolean"
           }
         }
       },
@@ -10642,6 +11067,35 @@
           }
         }
       },
+      "PagedOfAudienceUser": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudienceUser"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "PagedOfAuditEntryItem": {
         "required": [
           "items",
@@ -10771,6 +11225,64 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/JsonObject"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PagedOfMatrixColumn": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatrixColumn"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PagedOfMatrixGroup": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatrixGroup"
             }
           },
           "page": {
@@ -11241,6 +11753,28 @@
           }
         }
       },
+      "RightsMatrix": {
+        "required": [
+          "groups",
+          "columns",
+          "cells"
+        ],
+        "type": "object",
+        "properties": {
+          "groups": {
+            "$ref": "#/components/schemas/PagedOfMatrixGroup"
+          },
+          "columns": {
+            "$ref": "#/components/schemas/PagedOfMatrixColumn"
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatrixCell"
+            }
+          }
+        }
+      },
       "RoleItem": {
         "required": [
           "id",
@@ -11537,6 +12071,24 @@
           },
           "authMethod": {
             "$ref": "#/components/schemas/AuthMethod"
+          }
+        }
+      },
+      "ShareLevelRequest": {
+        "required": [
+          "access"
+        ],
+        "type": "object",
+        "properties": {
+          "access": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemAccess"
+              }
+            ]
           }
         }
       },
@@ -13353,6 +13905,9 @@
       "name": "McpAdmin"
     },
     {
+      "name": "ObjectAccess"
+    },
+    {
       "name": "Packages"
     },
     {
@@ -13360,6 +13915,9 @@
     },
     {
       "name": "ReportTypes"
+    },
+    {
+      "name": "RightsMatrix"
     },
     {
       "name": "Settings"

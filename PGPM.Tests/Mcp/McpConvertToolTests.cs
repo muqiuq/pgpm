@@ -20,7 +20,7 @@ namespace PGPM.Tests.Mcp;
 /// <c>convert_to_project</c> and <c>convert_item</c> (docs/03 §7.3, doc 20 §6.7): what the browser's conversion carries over
 /// (docs/01 §8, PGPM.WebUI/src/local/items.ts) – shares, cover and attachments sharing the stored bytes, the sections and values that
 /// apply to the new item and that the user may edit, the template, persons, links, the source's status set on conversion and its link
-/// to the new item; an initiative into an idea or a note (its submitted values as text), with <i>Initiatives: Manage</i>, once.
+/// to the new item; an initiative into an idea or a note (its submitted values as text), with <i>Initiatives: Triage</i>, once.
 /// </summary>
 [TestClass]
 public sealed class McpConvertToolTests
@@ -159,7 +159,7 @@ public sealed class McpConvertToolTests
     /// doc 20 §6.7: a triager turns one initiative into an idea – the values of the sections that apply to ideas come along, the
     /// Submitter as a name only (a token gives no access, doc 15 §4) – and another into a note, whose text is the description and
     /// the submitted values as a list, as the pages show them. Each initiative moves to its status set on conversion; a second
-    /// conversion is refused, so is one without <i>Initiatives: Manage</i> and one into a type the source doesn't become.
+    /// conversion is refused, so is one without <i>Initiatives: Triage</i> and one into a type the source doesn't become.
     /// </summary>
     [TestMethod]
     public async Task AnInitiativeBecomesAnIdeaOrANote()
@@ -223,7 +223,7 @@ public sealed class McpConvertToolTests
             Assert.AreEqual((person, "Submitter", (Guid?)null), (assignment.PersonId, assignment.Role, assignment.RoleId), "the granting role as its name");
         }
 
-        // Without Initiatives: Manage – a user of the form's group with edit – no conversion.
+        // Without Initiatives: Triage – a user of the form's group with edit – no conversion.
         var noTriage = await GroupWithRightsAsync(app, "mcp-cvi-plain", (Area.Ideas, Level.Create), (Area.Notes, Level.Create), (Area.Mcp, Level.Use));
         var plain = await SyncKit.UserAsync(app, "mcp-cvi-plain", noTriage, triage);
         await SecondFactorAsync(app, plain);

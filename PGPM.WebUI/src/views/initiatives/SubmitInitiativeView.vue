@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InheritedShares from '@/components/share/InheritedShares.vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
@@ -484,6 +485,7 @@ async function submit() {
       <Message v-if="refusal" severity="error" :closable="false" role="alert" data-testid="initiative-refusal">
         Not submitted. {{ refusal }}
       </Message>
+      <InheritedShares area="Initiatives" :groups="groups" />
       <footer class="footer">
         <p class="goes-to" data-testid="initiative-goes-to">
           <span class="muted">Goes to:</span> {{ goesTo.join(', ') }}

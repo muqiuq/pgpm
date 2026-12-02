@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Nodes;
 using PGPM.Auth;
 using PGPM.Config;
@@ -12,7 +13,7 @@ using PGPM.Sharing;
 namespace PGPM.Sync;
 
 /// <summary>
-/// <c>groups</c> (docs/02 §3) [S, ro]: names, descriptions and the preselect flag for the share picker, written by the admin
+/// <c>groups</c> (docs/02 §3) [S, ro]: names, descriptions and the preselect flag and inherited shares for the share picker, written by the admin
 /// endpoints only; never the normalized name, the Entra app role or the clearance (docs/14 §3), only whether an app role
 /// manages the members (<c>managedByEntra</c>, the picker's <i>Microsoft</i> tag, docs/12 §3.1). Deleted groups stay as
 /// tombstones.
@@ -29,13 +30,16 @@ public sealed class GroupsTable() : SyncTable<GroupEntity>("groups")
 
     public override IQueryable<GroupEntity> Visible(IQueryable<GroupEntity> rows, Viewer viewer, AccessService access) => rows;
 
-    protected override Task AddComputedAsync(PullScope scope, IReadOnlyList<(GroupEntity Row, JsonObject Wire)> rows, CancellationToken ct)
+    protected override async Task AddComputedAsync(PullScope scope, IReadOnlyList<(GroupEntity Row, JsonObject Wire)> rows, CancellationToken ct)
     {
+        var ids = rows.Select(r => r.Row.Id).ToList();
+        var rules = (await scope.Db.DefaultShares.Where(s => ids.Contains(s.GroupId)).ToListAsync(ct)).ToLookup(s => s.GroupId);
         foreach (var (row, wire) in rows)
         {
+            wire["defaultShares"] = new JsonObject(rules[row.Id].Select(s =>
+                KeyValuePair.Create<string, JsonNode?>(s.Area.ToString(), JsonValue.Create(Data.EnumText.Of(s.Access)))));
             wire["managedByEntra"] = row.EntraAppRole is not null;
         }
-        return Task.CompletedTask;
     }
 }
 

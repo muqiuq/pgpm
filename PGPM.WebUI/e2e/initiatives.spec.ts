@@ -28,7 +28,7 @@ let submitters: Team
 let colleagues: Team
 
 test.beforeEach(async ({ baseURL }) => {
-  triage = await createTeam(baseURL, ['Tara'], { Initiatives: 'Manage' })
+  triage = await createTeam(baseURL, ['Tara'], { Initiatives: 'Triage' })
   // Groups whose only right is to submit (decision #8: every group's).
   submitters = await createTeam(baseURL, ['Sam'], { Initiatives: 'Create' })
   colleagues = await createTeam(baseURL, ['Cleo'], { Initiatives: 'Create' })

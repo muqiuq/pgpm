@@ -322,14 +322,14 @@ describe('an item’s page (docs/01 §4.4)', () => {
     await until(() => submitter.text().includes('Ana Muster'), 'the submitter')
     expect(tabs(submitter)).toEqual(['Overview', 'Links', 'Maps', 'History'])
     expect(button('Convert to project')).toBeUndefined()
-    // The submitter edits it as its owner, but the status takes Initiatives: Manage (doc 20 §6.5).
+    // The submitter edits it as its owner, but the status takes Initiatives: Triage (doc 20 §6.5).
     expect(button('Edit description')).toBeDefined()
     expect(submitter.find('.status-select').exists()).toBe(false)
-    const triage = open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Manage' })
+    const triage = open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Triage' })
     await until(() => triage.find('[data-testid="initiative-form"]').exists(), 'the form tag')
     expect(triage.find('.status-select').exists()).toBe(true)
   })
-  it('converts an initiative with Initiatives: Manage into a type the user may create: the dialog asks which (doc 20 §6.7)', async () => {
+  it('converts an initiative with Initiatives: Triage into a type the user may create: the dialog asks which (doc 20 §6.7)', async () => {
     await db
       .synced('statuses')
       .bulkPut([
@@ -348,7 +348,7 @@ describe('an item’s page (docs/01 §4.4)', () => {
     // Its submitter (no Manage) and a triager who may create nothing it becomes: no button.
     const refused: Record<string, string>[] = [
       { Initiatives: 'Create', Ideas: 'Create' },
-      { Initiatives: 'Manage', Leads: 'Create' },
+      { Initiatives: 'Triage', Leads: 'Create' },
     ]
     for (const rights of refused) {
       const w = open({ type: 'initiative', id: 'in4' }, rights)
@@ -357,7 +357,7 @@ describe('an item’s page (docs/01 §4.4)', () => {
       expect(button('Convert…'), JSON.stringify(rights)).toBeUndefined()
       w.unmount()
     }
-    open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Manage', Ideas: 'Create', Notes: 'Create' })
+    open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Triage', Ideas: 'Create', Notes: 'Create' })
     await until(() => !!button('Convert…'), 'the button')
     button('Convert…')!.click()
     await until(() => !!document.body.querySelector('[data-testid="convert-target"]'), 'the dialog')
@@ -410,7 +410,7 @@ describe('an item’s page (docs/01 §4.4)', () => {
       'idea I-43 Invoice reader, from initiative IN-4 Invoice recognition',
     )
     project.unmount()
-    const initiative = open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Manage', Ideas: 'Create' })
+    const initiative = open({ type: 'initiative', id: 'in4' }, { Initiatives: 'Triage', Ideas: 'Create' })
     await until(() => initiative.text().includes('Converted to I-43'), 'the tag')
     expect(button('Convert…')).toBeUndefined()
   })

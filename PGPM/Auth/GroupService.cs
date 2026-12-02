@@ -151,6 +151,8 @@ public sealed partial class GroupService(PgpmDbContext db, SessionCache sessions
 
     public async Task<GroupDetail> UpdateAsync(Guid id, GroupRequest request, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await Sync.SyncCounter.LockAsync(db, ct);
         var group = await db.Groups.Include(g => g.Rights).SingleOrDefaultAsync(g => g.Id == id, ct) ?? throw ApiException.NotFound("Group");
         var (name, description, role, rights) = await ValidateAsync(request, id, ct);
         var who = AuditWho.From(accessor);
@@ -168,14 +170,15 @@ public sealed partial class GroupService(PgpmDbContext db, SessionCache sessions
             group.EntraAppRole = role;
             group.PreselectForNewItems = preselect;
         }
-        if (rights is not null)
+        var reset = rights is null ? [] : await ApplyRightsAsync(group, rights, who, ct);
+        if (request.Clearance is { } clearance)
         {
-            await ApplyRightsAsync(group, rights, who, ct);
+            reset.AddRange(await SetClearanceAsync(group, clearance, who, ct));
         }
-        var reset = request.Clearance is { } clearance ? await SetClearanceAsync(group, clearance, who, ct) : [];
         await db.SaveChangesAsync(ct);
         await Sharing.AccessService.BumpAccessEpochAsync(db, reset, ct);
         await Requests.FormRequestEndings.CheckUsersAsync(db, reset, ct);
+        await transaction.CommitAsync(ct);
         await ForgetMembersAsync(id, ct);
         return await GetAsync(id, ct);
     }
@@ -200,20 +203,26 @@ public sealed partial class GroupService(PgpmDbContext db, SessionCache sessions
     /// <summary><c>PUT /groups/{id}/rights</c>: the group's level per area, all of them.</summary>
     public async Task<GroupDetail> SetRightsAsync(Guid id, Dictionary<Area, Level>? request, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await Sync.SyncCounter.LockAsync(db, ct);
         var group = await db.Groups.Include(g => g.Rights).SingleOrDefaultAsync(g => g.Id == id, ct) ?? throw ApiException.NotFound("Group");
         var v = new ApiValidator();
         var rights = ValidateRights(request ?? [], v);
         v.ThrowIfInvalid();
-        await ApplyRightsAsync(group, rights, AuditWho.From(accessor), ct);
+        var reset = await ApplyRightsAsync(group, rights, AuditWho.From(accessor), ct);
         await db.SaveChangesAsync(ct);
+        await Sharing.AccessService.BumpAccessEpochAsync(db, reset, ct);
+        await Requests.FormRequestEndings.CheckUsersAsync(db, reset, ct);
+        await transaction.CommitAsync(ct);
         await ForgetMembersAsync(id, ct);
         return await GetAsync(id, ct);
     }
 
-    private async Task ApplyRightsAsync(GroupEntity group, Dictionary<Area, Level> rights, AuditWho who, CancellationToken ct)
+    private async Task<List<Guid>> ApplyRightsAsync(GroupEntity group, Dictionary<Area, Level> rights, AuditWho who, CancellationToken ct)
     {
         var name = group.Name;
         var before = Levels(group);
+        List<Guid> reset = [];
         var changes = RightsCatalog.Areas.Select(a => a.Area)
             .Where(a => before.GetValueOrDefault(a, Level.None) != rights.GetValueOrDefault(a, Level.None))
             .Select(a => $"{RightsCatalog.Of(a).Label}: {Show(before.GetValueOrDefault(a, Level.None))} → {Show(rights.GetValueOrDefault(a, Level.None))}")
@@ -221,10 +230,15 @@ public sealed partial class GroupService(PgpmDbContext db, SessionCache sessions
         if (changes.Count > 0)
         {
             AuditLog.Record(db, AuditEvents.GroupRightsChanged, $"{name}: {string.Join(", ", changes)}", who, Target(group));
+            if (RightsCatalog.Areas.Any(a => (before.GetValueOrDefault(a.Area) == Level.ManageAll) != (rights.GetValueOrDefault(a.Area) == Level.ManageAll)))
+            {
+                reset = await db.UserGroups.Where(m => m.GroupId == group.Id).Select(m => m.UserId).ToListAsync(ct);
+            }
             db.GroupRights.RemoveRange(group.Rights);
             await db.SaveChangesAsync(ct);
             group.Rights = rights.Select(kv => new GroupRightEntity { GroupId = group.Id, Area = kv.Key, Level = kv.Value }).ToList();
         }
+        return reset;
     }
 
     /// <summary>

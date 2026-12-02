@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ShareAudience from '@/components/share/ShareAudience.vue'
 import AutoComplete from 'primevue/autocomplete'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
@@ -127,7 +128,7 @@ function pickOwner(value: unknown) {
 const summary = computed(() => {
   const g = groupDraft.value.length
   const u = userDraft.value.length
-  if (!g && !u) return 'Personal: only the owner and admins see it.'
+  if (!g && !u) return 'No shares.'
   return `Shared with ${[g ? `${g} group${g === 1 ? '' : 's'}` : null, u ? `${u} ${u === 1 ? 'person' : 'people'}` : null].filter(Boolean).join(' and ')}.`
 })
 
@@ -179,6 +180,7 @@ async function save() {
         <span class="label">Groups</span>
         <ShareEditor
           v-model="groupDraft"
+          area="Apps"
           :groups="groups"
           :disabled="!manage || !online"
           map
@@ -186,6 +188,8 @@ async function save() {
           id-prefix="app-share"
         />
       </div>
+      <ShareAudience v-if="visible && manage && online" :id="appId" kind="apps" />
+      <small v-else-if="manage && !online" class="field-hint">Everyone with access is listed online.</small>
       <div class="field">
         <span id="app-share-users" class="label">People</span>
         <ul v-if="userDraft.length" class="people" aria-labelledby="app-share-users">

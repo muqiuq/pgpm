@@ -30,7 +30,7 @@ export interface ItemTypeInfo {
   createDialog: boolean
   /** Ideas, leads, projects and initiatives have statuses (docs/01 §5). */
   hasStatus: boolean
-  /** What changes the status beyond *edit* on the item: an initiative's takes *Initiatives: Manage* (doc 20 §6.5). */
+  /** What changes the status beyond *edit* on the item: an initiative's takes *Initiatives: Triage* (doc 20 §6.5). */
   statusRight?: readonly [Area, Level]
   /** Ideas, projects and initiatives have sections and field values (data model §7.2). */
   hasSections: boolean
@@ -82,11 +82,11 @@ export const itemTypes: Record<ItemType, ItemTypeInfo> = {
   idea: info('idea', 'Idea', 'Ideas', 'pi pi-lightbulb', 'Ideas', { convertsTo: ['project'] }),
   lead: info('lead', 'Lead', 'Leads', 'pi pi-flag', 'Leads', { convertsTo: ['project'] }),
   project: info('project', 'Project', 'Projects', 'pi pi-briefcase', 'Projects'),
-  // doc 20 §6.2: submitted with a form (§6.3), triaged with Initiatives: Manage (§6.5) – its status and its conversion
+  // doc 20 §6.2: submitted with a form (§6.3), triaged with Initiatives: Triage (§6.5) – its status and its conversion
   // into an idea, a project or a note (§6.7).
   initiative: info('initiative', 'Initiative', 'Initiatives', 'pi pi-send', 'Initiatives', {
     createDialog: false,
-    statusRight: ['Initiatives', 'Manage'],
+    statusRight: ['Initiatives', 'Triage'],
     convertsTo: ['idea', 'project', 'note'],
   }),
 }

@@ -156,7 +156,7 @@ attachments, links and a history. The server assigns the key. An item created of
 - **Bulk actions:** tick rows, then **Assign person…**, **Status…**, **Colour…**, **Add to map…**, **Delete…** or
   **Clear selection**. Rows you may not change are skipped and counted in a notice. The tick boxes are there only when
   you may edit at least one item of the type; **Add to map…** only with *Maps: Create* or a canvas map you can edit;
-  **Status…** on initiatives only with *Initiatives: Manage*.
+  **Status…** on initiatives only with *Initiatives: Triage*.
 - Each list remembers its state for you. A cloud icon means *Not synced yet*, a triangle *Sync conflict*.
 - **Work → Reports** lists status reports across items (section 14).
 - A list with nothing for you, which you can't create in either, says *Nothing of this kind is shared with you.*
@@ -198,7 +198,7 @@ Views that come with the built-in packages:
 case proposal*), *Pinned*, *Converted to P-…*, *Read only*, *Read and report* (you may read the item and write status
 reports on it, section 9), *Conflict* (click to resolve it), *Not synced yet*, and *"Name" is editing* when someone
 else is editing the text. On the right are the actions: the pin (notes), **Convert to project** (ideas and leads),
-**Convert…** (initiatives, section 16), **Share · groups** (or *Share · Private*; only with *manage*) and **⋯** with
+**Convert…** (initiatives, section 16), **Share · groups** (or *Share · No group shares*; only with *manage*) and **⋯** with
 **Duplicate…** and **Delete…**. The owner is shown under *Details* and in the Share dialog.
 
 **Duplicate…** (notes, ideas, leads and projects; with *edit* and the right to create the type) makes a copy on your
@@ -395,13 +395,10 @@ Access is decided per item and per map:
 | **Manage** | also change sharing, transfer ownership, delete and restore |
 
 - The **owner** (who created it) and administrators always have *manage*.
-- Others get access through **groups** and through **roles** (below). If several apply, the highest level counts. An
-  item without shares is **private**: only the owner, administrators and persons with an access-granting role see
-  it.
+- A user can receive access from a direct share, a group share, a group's **Default Share**, an assigned role, or **Manage All** for the type. The highest level applies. For example, a user with Report from a role and Edit from a direct share has Edit. Removing the direct share leaves Report.
 - Sections and their fields can be hidden further: by groups, and by a confidentiality level (below).
 
-**Choosing groups.** Every *Share with* list shows only the groups that have access, each with its level and **✕** to
-remove it. To add one, type in *Add group… (search)*: your own groups come first (*Your group*), then those you shared
+**Choosing groups.** Explicit group shares have a level and a remove button. Groups listed under **Default Share** inherit access to every object of this type. A manager can give one of those groups a higher level on a single object. To add one, type in *Add group… (search)*: your own groups come first (*Your group*), then those you shared
 with recently (*Recent*), then the rest by name; a *Microsoft* tag marks groups whose members come from Microsoft.
 Arrow keys and **Enter** pick one. An added group starts at the level used most in the list, otherwise *Read*. This
 works offline too. The same picker filters lists by *Shared with*.
@@ -410,9 +407,9 @@ works offline too. The same picker filters lists by *Shared with*.
 you leave it unchanged:
 1. a project from a template takes the template's default shares (*The template's default sharing.*);
 2. otherwise **your default sharing** (*Your default sharing (Account).*);
-3. otherwise the groups an administrator marked *Preselect for new items*, among your groups, at *Edit* (*Preselected
+3. otherwise the groups an administrator marked as suggestions for new items, among your groups, at *Edit* (*Preselected
    for your groups by an administrator.*);
-4. otherwise none: *Only you and admins will see it.*
+4. otherwise the explicit group list starts empty.
 
 An initiative is shared as its form says, with the groups named under *Goes to* (section 16).
 
@@ -425,11 +422,7 @@ offline).
 applies to new notes, ideas, leads, projects and maps (a map gets *Read* where you chose *Report*) and is synced to
 your other devices. An empty list means the administrator's preselection applies.
 
-**Change sharing later:** **Share · …** in the header opens the Share dialog. There you set each group's level, see
-how many people have access now (*About 140 people have access now.*), see *Access through roles* (persons, role and
-level; change them under *Persons* on the item) and can pick a new **Owner**. Changing the sharing needs *manage*
-access and a connection. Without *manage* there is no Share button; the Overview's *Shared with* says who has
-access.
+**Change sharing later.** Open **Share** on the item or map when you have Manage access. Online, **People with access** lists each active account once, with its effective level and the sources that grant it. Search for a name to see why someone has access. To give a person access directly, find their account under *Share with a person…*, choose the level and select **Add**; the × on their row removes it again. You can also change explicit group shares or transfer ownership. A role on the item shows as a source (*Project owner (role)*); change assignments under **Persons** on the item.
 
 **Access through roles.** Assigning a person with a role that grants access gives that person's account this access
 to the item – for example *Project owner* gives *report*. A person without an account gets it at their first
@@ -928,14 +921,14 @@ administrator):
   innovation package, the shared view **Initiatives to triage** shows those *Submitted* or *In review*, oldest first.
   Search, filters, columns, saved views, the global search and maps work as for ideas.
 - An initiative's header shows the form it was submitted with as a tag (*Submitted with this form*).
-- **The status** needs the right *Initiatives: Manage* besides *edit* on the initiative (with the built-in packages:
+- **The status** needs the right *Initiatives: Triage* besides *edit* on the initiative (with the built-in packages:
   *Members* and *Innovation team*); then the Overview's *Status* and the bulk action **Status…** change it. For
   everyone else it is read-only.
 - **Triage** (innovation package): set *Triage outcome* – *Becomes an idea*, *Becomes a project*, *Kept as a note*,
   *Declined*, *Duplicate* or *Needs information* – and write the *Triage feedback* the submitter reads; a declined
   initiative gets short feedback too. A duplicate: status *Duplicate* and a *related to* link to the original
   (**Links**).
-- **Convert…** in the header (needs *Initiatives: Manage*, *edit* on the initiative and the right to create the
+- **Convert…** in the header (needs *Initiatives: Triage*, *edit* on the initiative and the right to create the
   target) opens *Convert initiative*: **Convert into** *Idea*, *Project* or *Note* (only the types you may create), the
   new item's title, for a project **Template** and **Start date**, and its **Status** (not for notes). The dialog lists
   what comes along:
@@ -1112,7 +1105,7 @@ its quadrants), lists the configuration (groups by search, at most 100; the init
 reports and form requests, and – if you have *History: View* – reads an item's History. With the write token it also
 creates notes, ideas, leads and projects (a project from its template, with milestones and gates), submits
 initiatives with a form, updates items (the status line and field comments included; an initiative's status with
-*Initiatives: Manage*), places items and persons on maps, adds and updates milestones, ticks Definition-of-Done items,
+*Initiatives: Triage*), places items and persons on maps, adds and updates milestones, ticks Definition-of-Done items,
 records gate decisions, links items, assigns persons, converts an idea or a lead to a project and an initiative to an
 idea, a project or a note, writes status reports (on a project also completing milestones and ticking criteria, as
 the *Milestones* block does), asks for a section and fills out and submits a request made to you – all within your
