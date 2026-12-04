@@ -48,7 +48,7 @@ public sealed class McpServerTests
         // docs/03 §7.3: the catalogue v1.
         CollectionAssert.AreEquivalent(new[]
         {
-            "search_items", "get_item", "create_note", "create_idea", "create_lead", "create_project", "update_item", "get_history", "assign_person",
+            "search_items", "get_item", "create_note", "create_idea", "create_lead", "create_project", "update_item", "get_history", "list_recent_changes", "assign_person",
             "unassign_person", "link_items", "unlink_items", "add_milestone", "update_milestone", "set_dod_item", "record_gate_decision", "list_maps",
             "get_map", "add_item_to_map", "add_person_to_map", "convert_to_project", "search_persons", "list_config",
             // docs/25 P38: apps.
@@ -70,11 +70,13 @@ public sealed class McpServerTests
         Assert.AreEqual("Ideas: Create, Projects: Create or Notes: Create", convertItem.RightText);
         Assert.IsTrue(convertItem.Allows(new UserRights(false, new Dictionary<Area, Level> { [Area.Notes] = Level.Create })));
         Assert.IsFalse(convertItem.Allows(new UserRights(false, new Dictionary<Area, Level> { [Area.Leads] = Level.Create })));
-        CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "list_maps", "get_map", "search_persons", "list_config", "list_requests", "list_reports",
-                "list_apps", "get_app" },
+        CollectionAssert.AreEquivalent(new[] { "search_items", "get_item", "get_history", "list_recent_changes", "list_maps", "get_map", "search_persons", "list_config",
+                "list_requests", "list_reports", "list_apps", "get_app" },
             all.Where(t => ToolCatalog.KindAllows(t, McpTokenKind.Read)).Select(t => t.Name).ToList(), "the read token reads, nothing else");
         Assert.AreEqual((Area.History, Level.View), (ToolCatalog.Find("get_history")!.Area, ToolCatalog.Find("get_history")!.Level),
             "the History needs its right (docs/11 §2.5)");
+        Assert.AreEqual((Area.RecentChanges, Level.View), (ToolCatalog.Find("list_recent_changes")!.Area, ToolCatalog.Find("list_recent_changes")!.Level),
+            "Recent changes need their right (doc 31 §6.6)");
         Assert.IsFalse(all.Any(t => t.Kind == ToolKind.Delete || t.Destructive), "no delete tools in v1");
     }
 

@@ -6,9 +6,10 @@ namespace PGPM.Auth.Rights;
 /// The feature rights a group can grant. Manage All also grants object management on every object of the selected type.
 /// Initiative Triage allows status changes and conversion on editable initiatives. Only admins manage users and groups.
 /// <i>Persons: View</i> (doc 22) browses the directory – the Persons page, a person's page –; picking a person searches all of
-/// it without a right.
+/// it without a right. <i>Recent changes: View</i> (doc 31) lists, on the Dashboard and through MCP, which readable items and
+/// maps others changed lately – who and when, never what.
 /// </summary>
-public enum Area { Notes, Ideas, Leads, Projects, Initiatives, Maps, History, Persons, Configuration, Directory, Mcp, AuditLog, System, Ai, Apps, AppWrites }
+public enum Area { Notes, Ideas, Leads, Projects, Initiatives, Maps, History, RecentChanges, Persons, Configuration, Directory, Mcp, AuditLog, System, Ai, Apps, AppWrites }
 
 /// <summary>
 /// The levels, by name. Each area has its own ordered list of them (<see cref="RightsCatalog"/>); a level includes the
@@ -38,6 +39,8 @@ public static class RightsCatalog
             (Level.ManageAll, "Create, triage and manage every initiative.")]),
         new(Area.Maps, "Maps", [(Level.Create, "Create maps (and become their owner)."), (Level.ManageAll, "Create and manage every map.")]),
         new(Area.History, "History", [(Level.View, "The History of the items one can read: who changed what, when.")]),
+        new(Area.RecentChanges, "Recent changes", [
+            (Level.View, "The Dashboard's Recent changes and MCP's list_recent_changes: who changed which of the items and maps one can read in the last 14 days, without what they changed.")]),
         new(Area.Persons, "Persons", [
             (Level.View, "The directory: the Persons page with its list and filters, and a person's page. Picking a person searches all persons without it."),
             (Level.Edit, "View, plus creating and editing manual persons, and notes on persons.")]),

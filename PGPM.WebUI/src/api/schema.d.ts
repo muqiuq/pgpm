@@ -5096,6 +5096,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recent-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    take?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecentChangesPage"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config/report-types": {
         parameters: {
             query?: never;
@@ -6503,7 +6540,7 @@ export interface components {
             lines: number;
         };
         /** @enum {unknown} */
-        Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Initiatives" | "Maps" | "History" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System" | "Ai" | "Apps" | "AppWrites";
+        Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Initiatives" | "Maps" | "History" | "RecentChanges" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System" | "Ai" | "Apps" | "AppWrites";
         AudienceUser: {
             /** Format: uuid */
             userId: string;
@@ -7441,6 +7478,33 @@ export interface components {
         PersonsReconcileResponse: {
             gone: string[];
             rows: components["schemas"]["JsonObject"][];
+        };
+        RecentChange: {
+            /** Format: date-time */
+            at: string;
+            kind: string;
+            object: components["schemas"]["RecentObject"];
+            users: components["schemas"]["HistoryUser"][];
+            /** Format: int32 */
+            userCount: number;
+            operation: null | string;
+        };
+        RecentChangesPage: {
+            items: components["schemas"]["RecentChange"][];
+            /** Format: int32 */
+            total: number;
+            /** Format: date-time */
+            since: string;
+        };
+        RecentObject: {
+            kind: string;
+            /** Format: uuid */
+            id: string;
+            type: null | string;
+            /** Format: int32 */
+            number: null | number;
+            title: string;
+            mapKind: null | string;
         };
         Ref: {
             /** Format: uuid */

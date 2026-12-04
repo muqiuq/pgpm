@@ -182,4 +182,17 @@ describe('the History tab (docs/11 §5)', () => {
     await until(() => wrapper.text().includes('Preparing test → Prototype / PoC'), 'the operation')
     expect(wrapper.find('.operation.selected').exists()).toBe(true)
   })
+
+  it('opens at the operation a Recent changes line links to (doc 31, ?operation=)', async () => {
+    list.mockImplementation(async (q: { page?: number; operation?: string }) =>
+      q.operation
+        ? { items: [status], page: 2, pageSize: 25, totalCount: 30 }
+        : { items: q.page === 2 ? [status] : [create], page: q.page ?? 1, pageSize: 25, totalCount: 30 },
+    )
+    query.operation = status.id
+    const wrapper = open()
+    await until(() => list.mock.calls.some((c) => c[0].operation === status.id), 'the page of the operation')
+    await until(() => wrapper.text().includes('Preparing test → Prototype / PoC'), 'the operation')
+    expect(wrapper.find('.operation.selected').exists()).toBe(true)
+  })
 })

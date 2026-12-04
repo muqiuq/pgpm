@@ -32,6 +32,9 @@ import { openForMeCount } from './requests'
  * - **P7 (doc 16 §2.6)**, built: the block `recent-reports` (order 30, RecentReportsBlock.vue) in `blocks.ts`, and the
  *   extra {@link lastReportExtra} in {@link myItemsExtras}.
  *
+ * - **Doc 31**: the block `recent-changes` (order 25, RecentChangesBlock.vue) – the one block that reads the server
+ *   (`recentChanges.ts`), online, with *Recent changes: View* –, and its tile *New changes* in DashboardTiles.vue.
+ *
  * A block is a component without props: a `<section class="panel">` of its own with its title, which reads what it
  * shows itself (`useSession()` for the user and person, `localDb()`), and shows nothing at all when it has nothing.
  */

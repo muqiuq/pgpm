@@ -189,7 +189,7 @@ public sealed class AdministrationTests
         var shown = catalogue.Select(a => $"{a.Area}:{string.Join("<", a.Levels.Select(l => l.Level))}").ToList();
         CollectionAssert.AreEqual(new[]
         {
-            "Notes:Create<ManageAll", "Ideas:Create<ManageAll", "Leads:Create<ManageAll", "Projects:Create<ManageAll", "Initiatives:Create<Triage<ManageAll", "Maps:Create<ManageAll", "History:View", "Persons:View<Edit",
+            "Notes:Create<ManageAll", "Ideas:Create<ManageAll", "Leads:Create<ManageAll", "Projects:Create<ManageAll", "Initiatives:Create<Triage<ManageAll", "Maps:Create<ManageAll", "History:View", "RecentChanges:View", "Persons:View<Edit",
             "Configuration:Manage",
             "Directory:Manage", "Mcp:Use<View<Manage", "AuditLog:View", "System:View", "Ai:Use<View<Manage", "Apps:Create", "AppWrites:Use<Create",
         }, shown);

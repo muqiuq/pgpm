@@ -209,14 +209,16 @@ The current user's group ids are part of `/auth/me`.
 | Column | Type | Notes |
 |---|---|---|
 | `group_id` | uuid → groups | PK part, cascade |
-| `area` | text | PK part; catalogue in doc 03 §6.2; lower-case with a CHECK (`notes`, `ideas`, `leads`, `projects`, `initiatives`, `maps`, `history`, `persons`, `configuration`, `directory`, `mcp`, `auditlog`, `system`, `ai`, `apps`, `appwrites`) |
+| `area` | text | PK part; catalogue in doc 03 §6.2; lower-case with a CHECK (`notes`, `ideas`, `leads`, `projects`, `initiatives`, `maps`, `history`, `recentchanges`, `persons`, `configuration`, `directory`, `mcp`, `auditlog`, `system`, `ai`, `apps`, `appwrites`) |
 | `level` | text | ordered per area; higher includes lower; `create` \| `edit` \| `use` \| `view` \| `manage` (CHECK) |
 
 Rights are capabilities (create, configure, administer). **Visibility is decided
 by shares and roles** (§4). The area `history` (level `view`, *History: View*,
 docs/01 §4.8) only lets a user see the History of what they can read; the
 migration that added it granted it to every group with a `create` row (deleted
-groups included). The area `initiatives` (levels `create` < `manage`,
+groups included). The area `recentchanges` (level `view`, *Recent changes: View*,
+doc 31) shows on the Dashboard which readable items and maps others changed
+lately; the migration `RecentChanges` added it and grants it to nobody. The area `initiatives` (levels `create` < `manage`,
 docs/01 §19.4): `create` submits initiatives, `manage` also changes their status
 and converts them. The migration `Initiatives` granted `create` to every live group
 and raised it to `manage` for *Members* (its fixed id or `core`'s key) and the
@@ -1365,7 +1367,8 @@ Reset = the client pushes its outbox, wipes the synced stores and pulls from 0.
 | `app_id` | uuid null | `source = app`: the app whose proposal this was (no foreign key); the History says *via the app …* (migration `Apps`) |
 
 Indexes (`item_id`, `at desc`), (`map_id`, `at desc`), (`entity`, `entity_id`),
-(`item_id`, `batch_id`). Map element moves are logged compactly and pruned after
+(`item_id`, `batch_id`), (`at desc`) (doc 31: Recent changes' 14 days across every
+object, migration `RecentChanges`). Map element moves are logged compactly and pruned after
 90 days.
 
 The History (docs/01 §4.8) is built from these rows when it is read, on the

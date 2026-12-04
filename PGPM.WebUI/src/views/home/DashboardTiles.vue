@@ -4,10 +4,12 @@ import { localDb } from '@/local/db'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
 import { dashboardTiles } from './dashboard'
+import { newCount, seenAt, useRecentChanges, useRecentChangesAllowed } from './recentChanges'
 
 /**
  * The Dashboard's tiles (doc 21 §2.6): a count per entry of `dashboardTiles` that leads to its block – a tile shows only
- * when its count isn't 0 (its block shows then too); overdue ones are said, in red. From the local data, live.
+ * when its count isn't 0 (its block shows then too); overdue ones are said, in red. From the local data, live. Doc 31's
+ * *New changes* counts Recent changes' lines since the newest one seen here, from the block's own answer.
  */
 const session = useSession()
 
@@ -28,6 +30,10 @@ const counts = useLive(
 )
 const shown = computed(() => counts.value.value.filter((c) => c.count > 0))
 
+const allowed = useRecentChangesAllowed()
+const recent = useRecentChanges()
+const fresh = computed(() => (allowed() ? newCount(recent.data.value?.items ?? [], seenAt.value) : 0))
+
 function open(block: string) {
   const target = document.querySelector<HTMLElement>(`[data-testid="${block}"]`)
   target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -36,7 +42,7 @@ function open(block: string) {
 </script>
 
 <template>
-  <ul v-if="shown.length" class="tiles" aria-label="At a glance" data-testid="dashboard-tiles">
+  <ul v-if="shown.length || fresh" class="tiles" aria-label="At a glance" data-testid="dashboard-tiles">
     <li v-for="c in shown" :key="c.tile.key">
       <button
         type="button"
@@ -48,6 +54,12 @@ function open(block: string) {
         <span class="count">{{ c.count }}</span>
         <span class="label"><i :class="c.tile.icon" aria-hidden="true" /> {{ c.tile.label }}</span>
         <span v-if="c.alert" class="overdue">{{ c.alert }} overdue</span>
+      </button>
+    </li>
+    <li v-if="fresh">
+      <button type="button" class="tile" data-testid="tile-recent-changes" @click="open('recent-changes')">
+        <span class="count">{{ fresh }}</span>
+        <span class="label"><i class="pi pi-history" aria-hidden="true" /> New changes</span>
       </button>
     </li>
   </ul>

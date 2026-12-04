@@ -44,7 +44,7 @@ import { useItemFields } from './useItemFields'
  * An item's History tab (docs/01 §4.8, docs/11): a diary of operations – grouped by day, each with its time, who, and its
  * lines in words (historyText) –, creates and other whole operations with their headline and *Show details*, long texts
  * with *Show changes*; filtered by what, who and when on the server, the filters and the page in the URL
- * (`…/history?what=status`); the timeline strip above jumps to an operation. Online only (`GET /api/v1/history`); the
+ * (`…/history?what=status`); the timeline strip above jumps to an operation, and so does `?operation=` (doc 31's link). Online only (`GET /api/v1/history`); the
  * device's changes not synced yet are on top, in the same words. Shown with *History: View* only (ItemView). Doc 17
  * §2.4: a form request's submission opens its revision or the comparison with the one before (RevisionView); *Restore
  * this value* on a field line, where the user may edit the field, writes the old value back as a normal change – asking
@@ -156,6 +156,19 @@ async function jump(operation: string) {
   element?.scrollIntoView?.({ block: 'center' })
   element?.focus({ preventScroll: true })
 }
+
+// Doc 31: Recent changes link here at an item's newest change (`…/history?operation=…`) – jumped to once, when online.
+const linked = fromUrl(route.query.operation)
+let jumped = false
+watch(
+  online,
+  (on) => {
+    if (!on || !linked || jumped) return
+    jumped = true
+    jump(linked).catch(() => (selected.value = null))
+  },
+  { immediate: true },
+)
 
 // --- revisions and restoring (doc 17 §2.4) -------------------------------------------------------------------------
 

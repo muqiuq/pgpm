@@ -216,6 +216,7 @@ describe('the Dashboard (doc 15 §2.4, doc 21 §2)', () => {
       ['reports-to-review', 'half'],
       ['due-soon', 'half'],
       ['recent-reports', 'half'],
+      ['recent-changes', 'full'],
       ['my-items', 'full'],
       ['requests-i-sent', 'full'],
     ])
@@ -229,6 +230,7 @@ describe('the Dashboard (doc 15 §2.4, doc 21 §2)', () => {
       'reports-to-review',
       'due-soon',
       'recent-reports',
+      'recent-changes',
       'my-items',
       'later',
       'requests-i-sent',

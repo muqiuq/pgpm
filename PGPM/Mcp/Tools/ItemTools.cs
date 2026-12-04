@@ -424,7 +424,9 @@ public static class ItemTools
 /// </summary>
 public static class ItemViews
 {
-    public static string KeyOf(ItemEntity item) => ItemKinds.Of(item.Type)?.Key(item.Number) ?? $"{ItemEntity.Prefix(item.Type)}-{item.Number}";
+    public static string KeyOf(ItemEntity item) => KeyOf(item.Type, item.Number);
+
+    public static string KeyOf(ItemType type, int? number) => ItemKinds.Of(type)?.Key(number) ?? $"{ItemEntity.Prefix(type)}-{number}";
 
     /// <summary>The item of the <c>id</c> argument (an id, or a key such as N-12), if the token may see it.</summary>
     public static Task<ItemEntity> FindAsync(JsonElement args, ToolContext ctx, PgpmDbContext db, CancellationToken ct) =>

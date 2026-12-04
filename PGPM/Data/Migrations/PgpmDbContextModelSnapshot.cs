@@ -1017,7 +1017,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("group_rights", null, t =>
                         {
-                            t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'initiatives', 'maps', 'history', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system', 'ai', 'apps', 'appwrites')");
+                            t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'initiatives', 'maps', 'history', 'recentchanges', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system', 'ai', 'apps', 'appwrites')");
 
                             t.HasCheckConstraint("ck_group_rights_level", "level IN ('create', 'edit', 'use', 'view', 'manage', 'triage', 'manageall')");
                         });
@@ -5274,6 +5274,10 @@ namespace PGPM.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_change_log");
+
+                    b.HasIndex("At")
+                        .IsDescending()
+                        .HasDatabaseName("ix_change_log_at");
 
                     b.HasIndex("Entity", "EntityId")
                         .HasDatabaseName("ix_change_log_entity_entity_id");

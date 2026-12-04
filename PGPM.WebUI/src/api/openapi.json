@@ -5072,6 +5072,35 @@
         }
       }
     },
+    "/api/v1/recent-changes": {
+      "get": {
+        "tags": [
+          "RecentChanges"
+        ],
+        "parameters": [
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentChangesPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config/report-types": {
       "get": {
         "tags": [
@@ -7726,6 +7755,7 @@
           "Initiatives",
           "Maps",
           "History",
+          "RecentChanges",
           "Persons",
           "Configuration",
           "Directory",
@@ -11447,6 +11477,111 @@
           }
         }
       },
+      "RecentChange": {
+        "required": [
+          "at",
+          "kind",
+          "object",
+          "users",
+          "userCount",
+          "operation"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "object": {
+            "$ref": "#/components/schemas/RecentObject"
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryUser"
+            }
+          },
+          "userCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "operation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RecentChangesPage": {
+        "required": [
+          "items",
+          "total",
+          "since"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentChange"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RecentObject": {
+        "required": [
+          "kind",
+          "id",
+          "type",
+          "number",
+          "title",
+          "mapKind"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          },
+          "mapKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "Ref": {
         "required": [
           "id",
@@ -13916,6 +14051,9 @@
     },
     {
       "name": "Persons"
+    },
+    {
+      "name": "RecentChanges"
     },
     {
       "name": "ReportTypes"

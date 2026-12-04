@@ -10,6 +10,7 @@ export const catalogue: RightsAreaItem[] = (
     ['Initiatives', 'Initiatives', ['Create', 'Triage', 'ManageAll']],
     ['Maps', 'Maps', ['Create', 'ManageAll']],
     ['History', 'History', ['View']],
+    ['RecentChanges', 'Recent changes', ['View']],
     ['Persons', 'Persons', ['View', 'Edit']],
     ['Configuration', 'Configuration', ['Manage']],
     ['Directory', 'Directory', ['Manage']],

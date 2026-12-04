@@ -331,6 +331,7 @@ Administrators manage users, groups and rights. A user receives the highest leve
 | Initiatives | None → Create → Triage → Manage All | Create allows submission through available forms. Triage adds status changes and conversion on initiatives the user can edit. Conversion needs Create on the target type. Manage All also grants Manage access to every initiative. |
 | Persons | View < Edit | the directory: the Persons page with its list and filters, and a person's page (picking a person searches all persons without it) · also manual persons, and notes on persons |
 | History | View | the History tab of the items one can read (and MCP's `get_history`) |
+| Recent changes | View | the Dashboard's *Recent changes*: who changed which of the items and maps one can read in the last 14 days, never what (and MCP's `list_recent_changes`) |
 | Configuration | Manage | statuses, assignment roles, report types, sections and fields, templates, initiative forms, map templates, shared saved views, configuration packages |
 | Directory | Manage | the Microsoft integration page, running the directory sync |
 | Mcp | Use < View < Manage | own tokens · the MCP log of everyone · switching off others' tokens |
@@ -346,6 +347,14 @@ lines. A fresh installation seeds it for *Members* and *Innovation team*. The up
 existing group with any *Create* right (Notes, Ideas, Leads, Projects or Maps), and to no other group: members of
 *Viewers* or of groups without rights no longer see the History. Admins have it, as every right. Grant or take it away
 per group under *Administration → Groups & Rights*.
+
+**Who has *Recent changes: View*.** Nobody, until an admin grants it: neither a new installation nor the upgrade gives
+it to any group (admins have it, as every right). Grant it per group under *Administration → Groups & Rights* to the
+people who should see on their Dashboard who changed what they can read. It never shows more than they can read now:
+items and maps shared with them (or reached through Default Share, Manage All, a direct share or a role), not map
+templates, nothing in the Trash, and no change they couldn't see in the item's History – a hidden section's, a report
+above their clearance. It names who and when, not what; with *History: View* too, a line's time opens the item's
+History at the change. Their own changes are left out.
 
 **Who has Initiatives.** The built-in groups give Viewers, Review board and Compliance Create, and Members and Innovation team Triage. The rights upgrade translates existing initiative Manage grants to Triage, including grants in older packages. Administrators can grant Manage All separately. Section restrictions and confidentiality clearance still apply.
 
@@ -695,7 +704,8 @@ migrations:
   set them, section 2), the reviews of status reports – every existing report is marked **reviewed**, with what it
   completed as accepted, so no project starts with a pile to review – and icons and files on maps;
 - rename every group's **Initiatives: Manage** to **Initiatives: Triage** and add *Manage All*, *Default Share* (off
-  everywhere) and direct shares to single users (1.1.6, `ObjectAccess`): nobody's access changes.
+  everywhere) and direct shares to single users (1.1.6, `ObjectAccess`): nobody's access changes;
+- add the right *Recent changes: View* and an index for it (1.1.7, `RecentChanges`): no group gets the right.
 
 The browsers upgrade their local database by themselves. After the update, as an admin:
 1. Import `core` 1.4.0 and `innovation-ai` 1.3.0 (section 8), or set *Suggest this group when members create items* on the groups you want –
@@ -773,6 +783,10 @@ bridge with `mcp-remote` (needs Node.js on that computer):
 **Since doc 21: `review_report`** (31 tools): marks a status report reviewed with edit access to its item and applies the
 milestones and criteria it accepts – by default those the report says are done; `create_report`'s `completes` and `meets`
 wait for that review, and `list_reports` filters `review` (`to_review`, `reviewed`).
+
+**Since 1.1.7: recent changes** (36 tools): `list_recent_changes` lists the Dashboard's *Recent changes* as text – which
+items and maps the user can read others changed in the last 14 days, who and when, never what. It needs *Recent changes:
+View*; both tokens' caps include it.
 
 **Since doc 25: apps** (35 tools): `list_apps` and `get_app` (the code with line numbers, the version, datasets and
 flags) read the apps the user may use; with the write token `edit_app_code` (string replacements) and `write_app_code`

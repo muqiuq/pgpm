@@ -642,6 +642,13 @@ doc 21) and everyone's landing page. From the top:
     report-only users.
   - **Recent reports** on my items: the last 30 days, at most 10, newest
     first; types that need attention highlighted.
+  - **Recent changes** (doc 31, with *Recent changes: View*): which of the
+    items and maps the user can read others changed in the last 14 days, one
+    sentence per object – *Ben Keller updated project P-0042 Invoice capture ·
+    20 min ago* –, never what changed. Five lines, *Show more* up to twenty; a
+    dot on what is new since the last visit on this device, and a tile *New
+    changes*. With *History: View* an item's time opens its History at the
+    change. Online only: offline it keeps the last answer of the visit, greyed.
   - **My items**: the items the user's person is assigned to, grouped by role,
     with status, status line, the access the role gives and the date of the
     last report. A submitter finds their initiatives under *Submitter* (§19.4);
@@ -651,7 +658,8 @@ doc 21) and everyone's landing page. From the top:
   - **Requests I sent**: open ones, and those submitted within 14 days.
 
 A badge on the sidebar entry counts the open requests for the user. Everything
-comes from the local data – the settings too, synced – and works offline.
+comes from the local data – the settings too, synced – and works offline, except
+*Recent changes*, which the server answers.
 
 **Pinned apps** (doc 25 §6.5): an app's ⋯ → *Show on my Dashboard* pins it.
 With at least one pinned app the page has tabs: *Overview* (everything above)
@@ -1509,6 +1517,7 @@ admins have every right.
 | Initiatives | Create < Manage | Create: submit initiatives with the forms available to one (and become owner) · Manage: also triage – change the status of the initiatives one may edit, and convert them (§19.4) |
 | Maps | Create | create maps |
 | History | View | the History of the items one can read (§4.8); it never shows more than sharing, sections and clearance allow |
+| Recent changes | View | the Dashboard's *Recent changes* (§4.12) and MCP's `list_recent_changes`: who changed which of the items and maps one can read in the last 14 days, never what; nobody gets it automatically (doc 31) |
 | Persons | View < Edit | View: the directory – the Persons page with its list and filters, and a person's page; picking a person searches all persons without it (§16) · Edit: also create/edit manual persons, notes on persons |
 | Configuration | Manage | statuses, assignment roles, report types, sections, fields, templates, initiative forms, map templates, shared saved views, configuration packages |
 | Directory | Manage | Microsoft integration settings, run directory sync |
@@ -1545,7 +1554,8 @@ the PNMTD token model:
   once, stored as a hash).
 - A token acts with the user's access (sharing and roles), clearance (every
   level the user sees, §6.3) and rights, **capped**: the read token only reads
-  (the History too, with *History: View*); the write token can create and change
+  (the History too, with *History: View*, and the recent changes with *Recent
+  changes: View*); the write token can create and change
   – status lines, field comments, status reports (completing milestones too),
   form requests, initiatives and their triage (status and conversion, with
   *Initiatives: Manage*) included – but never delete, change sharing, assign or

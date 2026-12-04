@@ -322,6 +322,8 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
             e.HasIndex(c => new { c.ItemId, c.BatchId });
             e.HasIndex(c => new { c.MapId, c.At }).IsDescending(false, true);
             e.HasIndex(c => new { c.Entity, c.EntityId });
+            // Recent changes (doc 31 §5): the newest rows across every object, within a time window.
+            e.HasIndex(c => c.At).IsDescending();
         });
 
         // The audit log (docs/02 §12): no foreign keys, an entry outlives its user.

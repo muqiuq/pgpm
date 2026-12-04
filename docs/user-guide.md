@@ -685,14 +685,15 @@ PGPM undoes it on your device and tells you why (*Change undone*).
 ## 12. Dashboard
 
 The **Dashboard** (first entry of the sidebar, `/dashboard`) collects what is yours and what is asked of you. Everyone
-lands here after signing in. It is built from the data on your device, so it works offline. From the top:
+lands here after signing in. It is built from the data on your device, so it works offline – all but *Recent changes*,
+which needs a connection. From the top:
 
 - a greeting and today's date;
 - the **welcome box** your administrators wrote (if they did): fold it with ˄; it opens again when its text changes;
 - the **initiative box** if you may submit initiatives (section 16): one form – a large **Submit an initiative**;
   several – a tile per form. Under it **Your initiatives**, the newest three with their status;
 - **tiles** with counts – requests for you, reports to review, milestones due in 14 days (overdue ones in red), your
-  items; a click goes to the block;
+  items, new changes; a click goes to the block;
 - the blocks:
 
 | Block | Shows |
@@ -701,6 +702,7 @@ lands here after signing in. It is built from the data on your device, so it wor
 | **Reports to review** | status reports on items you may edit that wait for a review, oldest first (section 14) |
 | **Due soon** | milestones and gates of your items that are due within 14 days or overdue; as a project owner who reports, **Report on this milestone** |
 | **Recent reports** | status reports on your items from the last 30 days, at most 10, newest first; reports that need attention are highlighted |
+| **Recent changes** | with the right *Recent changes: View*: which items and maps you can read others changed in the last 14 days, one sentence per object – *Ben Keller updated project P-0042 Invoice capture · 20 min ago* – never what they changed. Five lines, **Show more** up to twenty. A dot marks what is new since your last visit on this device; with *History: View* the time opens the item's History at the change. Offline it shows what it last showed, greyed, *available online* |
 | **My items** | the items you are assigned to, grouped by your role: key and title, status, a project's status line, the access your role gives (on your own items *your initiative*, *your project* …), and *Last report*; your initiatives are under *Submitter* |
 | **Requests I sent** | your open requests and those submitted in the last 14 days, with whom you asked and their state |
 

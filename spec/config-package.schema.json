@@ -136,6 +136,7 @@
         "Initiatives": { "enum": ["Create", "Triage", "ManageAll"] },
         "Maps": { "enum": ["Create", "ManageAll"] },
         "History": { "enum": ["View"] },
+        "RecentChanges": { "enum": ["View"] },
         "Persons": { "enum": ["View", "Edit"] },
         "Configuration": { "enum": ["Manage"] },
         "Directory": { "enum": ["Manage"] },

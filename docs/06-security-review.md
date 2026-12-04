@@ -109,11 +109,12 @@ owners filling out milestones, P11 menus by access, P12 initiatives; §5.10–§
 | S-64 | Apps | Server datasets give apps the server's History, audit log, MCP log, AI spending, directory and task health | Info | each checked per request against the viewer's own right of the page that shows it (403, an empty dataset); `history` only for the items the viewer reads and only the columns that never reveal a confidential section (status, title, status line, owner) and creates and deletes; `mcpLog` without arguments or results; the rows go to the viewer's browser only | `AppTests.TheServersDatasetsNeedTheirRightsAndShowNoHiddenValues` |
 | S-65 | Apps | `pgpm.ai` hands the CSRF token to the run's worker | Info | only for an app with the *AI* flag and a viewer with *AI: Use*; it stays in the worker, never in the engine; the call is same-origin and the server checks the right, the app's *use* and its flag again | `run.test.ts` (*asks synchronously with the CSRF token, and not at all offline*), `AppHarnessTests.AnAppAsksTheAiOnlyWithItsFlag` |
 | S-66 | Chats | A chat holds what the AI saw of its user's data | Info | on the server, its user's alone (no endpoint lists another's); hidden once the user loses *edit* on the app; deleted `Ai:ChatDays` (180) after its last message; its requests are in the log (S-61) | `AppHarnessTests.OnesChatsAreOnesOwn` |
+| S-67 | Recent changes | The Dashboard's *Recent changes* (doc 31) tells who changed which object lately, across every object a user reads | Info | by design, with its own right (*Recent changes: View*, nobody by default): only items and maps readable now (`AccessService.Readable` / `ReadableMaps`, per request), no templates, nothing in the Trash; only rows the viewer would see in the History count (`HistoryPresenter.Visible`), so an item changed only in a hidden section or by a report above their clearance has no line; never what changed (`changes` isn't read); 14 days, at most 20 objects, no paging; MCP the same | `RecentChangesTests` |
 
 **Counts (1.1):** Medium 1 (fixed) · Low 5 (S-24, S-25 fixed; S-26, S-27, S-38 accepted) · Info 16 (accepted or by
 design). **Doc 21 (S-45–S-50):** Low 1 (S-48, accepted) · Info 5 (by design). **Doc 23 (S-51, S-52):** Info 2 (by
 design). **Doc 25 (S-53–S-66):** Low 7 (S-53, S-56, S-57, S-58, S-59, S-62 accepted or contained; S-60 fixed) · Info 7
-(by design or accepted). **Overall:** High 1 · Medium 4 · Low 22 (11 fixed) · Info 39. Nothing Critical; open: the
+(by design or accepted). **Doc 31 (S-67):** Info 1 (by design). **Overall:** High 1 · Medium 4 · Low 22 (11 fixed) · Info 40. Nothing Critical; open: the
 decision on S-26.
 
 ## 3. Areas (release 1.0)

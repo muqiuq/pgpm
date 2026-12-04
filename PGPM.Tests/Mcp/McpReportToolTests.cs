@@ -54,11 +54,12 @@ public sealed class McpReportToolTests
             Assert.AreEqual(("Normal", "2026-11-20", true), (report.S("confidentiality"), report.S("occurredOn"),
                 report.GetProperty("type").GetProperty("needsAttention").GetBoolean()));
             StringAssert.EndsWith(report.S("url"), $"/projects/{project}/reports/{report.S("id")}");
+            var reportId = Guid.Parse(report.S("id")!);
             await using (var db = app.NewDb())
             {
                 var item = await db.Items.SingleAsync(i => i.Id == project);
                 Assert.AreEqual(("PoC starts on 3 Dec", (Guid?)reporter), (item.StatusLine, item.StatusLineChangedBy), "the status line, by the reporter");
-                Assert.AreEqual(PGPM.Sync.ChangeSource.Mcp, await db.ChangeLog.Where(c => c.Entity == "status_reports").OrderByDescending(c => c.Id)
+                Assert.AreEqual(PGPM.Sync.ChangeSource.Mcp, await db.ChangeLog.Where(c => c.Entity == "status_reports" && c.EntityId == reportId).OrderByDescending(c => c.Id)
                     .Select(c => c.Source).FirstAsync(), "written as MCP");
             }
             Assert.AreEqual("validation_failed", (await ErrorAsync(client, "create_report", new

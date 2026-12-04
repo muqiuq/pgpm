@@ -48,21 +48,7 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
     /// <summary>An item's rows the viewer may see, with the filter; tombstoned rows keep their entries.</summary>
     public IQueryable<ChangeLogEntity> Rows(Guid itemId, HistoryFilter? filter = null)
     {
-        var fields = access.VisibleFields(db.FieldDefinitions, viewer);
-        var sections = access.VisibleSections(db.Sections, viewer);
-        var clearance = viewer.Clearance;
-        var reports = db.StatusReports.Where(r => r.Level <= clearance);
-        var rows = db.ChangeLog.AsNoTracking().Where(c => c.ItemId == itemId)
-            .Where(c => c.Entity != "field_values" || db.FieldValues.Any(v => v.Id == c.EntityId && fields.Any(f => f.Id == v.FieldId)))
-            .Where(c => c.Entity != "item_sections" || db.ItemSections.Any(s => s.Id == c.EntityId && sections.Any(x => x.Id == s.SectionId)))
-            // A section's embedded images (docs/14 §2.6, gap 2) with the section.
-            .Where(c => c.Entity != "files" || db.Files.Any(f => f.Id == c.EntityId && (f.SectionId == null || sections.Any(x => x.Id == f.SectionId))
-                && (f.ReportId == null || reports.Any(r => r.Id == f.ReportId))))
-            // Form requests (doc 17) with their section, as its values.
-            .Where(c => c.Entity != "form_requests" || db.FormRequests.Any(r => r.Id == c.EntityId && sections.Any(x => x.Id == r.SectionId)))
-            // A status report (doc 16) at a level the viewer is cleared for; its row decides, as long as it exists.
-            .Where(c => c.Entity != "status_reports" || reports.Any(r => r.Id == c.EntityId))
-            .Where(HistoryCatalog.Shown(db));
+        var rows = Visible(db.ChangeLog.AsNoTracking().Where(c => c.ItemId == itemId));
         if (filter?.What is { } what)
         {
             rows = what == HistoryWhat.Requests ? RequestRows(rows, itemId) : rows.Where(HistoryCatalog.Filter(what));
@@ -85,6 +71,30 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
     }
 
     /// <summary>
+    /// The rows of <paramref name="rows"/> the viewer may see in a History, of any item or map: field values, item sections, form
+    /// requests and a section's files of sections they can view, status reports (and their files) within their clearance, and only
+    /// rows worth an entry (<see cref="HistoryCatalog.Shown"/>). The History tab and Recent changes (doc 31) share it.
+    /// </summary>
+    public IQueryable<ChangeLogEntity> Visible(IQueryable<ChangeLogEntity> rows)
+    {
+        var fields = access.VisibleFields(db.FieldDefinitions, viewer);
+        var sections = access.VisibleSections(db.Sections, viewer);
+        var clearance = viewer.Clearance;
+        var reports = db.StatusReports.Where(r => r.Level <= clearance);
+        return rows
+            .Where(c => c.Entity != "field_values" || db.FieldValues.Any(v => v.Id == c.EntityId && fields.Any(f => f.Id == v.FieldId)))
+            .Where(c => c.Entity != "item_sections" || db.ItemSections.Any(s => s.Id == c.EntityId && sections.Any(x => x.Id == s.SectionId)))
+            // A section's embedded images (docs/14 §2.6, gap 2) with the section.
+            .Where(c => c.Entity != "files" || db.Files.Any(f => f.Id == c.EntityId && (f.SectionId == null || sections.Any(x => x.Id == f.SectionId))
+                && (f.ReportId == null || reports.Any(r => r.Id == f.ReportId))))
+            // Form requests (doc 17) with their section, as its values.
+            .Where(c => c.Entity != "form_requests" || db.FormRequests.Any(r => r.Id == c.EntityId && sections.Any(x => x.Id == r.SectionId)))
+            // A status report (doc 16) at a level the viewer is cleared for; its row decides, as long as it exists.
+            .Where(c => c.Entity != "status_reports" || reports.Any(r => r.Id == c.EntityId))
+            .Where(HistoryCatalog.Shown(db));
+    }
+
+    /// <summary>
     /// The filter <i>Requests</i> (doc 17 §2.4): the requests' own rows, and the values entered for one – a value of the request's
     /// section changed by its person's user while it was open (from its creation to its submission or end).
     /// </summary>
@@ -103,7 +113,8 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
         rows.GroupBy(c => c.BatchId != null ? c.BatchId.Value.ToString() : c.CorrelationId ?? "e" + c.Id.ToString())
             .Select(g => new OperationKey { Key = g.Key, Last = g.Max(c => c.Id) });
 
-    private static string KeyOf(ChangeLogEntity row) => row.BatchId?.ToString() ?? row.CorrelationId ?? "e" + row.Id;
+    /// <summary>The operation a row belongs to, as the History groups it (its <c>operation</c> parameter; doc 31's History link).</summary>
+    internal static string KeyOf(ChangeLogEntity row) => row.BatchId?.ToString() ?? row.CorrelationId ?? "e" + row.Id;
 
     /// <summary>A page of operations, newest first: never one split across pages. And how many there are.</summary>
     public async Task<(List<HistoryOperation> Items, int Total)> ReadAsync(Guid itemId, HistoryFilter filter, int skip, int take, CancellationToken ct)
