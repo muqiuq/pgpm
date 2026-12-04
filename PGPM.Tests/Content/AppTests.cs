@@ -15,7 +15,8 @@ namespace PGPM.Tests.Content;
 /// Apps (docs/25 §7, §8): created with <i>Apps: Create</i>, personal until shared with a group or a single user, evicted when the
 /// access goes; every change of the code, datasets or flags a version, a version restored as a new one; the flags guarded by
 /// <i>Apps that write</i> and never the AI's; a change an app proposes accepted only with the flag and the right, and the app's in
-/// the History; the Trash.
+/// the History; the Trash. The mode (docs/30 §4): run or live, versioned, restored with its version; <c>settings.background</c> a
+/// boolean.
 /// </summary>
 [TestClass]
 public sealed class AppTests
@@ -159,6 +160,36 @@ public sealed class AppTests
         var v4 = await db.AppVersions.SingleAsync(v => v.AppId == id && v.N == 4);
         Assert.AreEqual("Added a KPI", v4.Summary);
         CollectionAssert.AreEqual(new[] { "items", "milestones" }, v4.Datasets);
+    }
+
+    [TestMethod]
+    public async Task TheModeIsRunOrLiveVersionedAndRestored()
+    {
+        var (owner, id, _) = await NewAppAsync();
+        var row = owner.Row("apps", id)!;
+        Assert.AreEqual("run", row.Str("mode"), "a run app by default");
+
+        var odd = await owner.SyncAsync([Patch("apps", id, row.Int("rev"), ("mode", "run", "fast"))]);
+        Assert.AreNotEqual("accepted", odd.Arr("results")[0].Str("status"), "run or live");
+        var noBool = await owner.SyncAsync([Patch("apps", id, row.Int("rev"), ("settings.background", null, "yes"))]);
+        Assert.AreNotEqual("accepted", noBool.Arr("results")[0].Str("status"), "background is true or false");
+
+        var live = await owner.SyncAllAsync([Patch("apps", id, row.Int("rev"), ("mode", "run", "live"), ("settings.background", null, true))]);
+        Assert.AreEqual("accepted", live.Arr("results")[0].Str("status"), live.ToJsonString());
+        row = owner.Row("apps", id)!;
+        Assert.AreEqual("live", row.Str("mode"));
+        Assert.AreEqual(2, row.Int("version"), "a change of the mode is a version");
+        var v2 = await (await owner.Http.GetAsync($"/api/v1/apps/{id}/versions/2")).ReadAsync<AppVersionDetail>();
+        Assert.AreEqual("live", v2.Mode);
+        Assert.AreEqual("live", v2.Version.Mode);
+
+        await owner.Http.PostEmptyAsync($"/api/v1/apps/{id}/versions/1/restore");
+        await owner.SyncAllAsync();
+        row = owner.Row("apps", id)!;
+        Assert.AreEqual("run", row.Str("mode"), "a restore brings the version's mode back");
+        Assert.IsTrue(row["settings"]!["background"]!.GetValue<bool>(), "the settings stay as they are");
+        var versions = await (await owner.Http.GetAsync($"/api/v1/apps/{id}/versions")).ReadAsync<List<AppVersionItem>>();
+        CollectionAssert.AreEqual(new[] { "run", "live", "run" }, versions.OrderBy(v => v.N).Select(v => v.Mode).ToList());
     }
 
     [TestMethod]

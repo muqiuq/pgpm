@@ -7413,6 +7413,17 @@
           }
         }
       },
+      "AppAiMessage": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "AppAiRequest": {
         "type": "object",
         "properties": {
@@ -7421,7 +7432,19 @@
             "format": "uuid"
           },
           "prompt": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "messages": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AppAiMessage"
+            }
           },
           "system": {
             "type": [
@@ -7441,6 +7464,9 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "stream": {
+            "type": "boolean"
           }
         }
       },
@@ -7669,7 +7695,8 @@
           "version",
           "code",
           "datasets",
-          "flags"
+          "flags",
+          "mode"
         ],
         "type": "object",
         "properties": {
@@ -7687,6 +7714,9 @@
           },
           "flags": {
             "$ref": "#/components/schemas/JsonObject"
+          },
+          "mode": {
+            "type": "string"
           }
         }
       },
@@ -7699,7 +7729,8 @@
           "summary",
           "chatMessageId",
           "createdAt",
-          "lines"
+          "lines",
+          "mode"
         ],
         "type": "object",
         "properties": {
@@ -7743,6 +7774,9 @@
           "lines": {
             "type": "integer",
             "format": "int32"
+          },
+          "mode": {
+            "type": "string"
           }
         }
       },

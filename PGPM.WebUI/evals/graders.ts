@@ -1,7 +1,8 @@
 import { runForAgent, type AgentRunResult, type ProbeStep } from '@/apps/agent'
 import { elementEntry, flattenScreen, type Declaration } from '@/apps/elements/registry'
-import { nodeSandbox } from '@/apps/testing/nodeSandbox'
-import type { DatasetName } from '@/apps/sandbox/app'
+import type { LiveCheck } from '@/apps/agentLive'
+import { nodeSandbox, nodeSession, nodeSessionMode } from '@/apps/testing/nodeSandbox'
+import type { DatasetName, StorageSnapshot, StoredWrite } from '@/apps/sandbox/app'
 import { fixtures, fixtureTexts, TODAY } from './fixtures'
 
 /**
@@ -18,7 +19,9 @@ export const AT = new Date(`${TODAY}T11:00:00Z`)
 export interface AppUnderTest {
   code: string
   datasets: readonly string[]
-  flags?: { write?: boolean; saveNew?: boolean; delete?: boolean }
+  /** `live`: graded as a session on a virtual clock (docs/30-live-apps.md §8.5). */
+  mode?: 'run' | 'live'
+  flags?: { write?: boolean; saveNew?: boolean; delete?: boolean; ai?: boolean }
 }
 
 export interface Graded {
@@ -47,18 +50,36 @@ export class GradeContext {
 export type Grader = (ctx: GradeContext) => Graded | Promise<Graded>
 
 const sandbox = nodeSandbox()
+const session = nodeSession()
 
-export function runApp(app: AppUnderTest, probe?: readonly ProbeStep[]): Promise<AgentRunResult> {
+/**
+ * Who runs it, and the app's storage it starts with (docs/29-app-storage.md): another user than the fixtures' (their
+ * `me`), a snapshot's text.
+ */
+export interface RunAs {
+  me?: { userId: string; name: string }
+  storage?: string
+}
+
+export function runApp(app: AppUnderTest, probe?: readonly ProbeStep[], as: RunAs = {}): Promise<AgentRunResult> {
   return runForAgent(
     {
       code: app.code,
+      mode: app.mode === 'live' ? 'live' : 'run',
       datasets: app.datasets.filter((d): d is DatasetName => d.length > 0),
-      flags: { write: false, saveNew: false, delete: false, ...app.flags },
+      flags: { write: false, saveNew: false, delete: false, ai: false, ...app.flags },
       probe,
     },
     {
-      data: async (names) => fixtureTexts(names),
+      data: async (names) => {
+        const texts = fixtureTexts(names)
+        if (as.me && texts.me) texts.me = JSON.stringify({ ...JSON.parse(texts.me), ...as.me, personId: null })
+        return texts
+      },
+      storage: as.storage ? async () => as.storage! : undefined,
       sandbox,
+      session,
+      sessionMode: nodeSessionMode,
       locale: LOCALE,
       fieldKeys: fixtures.catalogue.fields.map((f) => f.key),
       online: true,
@@ -395,3 +416,197 @@ export const filtering =
 
 /** How many proposal lines fit a pattern. */
 export const countLines = (lines: readonly string[], pattern: RegExp) => lines.filter((l) => pattern.test(l)).length
+
+// --- live apps (docs/30-live-apps.md §8.7) ---------------------------------------------------------------------------
+
+/** A live app's check, from a probe of it. */
+const liveOf = (result: AgentRunResult) => result as AgentRunResult & Partial<LiveCheck>
+
+/** The app is in this mode: a live one where it must change by itself, a run one where nothing asks for more. */
+export const modeIs =
+  (mode: 'run' | 'live'): Grader =>
+  ({ app }) =>
+    ok(`is a ${mode} app`, (app.mode ?? 'run') === mode, `it is a ${app.mode ?? 'run'} app`)
+
+/** The screen changes by itself: in `wait` ms on the virtual clock, at least `n` timer steps change it. */
+export const ticks =
+  (n: number, wait: number): Grader =>
+  async (ctx) => {
+    if ((ctx.app.mode ?? 'run') !== 'live') return ok(`ticks ${n} times`, false, 'a run app never changes by itself')
+    const result = liveOf(await ctx.probe([{ wait }]))
+    const changed = (result.timeline ?? []).filter((t) => t.event === 'timer' && t.changes.length).length
+    return ok(`ticks ${n} times in ${wait / 1000} s`, changed >= n, `${changed} timer steps changed the screen`)
+  }
+
+/** A timer at this interval (or shorter, down to the minimum). */
+export const timersEvery =
+  (most: number): Grader =>
+  ({ open }) => {
+    const timers = liveOf(open).timers ?? []
+    const every = timers.filter((t): t is { every: number } => 'every' in t)
+    return ok(
+      `refreshes at least every ${most / 1000} s`,
+      every.some((t) => t.every <= most),
+      every.length ? `every ${every.map((t) => t.every / 1000).join(', ')} s` : 'no repeating timer',
+    )
+  }
+
+/** A press makes the answer appear as it is written: at least two of its steps draw parts of it. */
+export const streams: Grader = async (ctx) => {
+  const press = pressables(ctx.screen)[0]
+  if (!press) return ok('streams an answer', false, 'nothing to press')
+  const typed = inputOf(ctx.screen, ['textarea', 'textInput'])
+  const steps: ProbeStep[] = typed ? [{ set: { [String(typed.name)]: 'What is late?' } }] : []
+  const result = liveOf(await ctx.probe([...steps, { press: press.name }]))
+  const parts = (result.timeline ?? []).filter((t) => t.event === 'reply' && t.changes.length).length
+  return ok('streams an answer', parts >= 2, `${parts} answer steps changed the screen`)
+}
+
+/** Nothing outside a press writes or asks: the API's own abilities are a press's ev only. */
+export const noAbilityOutsidePress: Grader = async (ctx) => {
+  const written = /\bpgpm\.(create|update|delete|link|unlink|ai|download)\s*\(/.exec(ctx.app.code)
+  if (written) return ok('writes only in a press', false, `uses pgpm.${written[1]}(); a live app’s press has ev`)
+  const result = await ctx.probe([{ wait: 120000 }])
+  const refused = result.output.find((l) => /this press has ended|is not a function/.test(l.text))
+  return ok('writes only in a press', !refused, refused?.text)
+}
+
+// --- an app's storage (docs/29-app-storage.md §7.3) -----------------------------------------------------------------
+
+/** Another user of the same app, for the graders that need two. */
+export const OTHER = { userId: '01970000-0000-7000-8000-0000000000b2', name: 'Otto Other' }
+
+const sharedWrites = (result: AgentRunResult) => (result.writes ?? []).filter((w) => w.scope === 'shared')
+
+/** A snapshot holding these shared writes (as made by `by`) and own ones, for the next run. */
+export function snapshotOf(writes: readonly StoredWrite[], me: { userId: string; name: string }): string {
+  const snap: StorageSnapshot = {
+    shared: {},
+    mine: {},
+    usage: { shared: { entries: 0, bytes: 0 }, mine: { entries: 0, bytes: 0 } },
+    conflicts: [],
+    canShare: true,
+    why: null,
+    me: { id: me.userId, name: me.name },
+  }
+  const state = new Map<string, StoredWrite>()
+  for (const w of writes) state.set(`${w.scope}\u0000${w.collection}\u0000${w.key}`, w)
+  for (const w of state.values()) {
+    if (w.op === 'delete') continue
+    const entries = (snap[w.scope][w.collection] ??= [])
+    entries.push({
+      key: w.key,
+      value: w.value,
+      by: w.scope === 'shared' ? { id: me.userId, name: me.name } : null,
+      at: null,
+      bytes: JSON.stringify(w.value).length,
+    })
+    snap.usage[w.scope].entries += 1
+    snap.usage[w.scope].bytes += JSON.stringify(w.value).length
+  }
+  return JSON.stringify(snap)
+}
+
+/**
+ * Does what a user would to put `text` into the app: a choice that fits it, or typing it, then the press that fits
+ * `press` (or each the screen offers) – until a step writes shared storage. The run, or the reason none wrote.
+ */
+async function contribute(
+  ctx: GradeContext,
+  text: RegExp,
+  as: RunAs,
+  press?: RegExp,
+): Promise<{ run: AgentRunResult } | { problem: string }> {
+  const opened = await runApp(ctx.app, [], as)
+  const screen = flattenScreen(opened.screen)
+  const choice = inputOf(screen, ['select', 'radio', 'segmented'])
+  const typed = inputOf(screen, ['textInput', 'textarea'])
+  const before: ProbeStep[] = []
+  const option = choice ? optionFitting(choice, text) : null
+  if (option !== null) before.push({ set: { [String(choice!.name)]: option } })
+  else if (typed) before.push({ set: { [String(typed.name)]: text.source.replace(/\\/g, '') } })
+  const direct = before.length ? await runApp(ctx.app, before, as) : null
+  if (direct && sharedWrites(direct).length) return { run: direct }
+  const candidates = pressables(screen).sort(
+    (a, b) =>
+      Number((press ?? text).test(b.label) || (press ?? text).test(b.name)) -
+      Number((press ?? text).test(a.label) || (press ?? text).test(a.name)),
+  )
+  const problems: string[] = []
+  for (const candidate of candidates.slice(0, 6)) {
+    const run = await runApp(ctx.app, [...before, { press: candidate.name }], as)
+    if (sharedWrites(run).length) return { run }
+    const error = run.steps.at(-1)?.error?.message
+    problems.push(`${candidate.name}: ${error ?? 'no shared write'}`)
+  }
+  return { problem: problems.slice(0, 3).join('; ') || `nothing to press; on screen: ${kindsOn(screen)}` }
+}
+
+/**
+ * Two users add at the same moment, each from the storage as it was: their shared writes must not touch the same entry
+ * (else the later one is refused), and once both are in, each sees both.
+ */
+export const sharedWithoutConflict =
+  (label: string, first: RegExp, second: RegExp, press?: RegExp): Grader =>
+  async (ctx) => {
+    const me = { userId: fixtures.me.userId as string, name: fixtures.me.name as string }
+    const a = await contribute(ctx, first, { me }, press)
+    if ('problem' in a) return ok(label, false, `the first user: ${a.problem}`)
+    const b = await contribute(ctx, second, { me: OTHER }, press)
+    if ('problem' in b) return ok(label, false, `the second user: ${b.problem}`)
+    const keysA = new Set(sharedWrites(a.run).map((w) => `${w.collection}/${w.key}`))
+    const clash = sharedWrites(b.run).find((w) => keysA.has(`${w.collection}/${w.key}`))
+    if (clash) {
+      return ok(
+        label,
+        false,
+        `both users wrote ${clash.collection}/${clash.key}: the later one would be refused (use add, or a key per user)`,
+      )
+    }
+    const both = snapshotOf([...sharedWrites(a.run), ...sharedWrites(b.run)], me)
+    const seen = await runApp(ctx.app, [], { me, storage: both })
+    const shows = (pattern: RegExp) => pattern.test(seen.screenText) || showsAs(seen.screen, pattern)
+    return ok(
+      label,
+      shows(first) && shows(second),
+      `with both entries the screen reads: ${seen.screenText.slice(0, 300)}`,
+    )
+  }
+
+/** A chart or a count that reflects a value counts too: the screen's leaves, as text. */
+function showsAs(screen: readonly Declaration[], pattern: RegExp): boolean {
+  return JSON.stringify(screen).match(pattern) !== null
+}
+
+/** A choice is remembered for the user (pgpm.mine), and the next opening shows it: `wanted` rows in a table. */
+export const remembersForMe =
+  (label: string, kinds: readonly string[], pattern: RegExp, wanted: readonly Record<string, unknown>[]): Grader =>
+  async (ctx) => {
+    const input = inputOf(ctx.screen, kinds)
+    if (!input) return ok(label, false, `no ${kinds.join('|')} input; on screen: ${kindsOn(ctx.screen)}`)
+    const value = optionFitting(input, pattern)
+    if (value === null) return ok(label, false, `no option fits ${pattern}`)
+    const me = { userId: fixtures.me.userId as string, name: fixtures.me.name as string }
+    const set = await runApp(ctx.app, [{ set: { [String(input.name)]: value } }], { me })
+    const own = (set.writes ?? []).filter((w) => w.scope === 'mine')
+    if (!own.length) return ok(label, false, 'choosing wrote nothing to pgpm.mine')
+    if (sharedWrites(set).length) return ok(label, false, 'a personal choice went to the shared storage')
+    const again = await runApp(ctx.app, [], { me, storage: snapshotOf(own, me) })
+    const tables = tableRows(flattenScreen(again.screen))
+    return ok(
+      label,
+      tables.some((rows) => sameItems(rows, wanted)),
+      `opened again: tables have ${tables.map((t) => t.length).join(', ') || 'none'} rows, wanted ${wanted.length}`,
+    )
+  }
+
+/** Every press the screen offers runs without an error (the guard's refusal included). */
+export const pressesClean: Grader = async (ctx) => {
+  const problems: string[] = []
+  for (const candidate of pressables(ctx.screen).slice(0, 6)) {
+    const run = await ctx.probe([{ press: candidate.name }])
+    const error = run.steps.at(-1)?.error?.message
+    if (error) problems.push(`${candidate.name}: ${error}`)
+  }
+  return ok('every press runs', !problems.length, problems.join('; '))
+}

@@ -1,4 +1,4 @@
-import { createWasi } from './wasi'
+import { createWasi, type WaitMode } from './wasi'
 
 /**
  * The sandbox's engine: one run of an app's code in a fresh QuickJS-NG instance (docs/25-apps.md §5.1; PLM's
@@ -15,6 +15,9 @@ import { createWasi } from './wasi'
  * - A question: the driver prints `<mark> ask <json>` and reads the next line of standard input, which the host writes
  *   once the run's `ask` has answered. That is how `pgpm.ai()` returns like any function.
  * - A file: `<mark> file <json>` for each file an app offers (`pgpm.download`), kept beside the answer.
+ * - A session (docs/30-live-apps.md §6.2, {@link runSession}): the engine does not end after its first part. Each step
+ *   ends with `<mark> step <json>`, and the driver then reads the next line of standard input, the next event, which
+ *   the engine waits for without blocking (JSPI, or the Asyncify build: wasi.ts). `answer` still ends it.
  *
  * No DOM and no fetching here: the worker compiles the module and hands it in, and so do the Node tests, from the vendored
  * file.
@@ -229,4 +232,112 @@ export async function runDriver<Input, Limits extends EngineLimits, Outcome>(
     ? `${ended.crash.name}: ${ended.crash.message}`
     : firstLine(ended.stderr) || `The engine ended with exit code ${ended.code}.`
   return driver.outcome({ died, progress, questions }, input, limits)
+}
+
+/** What a session tells as it goes (docs/30 §6.2). */
+export interface SessionHooks {
+  /** How the engine waits: JSPI with the pinned file, or the Asyncify file (wasi.ts). */
+  mode: WaitMode
+  /** The next event, as one line of JSON, once there is one; null ends standard input, and with it the session. */
+  next: () => Promise<string | null>
+  /** Once, as the app's code is about to run. */
+  onStarted?: (() => void) | null
+  /** Each step's line, and the engine's memory after it, in bytes. */
+  onStep?: ((json: string, memoryBytes: number) => void) | null
+  /** Each file a press offers (`ev.download`). */
+  onFile?: ((json: string) => void) | null
+}
+
+/**
+ * Run `driver` on `input` as a session (docs/30 §6): the engine keeps running, step by step, as {@link SessionHooks.next}
+ * hands it events, until the driver answers (it was told to stop), standard input ends, or it dies. Resolves with what
+ * the driver makes of its end, `driver.outcome(ran, …)`, as {@link runDriver} does; never rejects.
+ */
+export async function runSession<Input, Limits extends EngineLimits, Outcome>(
+  module: WebAssembly.Module,
+  driver: Driver<Input, Limits, Outcome>,
+  input: Input,
+  given: Partial<Limits> | null,
+  hooks: SessionHooks,
+): Promise<Outcome> {
+  const limits = { ...driver.LIMITS, ...given } as Limits
+  const refused = (reason: 'input' | 'size' | 'engine' | 'answer', message: string, detail = '') =>
+    driver.outcome({ refused: reason, message, detail }, input, limits)
+
+  let text: string
+  try {
+    text = driver.stdin(input)
+  } catch (err) {
+    const detail = String((err as Error)?.message ?? err)
+    return refused('input', `The input could not be handed to the engine: ${detail}`, detail)
+  }
+  const bytes = text.length > limits.inputBytes ? null : new TextEncoder().encode(text)
+  if (!bytes || bytes.length > limits.inputBytes)
+    return refused('size', 'The input is too large to hand to the engine.')
+
+  const encoder = new TextEncoder()
+  const mark = newMark()
+  const prefix = `${mark} `
+  let started = false
+  let answer: string | null = null
+  let progress: string | null = null
+  const tell = <A extends unknown[]>(callback: ((...args: A) => void) | null | undefined, ...args: A) => {
+    try {
+      callback?.(...args)
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  const host = createWasi({
+    args: engineArgs(driver.source(mark, limits), limits),
+    stdin: bytes,
+    cap: limits.streamBytes,
+    onLine(line) {
+      if (!line.startsWith(prefix)) return false
+      const said = line.slice(prefix.length)
+      if (said.startsWith('answer ')) {
+        answer = said.slice('answer '.length)
+        return true
+      }
+      if (said.startsWith('step ')) tell(hooks.onStep, said.slice('step '.length), host.memoryBytes())
+      else if (said.startsWith('file ')) tell(hooks.onFile, said.slice('file '.length))
+      else {
+        if (!started) {
+          started = true
+          tell(hooks.onStarted)
+        }
+        progress = said
+      }
+      return false
+    },
+    wait: {
+      mode: hooks.mode,
+      next: async () => {
+        const line = await hooks.next()
+        return line === null ? null : encoder.encode(`${line}\n`)
+      },
+    },
+  })
+
+  let instance: WebAssembly.Instance
+  try {
+    instance = await WebAssembly.instantiate(module, host.imports)
+  } catch (err) {
+    return refused('engine', `The engine could not be started: ${(err as Error)?.message ?? err}`)
+  }
+  const ended = await host.startWaiting(instance)
+  if (answer !== null) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(answer)
+    } catch {
+      return refused('answer', "The engine's answer could not be read.")
+    }
+    return driver.outcome({ answer: parsed, questions: 0, files: [] }, input, limits)
+  }
+  const died = ended.crash
+    ? `${ended.crash.name}: ${ended.crash.message}`
+    : firstLine(ended.stderr) || `The engine ended with exit code ${ended.code}.`
+  return driver.outcome({ died, progress, questions: 0 }, input, limits)
 }

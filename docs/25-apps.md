@@ -12,6 +12,9 @@
 > [02](02-data-model.md) (§3 `ai_*`, new § *Apps*) · [03](03-implementation-reference.md) §1, §6.2, §9, §14, §15, new §§
 > *AI*, *Sandbox and apps* · [06](06-security-review.md) · `HostingSetup.cs` (CSP) · admin guide · user guide
 
+> **Live apps** (doc [30](30-live-apps.md), 2026-12-04) add a second way an app runs: a session with timers, streamed
+> answers and confirmations (`apps.mode = 'live'`). What follows is the run model, still every app's default.
+
 ## 1. The wishes
 
 As written on 2026-11-30, numbered on from doc 24. W34–W40 are from the first version of this plan; W41–W45 came with
@@ -434,6 +437,10 @@ unknown settings key throws at its line. Drawn with PGPM's components:
 - **Files from this run** (*Download*, *Share*, *Dismiss*).
 - The **leave guard** (proposals not applied, files not downloaded).
 - The header line, with its flags and datasets.
+
+Since doc 29 the API also has an app's own **storage**: `pgpm.shared(name)` and `pgpm.mine(name)` (collections of JSON
+entries, shared by the app's users or the user's own) and `pgpm.conflicts` – handed in as a snapshot beside the datasets
+and written after a good run ([doc 29](29-app-storage.md) §4.2–§4.3).
 
 ### 5.5 Datasets: what *everything* is
 

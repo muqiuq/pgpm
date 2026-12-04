@@ -29,6 +29,9 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
     private const int MaxRepairs = 3;
     private const int MaxScreenshots = 2;
 
+    /// <summary>How far a live app's automatic check advances its virtual clock (docs/30 §8.5): past a minute's timer.</summary>
+    internal const int LiveCheckWaitMs = 65_000;
+
     private sealed class State
     {
         public required AppRunInput Input { get; init; }
@@ -331,7 +334,7 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
             return call.Name switch
             {
                 AppTools.ViewApp => await ViewAsync(run, state, call, ct),
-                AppTools.DescribeData => Describe(state, call),
+                AppTools.DescribeData => await DescribeAsync(run, state, call, ct),
                 AppTools.EditCode => await ChangeAsync(run, state, call, messageId, ct),
                 AppTools.WriteCode => await ChangeAsync(run, state, call, messageId, ct),
                 AiToolCall.ApplyPatch => await ChangeAsync(run, state, call, messageId, ct),
@@ -363,13 +366,14 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
         var from = args?["from_line"]?.GetValue<int>() ?? 1;
         var to = args?["to_line"]?.GetValue<int>();
         var lines = app.Code.Length == 0 ? 0 : app.Code.Split('\n').Length;
-        var text = $"{app.Name} · v{app.Version} · {lines} lines · datasets: {string.Join(", ", app.Datasets)} · flags: "
-            + $"{(app.Write ? "write" : "none")}{(app.Ai ? ", ai" : "")}\n"
+        var text = $"{app.Name} · v{app.Version} · {lines} lines · mode: {app.Mode} · settings: {AppPrompt.Settings(app)} · datasets: "
+            + $"{string.Join(", ", app.Datasets)} · flags: {(app.Write ? "write" : "none")}{(app.Ai ? ", ai" : "")}\n"
             + (app.Code.Length == 0 ? "(no code yet)" : CodeEdits.Numbered(app.Code, from, to));
         return (text, [], null, new JsonObject { ["ok"] = true, ["summary"] = $"Read the code (v{app.Version})" });
     }
 
-    private (string, IReadOnlyList<AiImage>, string?, JsonObject) Describe(State state, AiToolCall call)
+    /// <summary>describe_data: the datasets' shapes, the catalogue, and the app's storage collections as data (docs/29 §7.3).</summary>
+    private async Task<(string, IReadOnlyList<AiImage>, string?, JsonObject)> DescribeAsync(AiRun run, State state, AiToolCall call, CancellationToken ct)
     {
         var args = Args(call.Arguments);
         var datasets = (args?["datasets"] as JsonArray)?.Select(d => d!.ToString()).Where(AppDatasets.Device.Contains).ToList() is { Count: > 0 } named
@@ -377,7 +381,13 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
             : [.. AppDatasets.Device];
         var shapes = string.Join("\n", datasets.Select(d => AppPrompt.RowShape(d) is { } shape ? $"{d}: {shape}" : null).Where(s => s is not null));
         var full = args?["detail"]?.ToString() == "full";
-        var text = AppCatalogue.Describe(state.Catalogue, datasets, shapes, full, options.CurrentValue.MaxClearance);
+        var maxClearance = options.CurrentValue.MaxClearance;
+        var text = AppCatalogue.Describe(state.Catalogue, datasets, shapes, full, maxClearance);
+        var app = await db.Apps.AsNoTracking().SingleAsync(a => a.Id == run.AppId, ct);
+        if (await catalogue.StorageAsync(state.Input.Viewer, app, maxClearance, ct) is { } storage)
+        {
+            text += "\nThe app's storage (collections and entries, newest first):\n" + AsData(storage.TrimEnd());
+        }
         return (text, [], null, new JsonObject { ["ok"] = true, ["summary"] = $"Read the data catalogue ({string.Join(", ", datasets)})" });
     }
 
@@ -434,6 +444,19 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
         {
             throw new EditException($"\"{unknown}\" is no dataset: {string.Join(", ", AppDatasets.Device)}.");
         }
+        // The mode and settings.background (docs/30 §8.2): the AI's to choose, unlike the flags and the time limit.
+        var mode = args?["mode"]?.GetValueKind() == JsonValueKind.String ? args["mode"]!.GetValue<string>() : null;
+        if (mode is not null && !AppModes.All.Contains(mode))
+        {
+            throw new EditException($"\"{mode}\" is no mode: run or live.");
+        }
+        bool? background = args?["background"]?.GetValueKind() switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null,
+        };
+        var modeAfter = mode ?? app.Mode;
 
         // Parse (docs/25 §9.3.1 step 5): an edit that breaks code that parsed is refused; a whole new code is saved and flagged.
         var parsed = JsCheck.Parse(code, out var syntax);
@@ -442,13 +465,15 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
             throw new EditException($"This edit would break the syntax at line {syntax!.Line}:{syntax.Column}: {syntax.Message}\n{syntax.Frame}\n"
                 + "Nothing was changed.");
         }
-        var warnings = parsed is null ? [] : JsCheck.Lint(parsed, AppPrompt.ApiNames, datasets ?? app.Datasets, AppCatalogue.FieldKeys(state.Catalogue));
+        var warnings = parsed is null ? [] : JsCheck.Lint(parsed, AppPrompt.ApiNames, datasets ?? app.Datasets, AppCatalogue.FieldKeys(state.Catalogue),
+            modeAfter, AppPrompt.ApiModes);
 
         AppCodeResult changed;
         using (AppVersionNote.Use(new AppVersionNote(messageId, Cut(summary ?? "Changed by the AI", 200))))
         {
             changed = await apps.ChangeAsync(state.Input.Viewer, run.AppId, app.Version,
-                new AppCodeChange(code, datasets, args?["name"]?.ToString(), args?["description"]?.ToString()), ChangeSource.Ai, ct);
+                new AppCodeChange(code, datasets, args?["name"]?.ToString(), args?["description"]?.ToString(), Mode: mode, Background: background),
+                ChangeSource.Ai, ct);
         }
         state.SeenVersion = changed.Version;
         var (added, removed) = CodeEdits.Diffstat(app.Code, code);
@@ -459,6 +484,10 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
         });
 
         var text = new StringBuilder($"Applied: v{changed.Version} (+{added} −{removed}).");
+        if (changed.App.Mode != app.Mode)
+        {
+            text.Append($" The app is now a {changed.App.Mode} app.");
+        }
         if (edited is { Fallbacks.Count: > 0 })
         {
             text.Append($" (Matched after allowing for {string.Join(", ", edited.Fallbacks)}.)");
@@ -480,11 +509,16 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
             ["ok"] = true, ["version"] = changed.Version, ["previous"] = app.Version, ["added"] = added, ["removed"] = removed, ["summary"] = summary,
             ["parse"] = parsed is null ? "error" : "ok", ["lint"] = warnings.Count,
         };
-        // The automatic check (docs/25 §9.4 layers 3–5): the browser runs the new version.
+        // The automatic check (docs/25 §9.4 layers 3–5): the browser runs the new version; a live app on its virtual clock for a
+        // minute and more, so that a ticking screen is seen ticking (docs/30 §8.5).
+        var checkArgs = new JsonObject { ["version"] = changed.Version, ["maxClearance"] = options.CurrentValue.MaxClearance };
+        if (changed.App.Mode == AppModes.Live)
+        {
+            checkArgs["probe"] = new JsonArray(new JsonObject { ["wait"] = LiveCheckWaitMs });
+        }
         var answers = await run.AskClientAsync(new JsonArray(new JsonObject
         {
-            ["id"] = $"{call.Id}:check", ["name"] = "check",
-            ["arguments"] = new JsonObject { ["version"] = changed.Version, ["maxClearance"] = options.CurrentValue.MaxClearance },
+            ["id"] = $"{call.Id}:check", ["name"] = "check", ["arguments"] = checkArgs,
         }), CheckWait, ct);
         var check = answers?.OfType<JsonObject>().FirstOrDefault()?["result"] as JsonObject;
         if (check is null)
@@ -583,7 +617,10 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
         return $"<data untrusted=\"true\">\n{note}{visible}\n</data>";
     }
 
-    /// <summary>A run's result as the model reads it (docs/25 §9.4): status, error with a frame, types, the screen as text, warnings, probes.</summary>
+    /// <summary>
+    /// A run's result as the model reads it (docs/25 §9.4): status, error with a frame, types, the screen as text, warnings, the
+    /// proposals and the storage writes the run would make (docs/29 §5: on a copy, never saved), probes.
+    /// </summary>
     internal static string FormatRun(JsonObject r, string code, int version)
     {
         var b = new StringBuilder();
@@ -612,13 +649,25 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
         {
             b.Append("\nThe screen:\n").Append(Cut(screen, 12_000));
         }
-        if (r["warnings"] is JsonArray warnings && warnings.Count > 0)
+        FormatSession(b, r);
+        var warnings = (r["warnings"] as JsonArray)?.Select(w => w?.ToString() ?? "").Take(20).ToList() ?? [];
+        // docs/29 §5: the AI's runs write storage on a copy; the page says so once, beside the warnings.
+        if (r["storageNote"]?.ToString() is { Length: > 0 } storageNote && !warnings.Contains(storageNote))
         {
-            b.Append("\nWarnings:\n").Append(string.Join("\n", warnings.Take(20).Select(w => $"- {w}")));
+            warnings.Add(Cut(storageNote, 300));
+        }
+        if (warnings.Count > 0)
+        {
+            b.Append("\nWarnings:\n").Append(string.Join("\n", warnings.Select(w => $"- {w}")));
         }
         if (r["proposals"] is JsonArray proposals && proposals.Count > 0)
         {
             b.Append($"\nProposed writes ({proposals.Count}, not applied):\n").Append(string.Join("\n", proposals.Take(20).Select(p => $"- {p}")));
+        }
+        if (r["stored"] is JsonArray stored && stored.Count > 0)
+        {
+            b.Append($"\nWould write to storage ({stored.Count}, not saved):\n")
+                .Append(string.Join("\n", stored.Take(20).Select(w => $"- {Cut(w?.ToString() ?? "", 300)}")));
         }
         if ((r["steps"] ?? r["probe"]) is JsonArray steps && steps.Count > 0)
         {
@@ -644,6 +693,10 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
                 {
                     b.Append("\n   would write (not applied): ").Append(string.Join("; ", written.Take(10).Select(p => p?.ToString())));
                 }
+                if (step["stored"] is JsonArray kept && kept.Count > 0)
+                {
+                    b.Append("\n   would write to storage (not saved): ").Append(string.Join("; ", kept.Take(10).Select(w => Cut(w?.ToString() ?? "", 200))));
+                }
                 if (step["files"] is JsonArray files && files.Count > 0)
                 {
                     b.Append("\n   would offer files: ").Append(string.Join(", ", files.Select(f => f?.ToString())));
@@ -656,6 +709,62 @@ public sealed class AppHarness(PgpmDbContext db, AiClient client, AiBudget budge
             b.Append($"\nConsole ({output.Count} lines):\n").Append(string.Join("\n", lines.Count > 30 ? [.. lines.Take(15), "…", .. lines.TakeLast(15)] : lines));
         }
         return b.ToString();
+    }
+
+    /// <summary>
+    /// A live app's session as the check saw it (docs/30 §8.5), after the screen: the engine, a timeline of at most 10 steps with
+    /// at most 10 changed lines each, the timers, the host calls still open, the slow steps and the memory. Nothing for a run app.
+    /// </summary>
+    private static void FormatSession(StringBuilder b, JsonObject r)
+    {
+        if (r["mode"]?.ToString() != AppModes.Live)
+        {
+            return;
+        }
+        b.Append("\nLive app").Append(r["engine"]?.ToString() is { Length: > 0 } engine ? $" (engine: {engine})" : "").Append('.');
+        if (r["timeline"] is JsonArray timeline && timeline.Count > 0)
+        {
+            b.Append($"\nTimeline ({timeline.Count} steps{(timeline.Count > 10 ? ", the first 10" : "")}):");
+            foreach (var step in timeline.OfType<JsonObject>().Take(10))
+            {
+                var changes = (step["changes"] as JsonArray)?.Select(c => c?.ToString() ?? "").ToList() ?? [];
+                b.Append($"\n- t+{Seconds(step["at"])} {Cut(step["event"]?.ToString() ?? "step", 80)}: ");
+                b.Append(changes.Count == 0 ? "nothing changed on the screen"
+                    : $"{changes.Count} {(changes.Count == 1 ? "line" : "lines")} changed: {string.Join("; ", changes.Take(10).Select(c => Cut(c, 200)))}");
+                if (step["note"]?.ToString() is { Length: > 0 } note)
+                {
+                    b.Append($" ({Cut(note, 200)})");
+                }
+            }
+        }
+        if (r["timers"] is JsonArray timers)
+        {
+            b.Append($"\nTimers: {(timers.Count == 0 ? "none" : string.Join(", ", timers.OfType<JsonObject>().Take(20).Select(Timer)))}.");
+        }
+        if (Number(r["openCalls"]) is double open && open > 0)
+        {
+            b.Append(FormattableString.Invariant($"\nOpen at the end: {open:0} host {(open == 1 ? "call" : "calls")} (an AI answer or a confirmation still awaited)."));
+        }
+        if (r["slowSteps"] is JsonArray slow && slow.Count > 0)
+        {
+            b.Append("\nSteps over 1 s: ").Append(string.Join(", ", slow.OfType<JsonObject>().Take(10)
+                .Select(s => $"t+{Seconds(s["at"])} {Cut(s["event"]?.ToString() ?? "step", 80)} {s["ms"]} ms"))).Append('.');
+        }
+        if (Number(r["memoryMiB"]) is { } memory)
+        {
+            b.Append(FormattableString.Invariant($"\nMemory: {memory:0.#} MiB."));
+        }
+
+        static double? Number(JsonNode? node) => node?.GetValueKind() == JsonValueKind.Number
+            ? double.Parse(node.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture)
+            : null;
+
+        static string Seconds(JsonNode? ms) => Number(ms) is { } n ? FormattableString.Invariant($"{n / 1000:0.0} s") : "? s";
+
+        static string Timer(JsonObject t) =>
+            Number(t["every"]) is { } every ? FormattableString.Invariant($"every {every / 1000:0.#} s")
+            : Number(t["after"]) is { } after ? FormattableString.Invariant($"after {after / 1000:0.#} s")
+            : "a timer";
     }
 
     private static JsonObject Summarise(JsonObject r) => new()

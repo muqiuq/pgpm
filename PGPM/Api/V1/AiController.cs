@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PGPM.Ai;
@@ -75,12 +77,51 @@ public sealed class AiController(AiAdmin admin, AiModels models) : V1ControllerB
     public Task<AiModelTestResult> Test(Guid id, CancellationToken ct) =>
         admin.TestAsync(id, User.UserId() ?? throw ApiException.Unauthorized(), ct);
 
-    /// <summary><c>pgpm.ai()</c> from an app (docs/25 P36): its worker asks synchronously.</summary>
+    /// <summary>
+    /// <c>pgpm.ai()</c> from an app (docs/25 P36): a run app's worker asks synchronously and gets <c>{text, model}</c>. With
+    /// <c>stream: true</c> (a live app's <c>ev.ai</c>, docs/30 §7.1) the answer is <c>text/event-stream</c>: <c>data: {"delta":"…"}</c>
+    /// per part, then <c>data: {"done":true,"text":"…"}</c>; a failure after the first part is <c>data: {"error":"…","message":"…"}</c>,
+    /// one before it the usual problem. The caller going away stops the request upstream.
+    /// </summary>
     [HttpPost("complete")]
     [RequireRight(Area.Ai, Level.Use)]
     [NotAudited("an app's question: in the AI's request log")]
-    public async Task<Apps.Harness.AppAiAnswer> Complete(Apps.Harness.AppAiRequest request, [FromServices] Apps.Harness.AppAi ai, CancellationToken ct) =>
-        await ai.AskAsync(await Viewer.OfAsync(HttpContext, ct), request, ct);
+    public async Task<ActionResult<Apps.Harness.AppAiAnswer>> Complete(Apps.Harness.AppAiRequest request, [FromServices] Apps.Harness.AppAi ai,
+        CancellationToken ct)
+    {
+        var viewer = await Viewer.OfAsync(HttpContext, ct);
+        if (!request.Stream)
+        {
+            return await ai.AskAsync(viewer, request, null, ct);
+        }
+        var started = false;
+        async ValueTask SendAsync(JsonObject data)
+        {
+            if (!started)
+            {
+                started = true;
+                Response.ContentType = "text/event-stream";
+                Response.Headers.CacheControl = "no-store";
+                Response.Headers["X-Accel-Buffering"] = "no";
+            }
+            await Response.Body.WriteAsync(Encoding.UTF8.GetBytes($"data: {data.ToJsonString()}\n\n"), ct);
+            await Response.Body.FlushAsync(ct);
+        }
+        try
+        {
+            var answer = await ai.AskAsync(viewer, request, part => SendAsync(new JsonObject { ["delta"] = part }), ct);
+            await SendAsync(new JsonObject { ["done"] = true, ["text"] = answer.Text });
+        }
+        catch (ApiException e) when (started)
+        {
+            await SendAsync(new JsonObject { ["error"] = e.Code, ["message"] = e.Message });
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The app stopped asking (Stop, the session's end): the request upstream is stopped and logged as such.
+        }
+        return new EmptyResult();
+    }
 
     [HttpGet("usage")]
     [RequireRight(Area.Ai, Level.Use)]

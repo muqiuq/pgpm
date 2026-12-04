@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
-import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import AppScreen from '@/apps/AppScreen.vue'
 import { aiAccess } from '@/apps/aiAccess'
-import { DeviceScreenCache, UserSettingsValuesStore } from '@/apps/deviceStores'
+import { DeviceScreenCache, UserSettingsValuesStore, deviceAppStorage } from '@/apps/deviceStores'
+import { useLiveUi } from '@/apps/liveUi'
 import { AppRunner } from '@/apps/runner'
 import type { DatasetName } from '@/apps/sandbox/app'
 import EmptyState from '@/components/EmptyState.vue'
@@ -28,6 +29,14 @@ const app = computed(() => (live.value.value && !live.value.value.deleted ? live
 const locked = computed(() => !!app.value?.write && !session.allows(['AppWrites', 'Use']))
 const datasets = new AppDatasets(localDb(), () => datasetUserOf(session.user))
 const runner = shallowRef<AppRunner | null>(null)
+const liveUi = useLiveUi(() => app.value?.name ?? 'App')
+
+/** The Dashboard's tab is shown or hidden with the page: a live app's timers pause with it (docs/30 §6.7). */
+function onVisibility() {
+  runner.value?.setVisible(document.visibilityState === 'visible')
+}
+onMounted(() => document.addEventListener('visibilitychange', onVisibility))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibility))
 
 watch(
   [app, locked],
@@ -39,6 +48,8 @@ watch(
       datasets: row.datasets as DatasetName[],
       flags: { write: row.write, saveNew: row.saveNew, delete: row.delete, ai: row.ai },
       timeLimit: typeof row.settings?.timeLimit === 'number' ? row.settings.timeLimit : 10,
+      mode: row.mode === 'live' ? ('live' as const) : ('run' as const),
+      background: row.settings?.background === true,
     }
     if (!runner.value) {
       runner.value = new AppRunner(definition, {
@@ -46,7 +57,12 @@ watch(
         watch: (names, onChange) => datasets.watch(names, onChange),
         screens: new DeviceScreenCache(localDb),
         values: new UserSettingsValuesStore(localDb),
-        ai: () => (row.ai && session.allows(['Ai', 'Use']) ? aiAccess(row.id) : null),
+        storage: deviceAppStorage(localDb, session),
+        // The user's right only: whether the app has the AI flag the runner reads from its own definition, which
+        // follows the app's changes (a flag switched on after the page opened).
+        ai: () => (session.allows(['Ai', 'Use']) ? aiAccess(row.id) : null),
+        confirm: liveUi.confirm,
+        notify: liveUi.notify,
       })
       void runner.value.open()
     } else void runner.value.update(definition)

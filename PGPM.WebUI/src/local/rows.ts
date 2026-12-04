@@ -580,7 +580,10 @@ export type AppRow = SyncedColumns & {
   code: string
   datasets: string[]
   contexts: ItemType[]
-  settings: { timeLimit?: number; refreshOnChange?: boolean } & Record<string, unknown>
+  /** `run`: a run per event; `live`: a session while it is shown (docs/30-live-apps.md §4). */
+  mode?: 'run' | 'live'
+  /** `background`: a live app's timers go on while it isn't shown (docs/30 §6.10). */
+  settings: { timeLimit?: number; background?: boolean } & Record<string, unknown>
   write: boolean
   saveNew: boolean
   delete: boolean

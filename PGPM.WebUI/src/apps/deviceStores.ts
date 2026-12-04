@@ -1,5 +1,6 @@
 import type { PgpmDb, StoredRow } from '@/local/db'
 import { repo } from '@/local/repo'
+import { DeviceAppStorage } from './storage'
 import { emptyValues, type AppValues, type AppValuesStore, type LastRun, type ScreenCache } from './stores'
 
 /**
@@ -63,4 +64,20 @@ export class UserSettingsValuesStore implements AppValuesStore {
       await repo.patch('user_settings', row.id, { value })
     }
   }
+}
+
+/**
+ * The app's storage on this device (docs/29-app-storage.md §4.2), for the signed-in user: `app_records` in IndexedDB,
+ * written through the repository.
+ */
+export function deviceAppStorage(
+  db: () => PgpmDb,
+  session: { user: { id: string; displayName: string } | null; allows(right: ['AppWrites', 'Use']): boolean },
+): DeviceAppStorage {
+  return new DeviceAppStorage({
+    db,
+    repo,
+    me: () => (session.user ? { id: session.user.id, name: session.user.displayName } : null),
+    appWritesUse: () => session.allows(['AppWrites', 'Use']),
+  })
 }

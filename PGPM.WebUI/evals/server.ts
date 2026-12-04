@@ -1,3 +1,4 @@
+import type { LiveCheck } from '@/apps/agentLive'
 import { proposalLine, type AgentRunResult, type ProbeStep } from '@/apps/agent'
 import { DEFAULT_COLUMNS, pathOf } from '@/apps/chat/clientTools'
 import type { ClientAnswer, ClientCall, RunEvent } from '@/apps/chat/types'
@@ -85,6 +86,7 @@ export class Pgpm {
     name: string
     code: string
     datasets: readonly string[]
+    mode?: 'run' | 'live'
     flags?: { write?: boolean; saveNew?: boolean; delete?: boolean; ai?: boolean }
   }): Promise<string> {
     const id = uuidv7()
@@ -102,6 +104,7 @@ export class Pgpm {
         code: app.code,
         datasets: [...app.datasets],
         contexts: [],
+        mode: app.mode ?? 'run',
         settings: {},
         write: app.flags?.write ?? false,
         saveNew: app.flags?.saveNew ?? false,
@@ -116,9 +119,13 @@ export class Pgpm {
     return this.sync({ table: 'apps', id, op: 'delete', baseRev: null, changes: null, row: null })
   }
 
-  async latest(
-    appId: string,
-  ): Promise<{ n: number; code: string; datasets: string[]; flags: Record<string, boolean> }> {
+  async latest(appId: string): Promise<{
+    n: number
+    code: string
+    datasets: string[]
+    mode: 'run' | 'live'
+    flags: Record<string, boolean>
+  }> {
     const versions = await this.call<{ n: number }[]>('GET', `/api/v1/apps/${appId}/versions`)
     const n = Math.max(...versions.map((v) => v.n))
     return this.version(appId, n)
@@ -129,9 +136,16 @@ export class Pgpm {
       version: { n: number }
       code: string
       datasets: string[]
+      mode?: string
       flags: Record<string, boolean>
     }>('GET', `/api/v1/apps/${appId}/versions/${n}`)
-    return { n: detail.version.n, code: detail.code, datasets: detail.datasets, flags: detail.flags }
+    return {
+      n: detail.version.n,
+      code: detail.code,
+      datasets: detail.datasets,
+      mode: detail.mode === 'live' ? ('live' as const) : ('run' as const),
+      flags: detail.flags,
+    }
   }
 
   start(request: {
@@ -224,8 +238,9 @@ export async function checkFixture(pgpm: Pgpm, appId: string, args: Record<strin
   const wanted = typeof args.version === 'number' ? args.version : 0
   const app = wanted ? await pgpm.version(appId, wanted).catch(() => pgpm.latest(appId)) : await pgpm.latest(appId)
   const probe = Array.isArray(args.probe) ? (args.probe as ProbeStep[]) : undefined
+  // The Node sandbox has no time limit to pass (only a worker can stop a run): the app's own limit is moot here.
   const result: AgentRunResult = await runApp(
-    { code: app.code, datasets: app.datasets, flags: { ...app.flags } },
+    { code: app.code, datasets: app.datasets, mode: app.mode, flags: { ...app.flags } },
     probe,
   )
   return {
@@ -243,7 +258,16 @@ export async function checkFixture(pgpm: Pgpm, appId: string, args: Record<strin
     })),
     output: result.output.map((l) => `${l.level}: ${l.text}${l.line ? ` (line ${l.line})` : ''}`),
     elements: result.elements,
+    ...liveFields(result),
   }
+}
+
+/** What a live app's check adds (docs/30-live-apps.md §8.5), as the browser's check sends it. */
+function liveFields(result: AgentRunResult): Record<string, unknown> {
+  const live = result as AgentRunResult & Partial<LiveCheck>
+  if (live.mode !== 'live') return {}
+  const { mode, timeline, timers, openCalls, slowSteps, memoryMiB } = live
+  return { mode, engine: 'node', timeline, timers, openCalls, slowSteps, memoryMiB }
 }
 
 export async function answerFixture(pgpm: Pgpm, appId: string, calls: readonly ClientCall[]): Promise<ClientAnswer[]> {

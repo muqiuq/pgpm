@@ -15,6 +15,7 @@ import { screenContextKey, type ScreenContext } from './render/context'
 import type { AppRunner } from './runner'
 import { formatRunTime, runningLine, STARTING_LINE, waitingLine } from './sandbox/run'
 import { rawValue } from './screen'
+import { refusedLine } from './storage'
 
 /**
  * An app's screen (docs/25-apps.md §5.2, §5.4): the elements its last run declared, drawn by PGPM's components, with PLM's
@@ -24,6 +25,9 @@ import { rawValue } from './screen'
  *
  * The runner (runner.ts) does the work; this draws it. What the code proposes is the host's to show (P34): the
  * `proposals` slot gets them.
+ *
+ * A live app (docs/30-live-apps.md §6.11) has no *Run*: its status line says *Live*, its timers and what it waits for,
+ * with *Stop*, and *Restart* once it ended. Its controls stay usable while a press's handler runs; that button is busy.
  */
 const props = withDefaults(
   defineProps<{
@@ -45,8 +49,16 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const r = props.runner
+
+/** The writes that weren't saved: the app runs again on what the storage holds now (docs/29 §4.5). */
+function runAgain() {
+  r.storageRefused.value = []
+  void r.run({ trigger: 'open' })
+}
 const running = r.running
 const disabled = computed(() => !!running.value)
+/** A live app's session, as its status line shows it; null for a run app. */
+const live = computed(() => r.live.value?.status.value ?? null)
 const theme = ref(0)
 const prefix = `app-${Math.random().toString(36).slice(2, 8)}`
 
@@ -94,13 +106,28 @@ const runStops = computed(() => pressing.value !== null && !buttonNames.value.ha
 const now = ref(performance.now())
 let ticker: ReturnType<typeof setInterval> | undefined
 watch(
-  running,
-  (state) => {
+  [running, () => live.value?.waiting ?? null],
+  ([state, waiting]) => {
     clearInterval(ticker)
-    if (state) ticker = setInterval(() => (now.value = performance.now()), 100)
+    if (state || waiting) ticker = setInterval(() => (now.value = performance.now()), 100)
   },
   { immediate: true },
 )
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+/** *Live · 2 timers · waiting for the AI (3 s)*, *Starting…*, or why it ended (docs/30 §6.11). */
+const liveLine = computed(() => {
+  const s = live.value
+  if (!s) return ''
+  void now.value
+  if (s.state === 'starting') return r.preparing.value ? preparingLine.value : STARTING_LINE
+  if (s.state === 'ended') return s.ended ? 'Ended' : 'Stopped'
+  const parts = [s.engine === 'asyncify' ? 'Live · compatibility engine' : 'Live']
+  if (s.timers) parts.push(plural(s.timers, 'timer'))
+  if (s.waiting) parts.push(waitingLine(performance.now() - s.waiting.since, s.waiting.model).toLowerCase())
+  return parts.join(' · ')
+})
 
 const statusLine = computed(() => {
   const state = running.value
@@ -138,7 +165,9 @@ const updated = computed(() =>
   r.updatedAt.value ? r.updatedAt.value.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : null,
 )
 
-const waitingForFirst = computed(() => !r.screen.value.length && (r.phase.value !== 'ready' || !!running.value))
+const waitingForFirst = computed(
+  () => !r.screen.value.length && (r.phase.value !== 'ready' || !!running.value || live.value?.state === 'starting'),
+)
 
 // --- the theme, and whether the page is shown ---
 
@@ -170,7 +199,33 @@ function fix() {
   <div class="app-screen" :aria-busy="!!running" data-test="app-screen">
     <div v-if="running" class="bar" aria-hidden="true" />
 
-    <div class="run-row">
+    <div v-if="live" class="run-row" data-test="app-live">
+      <span class="status muted" data-test="app-status">
+        <i
+          v-if="live.state === 'running'"
+          class="pi pi-circle-fill live-dot"
+          aria-hidden="true"
+          :title="
+            live.engine === 'asyncify'
+              ? 'This browser has no JSPI: the app runs in the slower compatibility engine.'
+              : undefined
+          "
+        />
+        {{ liveLine }}<template v-if="updated && live.state === 'running'"> · Updated {{ updated }}</template>
+      </span>
+      <Button
+        v-if="live.state !== 'ended'"
+        label="Stop"
+        icon="pi pi-stop"
+        severity="secondary"
+        size="small"
+        data-button="stop"
+        :disabled="live.state === 'starting'"
+        @click="r.stop()"
+      />
+      <Button v-else label="Restart" icon="pi pi-refresh" size="small" data-button="restart" @click="r.restart()" />
+    </div>
+    <div v-else class="run-row">
       <span v-if="running" class="status muted" data-test="app-status">
         <ProgressSpinner style="width: 0.9rem; height: 0.9rem" stroke-width="6" />
         {{ statusLine }}
@@ -220,6 +275,27 @@ function fix() {
         @click="fix"
       />
     </div>
+    <div v-if="r.storageRefused.value.length" class="storage-refused" role="status" data-test="app-storage-refused">
+      <i class="pi pi-exclamation-triangle" aria-hidden="true" />
+      <span class="message">{{ refusedLine(r.storageRefused.value) }}</span>
+      <Button
+        v-if="!r.live.value"
+        label="Run again"
+        size="small"
+        text
+        data-button="storage-run-again"
+        @click="runAgain"
+      />
+      <Button
+        icon="pi pi-times"
+        size="small"
+        text
+        rounded
+        aria-label="Dismiss"
+        data-button="storage-dismiss"
+        @click="r.storageRefused.value = []"
+      />
+    </div>
     <p v-if="r.dataStopped.value" class="muted note">
       Changes of the data no longer run this app: it ran out of time three times in a row. Open it again to try once
       more.
@@ -228,7 +304,7 @@ function fix() {
     <div v-if="waitingForFirst" class="loading" data-test="app-loading">
       <p class="muted">
         <ProgressSpinner style="width: 1rem; height: 1rem" stroke-width="6" />
-        {{ r.phase.value === 'loading' ? 'Opening…' : statusLine || 'Preparing data…' }}
+        {{ r.phase.value === 'loading' ? 'Opening…' : statusLine || liveLine || 'Preparing data…' }}
       </p>
       <Skeleton height="4.5rem" />
       <div class="skeleton-row">
@@ -240,7 +316,13 @@ function fix() {
     <div v-else class="elements" :class="{ dim: running?.dim }">
       <template v-for="(block, i) in body" :key="i">
         <div v-if="block.kind === 'buttons'" class="buttons">
-          <ElementView v-for="d in block.items" :key="String(d.name)" :d="d" :stopping="pressing === d.name" />
+          <ElementView
+            v-for="d in block.items"
+            :key="String(d.name)"
+            :d="d"
+            :stopping="pressing === d.name"
+            :busy="live?.pressing.has(String(d.name)) ?? false"
+          />
         </div>
         <ElementView v-else :d="block.d" />
       </template>
@@ -309,6 +391,21 @@ function fix() {
   color: var(--pgpm-fail);
 }
 
+.storage-refused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pgpm-space-2);
+  padding: var(--pgpm-space-1) var(--pgpm-space-3);
+  border-radius: var(--p-border-radius-md);
+  background: var(--pgpm-warn-soft);
+}
+
+.storage-refused .message {
+  flex: 1 1 16rem;
+  overflow-wrap: anywhere;
+}
+
 .failure .message {
   flex: 1 1 16rem;
   overflow-wrap: anywhere;
@@ -354,6 +451,14 @@ function fix() {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--pgpm-space-2);
+}
+
+/* A live app's dot: it runs. */
+.live-dot {
+  font-size: 0.5rem;
+  color: var(--pgpm-ok);
+  margin-right: 0.25rem;
+  vertical-align: middle;
 }
 
 /* Run at the top right, the run's state or the last run beside it. */

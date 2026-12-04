@@ -1036,10 +1036,10 @@ app.MapMcp("/mcp").RequireAuthorization("mcp");   // only when Mcp:Enabled
   | `list_requests` (1.3) | `mine`, `sent` (neither: both), `state` (`open` default, `submitted`, `cancelled`, `all`), paging → item, section, person, requester, message, due date (*overdue*), state, revision | Read | item *read* |
   | `create_request` (1.3) | `item`, `section` (id or name), `person` (an id or an e-mail; assigned to the item, with an account of at least *report* that sees the section), `message`, `dueOn`; asking again while open edits it | Write | item *edit*, the section editable |
   | `submit_request` (1.3) | `id` – every required field of the section needs a value (the answer names those without) | Write | the requested person's user |
-  | `list_apps` (doc 25) | `text` (name or description), paging → id, name, description, your `access`, `writes`, `version`, `datasets`, link | Read | app *use* |
-  | `get_app` (doc 25) | `id` → name, description, `version`, `datasets`, `flags`, the code with line numbers (`12→…`, not part of it), link | Read | app *use* |
+  | `list_apps` (doc 25) | `text` (name or description), paging → id, name, description, your `access`, `writes`, `mode`, `version`, `datasets`, link | Read | app *use* |
+  | `get_app` (doc 25) | `id`, `reference` → name, description, `version`, `mode`, `settings` (`timeLimit`, `background`), `datasets`, `flags`, the code with line numbers (`12→…`, not part of it), link; with `reference` the API reference (doc 30 §8.8) | Read | app *use* |
   | `edit_app_code` (doc 25) | `id`, `expectedVersion` (required), `edits: [{old_string, new_string, replace_all}]`, `summary` – the chat's string replacement (§20.6): each `old_string` once, the lenient fallbacks, all or nothing; an edit that breaks code that parsed is refused with the error's frame → the new `version` and the lint's warnings | Write | app *edit*; never an app with `write` (a token has no *Apps that write*) |
-  | `write_app_code` (doc 25) | `id`, `expectedVersion`, `code`, `datasets`, `summary` → as `edit_app_code` | Write | 〃 |
+  | `write_app_code` (doc 25) | `id`, `expectedVersion`, `code`, `datasets`, `summary` → as `edit_app_code` (both also take `mode` and `background`, doc 30 §8.2, and lint in the app's mode) | Write | 〃 |
 
   Delete, sharing, owner and access-granting role tools are not offered (a write token never changes access). The app
   tools change only `code` and `datasets` (`AppService.ChangeAsync`, source `mcp`: a version, *Saved* in the versions'
@@ -1734,6 +1734,9 @@ messages (only `hello`, `ack`, `pong`), so it adds no CSRF surface.
   (items); `groups` carry the computed `managedByEntra` and never `clearance`; `form_requests.submittedValues` is never
   delivered; `persons` only by `person_refs` (§8.4). New rejection codes `comment_not_allowed` and
   `access_change_not_allowed`; evictions may be of kind `report` (`{kind: "report", id}`: the report and its files).
+- **`app_records`** (doc 29) after `app_shares`, below its app; `valueSize` is never delivered, `appVersion` is the
+  server's. New rejection code `storage_full` (a limit of the app's storage, doc 29 §4.4); an eviction of kind `app`
+  takes the app's storage with it.
 - **Phases 3–5 writes** (sync): configuration tables (`statuses` … `assignment_roles`) are read-only (`not_supported`).
   `items` of every type with the type's *Create* right; ideas, leads, projects need a status of their type (none sent: the
   template's default, else the type's), not archived, a project's within its template's allowed set; server-owned:
@@ -1821,7 +1824,11 @@ data and user-resolved conflicts:
      **Duplicate unique pair**: `assignments`, `item_sections`, `item_links` →
      `accepted` with `mergedInto` = existing id (client rewrites its references);
      `field_values` → converted into a patch `{value: {old: null, new: …}}`
-     against the existing row (may become a conflict).
+     against the existing row (may become a conflict). The merge is the table's
+     (`SyncTable.Merge`) unless a row decides (`MergeFor(row)`, doc 29 §4.1):
+     `app_records` merges a shared entry `PatchFromNull` (another value is a
+     conflict on `value`, theirs kept) and an own entry `PatchOverwrite` (the
+     later wins).
    - **patch**: row exists (tombstone → `conflict/deleted_by_other`); every key in
      the table's **patchable whitelist**; access per row and section. Per key:
      current = `old` → apply; current = `new` → no-op; otherwise **conflict** – the
@@ -1829,7 +1836,10 @@ data and user-resolved conflicts:
      `change_log` entry of that field). Non-conflicting keys are applied
      (`partial`). Keys a table names *last writer wins* (`SyncTable.LastWriterWins`:
      `maps.preview`) skip the `old` check – the later patch wins, never a conflict
-     (§15 #70). Status changes: status must belong to the type (and template's
+     (§15 #70). A row may decide instead (`LastWriterWinsFor(row)`, default the
+     table's): `app_records.value` is last writer wins for an own entry (one user
+     on two devices needs no dialog) and compare-and-set for a shared one (doc 29
+     §4.5). Status changes: status must belong to the type (and template's
      allowed set); server sets `status_changed_at`.
    - **delete**: *manage* on items, *edit* for children and map rows. If the row
      changed since `baseRev` → `conflict/changed_since_delete` unless the
@@ -2167,6 +2177,7 @@ files in §10.4, initiatives in §6.6.
 | `statuses.on_convert` (doc 20 P12) | `ix_statuses_on_convert` (one per item type); delivered with the status; the endpoint's rules §3.3 |
 | `sections.applies_to`, `default_for` + `initiative`; `saved_views.item_type` `initiative`; `form_requests` on initiatives (doc 20 P12) | `ck_sections_applies_to` ⊆ idea, project, initiative; the forms' refusals §6.6 |
 | `initiative_forms`, `initiative_form_fields`, `initiative_form_shares`, `initiative_form_groups` [S, ro] (doc 20 P12) | written only by the forms' endpoints and the importer (§6.6, §17); delivered to everyone, the fields only where visible; a deleted group's rows in its delete batch |
+| `app_records` (doc 29, migration `AppRecords`) | an app's storage: below its app (deleted, restored, evicted with it; `DeletedWithParent`), no History. Visible: the shared entries (`user_id` null) of `ReadableApps` and the viewer's own there, never another user's (admins included). Insert/patch: *Use* of the live app (`parent_missing`), `user_id` null or the writer's (`missing_access`); a shared entry of an app reading any dataset beyond `catalogue`/`me` needs its `write` flag and *Apps that write: Use* (`missing_right`, doc 29 §6). Delete: own by its user; shared by *Use* under the guard, or *manage*. Refused from `source = ai` (`missing_right`), MCP and with a `via` (`not_supported`). `value` only patchable, ≤ 65,536 characters of JSON; `app_version` server-owned (the app's version at the write); `value_size` hidden, summed by `ValidateAsync` for `AppStorageLimits` (`storage_full`), serialized by the counter's lock. `MergeFor`/`LastWriterWinsFor` per row (§11.5). |
 
 **Form requests end by themselves** (`FormRequestEndings`, `ended_why` `access_lost`, `section_removed`,
 `section_hidden`; a user's cancel is `cancelled`), with a History line as the system: checked at once by the shares,
@@ -3824,7 +3835,7 @@ run changes an app at a time: a second is refused 409 `ai_app_busy`.
 | `GET /api/v1/ai/models/choices?use=` | AI: Use | the models a user may pick for a use, the default first |
 | `POST /api/v1/ai/models` · `PUT …/{id}` · `DELETE …/{id}` · `POST …/{id}/test` | AI: Manage | audited `ai.model_created/updated/deleted/tested`; *Test* sends one short question with one tool (`ping`) over the model's own transport → `{ok, outcome, detail, durationMs, cost, modelServed, toolCall, reasoning, requestId}`, logged as `ai.test` |
 | `GET /api/v1/ai/usage` | AI: Use | one's own: today, the day's limit and when it starts again, the last 31 days |
-| `POST /api/v1/ai/complete` | AI: Use | `pgpm.ai()` (§20.7) |
+| `POST /api/v1/ai/complete` | AI: Use | `pgpm.ai()` (§20.7): `{appId, prompt \| messages, system?, model?, maxTokens?, stream?}` → `{text, model}`; with `stream: true` (a live app's `ev.ai`, doc 30 §7.1) `text/event-stream` |
 | `POST /api/v1/ai/runs[?stream=false]` | AI: Use | `{appId, chatId?, text, modelId?, effort?, answer?, lastRun?}` → the run's SSE stream from event 0 (`X-Run-Id`, `X-Accel-Buffering: no`), or JSON `{runId, chatId}` |
 | `GET /api/v1/ai/runs/{id}/events?after=[&follow=false]` | AI: Use | one's own run: SSE from `after` until it ends, or JSON `{state, finished, events}` |
 | `POST /api/v1/ai/runs/{id}/stop` · `…/tool-results` | AI: Use | one's own run; `tool-results` `{callId, results}`, 409 `ai_not_waiting` |
@@ -3868,6 +3879,36 @@ Apps are small programs in JavaScript that run in the viewer's browser on the vi
   limit of 3–60 s (default 10).
 - **CSP**: `script-src 'self' 'wasm-unsafe-eval'` – compiling WebAssembly, never `eval` (§3.1). The browser test
   `e2e/apps.spec.ts` runs an app under the production policy.
+- **Live apps** ([doc 30](30-live-apps.md)): `apps.mode = 'live'` runs a **session** – one worker and engine instance
+  while the app is shown (`sandbox/sessionRun.ts` on the page, `sandbox/sessionHost.ts` where the engine runs, the same
+  code in the worker and in Node). The engine waits in its one read past its input (`wasi.ts`): `WebAssembly.Suspending`
+  on `fd_read` with the pinned file (JSPI), or the Asyncify build `engine/qjs-wasi.asyncify.wasm` (`tools/quickjs.sh
+  derive`, Binaryen pinned in `VERSION`) unwinding into a 1 MiB buffer taken at the first wait; `spawn.ts sessionMode()`
+  chooses (`?engine=asyncify` forces it). The driver writes one `step` line per step – the screen if it changed, the
+  output, the presses that ended with their proposals, host calls, timers, notices – and reads the next event (`app.ts`
+  `eventLine`, `readStep`). The worker answers questions to the AI itself (`fetchAsk`: `POST /api/v1/ai/complete` with
+  `messages` and `stream: true`, server-sent events), the page the rest (`apps/live.ts`: timers on a real or virtual
+  clock, `ev.confirm`, `pgpm.notify`, visibility, data changes). The step limit runs from the worker's `busy` to its
+  `step`. `poll_oneoff` moves the engine's monotonic clock to the end of a sleep it asks for, so the engine's own timer
+  doesn't spin (1 ms per run and step). `apps/backgroundSessions.ts` keeps up to three background sessions per tab. The
+  Asyncify file is not precached; `sw.ts` keeps it once a browser without JSPI fetched it (`boot.ts` after sign-in).
+- **One description per member**: `apps/api/members.ts` (modes, reference line, declaration; `PRESS_MEMBERS` for `ev`)
+  feeds `API_NAMES`, `reference.ts` (`app-api.json` with `modes` and `press`) and `code/appTypes.ts` (types per mode).
+- **An app's storage** ([doc 29](29-app-storage.md)): `pgpm.shared(name)` and `pgpm.mine(name)` are collections of JSON
+  entries, built in `api.js` over a **snapshot** the page hands in on stdin (`storage`, a `StorageSnapshot`'s JSON text,
+  `app.ts`) – reads see it plus the run's own writes. The writes come out in the answer's `stored` (a live app's in each
+  step line), each with the value it was made on (`existed`, `old`) for compare-and-set; a failed run hands out none.
+  `STORAGE` in `app.ts` holds the limits (an entry 64 Ki characters of JSON; shared 10,000 entries and 8 Mi characters
+  per app; own 2,000 and 2 Mi per user; 50 collections; 1,000 writes and 2 Mi per run), checked in the engine at the
+  line, again by `readStored`, again on the device and on the server. On the device `apps/storage.ts`:
+  `DeviceAppStorage` builds the snapshot from IndexedDB `app_records` (cached by content), applies a good run's writes
+  in one outbox batch (`apply` refuses a shared write whose entry changed since the run read it, or that the guard
+  forbids – `sharedGuard`: an app reading more than `catalogue`/`me` needs its Write flag and *Apps that write: Use*),
+  and follows the app's entries and conflicts (`watch`) – its own writes are no data change. `pgpm.conflicts` comes from
+  the device's conflict store (table `app_records`), which the sync dialog leaves out; a good run that was handed them
+  resolves them as *theirs*. `MemoryAppStorage` is the tests' and the AI's (a copy of the device's: the AI's runs list
+  their writes and throw them away). The page: the strip for refused writes (`AppScreen.vue`), the drawer
+  `apps/StorageDrawer.vue` (⋯ → *Storage*), the code view's chip.
 
 ### 20.2 Apps on the server
 
@@ -3999,6 +4040,15 @@ with the CSRF token the page handed it – only with the flag and the right; not
 `model` by label), the budgets, and logs the call as `app.ai` with the app's id. Errors as PLM's: `offline,
 not_configured, budget, rate_limited, denied, failed`. At most 10 questions per run, each up to 120 s with the run's
 clock held.
+
+A live app (doc 30 §7.1) asks through the same endpoint with `fetch`, never synchronously: `messages`
+(`[{role: user | assistant, text}]`, 1–40, at most 256 KiB with `system`) instead of `prompt` carries a dialogue, and
+`stream: true` answers `text/event-stream` – `data: {"delta":"…"}` per part as the model writes it, then
+`data: {"done":true,"text":"…"}`; a failure after the first part is `data: {"error":"ai_failed","message":"…"}`, one
+before it the usual problem (403, 429 `rate_limited` / `ai_budget_exhausted` / `ai_user_budget_exhausted`, 502
+`ai_failed`, 503 `ai_not_configured`). The checks, the hourly limit and the log are the same: one request, the
+completion the parts add up to. The app going away (Stop, the session's end) aborts the request upstream, logged as
+stopped.
 
 ### 20.8 Evals (doc 25 §9.12)
 

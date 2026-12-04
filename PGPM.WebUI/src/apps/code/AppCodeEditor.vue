@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { usePreferences } from '@/stores/preferences'
-import { defineTheme, fontFamily, monaco, refreshFields } from './typescript'
+import type { AppMode } from '../api/members'
+import { defineTheme, fontFamily, monaco, refreshFields, useMode } from './typescript'
 
 /**
  * An app's code (docs/25-apps.md §7.3): Monaco with JavaScript and the TypeScript service (suggestions from the API and
@@ -19,8 +20,10 @@ const props = withDefaults(
     problem?: { line: number; column: number; message: string } | null
     /** Lines to highlight for a moment (the AI's change). */
     highlight?: { from: number; to: number } | null
+    /** The app's mode: its `pgpm` is typed as that mode has it (docs/30-live-apps.md §8.4). */
+    mode?: AppMode
   }>(),
-  { readonly: false, readonlyMessage: '', problem: null, highlight: null },
+  { readonly: false, readonlyMessage: '', problem: null, highlight: null, mode: 'run' },
 )
 const emit = defineEmits<{ 'update:modelValue': [code: string]; save: []; run: [] }>()
 
@@ -32,7 +35,7 @@ let decorations: monaco.editor.IEditorDecorationsCollection | null = null
 let fade: ReturnType<typeof setTimeout> | undefined
 
 onMounted(async () => {
-  await refreshFields()
+  await refreshFields(props.mode)
   model = monaco.editor.createModel(
     props.modelValue,
     'javascript',
@@ -87,6 +90,11 @@ watch(
     model.pushEditOperations([], [{ range: model.getFullModelRange(), text: value }], () => null)
     if (view) e.restoreViewState(view)
   },
+)
+
+watch(
+  () => props.mode,
+  (mode) => useMode(mode),
 )
 
 watch(

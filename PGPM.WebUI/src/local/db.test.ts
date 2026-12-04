@@ -54,6 +54,7 @@ describe('the table registry (data model §14)', () => {
         'app_settings',
         'apps',
         'app_shares',
+        'app_records',
       ].sort(),
     )
     for (const table of tables) {
@@ -87,7 +88,7 @@ describe('the table registry (data model §14)', () => {
     expect(rootTable('report')?.name).toBe('status_reports')
     // docs/25 §7.1: an app and its shares, which the server evicts together.
     expect(rootTable('app')?.name).toBe('apps')
-    expect(childrenOf('apps').map((c) => c.table)).toEqual(['app_shares'])
+    expect(childrenOf('apps').map((c) => c.table)).toEqual(['app_shares', 'app_records'])
     for (const ro of [
       'groups',
       'statuses',

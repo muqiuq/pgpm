@@ -1,3 +1,4 @@
+import { membersOf, PRESS_MEMBERS, type AppMode } from '../api/members'
 import { API_NAMES, ELEMENTS, type ElementEntry } from '../elements/registry'
 
 /**
@@ -36,64 +37,6 @@ function elementDeclaration(entry: ElementEntry): string {
   })
   const doc = entry.gives.replaceAll('*/', '* /')
   return `  /** ${doc} */\n  ${entry.kind}(${params.join(', ')}): PgpmElement`
-}
-
-const API_DECLARATIONS: Record<string, string> = {
-  ui: '/** Declares the screen: called once per run with the elements, in order. */\n  ui(elements: ReadonlyArray<PgpmElement | null | undefined | false>): void',
-  on: '/** A handler for a button, a click or an input with onChange: it runs when that is pressed. */\n  on(name: string, handler: (event: { inputs: Record<string, any>; button: string; point: any }) => any): void',
-  inputs:
-    '/** The inputs’ values by name, and what pgpm.keep() kept. */\n  readonly inputs: Readonly<Record<string, any>>',
-  pressed:
-    '/** What started a press run: "run", a button’s name, a click’s onClick name; null otherwise. */\n  readonly pressed: string | null',
-  point: '/** A click on a canvas or a chart: where, and what. */\n  readonly point: any',
-  trigger:
-    '/** Why the app runs: opened, an input changed, the data changed, or a press (only a press may write). */\n  readonly trigger: "open" | "input" | "data" | "press"',
-  changed: '/** The input whose change started this run. */\n  readonly changed: string | null',
-  row: '/** The table row a press came from. */\n  readonly row: any',
-  selection: '/** The rows selected in a table with select: "many". */\n  readonly selection: readonly any[]',
-  context:
-    '/** The item the app was opened with (Open with). */\n  readonly context: { type: string; id: string } | null',
-  permissions:
-    '/** The app’s flags. */\n  readonly permissions: { readonly write: boolean; readonly saveNew: boolean; readonly delete: boolean; readonly ai: boolean }',
-  online: '  readonly online: boolean',
-  data: '/** The datasets the app reads (its settings name them). */\n  readonly data: PgpmData',
-  catalogue: '/** Types, statuses, sections, fields, templates, report types, roles. */\n  readonly catalogue: any',
-  me: '/** The user. */\n  readonly me: { userId: string; personId: string | null; name: string; groups: string[]; rights: Record<string, string>; clearance: number }',
-  get: '/** A row by id from the datasets read; or a path of an object: get(row, "status.name"). */\n  get(id: string): any\n  get(object: any, path: string): any',
-  links:
-    '/** The links from an item, worded from its side (needs the links dataset). */\n  links(id: string): { to: PgpmItemRef; kind: string; label: string }[]',
-  today: '/** Today in the user’s time zone: YYYY-MM-DD. */\n  readonly today: string',
-  now: '/** Now, ISO. */\n  readonly now: string',
-  timeZone: '  readonly timeZone: string',
-  language: '  readonly language: string',
-  format:
-    '/** Text formatted as the elements format it. */\n  readonly format: { number(value: any, settings?: any): string; money(value: any, settings?: any): string; percent(value: any, settings?: any): string; date(value: any, settings?: any): string; duration(value: any, settings?: any): string }',
-  groupBy:
-    '/** Rows by a key (a path or a function). */\n  groupBy<T>(rows: readonly T[], key: string | ((row: T, index: number) => any)): Record<string, T[]>',
-  countBy:
-    '/** [{ label, value }] for a chart: how many of each key, the most first. */\n  countBy<T>(rows: readonly T[], key: string | ((row: T, index: number) => any)): { label: string; value: number }[]',
-  sum: '  sum<T>(rows: readonly T[], key?: string | ((row: T, index: number) => any)): number',
-  avg: '  avg<T>(rows: readonly T[], key?: string | ((row: T, index: number) => any)): number | null',
-  min: '  min<T>(rows: readonly T[], key?: string | ((row: T, index: number) => any)): any',
-  max: '  max<T>(rows: readonly T[], key?: string | ((row: T, index: number) => any)): any',
-  unique: '  unique<T>(rows: readonly T[], key?: string | ((row: T, index: number) => any)): any[]',
-  sortBy:
-    '  sortBy<T>(rows: readonly T[], key: string | ((row: T, index: number) => any), direction?: "asc" | "desc"): T[]',
-  daysBetween: '/** Days from one YYYY-MM-DD to another. */\n  daysBetween(from: string, to: string): number',
-  addDays: '  addDays(day: string, days: number): string',
-  startOfWeek: '  startOfWeek(day: string): string',
-  startOfMonth: '  startOfMonth(day: string): string',
-  create:
-    '/** Proposes a new object (a press of an app that writes); its provisional id. */\n  create(type: string, fields: Record<string, any>): string',
-  update:
-    '/** Proposes a change (a press of an app that writes). */\n  update(id: string, patch: Record<string, any>): void',
-  delete: '/** Proposes a deletion (to the Trash; needs the Delete flag). */\n  delete(id: string): void',
-  link: '  link(from: string, to: string, kind?: string): void',
-  unlink: '  unlink(from: string, to: string, kind?: string): void',
-  download:
-    '/** Offers a file from this press. */\n  download(name: string, content: string | Uint8Array | ArrayBuffer, settings?: { mime?: string }): void',
-  ai: '/** Asks the AI (a press of an app with the AI flag); never throws. */\n  ai(prompt: string, settings?: { system?: string; model?: string; maxTokens?: number }): { ok: boolean; text: string; error: string | null }',
-  drawing: '/** A recorded drawing for pgpm.canvas(). */\n  drawing(width: number, height: number): any',
 }
 
 const ROWS = `
@@ -142,18 +85,47 @@ interface PgpmData {
   readonly persons: readonly PgpmPerson[]
 }
 interface PgpmElement { readonly kind: string; readonly [key: string]: unknown }
+interface PgpmDialogue { messages: { role: "user" | "assistant"; text: string }[]; system?: string; model?: string; maxTokens?: number }
+interface PgpmAiSettings { system?: string; model?: string; maxTokens?: number }
+interface PgpmStream extends AsyncIterable<string> { readonly ok: boolean; readonly text: string; readonly error: string | null }
+interface PgpmEntry { readonly key: string; readonly value: any; readonly by: { id: string; name: string } | null; readonly at: string | null }
+interface PgpmCollection {
+  /** The value, or null. */
+  get(key: string): any
+  has(key: string): boolean
+  keys(): readonly string[]
+  values(): readonly any[]
+  entries(): readonly PgpmEntry[]
+  readonly size: number
+  /** Puts a JSON value by key; returns it. */
+  set(key: string, value: any): any
+  /** A new entry with a new key (never conflicts); returns the key. */
+  add(value: any): string
+  /** Removes an entry; false when there was none. */
+  delete(key: string): boolean
+}
+interface PgpmStorage {
+  (collection: string): PgpmCollection
+  collections(): readonly string[]
+  readonly usage: { readonly entries: number; readonly bytes: number; readonly maxEntries: number; readonly maxBytes: number }
+}
+interface PgpmConflict { readonly collection: string; readonly key: string; readonly yours: any; readonly theirs: any; readonly by: string | null; readonly at: string | null }
 `
 
-/** The `pgpm` global and the datasets' rows: the same for every user. */
-export function apiDeclarations(): string {
-  const api = API_NAMES.map((name) => {
-    const declaration = API_DECLARATIONS[name] ?? `  readonly ${name}: any`
-    return declaration.startsWith('/**') ? `  ${declaration}` : declaration
-  })
-  const elements = ELEMENTS.filter((entry) => !(API_NAMES as readonly string[]).includes(entry.kind)).map(
-    elementDeclaration,
+const indented = (declaration: string) => (declaration.startsWith('/**') ? `  ${declaration}` : declaration)
+
+/**
+ * The `pgpm` global of an app's mode and the datasets' rows: the same for every user. A run app's `pgpm` has no timers; a
+ * live app's has no press abilities, which its handlers' `ev` has (docs/30 §8.4).
+ */
+export function apiDeclarations(mode: AppMode = 'run'): string {
+  const api = membersOf(mode).map((member) => indented(member.declaration))
+  const elements = ELEMENTS.filter((entry) => !API_NAMES.includes(entry.kind)).map(elementDeclaration)
+  const press = PRESS_MEMBERS.map((member) => indented(member.declaration))
+  return (
+    `${ROWS}\ninterface PgpmPressEvent {\n${press.join('\n')}\n}\n` +
+    `\ninterface Pgpm {\n${[...api, ...elements].join('\n')}\n}\n\ndeclare const pgpm: Pgpm\n`
   )
-  return `${ROWS}\ninterface Pgpm {\n${[...api, ...elements].join('\n')}\n}\n\ndeclare const pgpm: Pgpm\n`
 }
 
 const FIELD_TYPES: Record<string, string> = {

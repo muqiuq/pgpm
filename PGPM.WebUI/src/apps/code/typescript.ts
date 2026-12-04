@@ -2,6 +2,7 @@ import { localDb } from '@/local/db'
 import { buildCatalogue } from '@/local/catalogue'
 import type { FieldDefinitionRow, SectionRow } from '@/local/rows'
 import { defineTheme, fontFamily, monaco } from '@/components/markdown/monacoSetup'
+import type { AppMode } from '../api/members'
 import { apiDeclarations, fieldDeclarations, type FieldType } from './appTypes'
 import type { TypeProblem } from './typecheck'
 // The TypeScript service and its worker (docs/25-apps.md §7.3, D11): loaded with the code view only.
@@ -36,17 +37,24 @@ defaults.setDiagnosticsOptions({ noSemanticValidation: false, noSyntaxValidation
 defaults.setEagerModelSync(true)
 
 let apiLib: { dispose(): void } | null = null
+let apiMode: AppMode | null = null
 let fieldLib: { dispose(): void } | null = null
 let fieldsKey = ''
 
-/** The API's declarations (once; again after a reload brings new elements). */
-function ensureApi() {
-  apiLib ??= defaults.addExtraLib(apiDeclarations(), 'file:///pgpm/app-api.d.ts')
+/**
+ * The API's declarations for an app's mode (docs/30-live-apps.md §8.4): a run app's `pgpm` has no timers, a live app's no
+ * press abilities. The service has one set at a time: the editor's app's, or the check's.
+ */
+export function useMode(mode: AppMode = 'run') {
+  if (apiLib && apiMode === mode) return
+  apiLib?.dispose()
+  apiMode = mode
+  apiLib = defaults.addExtraLib(apiDeclarations(mode), 'file:///pgpm/app-api.d.ts')
 }
 
 /** The user's fields, from the device's catalogue (the sections they may see). */
-export async function refreshFields(): Promise<void> {
-  ensureApi()
+export async function refreshFields(mode?: AppMode): Promise<void> {
+  useMode(mode ?? apiMode ?? 'run')
   const db = localDb()
   const [sections, fields] = await Promise.all([
     db.synced('sections').toArray() as unknown as Promise<SectionRow[]>,
@@ -71,9 +79,9 @@ export async function refreshFields(): Promise<void> {
 let checks = 0
 
 /** The code's problems as the type check sees them (at most 20): never throws, none when the service can't start. */
-export async function checkTypes(code: string): Promise<TypeProblem[]> {
+export async function checkTypes(code: string, mode: AppMode = 'run'): Promise<TypeProblem[]> {
   try {
-    await refreshFields()
+    await refreshFields(mode)
     const uri = monaco.Uri.parse(`file:///pgpm/check-${++checks}.js`)
     const model = monaco.editor.createModel(code, 'javascript', uri)
     try {

@@ -25,6 +25,25 @@ import { setLivePulling } from './useLive'
 
 const noticeListeners = new Set<(notice: Notice) => void>()
 
+/**
+ * A browser without JSPI runs live apps in the Asyncify engine (docs/30-live-apps.md §5.4): fetched once after sign-in,
+ * in idle time, so the service worker keeps it and a live app opens offline there too. A browser with JSPI never fetches
+ * it.
+ */
+function warmLiveEngine() {
+  const idle = (fn: () => void) =>
+    typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 30_000 }) : setTimeout(fn, 5_000)
+  idle(() => {
+    void import('@/apps/sandbox/wasi').then(async ({ hasJspi }) => {
+      if (hasJspi()) return
+      const { asyncifyUrl } = await import('@/apps/sandbox/spawn')
+      await fetch(asyncifyUrl)
+        .then((r) => r.arrayBuffer())
+        .catch(() => undefined)
+    })
+  })
+}
+
 /** A draft's object – and the field it is of – is still on the device (drafts of what is gone are swept). */
 async function draftExists(table: string, id: string, part?: string): Promise<boolean> {
   if (!tableDef(table) || !(await localDb().synced(table).get(id))) return false
@@ -160,6 +179,7 @@ export function installSync() {
       await claimLocalData(userId)
       engine.start()
       void appDrafts.sweep(draftExists)
+      warmLiveEngine()
     },
     { immediate: true },
   )

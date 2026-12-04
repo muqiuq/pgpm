@@ -25,9 +25,11 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import AppScreen from '@/apps/AppScreen.vue'
 import { askAiKey } from '@/apps/render/context'
 import { aiAccess } from '@/apps/aiAccess'
-import { DeviceScreenCache, UserSettingsValuesStore } from '@/apps/deviceStores'
+import { DeviceScreenCache, UserSettingsValuesStore, deviceAppStorage } from '@/apps/deviceStores'
 import ProposalsPanel from '@/apps/proposals/ProposalsPanel.vue'
 import { applyProposals, isUnasked, prepareProposals, undoSaved } from '@/apps/proposals/proposals'
+import { leave, resume } from '@/apps/backgroundSessions'
+import { useLiveUi, seenApp } from '@/apps/liveUi'
 import { AppRunner } from '@/apps/runner'
 import type { AppDefinition } from '@/apps/runs'
 import type { DatasetName } from '@/apps/sandbox/app'
@@ -38,7 +40,7 @@ import RelativeTime from '@/components/RelativeTime.vue'
 import { useActions } from '@/composables/useActions'
 import { useMedia } from '@/composables/useMedia'
 import { AppDatasets, datasetUserOf } from '@/local/appData'
-import { localDb } from '@/local/db'
+import { localDb, type StoredRow } from '@/local/db'
 import { useUserPersons } from '@/local/lookups'
 import { repo } from '@/local/repo'
 import type { AppRow, ItemType } from '@/local/rows'
@@ -48,6 +50,7 @@ import { useSession } from '@/stores/session'
 import AppShareDialog from './AppShareDialog.vue'
 import { pinnedApps, setPinned } from './pinned'
 import VersionsDrawer from './VersionsDrawer.vue'
+import StorageDrawer from '@/apps/StorageDrawer.vue'
 
 const AppCodeEditor = defineAsyncComponent(() => import('@/apps/code/AppCodeEditor.vue'))
 const AppChatPanel = defineAsyncComponent(() => import('@/apps/chat/AppChatPanel.vue'))
@@ -92,7 +95,10 @@ const definition = (row: AppRow): AppDefinition => ({
   datasets: row.datasets as DatasetName[],
   flags: { write: row.write, saveNew: row.saveNew, delete: row.delete, ai: row.ai },
   timeLimit: typeof row.settings?.timeLimit === 'number' ? row.settings.timeLimit : 10,
+  mode: row.mode === 'live' ? 'live' : 'run',
+  background: row.settings?.background === true,
 })
+const liveUi = useLiveUi(() => app.value?.name ?? 'App')
 const contextItem = computed(() => (typeof route.query.item === 'string' ? route.query.item : null))
 const runner = shallowRef<AppRunner | null>(null)
 
@@ -101,14 +107,28 @@ watch(
   ([row, isLocked]) => {
     if (!row || isLocked) return
     if (!runner.value) {
+      // A live app that runs in the background: its session again, as it was left (docs/30 §6.10).
+      const kept = resume(row.id)
+      if (kept) {
+        runner.value = kept
+        seenApp(row.id)
+        void kept.update(definition(row)).catch(() => undefined)
+        return
+      }
       runner.value = new AppRunner(definition(row), {
         data: (names, onBuild) => datasets.textsOf(names, onBuild, { lenient: true }),
         watch: (names, onChange) => datasets.watch(names, onChange),
         screens: new DeviceScreenCache(localDb),
         values: new UserSettingsValuesStore(localDb),
-        ai: () => (row.ai && session.allows(['Ai', 'Use']) ? aiAccess(row.id) : null),
+        storage: deviceAppStorage(localDb, session),
+        // The user's right only: whether the app has the AI flag the runner reads from its own definition, which
+        // follows the app's changes (a flag switched on after the page opened).
+        ai: () => (session.allows(['Ai', 'Use']) ? aiAccess(row.id) : null),
         context: contextItem.value ? { type: 'item', id: contextItem.value } : null,
+        confirm: liveUi.confirm,
+        notify: liveUi.notify,
       })
+      seenApp(row.id)
       void runner.value.open()
     } else {
       void runner.value.update(definition(row))
@@ -116,7 +136,9 @@ watch(
   },
   { immediate: true },
 )
-onBeforeUnmount(() => runner.value?.dispose())
+onBeforeUnmount(() => {
+  if (runner.value) leave(id.value, runner.value)
+})
 
 function onVisibility() {
   runner.value?.setVisible(document.visibilityState === 'visible')
@@ -223,10 +245,20 @@ function onAiChanged(change: { version: number }) {
   void change
 }
 
-/** The last run on this device, one line, for the chat's context (docs/25 §9.6). */
+/**
+ * The last run on this device, one line, for the chat's context (docs/25 §9.6); a live app's session instead (docs/30
+ * §8.2): its steps, timers, last error, memory and engine.
+ */
 const lastRunLine = computed(() => {
   const r = runner.value
   const f = r?.failure.value
+  const live = r?.live.value?.status.value
+  if (live) {
+    const memory = `${(live.memoryBytes / 1048576).toFixed(0)} MiB`
+    const state = live.state === 'ended' ? `ended${live.ended ? `: ${live.ended}` : ''}` : live.state
+    const error = f ? `; last error${f.line ? ` at line ${f.line}` : ''}: ${f.message}` : ''
+    return `live session ${state}, ${live.steps} steps, ${live.timers} timers, ${memory}, engine ${live.engine ?? '?'}${error}`
+  }
   if (f) return `${f.status}${f.line ? ` at line ${f.line}` : ''}: ${f.message}`
   const last = r?.lastRun.value
   return last ? `${last.status}, ${last.ms ?? '?'} ms, ${r?.screen.value.length ?? 0} elements` : null
@@ -309,16 +341,40 @@ async function undo() {
   unasked.value = null
 }
 
+/** The code view's chip (docs/29 §7.2): *Storage 340 entries · 1.2 MB*, the entries this user sees; none, none. */
+const storageRows = useLive(
+  async () =>
+    (await localDb().synced('app_records').where('appId').equals(id.value).toArray()).filter(
+      (r) => r.deleted !== true && (r.userId === null || r.userId === session.user?.id),
+    ),
+  [] as StoredRow[],
+  () => id.value,
+)
+const storageUsage = computed(() => {
+  const list = storageRows.value.value
+  if (!list.length) return ''
+  const bytes = list.reduce((sum, r) => sum + JSON.stringify(r.value ?? null).length, 0)
+  const size =
+    bytes >= 1024 * 1024
+      ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+      : bytes >= 1024
+        ? `${Math.round(bytes / 1024)} KB`
+        : `${bytes} B`
+  return `Storage ${list.length.toLocaleString()} ${list.length === 1 ? 'entry' : 'entries'} · ${size}`
+})
+
 // --- header actions ----------------------------------------------------------------------------------------------
 
 const sharing = ref(false)
 const versions = ref(false)
+const storageOpen = ref(false)
 const settingsOpen = ref(false)
 const pinned = pinnedApps()
 const isPinned = computed(() => pinned.value.includes(id.value))
 
 const menu = computed<MenuItem[]>(() => [
   { label: 'Versions', icon: 'pi pi-history', command: () => (versions.value = true) },
+  { label: 'Storage', icon: 'pi pi-database', command: () => (storageOpen.value = true) },
   ...(canManage.value ? [{ label: 'Settings', icon: 'pi pi-cog', command: () => openSettings() }] : []),
   {
     label: 'Duplicate',
@@ -377,6 +433,8 @@ const form = ref({
   description: '',
   contexts: [] as ItemType[],
   timeLimit: 10,
+  mode: 'run' as 'run' | 'live',
+  background: false,
   write: false,
   saveNew: false,
   delete: false,
@@ -390,6 +448,10 @@ const itemTypes: { label: string; value: ItemType }[] = [
   { label: 'Initiatives', value: 'initiative' },
 ]
 const mayWrite = computed(() => session.allows(['AppWrites', 'Create']))
+const runModes = [
+  { label: 'Run', value: 'run' },
+  { label: 'Live', value: 'live' },
+]
 
 function openSettings() {
   const row = app.value
@@ -399,6 +461,8 @@ function openSettings() {
     description: row.description ?? '',
     contexts: [...row.contexts],
     timeLimit: typeof row.settings?.timeLimit === 'number' ? row.settings.timeLimit : 10,
+    mode: row.mode === 'live' ? 'live' : 'run',
+    background: row.settings?.background === true,
     write: row.write,
     saveNew: row.saveNew,
     delete: row.delete,
@@ -415,7 +479,8 @@ async function saveSettings() {
     name: f.name.trim(),
     description: f.description.trim() || null,
     contexts: f.contexts,
-    settings: { ...row.settings, timeLimit: f.timeLimit },
+    mode: f.mode,
+    settings: { ...row.settings, timeLimit: f.timeLimit, background: f.mode === 'live' && f.background },
     ai: f.ai,
   }
   if (mayWrite.value) {
@@ -511,6 +576,16 @@ onBeforeRouteLeave(async () => {
               aria-label="Datasets the app reads"
               @update:model-value="setDatasets"
             />
+            <Button
+              v-if="storageUsage"
+              :label="storageUsage"
+              icon="pi pi-database"
+              size="small"
+              text
+              data-button="storage-chip"
+              title="The app’s storage"
+              @click="storageOpen = true"
+            />
             <span class="spacer" />
             <span v-if="dirty" class="muted">Not saved</span>
             <Button label="Run" icon="pi pi-play" size="small" severity="secondary" title="Ctrl/⌘ Enter" @click="run" />
@@ -532,6 +607,7 @@ onBeforeRouteLeave(async () => {
             :readonly-message="readonlyMessage"
             :problem="problem"
             :highlight="highlight"
+            :mode="app.mode === 'live' ? 'live' : 'run'"
             @save="save"
             @run="run"
           />
@@ -585,6 +661,14 @@ onBeforeRouteLeave(async () => {
       :access="access"
     />
     <VersionsDrawer v-if="app" v-model:visible="versions" :app-id="app.id" :current="app.code" :can-edit="canEdit" />
+    <StorageDrawer
+      v-if="app"
+      v-model:visible="storageOpen"
+      :app-id="app.id"
+      :app-name="app.name"
+      :can-manage="canManage"
+      :user-id="session.user?.id ?? null"
+    />
 
     <Dialog v-model:visible="settingsOpen" header="App settings" modal :style="{ width: 'min(34rem, 100vw)' }">
       <div class="form">
@@ -613,7 +697,29 @@ onBeforeRouteLeave(async () => {
           >
         </div>
         <div class="field">
-          <label for="app-time">Time limit (seconds)</label>
+          <label id="app-mode-label">How it runs</label>
+          <SelectButton
+            v-model="form.mode"
+            :options="runModes"
+            option-label="label"
+            option-value="value"
+            :allow-empty="false"
+            aria-labelledby="app-mode-label"
+          />
+          <small class="field-hint">{{
+            form.mode === 'live'
+              ? 'Live: stays open while shown – timers, streamed AI answers, confirmations; it changes by itself.'
+              : 'Run: runs again on every change and press; the simplest, on every browser at full speed.'
+          }}</small>
+        </div>
+        <div v-if="form.mode === 'live'" class="flag">
+          <Checkbox v-model="form.background" binary input-id="app-background" />
+          <label for="app-background">Keep running in the background while PGPM is open in this tab</label>
+        </div>
+        <div class="field">
+          <label for="app-time">{{
+            form.mode === 'live' ? 'Time limit per step (seconds)' : 'Time limit (seconds)'
+          }}</label>
           <InputNumber v-model="form.timeLimit" input-id="app-time" :min="3" :max="60" show-buttons />
         </div>
         <fieldset class="flags">

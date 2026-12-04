@@ -31,6 +31,9 @@ public static class SyncCodes
     /// <summary>A user's next initiative beyond <c>Initiatives:MaxPerUserPerDay</c> within 24 hours (doc 20 §6.5).</summary>
     public const string DailyLimit = "daily_limit";
 
+    /// <summary>An app's storage past one of its limits: entries, size or collections (docs/29 §4.4, <c>AppStorageLimits</c>).</summary>
+    public const string StorageFull = "storage_full";
+
     /// <summary>Conflict kinds: a field changed by someone else, a patch of a deleted row, a delete of a changed row.</summary>
     public const string Field = "field";
     public const string DeletedByOther = "deleted_by_other";
@@ -326,6 +329,18 @@ public abstract class SyncTable<T>(string name) : SyncTable(name, typeof(T)) whe
 
     protected virtual DuplicateMerge Merge => DuplicateMerge.MergedInto;
 
+    /// <summary>
+    /// The merge of a duplicate insert of this row (docs/03 §11.5): the table's <see cref="Merge"/>, unless the row decides – an app's
+    /// shared entry may conflict, an own one is overwritten (docs/29 §4.1).
+    /// </summary>
+    protected virtual DuplicateMerge MergeFor(T row) => Merge;
+
+    /// <summary>
+    /// The keys of this row patched without the conflict check: the table's <see cref="SyncTable.LastWriterWins"/>, unless the row
+    /// decides – an app's own entries are the later write's, its shared ones compare-and-set (docs/29 §4.5).
+    /// </summary>
+    protected virtual IReadOnlySet<string> LastWriterWinsFor(T row) => LastWriterWins;
+
     /// <summary>The keys a duplicate insert patches into the existing row (<see cref="DuplicateMerge.PatchFromNull"/>, <see cref="DuplicateMerge.PatchOverwrite"/>).</summary>
     protected virtual IReadOnlyList<string> MergeKeys => [];
 
@@ -446,7 +461,8 @@ public abstract class SyncTable<T>(string name) : SyncTable(name, typeof(T)) whe
 
     private async Task<SyncMutationResult> MergeAsync(SyncWrite w, SyncMutationIn m, T row, T existing, CancellationToken ct)
     {
-        if (Merge == DuplicateMerge.MergedInto)
+        var merge = MergeFor(existing);
+        if (merge == DuplicateMerge.MergedInto)
         {
             return Accepted(m, existing) with { Id = m.Id, MergedInto = existing.Id };
         }
@@ -455,13 +471,13 @@ public abstract class SyncTable<T>(string name) : SyncTable(name, typeof(T)) whe
         {
             var column = Column(w.Db, key)!;
             var value = WireJson.ToNode(column.Get(row), column);
-            if (Merge == DuplicateMerge.PatchFromNull && (value is null || value.GetValueKind() == JsonValueKind.Null))
+            if (merge == DuplicateMerge.PatchFromNull && (value is null || value.GetValueKind() == JsonValueKind.Null))
             {
                 continue;
             }
             changes[key] = new JsonObject
             {
-                ["old"] = Merge == DuplicateMerge.PatchOverwrite ? WireJson.ToNode(column.Get(existing), column) : null,
+                ["old"] = merge == DuplicateMerge.PatchOverwrite ? WireJson.ToNode(column.Get(existing), column) : null,
                 ["new"] = value,
             };
         }
@@ -506,6 +522,7 @@ public abstract class SyncTable<T>(string name) : SyncTable(name, typeof(T)) whe
         var applied = new List<string>();
         var conflicts = new List<(string Key, JsonNode? Theirs)>();
         var v = new ApiValidator();
+        var lastWriterWins = LastWriterWinsFor(row);
         foreach (var (key, change) in changes)
         {
             var (column, path) = Resolve(w.Db, key);
@@ -519,7 +536,7 @@ public abstract class SyncTable<T>(string name) : SyncTable(name, typeof(T)) whe
                 continue;
             }
             var seen = path is null ? WireJson.Normalize(oldNode, column) : oldNode;
-            if (!LastWriterWins.Contains(key) && !WireJson.Same(current, seen))
+            if (!lastWriterWins.Contains(key) && !WireJson.Same(current, seen))
             {
                 conflicts.Add((key, current));
                 continue;

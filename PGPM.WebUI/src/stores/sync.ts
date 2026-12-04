@@ -49,7 +49,11 @@ export const useSyncStore = defineStore('sync', () => {
   const status = engine.status
   const pending = useLive(() => localDb().outbox.count(), 0)
   const conflictList = useLive(
-    async () => (await localDb().conflicts.toArray()).sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    // An app's storage entries are the app's to merge (pgpm.conflicts, docs/29 §4.5), never the dialog's.
+    async () =>
+      (await localDb().conflicts.toArray())
+        .filter((c) => c.table !== 'app_records')
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     [] as ConflictEntry[],
   )
   // When this device last synced (meta `lastSyncAt`): never means the first sync after signing in is still running.

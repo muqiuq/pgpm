@@ -1,3 +1,4 @@
+import { ALL_API_NAMES } from '../api/members'
 import { CHART_ENTRIES, MAX_POINTS, PLM_CHARTS } from './charts'
 import { checkDrawing, type Drawing } from './drawing'
 import { INPUT_ENTRIES } from './inputs'
@@ -465,53 +466,10 @@ const ENTRIES: ElementEntry[] = [
 ]
 
 /**
- * The names `pgpm` has besides the elements (api.js): an element may not take one. A test holds this list to what the
- * API builds.
+ * The names `pgpm` has besides the elements (api.js), in either mode: an element may not take one. They come from the
+ * members' one description (api/members.ts); a test holds them to what the API builds in each mode.
  */
-export const API_NAMES = [
-  'ui',
-  'on',
-  'inputs',
-  'pressed',
-  'point',
-  'trigger',
-  'changed',
-  'row',
-  'selection',
-  'context',
-  'permissions',
-  'online',
-  'data',
-  'catalogue',
-  'me',
-  'get',
-  'links',
-  'today',
-  'now',
-  'timeZone',
-  'language',
-  'format',
-  'groupBy',
-  'countBy',
-  'sum',
-  'avg',
-  'min',
-  'max',
-  'unique',
-  'sortBy',
-  'daysBetween',
-  'addDays',
-  'startOfWeek',
-  'startOfMonth',
-  'create',
-  'update',
-  'delete',
-  'link',
-  'unlink',
-  'download',
-  'ai',
-  'drawing',
-] as const
+export const API_NAMES: readonly string[] = ALL_API_NAMES
 
 /** Every element: PLM's 23 first, then P32's layout and content, charts and inputs (§6). */
 export const ELEMENTS: ElementEntry[] = [...ENTRIES, ...LAYOUT_ENTRIES, ...CHART_ENTRIES, ...INPUT_ENTRIES]

@@ -142,7 +142,11 @@ public sealed class SyncRegistryTests
             });
             await db.SaveChangesAsync();
         }
-        await client.SyncAllAsync();
+        // docs/29 §4.1: an own entry of the app's storage (the app reads items once patched: a shared one would be guarded).
+        await client.SyncAllAsync([Insert("app_records", f.Entry, new JsonObject
+        {
+            ["appId"] = f.App.ToString(), ["userId"] = user.ToString(), ["collection"] = "round-trip", ["key"] = "k", ["value"] = new JsonObject { ["a"] = 1 },
+        })]);
 
         var rows = new Dictionary<string, Func<string, Guid>>
         {
@@ -163,6 +167,7 @@ public sealed class SyncRegistryTests
             ["form_requests"] = _ => f.Request,
             ["status_reports"] = _ => f.Report,
             ["apps"] = _ => f.App,
+            ["app_records"] = _ => f.Entry,
         };
         // Values the tables' rules want (a status of the type, a file of the item, a line's points …).
         var samples = new Dictionary<(string, string), JsonNode?>
@@ -192,6 +197,8 @@ public sealed class SyncRegistryTests
             [("apps", "icon")] = "chart-bar",
             [("apps", "datasets")] = new JsonArray("items", "milestones"),
             [("apps", "contexts")] = new JsonArray("project"),
+            // docs/30 §4: run or live.
+            [("apps", "mode")] = "live",
         };
         // What a review accepts changes only together with marking the report reviewed (ReportReviewTests).
         var together = new HashSet<(string, string)> { ("status_reports", "acceptedMilestones"), ("status_reports", "acceptedCriteria") };
@@ -265,6 +272,7 @@ public sealed class SyncRegistryTests
         public Guid Rect { get; } = Ids.New();
         public Guid Line { get; } = Ids.New();
         public Guid App { get; } = Ids.New();
+        public Guid Entry { get; } = Ids.New();
         public Guid ReportType { get; } = Ids.New();
         public Guid ReportType2 { get; } = Ids.New();
         public Guid Report { get; } = Ids.New();

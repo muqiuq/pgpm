@@ -14,11 +14,15 @@ import {
   type RunResult,
 } from './runs'
 import type { AiAccess } from './sandbox/ai'
-import type { DatasetName, OfferedFile, OutputLine, Proposal, RunError, Trigger } from './sandbox/app'
+import type { DatasetName, OfferedFile, OutputLine, Proposal, RunError, StoredWrite, Trigger } from './sandbox/app'
 import { clampLimit, MIN_RUNNING_MS, runSandbox, type SandboxOptions, type SandboxResult } from './sandbox/run'
 import type { AppRunInput } from './sandbox/app'
 import { declaredFiles, normaliseValues, readFile, screenInputs, type ReadFile } from './screen'
 import { emptyValues, type AppValuesStore, type LastRun, type ScreenCache } from './stores'
+import { LiveController, realClock, type LiveClock } from './live'
+import type { SessionCallbacks, SessionHandle, SessionOptions } from './sandbox/sessionRun'
+import type { WaitMode } from './sandbox/wasi'
+import { refusedLine, type AppStorage, type StorageRefusal } from './storage'
 
 /**
  * What runs an app behind its screen (docs/25-apps.md §5.2): PLM's presses, plus runs of the app's own.
@@ -53,6 +57,26 @@ export interface RunnerEnv {
   /** What `pgpm.ai()` needs, when the app has the AI flag and the user *AI: Use*; null otherwise. */
   ai?: () => AiAccess | null
   context?: { type: string; id: string } | null
+  /** A live app's session (docs/30-live-apps.md §6); without, the browser's worker (sandbox/sessionRun.ts). */
+  session?: (
+    request: { input: AppRunInput; ai?: AiAccess | null; stubAi?: boolean },
+    options: SessionOptions,
+    callbacks: SessionCallbacks,
+  ) => Promise<SessionHandle>
+  /** How a session waits here; without, as the browser can (spawn.ts sessionMode). */
+  sessionMode?: () => WaitMode
+  /** What a live app's `ev.confirm()` asks the user: true or false. */
+  confirm?: (question: { text: string; ok: string | null; cancel: string | null; danger: boolean }) => Promise<boolean>
+  /** A live app's `pgpm.notify()`. */
+  notify?: (appId: string, text: string) => void
+  /** The time a live app's timers follow; the real one without (docs/30 §8.5). */
+  clock?: LiveClock
+  /** Keep each step of a live app for the AI's checks. */
+  keepTimeline?: boolean
+  /** The AI's checks: a live app's questions to the AI get a stub answer, free (docs/30 §8.5). */
+  stubAi?: boolean
+  /** The app's storage (docs/29-app-storage.md §4.2); without, the app has none and its writes go nowhere. */
+  storage?: AppStorage
 }
 
 export interface RunningState {
@@ -110,6 +134,10 @@ export class AppRunner {
   readonly dataStopped = ref(false)
   /** When the data last brought a run: *Updated 14:32*. */
   readonly updatedAt = ref<Date | null>(null)
+  /** Writes to the app's storage the last run made that weren't saved (docs/29 §4.5): the strip names them. */
+  readonly storageRefused = shallowRef<StorageRefusal[]>([])
+  /** What the last good run (or live step) wrote to the app's storage. */
+  readonly stored = shallowRef<StoredWrite[]>([])
 
   /** Proposals not applied, or files not downloaded: leaving asks first. */
   readonly unfinished = computed(
@@ -129,12 +157,30 @@ export class AppRunner {
     if (this.lacked.length) this.dataChanged()
   }
 
+  /** A live app's session and its status (docs/30 §6); null for a run app. */
+  readonly live = shallowRef<LiveController | null>(null)
+
   constructor(
     app: AppDefinition,
-    private readonly env: RunnerEnv,
+    readonly env: RunnerEnv,
   ) {
     this.app.value = { ...app, timeLimit: clampLimit(app.timeLimit) }
     if (typeof window !== 'undefined') window.addEventListener('online', this.reconnected)
+  }
+
+  private get isLive() {
+    return this.app.value?.mode === 'live'
+  }
+
+  /** The live controller for a live app, made once; ended and gone when the app turns into a run app. */
+  private liveController(): LiveController | null {
+    if (!this.isLive) {
+      this.live.value?.end()
+      this.live.value = null
+      return null
+    }
+    this.live.value ??= new LiveController(this, this.env.clock ?? realClock, this.env.keepTimeline === true)
+    return this.live.value
   }
 
   /** Loads the values and the last screen, shows it, then runs the app (`open`) and follows its data. */
@@ -154,25 +200,43 @@ export class AppRunner {
     }
     this.phase.value = last ? 'ready' : 'preparing'
     this.follow()
-    await this.run({ trigger: 'open' })
+    const live = this.liveController()
+    if (live) await live.start()
+    else await this.run({ trigger: 'open' })
   }
 
   /** The app changed (its code saved, its datasets or flags): run it again, following its datasets. */
   async update(app: AppDefinition): Promise<void> {
+    const before = this.app.value
     this.app.value = { ...app, timeLimit: clampLimit(app.timeLimit) }
+    // A live app starts a new session only with a new version of what it runs (docs/30 §6.1): a new name, a share, the
+    // background setting keep the session – and its state – as it is.
+    if (this.live.value && before && app.mode === 'live' && !runsDifferently(before, this.app.value)) return
     this.codeOverride = null
     this.follow()
-    await this.run({ trigger: 'open' })
+    const live = this.liveController()
+    if (live) await live.start()
+    else await this.run({ trigger: 'open' })
   }
 
-  /** *Run* in the code view: the editor's text, saved or not. */
+  /** *Run* in the code view: the editor's text, saved or not. A live app's session starts again with it. */
   async runCode(code: string): Promise<void> {
     this.codeOverride = code
-    await this.run({ trigger: 'open' })
+    const live = this.liveController()
+    if (live) await live.start(code)
+    else await this.run({ trigger: 'open' })
+  }
+
+  /** A live app's *Restart*: a new session with the app's code. */
+  async restart(): Promise<void> {
+    this.failure.value = null
+    const live = this.liveController()
+    if (live) await live.start(this.codeOverride ?? undefined)
   }
 
   /** The page is shown or hidden: data changes run the app only while it is visible. */
   setVisible(visible: boolean): void {
+    this.live.value?.setVisible(visible)
     this.visible = visible
     if (visible && this.pendingData) {
       this.pendingData = false
@@ -185,13 +249,64 @@ export class AppRunner {
   private follow(): void {
     this.unwatch?.()
     this.unwatch = null
-    if (!this.env.watch) return
-    this.unwatch = this.env.watch(datasetsOf(this.app.value!), () => this.dataChanged())
+    const stops: (() => void)[] = []
+    if (this.env.watch) stops.push(this.env.watch(datasetsOf(this.app.value!), () => this.dataChanged()))
+    // Another user's (or device's) change of the app's storage is a data change too; this device's own writes aren't.
+    if (this.env.storage?.watch) stops.push(this.env.storage.watch(this.app.value!.id, () => this.dataChanged()))
+    if (stops.length) this.unwatch = () => stops.forEach((stop) => stop())
+  }
+
+  /** The storage a run is handed: the snapshot's text, or none without a storage. */
+  async storageText(): Promise<string | undefined> {
+    const app = this.app.value!
+    return this.env.storage?.snapshot(app).catch(() => undefined)
+  }
+
+  /**
+   * Saves writes to the app's storage: a good run's, or a live step's. `press`: the run was a press (so shared entries
+   * may be written). What wasn't saved goes to the strip and the Output; answers whether anything was refused.
+   */
+  async saveStored(writes: readonly StoredWrite[], press: boolean): Promise<boolean> {
+    this.stored.value = [...writes]
+    if (!writes.length || !this.env.storage) {
+      if (writes.length === 0) this.storageRefused.value = []
+      return false
+    }
+    const { refused } = await this.env.storage.apply(this.app.value!, writes, { press }).catch((err: unknown) => ({
+      saved: 0,
+      refused: writes.map((w) => ({
+        scope: w.scope,
+        collection: w.collection,
+        key: w.key,
+        reason: (err as Error)?.message ?? String(err),
+        line: w.line,
+      })),
+    }))
+    this.storageRefused.value = refused
+    if (refused.length) {
+      this.output.value = [
+        ...this.output.value,
+        ...refused.map((r) => ({
+          level: 'warn' as const,
+          text: `Not saved: ${r.scope} ${r.collection} “${r.key}” – ${r.reason}`,
+          line: r.line ?? null,
+          column: null,
+        })),
+      ]
+      this.announcement.value = refusedLine(refused)
+    }
+    return refused.length > 0
   }
 
   /** The data changed: the app runs again 2 s after the last change, while visible, unless stopped. */
   dataChanged(): void {
-    if (this.disposed || this.dataStopped.value) return
+    if (this.disposed) return
+    if (this.live.value) {
+      if (this.visible || this.app.value?.background) this.live.value.dataChanged()
+      else this.pendingData = true
+      return
+    }
+    if (this.dataStopped.value) return
     if (!this.visible) {
       this.pendingData = true
       return
@@ -200,6 +315,10 @@ export class AppRunner {
   }
 
   private scheduleData(): void {
+    if (this.live.value) {
+      this.live.value.dataChanged()
+      return
+    }
     clearTimeout(this.dataTimer)
     this.dataTimer = setTimeout(() => void this.run({ trigger: 'data' }), DATA_SETTLE_MS)
   }
@@ -209,6 +328,10 @@ export class AppRunner {
     button: string,
     extra: { point?: Point | null; row?: unknown; selection?: unknown[] } = {},
   ): Promise<void> {
+    if (this.live.value) {
+      this.live.value.press(button, extra)
+      return
+    }
     const running = this.running.value
     if (running) {
       if (running.trigger === 'press' && running.button === button) this.stop()
@@ -225,6 +348,10 @@ export class AppRunner {
     this.values.value = { ...this.values.value, [name]: raw }
     if (!final) return
     await this.saveValues()
+    if (this.live.value) {
+      this.live.value.inputChanged(name)
+      return
+    }
     const d = screenInputs(this.screen.value).find((one) => one.name === name)
     if (!d) return
     if (typeof d.onChange === 'string') await this.run({ trigger: 'press', button: d.onChange, changed: name })
@@ -243,6 +370,10 @@ export class AppRunner {
     const read = await readFile(chosen as File | FileList, d)
     if ('problem' in read) set({ value: null, problem: read.problem, reading: false })
     else set({ value: read, problem: null, reading: false })
+    if (d.runs !== false && !('problem' in read) && this.live.value) {
+      this.live.value.inputChanged(name)
+      return
+    }
     if (d.runs !== false && !('problem' in read)) {
       if (typeof d.onChange === 'string') await this.run({ trigger: 'press', button: d.onChange, changed: name })
       else await this.run({ trigger: 'input', changed: name })
@@ -255,8 +386,9 @@ export class AppRunner {
     this.fileInputs.value = next
   }
 
-  /** Stop: the worker is terminated; nothing of the run is kept. */
+  /** Stop: the worker is terminated; nothing of the run is kept. A live app's session ends (its pgpm.on('stop') first). */
   stop(): void {
+    this.live.value?.stop()
     this.running.value?.controller.abort()
   }
 
@@ -284,6 +416,12 @@ export class AppRunner {
     clearTimeout(this.dataTimer)
     this.unwatch?.()
     this.stop()
+    this.live.value?.end()
+  }
+
+  /** The input and kept values, saved for the user now (a live app's step kept new ones). */
+  saveValuesNow(): Promise<void> {
+    return this.saveValues()
   }
 
   private async saveValues(): Promise<void> {
@@ -333,6 +471,7 @@ export class AppRunner {
         controller.signal,
       )
       this.preparing.value = null
+      const storage = await this.storageText()
       const files = new Map([...this.fileInputs.value].map(([name, f]) => [name, f.value]))
       const { input, missing } = runInput(
         { ...app, code },
@@ -348,6 +487,7 @@ export class AppRunner {
         { locale: this.env.locale?.() ?? deviceLocale(), online: this.env.online?.() ?? navigatorOnline() },
       )
       this.lacked = input.unavailable ?? []
+      if (storage !== undefined) input.storage = storage
       if (request.trigger === 'press' && missing.length) {
         this.output.value = [
           ...this.output.value,
@@ -378,11 +518,15 @@ export class AppRunner {
       // The running state is shown for a quarter of a second at the least.
       const shown = performance.now() - state.since
       if (shown < MIN_RUNNING_MS) await new Promise((r) => setTimeout(r, MIN_RUNNING_MS - shown))
-      this.take(
-        request,
-        interpret(ran, { previous: this.screen.value, kept: this.kept.value, limit: app.timeLimit }),
-        ran,
-      )
+      const result = interpret(ran, { previous: this.screen.value, kept: this.kept.value, limit: app.timeLimit })
+      this.take(request, result, ran)
+      if (result.status === 'ok') {
+        // A good run's writes, all together; the conflicts it was handed are done with (docs/29 §4.5).
+        await this.saveStored(result.stored, request.trigger === 'press')
+        if (storage !== undefined && storage.includes('"conflicts":[{')) {
+          await this.env.storage?.conflictsTaken?.(app.id).catch(() => undefined)
+        }
+      }
     } catch (err) {
       if (controller.signal.aborted) {
         this.output.value = [...this.output.value, { level: 'note', text: 'Stopped. Nothing was kept.' }]
@@ -461,6 +605,17 @@ export class AppRunner {
     // The code view's unsaved text is never the device's last screen of the app.
     if (this.codeOverride === null) void this.env.screens.set(this.app.value!.id, last).catch(() => undefined)
   }
+}
+
+/** Whether a new definition runs differently: its code, data, flags, mode or time limit. */
+function runsDifferently(a: AppDefinition, b: AppDefinition): boolean {
+  return (
+    a.code !== b.code ||
+    a.mode !== b.mode ||
+    a.timeLimit !== b.timeLimit ||
+    a.datasets.join() !== b.datasets.join() ||
+    JSON.stringify(a.flags) !== JSON.stringify(b.flags)
+  )
 }
 
 const navigatorOnline = () => (typeof navigator === 'undefined' ? false : navigator.onLine)

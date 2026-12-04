@@ -2030,6 +2030,26 @@ confirming. The plan and its deviations: [doc 25](25-apps.md).
   *AI: Use* – *Fix with AI*, which hands the error to the chat. The *Output*
   panel shows the app's console; *Files from this run* its downloads.
 
+**Live apps** ([doc 30](30-live-apps.md)): an app runs either as above (*Run*,
+the default) or **live** (⋯ → *Settings* → *How it runs*). A live app is a
+session that stays open while it is shown: it ticks by itself (timers, at
+least a second apart), streams the AI's answers as they are written, asks the
+user to confirm in the middle of a press, and keeps its state between presses.
+
+- Its status line says *Live*, its timers and what it waits for; *Stop* ends
+  it, *Restart* starts it again. A new version of the code starts a new
+  session.
+- **Nothing happens without a click**: only a press may propose changes,
+  download, ask the AI or confirm; timers and data changes only redraw.
+- The time limit holds **per step**; waiting costs nothing. A handler that
+  fails shows its error and the app goes on; an error at the top level ends it.
+- **In the background**: with *Keep running in the background*, a live app goes
+  on when its page is left (at most three per tab) and may show a notice
+  (*pgpm.notify*), with a dot in *Apps*. Nothing runs while no PGPM tab is open.
+- It runs on every browser: with JSPI (Chrome and Edge 137, Firefox 153,
+  Safari 27) at full speed, elsewhere in a slower compatibility engine
+  (*Live · compatibility engine*).
+
 ### 20.3 The list and the page
 
 - **Work → Apps** (`/apps`, offline too): name, description, owner, *Writes*,
@@ -2109,6 +2129,25 @@ MCP assistant:
   proposes the change – never saved without asking.
 - Leaving the page asks before proposals not applied or files not downloaded
   are dropped.
+
+**An app's own storage** ([doc 29](29-app-storage.md)). Besides PGPM's data, an app keeps data of its own as JSON
+entries in named collections: **shared** ones every user of the app sees (a poll's votes, a team checklist, notes) and
+**mine**, which only the user has (their filters, drafts, follow-ups). It works offline and syncs like everything else.
+
+- **When it writes**: an app writes its user's own entries in any run; shared entries only when something is pressed,
+  so opening an app never changes what others see. A run that fails writes nothing.
+- **Two users at once**: an app that gives each user or each thing an entry of its own never collides. When two people
+  change the same shared entry at the same moment, the later change is refused, and the app names it: *1 change to
+  shared storage wasn't saved: Anna changed it first* with **Run again**.
+- **The guard**: an app that reads PGPM data (anything beyond the catalogue and *me*) writes shared entries only with its
+  **Write** flag, and only for users with *Apps that write: Use* – so what one user may see can't reach everyone through
+  the app. Polls and checklists that read nothing of PGPM need no flag.
+- **⋯ → Storage**: *Shared* and *Mine*, each with how full it is (shared: 10,000 entries, 8 MB; mine: 2,000 entries, 2 MB
+  per user), the collections and their entries, who wrote a shared entry and when; search; *Export JSON*. Deleting and
+  clearing shared entries needs *manage* on the app; one's own entries are one's own to delete. The code view shows
+  *Storage 340 entries · 1.2 MB* beside the datasets.
+- Storage isn't part of the app's versions: restoring a version keeps it, a duplicate starts empty. The AI never writes
+  it: its trial runs work on a copy.
 
 ### 20.6 The chat
 

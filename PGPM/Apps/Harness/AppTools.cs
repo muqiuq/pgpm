@@ -40,14 +40,16 @@ public static class AppTools
     };
 
     private static readonly AiToolSpec View = new(ViewApp,
-        "Shows the app's current code with line numbers (the numbers are not part of the code), its version, datasets and flags. "
+        "Shows the app's current code with line numbers (the numbers are not part of the code), its version, mode, settings, datasets "
+        + "and flags. "
         + "Give from_line and to_line for a part of a long app.",
         Obj(new JsonObject { ["from_line"] = Int("First line to show (1-based)."), ["to_line"] = Int("Last line to show.") }));
 
     private static readonly AiToolSpec Describe = new(DescribeData,
         "Describes the datasets an app can read (the shape of their rows) and this instance's catalogue as the user sees it: item "
-        + "types, statuses with their categories, every field with key, label, type and options, templates, report types, roles. "
-        + "Use it before relying on a field key or a status name.",
+        + "types, statuses with their categories, every field with key, label, type and options, templates, report types, roles; "
+        + "and the app's storage: its shared collections and the user's own, with counts and a few entries. "
+        + "Use it before relying on a field key, a status name or a collection.",
         Obj(new JsonObject
         {
             ["datasets"] = Strings("The datasets to describe (items, milestones, reports, requests, assignments, links, maps, persons); all when left out."),
@@ -77,6 +79,17 @@ public static class AppTools
         ["datasets"] = Strings("The datasets the app reads, all of them: items, milestones, reports, requests, assignments, links, maps, persons."),
         ["name"] = Str("A new name for the app (at most 120 characters)."),
         ["description"] = Str("A new one-paragraph description."),
+        ["mode"] = new JsonObject
+        {
+            ["type"] = "string", ["enum"] = new JsonArray("run", "live"),
+            ["description"] = "run (the default): the app runs from top to bottom on every event. live: a session while the app is shown, "
+                + "with timers, awaits and state in memory. Left out, the mode stays.",
+        },
+        ["background"] = new JsonObject
+        {
+            ["type"] = "boolean",
+            ["description"] = "A live app's timers keep running while it isn't shown (only while a PGPM tab is open). Left out, it stays.",
+        },
     };
 
     private static readonly AiToolSpec Edit = new(EditCode,
@@ -100,6 +113,8 @@ public static class AppTools
             ["datasets"] = AppDetails["datasets"]!.DeepClone(),
             ["name"] = AppDetails["name"]!.DeepClone(),
             ["description"] = AppDetails["description"]!.DeepClone(),
+            ["mode"] = AppDetails["mode"]!.DeepClone(),
+            ["background"] = AppDetails["background"]!.DeepClone(),
         }, "edits", "summary"));
 
     private static readonly AiToolSpec Write = new(WriteCode,
@@ -112,6 +127,8 @@ public static class AppTools
             ["summary"] = Str("One line for the user: what this version does."),
             ["name"] = AppDetails["name"]!.DeepClone(),
             ["description"] = AppDetails["description"]!.DeepClone(),
+            ["mode"] = AppDetails["mode"]!.DeepClone(),
+            ["background"] = AppDetails["background"]!.DeepClone(),
         }, "code", "datasets", "summary"));
 
     private static readonly AiToolSpec Run = new(RunApp,
@@ -124,7 +141,10 @@ public static class AppTools
             {
                 ["type"] = "array",
                 ["description"] = "Steps: {\"set\": {\"phase\": \"PoC\"}} sets inputs, {\"press\": \"review\"} presses a button, "
-                    + "{\"row\": {\"table\": \"name\", \"index\": 0}} clicks a table row.",
+                    + "{\"row\": {\"table\": \"name\", \"index\": 0}} clicks a table row. Live apps also: {\"wait\": 30000} advances the "
+                    + "app's virtual clock (timers fire, nothing waits for real), {\"data\": \"changed\"} a data change, {\"hide\": true} "
+                    + "and {\"show\": true} the app hidden and shown again, {\"confirm\": false} the answer to the next ev.confirm (true when "
+                    + "left out).",
                 ["items"] = new JsonObject { ["type"] = "object" },
             },
             ["screenshot"] = new JsonObject { ["type"] = "boolean", ["description"] = "Also a picture of the screen." },

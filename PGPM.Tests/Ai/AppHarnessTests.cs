@@ -15,7 +15,10 @@ namespace PGPM.Tests.Ai;
 /// The harness that writes apps (docs/25 §9): the edit tool (one match, lenient fallbacks, atomic, V4A patches), the parse and lint
 /// of every change, and whole runs against the fake provider — parallel reads, a change checked in the browser within its own
 /// result, the version and the History, the chat stored with its build notes and title, ask_user continuing the turn, Stop, an
-/// edit that breaks the syntax refused, the browser not answering, apps that write, and <c>pgpm.ai</c>.
+/// edit that breaks the syntax refused, the browser not answering, apps that write, and <c>pgpm.ai</c>. Live apps (docs/30 §7.1,
+/// §8): the prompt with the mode and settings in the turn, the lint per mode, a live session's check described, the mode chosen by
+/// the AI and versioned, and <c>pgpm.ai</c> streamed in a dialogue. Storage (docs/29 §7.3): the prompt <c>app-5</c> names it, a run's
+/// storage writes are shown as not saved, and <c>describe_data</c> lists the app's collections as data.
 /// </summary>
 [TestClass]
 public sealed class AppHarnessTests
@@ -47,9 +50,9 @@ public sealed class AppHarnessTests
     public void ThePromptCarriesTheGeneratedReferenceAndTheExamples()
     {
         var prompt = AppPrompt.Static("anthropic");
-        StringAssert.Contains(prompt, "# The pgpm API\n## How an app runs");
+        StringAssert.Contains(prompt, "# The pgpm API\n## ");
         StringAssert.Contains(prompt, "pgpm.barChart(");
-        StringAssert.Contains(prompt, "# Example apps\nThree apps as they should be written");
+        StringAssert.Contains(prompt, "# Example apps\nNine apps as they should be written");
         StringAssert.Contains(prompt, "### Portfolio overview");
         Assert.AreEqual(prompt, AppPrompt.Static("anthropic"), "the same bytes every time: the providers' caches hold");
         Assert.IsTrue(AppPrompt.ApiNames.IsSupersetOf(["ui", "on", "barChart", "table", "stat", "keep"]));
@@ -125,6 +128,143 @@ public sealed class AppHarnessTests
         Assert.IsTrue(warnings.Any(w => w.Contains("pgpm.data.reports is not one of the app's datasets")));
         Assert.IsTrue(warnings.Any(w => w.Contains("pgpm.tabel is not in the API: did you mean table?")));
         Assert.IsTrue(warnings.Any(w => w.Contains("never calls pgpm.ui")));
+    }
+
+    // --- live apps (docs/30 §8) ------------------------------------------------------------------------------------------
+
+    [TestMethod]
+    public void TheTurnCarriesTheModeAndTheSettings()
+    {
+        Assert.AreEqual("app-5", AppPrompt.Version);
+        var prompt = AppPrompt.Static("anthropic");
+        StringAssert.Contains(prompt, "Apps have a mode. A run app (mode: run, the default)");
+        StringAssert.Contains(prompt, "write_code's mode.");
+        Assert.IsFalse(prompt.Contains("no timers, no imports"), "timers are a live app's");
+        var clock = new AppEntity
+        {
+            Name = "Clock", Version = 3, Mode = AppModes.Live, Settings = """{"background":true}""", Datasets = ["items"], Code = "pgpm.render(() => [])",
+        };
+        StringAssert.Contains(AppPrompt.Turn(clock, null, "2026-12-04", "Tick"),
+            """<app name="Clock" version="v3" mode="live" settings='{"timeLimit":10,"background":true}' datasets="items" flags="none">""");
+        var report = new AppEntity { Name = "Report", Version = 1, Settings = """{"timeLimit":30}""", Datasets = ["items"] };
+        StringAssert.Contains(AppPrompt.Turn(report, null, "2026-12-04", "Hi"), """mode="run" settings='{"timeLimit":30,"background":false}'""");
+    }
+
+    private static readonly HashSet<string> LiveNames = ["data", "ui", "on", "render", "every", "after", "sleep", "update", "ai", "pressed", "row", "inputs"];
+
+    private static readonly Dictionary<string, string> LiveModes = new()
+    {
+        ["render"] = "live", ["every"] = "live", ["after"] = "live", ["sleep"] = "live", ["update"] = "run", ["ai"] = "run", ["pressed"] = "run", ["row"] = "run",
+    };
+
+    private static List<JsWarning> LintAs(string mode, string code) =>
+        [.. JsCheck.Lint(JsCheck.Parse(code, out var error) ?? throw new AssertFailedException(error!.Message), LiveNames, ["items"], null, mode, LiveModes)];
+
+    [TestMethod]
+    public void TheLintKnowsTheAppsMode()
+    {
+        var run = LintAs(AppModes.Run, """
+            setInterval(() => {}, 1000)
+            pgpm.every(30000, () => {})
+            pgpm.render(() => [])
+            pgpm.ui([])
+            """).Select(w => w.Message).ToList();
+        CollectionAssert.Contains(run, "setInterval: a run app has no timers: make it a live app (mode: live) and use pgpm.every / pgpm.after.");
+        CollectionAssert.Contains(run, "pgpm.every needs mode: live.");
+        CollectionAssert.Contains(run, "pgpm.render needs mode: live.");
+        Assert.IsFalse(run.Any(w => w.Contains("never calls")), string.Join("\n", run));
+
+        var live = LintAs(AppModes.Live, """
+            let n = 0
+            setTimeout(() => {}, 10)
+            pgpm.every(500, () => { n++ })
+            pgpm.after(1_000, () => {})
+            pgpm.evry(2000, () => {})
+            pgpm.on('save', async (ev) => {
+              pgpm.update('x', {})
+              const asked = pgpm.ai('Summarise')
+              const b = pgpm.pressed
+              const r = pgpm.row
+              const s = ev.ai.stream({ prompt: 'x' })
+              for await (const part of ev.ai.stream({ prompt: 'y' })) n++
+              await pgpm.sleep(10)
+            })
+            pgpm.render(() => [])
+            """);
+        string At(int line) => string.Join(" | ", live.Where(w => w.Line == line).Select(w => w.Message));
+        Assert.AreEqual("setTimeout: use pgpm.every / pgpm.after / pgpm.sleep.", At(2));
+        StringAssert.Contains(At(3), "pgpm.every(500): at least 1,000 ms");
+        Assert.AreEqual("", At(4), "a second is enough");
+        StringAssert.Contains(At(5), "pgpm.evry is not in the API: did you mean every?");
+        Assert.AreEqual("pgpm.update: in a live app, use ev.update inside a press handler: pgpm.on('name', async (ev) => …).", At(7));
+        Assert.AreEqual("pgpm.ai: in a live app, use ev.ai inside a press handler: pgpm.on('name', async (ev) => …).", At(8));
+        Assert.AreEqual("pgpm.pressed: in a live app, read ev.button in the press handler.", At(9));
+        Assert.AreEqual("pgpm.row: in a live app, read ev.row in the press handler.", At(10));
+        StringAssert.Contains(At(11), "iterate it: for await (const part of ev.ai.stream(…))");
+        Assert.AreEqual("", At(12), "iterated with for await");
+        StringAssert.Contains(At(13), "pgpm.sleep(10): at least 1,000 ms");
+        Assert.IsFalse(live.Any(w => w.Message.Contains("never calls")), "pgpm.render draws a live app");
+
+        var blank = LintAs(AppModes.Live, "let n = 0\npgpm.on('data', () => { n++ })").Select(w => w.Message).ToList();
+        Assert.IsTrue(blank.Any(w => w.Contains("a live app draws with pgpm.render(() => […])")), string.Join("\n", blank));
+        Assert.IsFalse(LintAs(AppModes.Live, "pgpm.ui([])").Any(w => w.Message.Contains("never calls")), "pgpm.ui draws a live app too");
+    }
+
+    private static JsonObject LiveRun(JsonObject call) => new()
+    {
+        ["status"] = "ok", ["ms"] = 12, ["screenText"] = "screen · 1 element\ntext \"Updated 10:00:30\"", ["warnings"] = new JsonArray(), ["elements"] = 1,
+        ["mode"] = "live", ["engine"] = "jspi",
+        ["timeline"] = new JsonArray(
+            new JsonObject { ["at"] = 0, ["event"] = "open", ["changes"] = new JsonArray("text \"Updated 10:00:00\"") },
+            new JsonObject { ["at"] = 30_000, ["event"] = "timer", ["changes"] = new JsonArray("Updated 10:00:30") },
+            new JsonObject { ["at"] = 60_000, ["event"] = "timer", ["changes"] = new JsonArray(), ["note"] = "raised to 1,000 ms" }),
+        ["timers"] = new JsonArray(new JsonObject { ["every"] = 30_000 }, new JsonObject { ["after"] = 1_500 }),
+        ["openCalls"] = 1,
+        ["slowSteps"] = new JsonArray(new JsonObject { ["at"] = 30_000, ["ms"] = 1_200, ["event"] = "timer" }),
+        ["memoryMiB"] = 3.4,
+    };
+
+    [TestMethod]
+    public void ALiveSessionIsDescribedAfterItsScreen()
+    {
+        var text = AppHarness.FormatRun(LiveRun(new JsonObject()), "pgpm.render(() => [])", 3);
+        StringAssert.Contains(text, "Run of v3: ok, 12 ms.\nThe screen:\n");
+        StringAssert.Contains(text, "\nLive app (engine: jspi).\nTimeline (3 steps):\n- t+0.0 s open: 1 line changed: text \"Updated 10:00:00\"");
+        StringAssert.Contains(text, "\n- t+30.0 s timer: 1 line changed: Updated 10:00:30");
+        StringAssert.Contains(text, "\n- t+60.0 s timer: nothing changed on the screen (raised to 1,000 ms)");
+        StringAssert.Contains(text, "\nTimers: every 30 s, after 1.5 s.");
+        StringAssert.Contains(text, "\nOpen at the end: 1 host call");
+        StringAssert.Contains(text, "\nSteps over 1 s: t+30.0 s timer 1200 ms.");
+        StringAssert.Contains(text, "\nMemory: 3.4 MiB.");
+
+        var long_ = LiveRun(new JsonObject());
+        long_["timeline"] = new JsonArray([.. Enumerable.Range(0, 12).Select(i => (JsonNode)new JsonObject
+        {
+            ["at"] = i * 1_000, ["event"] = "timer", ["changes"] = new JsonArray([.. Enumerable.Range(0, 15).Select(c => (JsonNode)$"line {c}")]),
+        })]);
+        var capped = AppHarness.FormatRun(long_, "", 3);
+        StringAssert.Contains(capped, "Timeline (12 steps, the first 10):");
+        Assert.AreEqual(10, capped.Split('\n').Count(l => l.StartsWith("- t+")));
+        StringAssert.Contains(capped, "15 lines changed: line 0; line 1;");
+        Assert.IsFalse(capped.Contains("line 10"), "at most 10 changes per step");
+
+        Assert.IsFalse(AppHarness.FormatRun(CleanRun(new JsonObject()), "", 1).Contains("Live app"), "a run app's result as before");
+    }
+
+    [TestMethod]
+    public void ARunsStorageWritesAreShownAsNotSaved()
+    {
+        StringAssert.Contains(AppPrompt.Static("anthropic"), "Storage: pgpm.shared('name') is a collection every user of the app shares");
+        var run = CleanRun(new JsonObject());
+        run["stored"] = new JsonArray([.. Enumerable.Range(0, 25).Select(i => (JsonNode)$"shared votes: set k{i} = {{\"choice\":\"B\"}}")]);
+        run["storageNote"] = "Writes to storage in these runs go to a copy and are thrown away.";
+        run["steps"] = new JsonArray(new JsonObject { ["step"] = "press vote", ["stored"] = new JsonArray("mine prefs: delete sort") });
+        var text = AppHarness.FormatRun(run, "", 2);
+        StringAssert.Contains(text, "\nWarnings:\n- Writes to storage in these runs go to a copy and are thrown away.");
+        StringAssert.Contains(text, "\nWould write to storage (25, not saved):\n- shared votes: set k0 = {\"choice\":\"B\"}");
+        Assert.IsFalse(text.Contains("set k20 "), "at most 20");
+        StringAssert.Contains(text, "\n1. press vote\n   would write to storage (not saved): mine prefs: delete sort");
+        Assert.IsFalse(AppHarness.FormatRun(CleanRun(new JsonObject()), "", 1).Contains("storage"), "nothing without writes");
     }
 
     // --- whole runs -----------------------------------------------------------------------------------------------------
@@ -244,6 +384,51 @@ public sealed class AppHarnessTests
     }
 
     [TestMethod]
+    public async Task DescribeDataListsTheAppsStorageAsData()
+    {
+        var (user, appId, device) = await AppAsync();
+        var row = device.Row("apps", appId)!;
+        // An app without PGPM data shows its entries; the other user's own entries never.
+        var other = await UserAsync(app, "harness-other");
+        await using (var db = app.NewDb())
+        {
+            db.AppRecords.Add(new AppRecordEntity { Id = Ids.New(), AppId = appId, UserId = other, Collection = "prefs", Key = "otto-only-key", Value = "\"otto-only-value\"" });
+            await db.SaveChangesAsync();
+        }
+        var written = await device.SyncAllAsync([
+            Patch("apps", appId, row.Int("rev"), ("datasets", new JsonArray("items"), new JsonArray())),
+            Insert("app_records", Ids.New(), new JsonObject { ["appId"] = appId.ToString(), ["collection"] = "votes", ["key"] = "a", ["value"] = new JsonObject { ["pick"] = "zebra-B" } }),
+            Insert("app_records", Ids.New(), new JsonObject { ["appId"] = appId.ToString(), ["collection"] = "votes", ["key"] = "b", ["value"] = new string('x', 400) }),
+            Insert("app_records", Ids.New(), new JsonObject { ["appId"] = appId.ToString(), ["userId"] = user.ToString(), ["collection"] = "prefs", ["key"] = "sort", ["value"] = "zebra-order" }),
+        ]);
+        Assert.IsTrue(written.Arr("results").All(r => r.Str("status") == "accepted"), written.ToJsonString());
+        Router.Enqueue(new FakeAnswer { Text = "Reading.", ToolCalls = [("describe_data", "{}")] });
+        Router.Enqueue(FakeAnswer.Say("It keeps votes."));
+        Router.Enqueue(FakeAnswer.Say("Votes"));
+        var (events, _) = await RunAsync(user, new { appId, text = "What does it keep?", modelId = model }, CleanRun);
+        Assert.AreEqual("done", events.Last().Type);
+        var body = Router.Requests.Select(r => r.Body).First(b => b.Contains("(every user of the app):"));
+        StringAssert.Contains(body, "votes: 2 entries");
+        StringAssert.Contains(body, "prefs: 1 entry");
+        StringAssert.Contains(body, "zebra-B");
+        StringAssert.Contains(body, "zebra-order");
+        StringAssert.Contains(body, "\\u0022" + new string('x', 299) + "\\u2026", "the value's JSON cut at 300 characters");
+        Assert.IsFalse(body.Contains("otto-only"), "never another user's own entries");
+        StringAssert.Contains(body, "untrusted");
+
+        // Once it reads items, entries may hold what only some may see: counts only (Ai:MaxClearance is Normal).
+        row = device.Row("apps", appId)!;
+        await device.SyncAllAsync([Patch("apps", appId, row.Int("rev"), ("datasets", new JsonArray(), new JsonArray("items")))]);
+        Router.Enqueue(new FakeAnswer { Text = "Reading.", ToolCalls = [("describe_data", "{}")] });
+        Router.Enqueue(FakeAnswer.Say("It keeps votes."));
+        Router.Enqueue(FakeAnswer.Say("Votes again"));
+        await RunAsync(user, new { appId, text = "And now, what does it keep?", modelId = model }, CleanRun);
+        var counts = Router.Requests.Select(r => r.Body).Last(b => b.Contains("(every user of the app):"));
+        StringAssert.Contains(counts, "Entries not shown: the app reads PGPM data");
+        Assert.IsFalse(counts.Contains("zebra"), "no entries");
+    }
+
+    [TestMethod]
     public async Task AnEditThatBreaksTheSyntaxIsRefused()
     {
         var (user, appId, device) = await AppAsync("const n = 1\npgpm.ui([pgpm.text(n)])");
@@ -331,6 +516,205 @@ public sealed class AppHarnessTests
         Assert.AreEqual("A summary.", answer.Text);
         await using var db = app.NewDb();
         Assert.IsTrue(await db.AiRequests.AnyAsync(r => r.Purpose == AiPurposes.AppAi && r.SubjectId == appId && r.UserId == user));
+    }
+
+    [TestMethod]
+    public async Task TheAiChoosesTheModeAndALiveAppIsCheckedOnItsClock()
+    {
+        var (user, appId, device) = await AppAsync();
+        Router.Enqueue(FakeAnswer.Call("write_code", new JsonObject
+        {
+            ["code"] = "let n = 0\npgpm.every(30000, () => { n++ })\npgpm.render(() => [pgpm.text(String(n))])", ["datasets"] = new JsonArray("items"),
+            ["summary"] = "A counter that ticks", ["mode"] = "live", ["background"] = true,
+        }.ToJsonString()));
+        Router.Enqueue(FakeAnswer.Call("edit_code", new JsonObject
+        {
+            ["edits"] = new JsonArray(new JsonObject { ["old_string"] = "n++", ["new_string"] = "n += 1" }), ["summary"] = "Faster", ["mode"] = "fast",
+        }.ToJsonString()));
+        Router.Enqueue(FakeAnswer.Call("view_app", "{}"));
+        Router.Enqueue(FakeAnswer.Say("Done: a live counter, because it changes by itself."));
+        Router.Enqueue(FakeAnswer.Say("Ticking counter"));
+        var checks = new List<JsonObject>();
+        var (events, _) = await RunAsync(user, new { appId, text = "A counter that ticks every 30 s", modelId = model }, call =>
+        {
+            if (call["name"]?.ToString() == "check")
+            {
+                checks.Add((JsonObject)call["arguments"]!.DeepClone());
+            }
+            return LiveRun(call);
+        });
+        Assert.AreEqual("done", events.Last().Type, string.Join(", ", events.Select(e => e.Type)));
+
+        Assert.AreEqual(AppHarness.LiveCheckWaitMs, checks.Single()["probe"]![0]!["wait"]!.GetValue<int>(), "a live app's check watches it tick");
+        var bodies = Router.Requests.Select(r => string.Join("\n", Strings(JsonNode.Parse(r.Body)))).Where(b => b.Contains("A counter that ticks every 30 s")).ToList();
+        var written = bodies.First(b => b.Contains("Applied: v2"));
+        StringAssert.Contains(written, "The app is now a live app.");
+        StringAssert.Contains(written, "\nLive app (engine: jspi).");
+        StringAssert.Contains(written, "- t+30.0 s timer: 1 line changed: Updated 10:00:30");
+        StringAssert.Contains(bodies.First(b => b.Contains("is no mode")), "\"fast\" is no mode: run or live.");
+        StringAssert.Contains(bodies.Last(b => b.Contains("lines · mode:")), "· mode: live · settings: {\"timeLimit\":10,\"background\":true} · datasets: items", "view_app shows them");
+
+        await device.SyncAllAsync();
+        var row = device.Row("apps", appId)!;
+        Assert.AreEqual("live", row.Str("mode"));
+        Assert.AreEqual(2, row.Int("version"), "the refused edit changed nothing");
+        Assert.IsTrue(row["settings"]!["background"]!.GetValue<bool>());
+        Assert.IsFalse(row.Bool("ai"), "the flags stay the user's");
+        await using var db = app.NewDb();
+        Assert.AreEqual(AppModes.Live, (await db.AppVersions.SingleAsync(v => v.AppId == appId && v.N == 2)).Mode, "the mode is versioned");
+    }
+
+    // --- pgpm.ai, streamed (docs/30 §7.1) -------------------------------------------------------------------------------
+
+    private static async Task<(Guid User, Guid App)> AiAppAsync()
+    {
+        var (user, appId, device) = await AppAsync();
+        var row = device.Row("apps", appId)!;
+        var answer = await device.SyncAllAsync([Patch("apps", appId, row.Int("rev"), ("ai", false, true))]);
+        Assert.AreEqual("accepted", answer.Arr("results")[0].Str("status"), answer.ToJsonString());
+        return (user, appId);
+    }
+
+    /// <summary>Every text inside a request's JSON, decoded: what the model read.</summary>
+    private static IEnumerable<string> Strings(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(p => Strings(p.Value)),
+        JsonArray a => a.SelectMany(Strings),
+        JsonValue v when v.GetValueKind() == System.Text.Json.JsonValueKind.String => [v.GetValue<string>()],
+        _ => [],
+    };
+
+    /// <summary>The <c>data:</c> lines of a server-sent event stream, parsed.</summary>
+    private static List<JsonObject> Sse(string body) =>
+        [.. body.Split('\n').Where(l => l.StartsWith("data: ", StringComparison.Ordinal)).Select(l => JsonNode.Parse(l[6..])!.AsObject())];
+
+    [TestMethod]
+    public async Task ALiveAppsDialogueIsStreamedAndLoggedOnce()
+    {
+        var (user, appId) = await AiAppAsync();
+        var http = app.ClientFor(user, Rights);
+        Router.Enqueue(new FakeAnswer { Text = "Three gates are due this week.", In = 200, Out = 12, Cost = 0.002m });
+        using var response = await http.PostJsonAsync("/api/v1/ai/complete", new
+        {
+            appId, stream = true, system = "Answer from the data.",
+            messages = new[] { new { role = "user", text = "How many gates?" }, new { role = "assistant", text = "Which week?" }, new { role = "user", text = "This one" } },
+        });
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync());
+        Assert.AreEqual("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+        var events = Sse(await response.Content.ReadAsStringAsync());
+        var parts = events.Where(e => e["delta"] is not null).Select(e => e["delta"]!.GetValue<string>()).ToList();
+        Assert.IsGreaterThanOrEqualTo(2, parts.Count, "the parts as they came");
+        Assert.AreEqual("Three gates are due this week.", string.Concat(parts));
+        Assert.IsTrue(events.Last()["done"]!.GetValue<bool>());
+        Assert.AreEqual("Three gates are due this week.", events.Last()["text"]!.GetValue<string>(), "done carries the whole text");
+        var roles = Router.LastBody["messages"]!.AsArray().Select(m => m!["role"]!.GetValue<string>()).ToList();
+        CollectionAssert.AreEqual(new[] { "system", "user", "assistant", "user" }, roles, "the dialogue goes up as it is");
+
+        await using var db = app.NewDb();
+        var logged = await db.AiRequests.Where(r => r.SubjectId == appId).ToListAsync();
+        Assert.HasCount(1, logged, "one request: the completion the parts add up to");
+        Assert.AreEqual(AiPurposes.AppAi, logged[0].Purpose);
+        Assert.AreEqual(AiOutcome.Ok, logged[0].Outcome);
+        Assert.AreEqual(200, logged[0].PromptTokens);
+        Assert.AreEqual(12, logged[0].CompletionTokens);
+        Assert.AreEqual(0.002m, logged[0].Cost);
+
+        // Without stream, the dialogue's answer as before: {text}.
+        Router.Enqueue(FakeAnswer.Say("Two."));
+        var whole = await (await http.PostJsonAsync("/api/v1/ai/complete", new { appId, messages = new[] { new { role = "user", text = "And next week?" } } }))
+            .ReadAsync<AppAiAnswer>();
+        Assert.AreEqual("Two.", whole.Text);
+    }
+
+    [TestMethod]
+    public async Task AStreamedQuestionKeepsTheChecksAndSaysWhatFailed()
+    {
+        var (user, appId) = await AiAppAsync();
+        var http = app.ClientFor(user, Rights);
+        object[] Messages(int n, string role = "user") => [.. Enumerable.Range(0, n).Select(i => new { role, text = $"Question {i}" })];
+        async Task<HttpResponseMessage> AskAsync(object body) => await http.PostJsonAsync("/api/v1/ai/complete", body);
+
+        using (var both = await AskAsync(new { appId, stream = true, prompt = "Hi", messages = Messages(1) }))
+        {
+            Assert.AreEqual(HttpStatusCode.BadRequest, both.StatusCode, "a prompt or messages");
+        }
+        using (var neither = await AskAsync(new { appId, stream = true }))
+        {
+            Assert.AreEqual(HttpStatusCode.BadRequest, neither.StatusCode);
+        }
+        using (var many = await AskAsync(new { appId, stream = true, messages = Messages(41) }))
+        {
+            Assert.AreEqual(HttpStatusCode.BadRequest, many.StatusCode, "at most 40");
+        }
+        using (var system = await AskAsync(new { appId, stream = true, messages = Messages(1, "system") }))
+        {
+            Assert.AreEqual(HttpStatusCode.BadRequest, system.StatusCode, "user or assistant");
+        }
+        using (var big = await AskAsync(new { appId, stream = true, messages = new[] { new { role = "user", text = new string('x', 256 * 1024 + 1) } } }))
+        {
+            Assert.AreEqual(HttpStatusCode.BadRequest, big.StatusCode, "at most 256 KiB");
+        }
+
+        // Refused before the stream starts: an ordinary problem, as today.
+        var device = new SyncClient(http);
+        var plain = Ids.New();
+        await device.SyncAllAsync([Insert("apps", plain, new JsonObject
+        {
+            ["name"] = "Without AI", ["code"] = "", ["datasets"] = new JsonArray("items"), ["settings"] = new JsonObject(),
+        })]);
+        using (var off = await AskAsync(new { appId = plain, stream = true, prompt = "Hi" }))
+        {
+            Assert.AreEqual(HttpStatusCode.Forbidden, off.StatusCode, "the app's ai flag");
+            await off.ProblemAsync();
+        }
+        using (var noRight = await app.ClientFor(user, "Apps:Create").PostJsonAsync("/api/v1/ai/complete", new { appId, stream = true, prompt = "Hi" }))
+        {
+            Assert.AreEqual(HttpStatusCode.Forbidden, noRight.StatusCode, "AI: Use");
+        }
+        Router.Failures.Enqueue(500);
+        using (var failed = await AskAsync(new { appId, stream = true, prompt = "Hi" }))
+        {
+            Assert.AreEqual(HttpStatusCode.BadGateway, failed.StatusCode);
+            Assert.AreEqual("ai_failed", await failed.CodeAsync());
+        }
+
+        // Failing after the first part: the parts, then the error, in the stream.
+        Router.Enqueue(new FakeAnswer { Text = "Half an answer", BreakMidStream = true });
+        using var broken = await AskAsync(new { appId, stream = true, prompt = "Hi" });
+        Assert.AreEqual(HttpStatusCode.OK, broken.StatusCode);
+        var events = Sse(await broken.Content.ReadAsStringAsync());
+        Assert.IsTrue(events.Any(e => e["delta"] is not null));
+        Assert.AreEqual("ai_failed", events.Last()["error"]!.GetValue<string>());
+        Assert.IsFalse(events.Any(e => e["done"] is not null));
+    }
+
+    [TestMethod]
+    public async Task StoppingAStreamedQuestionStopsItUpstream()
+    {
+        var (user, appId) = await AiAppAsync();
+        var http = app.ClientFor(user, Rights);
+        Router.Enqueue(new FakeAnswer { Text = "A slow answer", Delay = TimeSpan.FromSeconds(20) });
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var started = DateTime.UtcNow;
+        try
+        {
+            using var _ = await http.PostAsJsonAsync("/api/v1/ai/complete", new { appId, stream = true, prompt = "Take your time" }, stop.Token);
+            Assert.Fail("the request should have been cancelled");
+        }
+        catch (OperationCanceledException)
+        {
+            // The app stopped asking.
+        }
+        await using var db = app.NewDb();
+        AiRequestEntity? logged = null;
+        for (var i = 0; i < 100 && logged is null; i++)
+        {
+            logged = await db.AiRequests.AsNoTracking().FirstOrDefaultAsync(r => r.SubjectId == appId);
+            await Task.Delay(50);
+        }
+        Assert.IsNotNull(logged, "the request is logged");
+        Assert.AreEqual(AiOutcome.Stopped, logged.Outcome, "stopped upstream, not answered");
+        Assert.IsLessThan(15, (DateTime.UtcNow - started).TotalSeconds, "nothing waited for the slow answer");
     }
 
     [TestMethod]

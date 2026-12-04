@@ -1,10 +1,11 @@
 import { elementEntry, flattenScreen, type Declaration } from './elements/registry'
 import { deviceLocale } from './format'
 import { codeFrame, datasetsOf, interpret, runInput, type AppDefinition, type Locale, type RunRequest } from './runs'
-import type { AppPermissions, DatasetName, OutputLine, Proposal, RunError } from './sandbox/app'
+import type { AppMode, AppPermissions, DatasetName, OutputLine, Proposal, RunError, StoredWrite } from './sandbox/app'
 import { clampLimit, runSandbox, type SandboxOptions, type SandboxResult } from './sandbox/run'
 import type { AppRunInput } from './sandbox/app'
 import { screenText } from './snapshot'
+import { MemoryAppStorage, writeLine } from './storage'
 
 /**
  * The AI's run of an app (docs/25-apps.md §9.3 `run_app`, §9.4 layers 4–6): the code run in the sandbox as an `open` run,
@@ -13,9 +14,19 @@ import { screenText } from './snapshot'
  * client tool calls this in the user's browser; the eval runner (§9.12) the same in Node, with its own sandbox.
  */
 
-/** One step of a probe: set inputs (runs the app as a change would), or press a button, a row, a canvas. */
+/**
+ * One step of a probe: set inputs (runs the app as a change would), or press a button, a row, a canvas. A live app's
+ * check (docs/30-live-apps.md §8.5) also waits on its virtual clock, changes the data, hides and shows the app, and says
+ * what the next confirmation answers.
+ */
 export type ProbeStep =
   | { set: Record<string, string | number | boolean> }
+  | { wait: number }
+  | { data: 'changed' }
+  | { hide: true }
+  | { show: true }
+  | { confirm: boolean }
+  | { row: { table: string; index: number } }
   | {
       press: string
       row?: unknown
@@ -34,6 +45,8 @@ export type ProbeStep =
 
 export interface AgentRunRequest {
   code: string
+  /** `live`: checked as a session on a virtual clock (agentLive.ts). */
+  mode?: AppMode
   datasets: readonly DatasetName[]
   flags?: Partial<AppPermissions>
   timeLimit?: number
@@ -41,6 +54,10 @@ export interface AgentRunRequest {
 }
 
 export interface AgentEnv {
+  /** A live app's session; without, the browser's worker (sandbox/sessionRun.ts). The evals open theirs in Node. */
+  session?: import('./runner').RunnerEnv['session']
+  /** How a live app's session waits here; without, as the browser can. */
+  sessionMode?: () => import('./sandbox/wasi').WaitMode
   /** The datasets' JSON texts (local/appData.ts AppDatasets.textsOf). */
   data: (names: readonly DatasetName[]) => Promise<Partial<Record<DatasetName, string>>>
   /** The sandbox; without, the browser's (run.ts). The eval runner passes a Node one. */
@@ -51,6 +68,8 @@ export interface AgentEnv {
   online?: boolean
   /** The run's clock (pgpm.today, pgpm.now); the eval pins it. */
   at?: Date
+  /** The app's storage as the device has it (a snapshot's text): the runs get a copy, never saved (docs/29 §5). */
+  storage?: () => Promise<string | null>
 }
 
 export interface StepResult {
@@ -65,6 +84,8 @@ export interface StepResult {
   proposed: Proposal[]
   /** Files the step would offer. */
   files: string[]
+  /** What the step would write to the app's storage, one line each: on a copy, thrown away (docs/29 §5). */
+  stored?: string[]
   nothing: boolean
 }
 
@@ -81,6 +102,25 @@ export interface AgentRunResult {
   elements: Record<string, number>
   /** The screen after the last step, as declared: for the eval's graders (§9.12), never sent to the model. */
   screen: Declaration[]
+  /** What the opening run would write to the app's storage, one line each (docs/29 §5). */
+  stored?: string[]
+  /** Every write of the check, for the evals' graders: never sent to the model. */
+  writes?: StoredWrite[]
+}
+
+/** The storage the AI's runs use: a copy of the device's, or an empty one. */
+export async function agentStorage(env: Pick<AgentEnv, 'storage'>, appId: string): Promise<MemoryAppStorage> {
+  const text = await env.storage?.().catch(() => null)
+  return text ? MemoryAppStorage.fromSnapshot(text, appId) : new MemoryAppStorage()
+}
+
+const STORED_LINES = 20
+/** The writes since `from`, one line each, at most 20. */
+export const storedLines = (store: MemoryAppStorage, from: number): string[] => {
+  const lines = store.written.slice(from).map(writeLine)
+  return lines.length > STORED_LINES
+    ? [...lines.slice(0, STORED_LINES), `… ${lines.length - STORED_LINES} more`]
+    : lines
 }
 
 const MAX_OUTPUT = 50
@@ -140,6 +180,10 @@ const statusOf = (ran: SandboxResult, status: 'ok' | 'error' | 'timeout' | null)
 
 /** Runs an app for the AI, and probes it. Never applies, downloads or asks anything. */
 export async function runForAgent(request: AgentRunRequest, env: AgentEnv): Promise<AgentRunResult> {
+  if (request.mode === 'live') {
+    const { runLiveForAgent } = await import('./agentLive')
+    return runLiveForAgent(request, env)
+  }
   const app: AppDefinition = {
     id: 'agent',
     code: request.code,
@@ -152,6 +196,7 @@ export async function runForAgent(request: AgentRunRequest, env: AgentEnv): Prom
   const sandbox = env.sandbox ?? runSandbox
   const locale = env.locale ?? deviceLocale()
   const data = await env.data(datasetsOf(app))
+  const store = await agentStorage(env, app.id)
   const state = {
     screen: [] as Declaration[],
     values: {} as Record<string, unknown>,
@@ -161,11 +206,18 @@ export async function runForAgent(request: AgentRunRequest, env: AgentEnv): Prom
   const once = async (run: RunRequest) => {
     const { input, missing } = runInput(app, run, state, data, { locale, online: env.online ?? false, at: env.at })
     if (run.trigger === 'press' && missing.length) {
-      return { missing, ran: null, result: null }
+      return { missing, ran: null, result: null, stored: [] as string[] }
     }
+    input.storage = await store.snapshot(app)
     const ran = await sandbox({ input }, { seconds: app.timeLimit })
     const result = interpret(ran, { previous: state.screen, kept: state.kept, limit: app.timeLimit })
-    return { missing, ran, result, inputs: input.inputs }
+    const from = store.written.length
+    let refused: string[] = []
+    if (result.status === 'ok' && result.stored.length) {
+      const applied = await store.apply(app, result.stored, { press: run.trigger === 'press' })
+      refused = applied.refused.map((r) => `not saved: ${r.scope} ${r.collection} “${r.key}” – ${r.reason}`)
+    }
+    return { missing, ran, result, inputs: input.inputs, stored: [...storedLines(store, from), ...refused] }
   }
 
   const framed = (error: RunError | null) =>
@@ -209,6 +261,43 @@ export async function runForAgent(request: AgentRunRequest, env: AgentEnv): Prom
         })
         continue
       } else run = { trigger: 'input', changed: names[0] ?? null }
+    } else if (!('press' in step)) {
+      if ('row' in step) {
+        const table = flattenScreen(state.screen).find(
+          (d) => d.kind === 'table' && (d.name === step.row.table || d.title === step.row.table),
+        )
+        const rows = Array.isArray(table?.rows) ? table.rows : []
+        const row = rows[step.row.index]
+        if (table && typeof table.onRow === 'string' && row !== undefined) {
+          label = `row ${step.row.index} of ${step.row.table}`
+          run = { trigger: 'press', button: table.onRow, row }
+        } else {
+          steps.push({
+            step: `row ${step.row.index} of ${step.row.table}`,
+            status: 'error',
+            error: { message: 'No such table row, or the table has no onRow.', line: null, column: null, frame: '' },
+            changes: [],
+            proposals: [],
+            proposed: [],
+            files: [],
+            nothing: true,
+          })
+          continue
+        }
+      } else {
+        // Waiting, data, hiding and confirming are a live app's (§8.5): a run app has no clock to move.
+        steps.push({
+          step: Object.keys(step)[0] ?? 'step',
+          status: 'ok',
+          error: null,
+          changes: [],
+          proposals: [],
+          proposed: [],
+          files: [],
+          nothing: true,
+        })
+        continue
+      }
     } else {
       label = `press ${step.press}${step.row !== undefined ? ' (a row)' : ''}`
       run = {
@@ -255,7 +344,8 @@ export async function runForAgent(request: AgentRunRequest, env: AgentEnv): Prom
       proposals,
       proposed: r.proposals,
       files: r.files.map((f) => f.name),
-      nothing: !changes.length && !proposals.length && !r.files.length,
+      ...(done.stored.length ? { stored: done.stored } : {}),
+      nothing: !changes.length && !proposals.length && !r.files.length && !done.stored.length,
     })
   }
 
@@ -272,5 +362,7 @@ export async function runForAgent(request: AgentRunRequest, env: AgentEnv): Prom
     steps,
     elements: countElements(state.screen),
     screen: state.screen,
+    ...(first.stored.length ? { stored: first.stored } : {}),
+    writes: store.written,
   }
 }

@@ -1,8 +1,10 @@
 import { proposalLine, runForAgent, type AgentRunResult, type ProbeStep } from '@/apps/agent'
+import type { LiveCheck } from '@/apps/agentLive'
 import type { TypeProblem } from '@/apps/code/typecheck'
 import { DATASETS, type DatasetName, type Proposal } from '@/apps/sandbox/app'
 import { prepareProposals } from '@/apps/proposals/proposals'
 import { AppDatasets, datasetUserOf, type DatasetUser } from '@/local/appData'
+import type { StorageApp } from '@/apps/storage'
 import type { PgpmDb } from '@/local/db'
 import type { AppRow, FieldDefinitionRow, SectionRow } from '@/local/rows'
 import type { ClientAnswer, ClientCall } from './types'
@@ -24,11 +26,13 @@ export interface ToolDeps {
   db: () => PgpmDb
   user: () => DatasetUser
   run: typeof runForAgent
-  typeCheck: (code: string) => Promise<TypeProblem[]>
+  typeCheck: (code: string, mode?: 'run' | 'live') => Promise<TypeProblem[]>
   /** A picture of the app's screen for models that see images (§9.4 layer 7, D-N4). */
   captureScreen: (appId: string) => Promise<string | null>
   sleep: (ms: number) => Promise<void>
   online: () => boolean
+  /** The app's storage on this device, as a run is handed it (docs/29 §5): the AI's runs get a copy. */
+  storage?: (app: StorageApp) => Promise<string | null>
 }
 
 /**
@@ -226,8 +230,10 @@ export async function checkApp(
   const result: AgentRunResult = await deps.run(
     {
       code: row.code,
+      mode: row.mode === 'live' ? 'live' : 'run',
       datasets: row.datasets.filter((d): d is DatasetName => (DATASETS as readonly string[]).includes(d)),
-      flags: { write: row.write, saveNew: row.saveNew, delete: row.delete, ai: false },
+      // A live app's questions to the AI get the checks' stub answer, free (docs/30 §8.5): its AI flag as it is.
+      flags: { write: row.write, saveNew: row.saveNew, delete: row.delete, ai: row.mode === 'live' && row.ai },
       timeLimit: typeof row.settings?.timeLimit === 'number' ? row.settings.timeLimit : undefined,
       probe,
     },
@@ -238,11 +244,20 @@ export async function checkApp(
       },
       fieldKeys: fields.map((f) => f.key),
       online: deps.online(),
+      // The app's storage as this device has it, copied: what the runs write is listed, never saved (docs/29 §5).
+      storage: deps.storage
+        ? () =>
+            deps.storage!({
+              id: row.id,
+              datasets: row.datasets as DatasetName[],
+              flags: { write: row.write, saveNew: row.saveNew, delete: row.delete, ai: row.ai },
+            }).catch(() => null)
+        : undefined,
     },
   )
   let types: TypeProblem[] = []
   try {
-    types = await deps.typeCheck(row.code)
+    types = await deps.typeCheck(row.code, row.mode === 'live' ? 'live' : 'run')
   } catch {
     notes.push('The type check could not run on this device.')
   }
@@ -256,6 +271,12 @@ export async function checkApp(
     screenText: result.screenText,
     warnings: [...notes, ...result.warnings],
     proposals: await checkedLines(db, result.proposals),
+    ...(result.stored?.length || result.steps.some((s) => s.stored?.length)
+      ? {
+          stored: result.stored ?? [],
+          storageNote: 'Writes to storage in these runs go to a copy and are thrown away.',
+        }
+      : {}),
     steps: await Promise.all(
       result.steps.map(async ({ proposed, ...s }) => ({
         ...s,
@@ -265,7 +286,23 @@ export async function checkApp(
     ),
     output: result.output.map((l) => `${l.level}: ${l.text}${l.line ? ` (line ${l.line})` : ''}`),
     elements: result.elements,
+    ...liveFields(result),
     ...(image ? { image } : {}),
+  }
+}
+
+/** What a live app's check adds (docs/30 §8.5): the server formats it after the screen (AppHarness FormatRun). */
+function liveFields(result: AgentRunResult): Record<string, unknown> {
+  const live = result as AgentRunResult & Partial<LiveCheck>
+  if (live.mode !== 'live') return {}
+  return {
+    mode: 'live',
+    engine: live.engine,
+    timeline: live.timeline,
+    timers: live.timers,
+    openCalls: live.openCalls,
+    slowSteps: live.slowSteps,
+    memoryMiB: live.memoryMiB,
   }
 }
 
@@ -322,7 +359,10 @@ export async function defaultToolDeps(): Promise<ToolDeps> {
     import('@/apps/code/typecheck'),
   ])
   const session = useSession()
+  const { deviceAppStorage } = await import('@/apps/deviceStores')
+  const storage = deviceAppStorage(localDb, session)
   return {
+    storage: (app) => storage.snapshot(app),
     db: localDb,
     user: () => datasetUserOf(session.user),
     run: runForAgent,

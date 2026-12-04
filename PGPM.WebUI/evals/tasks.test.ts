@@ -10,10 +10,10 @@ import { EXPECTED, TASKS } from './tasks'
  * solved, and grades what it asks.
  */
 describe('the eval tasks', () => {
-  it('are unique, about 40, and each grades something', () => {
+  it('are unique, about 50, and each grades something', () => {
     const ids = TASKS.map((t) => t.id)
     expect(new Set(ids).size).toBe(ids.length)
-    expect(TASKS.length).toBeGreaterThanOrEqual(40)
+    expect(TASKS.length).toBeGreaterThanOrEqual(53)
     for (const task of TASKS) expect(task.graders.length, task.id).toBeGreaterThan(1)
   })
 

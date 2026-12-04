@@ -606,6 +606,12 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("icon");
 
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("mode")
+                        .HasDefaultValueSql("'run'");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text")
@@ -670,7 +676,111 @@ namespace PGPM.Data.Migrations
 
                             t.HasCheckConstraint("ck_apps_flags", "write OR (NOT save_new AND NOT \"delete\")");
 
+                            t.HasCheckConstraint("ck_apps_mode", "mode IN ('run', 'live')");
+
                             t.HasCheckConstraint("ck_apps_name", "char_length(name) BETWEEN 1 AND 120");
+                        });
+                });
+
+            modelBuilder.Entity("PGPM.Apps.AppRecordEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AppId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("app_id");
+
+                    b.Property<int>("AppVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("app_version");
+
+                    b.Property<string>("Collection")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("collection");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("value");
+
+                    b.Property<int>("ValueSize")
+                        .HasColumnType("integer")
+                        .HasColumnName("value_size");
+
+                    b.HasKey("Id")
+                        .HasName("pk_app_records");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_app_records_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_app_records_seq");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_app_records_user_id");
+
+                    b.HasIndex("AppId", "UserId", "Collection")
+                        .HasDatabaseName("ix_app_records_app_id_user_id_collection");
+
+                    b.HasIndex("AppId", "UserId", "Collection", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_app_records_entry")
+                        .HasFilter("NOT deleted");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("AppId", "UserId", "Collection", "Key"), false);
+
+                    b.ToTable("app_records", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_app_records_collection", "collection ~ '^[a-z0-9_-]{1,64}$'");
+
+                            t.HasCheckConstraint("ck_app_records_key", "char_length(key) BETWEEN 1 AND 200");
                         });
                 });
 
@@ -801,6 +911,12 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("flags");
 
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("mode")
+                        .HasDefaultValueSql("'run'");
+
                     b.Property<int>("N")
                         .HasColumnType("integer")
                         .HasColumnName("n");
@@ -827,6 +943,8 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("app_versions", null, t =>
                         {
+                            t.HasCheckConstraint("ck_app_versions_mode", "mode IN ('run', 'live')");
+
                             t.HasCheckConstraint("ck_app_versions_source", "source IN ('ui', 'ai', 'restore', 'package', 'mcp')");
                         });
                 });
@@ -5575,6 +5693,22 @@ namespace PGPM.Data.Migrations
                         .HasForeignKey("StrongerModelId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_ai_models_ai_models_stronger_model_id");
+                });
+
+            modelBuilder.Entity("PGPM.Apps.AppRecordEntity", b =>
+                {
+                    b.HasOne("PGPM.Apps.AppEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AppId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_app_records_apps_app_id");
+
+                    b.HasOne("PGPM.Auth.UserEntity", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_app_records_users_user_id");
                 });
 
             modelBuilder.Entity("PGPM.Apps.AppShareEntity", b =>

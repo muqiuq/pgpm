@@ -1,8 +1,10 @@
 import { elementEntry, type Declaration } from './elements/registry'
 import { formatRules, timeOf } from './format'
 import { checkScreen, collectInputs, keptValues, type Problem } from './screen'
+import type { StoredWrite } from './sandbox/app'
 import type { Point } from './elements/drawing'
 import type {
+  AppMode,
   AppOutcome,
   AppPermissions,
   AppRunInput,
@@ -28,8 +30,12 @@ export interface AppDefinition {
   code: string
   datasets: readonly DatasetName[]
   flags: AppPermissions
-  /** Seconds, 3–60 (run.ts clampLimit). */
+  /** Seconds, 3–60 (run.ts clampLimit): per run, or per step of a live app. */
   timeLimit: number
+  /** `live`: a session while the app is shown (docs/30-live-apps.md §4); a run per event otherwise. */
+  mode?: AppMode
+  /** A live app's timers go on while it isn't shown (docs/30 §6.10). */
+  background?: boolean
 }
 
 /** Why a run runs, and what was pressed. */
@@ -119,6 +125,8 @@ export interface RunResult {
   message: string
   /** The elements left out of the screen, with why (the snapshot's warnings). */
   problems: Problem[]
+  /** What a good run wrote to the app's storage (docs/29 §4.3); a failed run's writes are dropped. */
+  stored: StoredWrite[]
 }
 
 const outputLines = (output: readonly OutputLine[]) => output.slice(0, 500)
@@ -148,6 +156,7 @@ export function interpret(
     questions: 0,
     message,
     problems: [],
+    stored: [],
   })
   if (ran.status === 'stopped') return nothing('Stopped. Nothing was kept.')
   if (ran.status === 'unavailable') return nothing(ran.message || 'The app engine could not be started.')
@@ -165,6 +174,7 @@ export function interpret(
       questions: 0,
       message: note,
       problems: [],
+      stored: [],
     }
   }
   if (ran.status !== 'done') return nothing('Stopped. Nothing was kept.')
@@ -230,6 +240,7 @@ export function interpret(
     questions: outcome.questions ?? 0,
     message: '',
     problems: declared?.problems ?? [],
+    stored: status === 'ok' ? (outcome.stored ?? []) : [],
   }
 }
 

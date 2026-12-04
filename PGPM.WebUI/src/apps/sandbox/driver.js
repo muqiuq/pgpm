@@ -8,6 +8,10 @@
 // proposals, the output and the error. Each pgpm.ai() question is a marked line too, and its answer the next line of
 // standard input (engine.ts).
 //
+// A live app (docs/30-live-apps.md §6.2) doesn't end there: its driver writes a `step` line once nothing is left to run,
+// then reads the next event from standard input – the engine waits there without blocking (wasi.ts) – runs what it
+// calls for, draws the screen again from pgpm.render(), and writes the next step. `stop` ends it with its answer.
+//
 // It stays JavaScript: it is the engine's source. No DOM and no fetching.
 
 /**
@@ -53,7 +57,7 @@ function driver(MARK, LIMITS, prologue, api, elements, drawing, constants) {
 
   // What the app prints goes into the output, never onto standard output, which is the driver's alone. The last line,
   // when there were too many, says how many were left out.
-  const output = []
+  let output = []
   let dropped = 0
   const line = (entry) => {
     if (output.length >= LIMITS.outputLines - 1) dropped++
@@ -109,6 +113,7 @@ function driver(MARK, LIMITS, prologue, api, elements, drawing, constants) {
     refuse,
     lineHere,
     json,
+    parse,
     string,
     put,
     freeze,
@@ -203,6 +208,11 @@ function driver(MARK, LIMITS, prologue, api, elements, drawing, constants) {
     settle(result, 'the handler for “' + pressed + '”', () => {})
   }
 
+  if (made.live !== null) {
+    session()
+    return
+  }
+
   write(MARK + ' started')
   // The top level, which declares the screen; indirect eval, so its `var`s and functions are globals and its `let`s stay
   // its own. What it comes to is its last statement's value: main() called last hands back main's promise.
@@ -227,8 +237,248 @@ function driver(MARK, LIMITS, prologue, api, elements, drawing, constants) {
     finish()
   }
 
-  const number = (value) => (value === null ? 'null' : '' + value)
-  const finish = () => {
+  // Declared, not assigned: a live app's session reaches them before the run's code below would.
+  function number(value) {
+    return value === null ? 'null' : '' + value
+  }
+
+  /** The output's lines as JSON, in `room` characters, with a line saying what it lost. */
+  function outputJson(room) {
+    let lines = ''
+    let kept = 0
+    let lost = dropped
+    for (let i = 0; i < output.length; i++) {
+      const entry = output[i]
+      let one = '{"level":' + string(entry.level) + ',"text":' + string(entry.text)
+      if (hasOwn(entry, 'line')) one += ',"line":' + number(entry.line) + ',"column":' + number(entry.column)
+      if (hasOwn(entry, 'stack') && entry.stack) one += ',"stack":' + string(entry.stack)
+      one += '}'
+      if (one.length + 1 > room) {
+        lost += output.length - i
+        break
+      }
+      lines += (kept ? ',' : '') + one
+      kept++
+      room -= one.length + 1
+    }
+    if (lost) {
+      lines +=
+        (kept ? ',' : '') +
+        '{"level":"note","text":' +
+        string(lost + ' more line' + (lost === 1 ? '' : 's') + ' of output left out.') +
+        '}'
+    }
+    return lines
+  }
+
+  /**
+   * A live app's session: the top level once, then a step per event, each ended by the engine's own timer – which fires
+   * only once no promise job is left – with its `step` line, after which the driver waits in the read for the next event.
+   */
+  function session() {
+    const live = made.live
+    let fatal = false
+    let stopping = false
+    let stepFailure = null
+    let lastScreen = ''
+    let event = 'open'
+    let n = 0
+    const failStep = (thrown) => {
+      const stack = stackOf(thrown)
+      const at = position(stack)
+      const message = fit(messageOf(thrown, LIMITS.outputChars), LIMITS.outputChars)
+      if (stepFailure === null) stepFailure = { message, line: at.line, column: at.column }
+      line({
+        level: 'error',
+        text: message,
+        line: at.line,
+        column: at.column,
+        stack: fit(ownStack(stack), LIMITS.outputChars),
+      })
+    }
+    /** A handler's outcome: at once, or once its promise settles; a failure is the step's, and the session goes on. */
+    const after = (value, done) => {
+      try {
+        if (
+          value === null ||
+          (typeof value !== 'object' && typeof value !== 'function') ||
+          typeof value.then !== 'function'
+        ) {
+          done('ok')
+          return
+        }
+        let over = false
+        value.then(
+          () => {
+            if (over) return
+            over = true
+            done('ok')
+          },
+          (thrown) => {
+            if (over) return
+            over = true
+            failStep(thrown)
+            done('error')
+          },
+        )
+      } catch (thrown) {
+        failStep(thrown)
+        done('error')
+      }
+    }
+    const call = (fn, arg, done) => {
+      let result
+      try {
+        result = fn(arg)
+      } catch (thrown) {
+        failStep(thrown)
+        if (done) done('error')
+        return
+      }
+      after(result, done || (() => {}))
+    }
+
+    const dispatch = (ev) => {
+      event = typeof ev.type === 'string' ? ev.type : 'unknown'
+      live.load(ev)
+      if (ev.type === 'press') {
+        const made_ = live.press(ev)
+        const handler = made.handler(made_.press.button)
+        if (handler === null || live.reserved(made_.press.button)) {
+          const text =
+            'Nothing handles the button “' +
+            made_.press.button +
+            '”: pgpm.on(' +
+            quote(made_.press.button) +
+            ', async (ev) => { … }) was never called.'
+          if (stepFailure === null) stepFailure = { message: text, line: null, column: null }
+          line({ level: 'error', text, line: null, column: null })
+          live.endPress(made_.press, 'error')
+          return
+        }
+        call(handler, made_.ev, (status) => live.endPress(made_.press, status))
+        return
+      }
+      if (ev.type === 'timer') {
+        const fn = live.fire(ev.id)
+        if (fn !== null) call(fn, undefined, null)
+        return
+      }
+      if (ev.type === 'reply') {
+        try {
+          live.reply(ev)
+        } catch (thrown) {
+          failStep(thrown)
+        }
+        return
+      }
+      if (ev.type === 'stop') stopping = true
+      const name =
+        ev.type === 'input' || ev.type === 'data' || ev.type === 'visible' || ev.type === 'hidden' || ev.type === 'stop'
+          ? ev.type
+          : null
+      const handler = name === null ? null : made.handler(name)
+      if (handler !== null) call(handler, ev.type === 'input' ? ev.changed : undefined, null)
+    }
+
+    const stepLine = () => {
+      if (!fatal) {
+        try {
+          live.draw()
+        } catch (thrown) {
+          failStep(thrown)
+        }
+      }
+      const ui = made.screen()
+      const drawn = ui !== lastScreen
+      lastScreen = ui
+      const parts = live.flush()
+      const errorJson =
+        stepFailure === null
+          ? 'null'
+          : '{"message":' +
+            string(stepFailure.message) +
+            ',"line":' +
+            number(stepFailure.line) +
+            ',"column":' +
+            number(stepFailure.column) +
+            '}'
+      const head =
+        '{"n":' +
+        n +
+        ',"event":' +
+        string(event) +
+        ',"fatal":' +
+        (fatal ? 'true' : 'false') +
+        ',"error":' +
+        errorJson +
+        ',' +
+        parts +
+        ',"ui":' +
+        (drawn ? ui : 'null')
+      const room = LIMITS.answerBytes - 256 - head.length
+      if (room < 0) {
+        write(
+          MARK +
+            ' step {"n":' +
+            n +
+            ',"event":' +
+            string(event) +
+            ',"fatal":true,"error":{"message":"The step’s screen and parts are more than its line may be.","line":null,"column":null},"presses":[],"calls":[],"cancel":[],"timers":{"set":[],"clear":[]},"notify":[],"stored":[],"open":{"calls":0,"timers":0},"ui":null,"output":[]}',
+        )
+        fatal = true
+        return
+      }
+      write(MARK + ' step ' + head + ',"output":[' + outputJson(room) + ']}')
+      output = []
+      dropped = 0
+      stepFailure = null
+      n += 1
+    }
+
+    const step = () => {
+      stepLine()
+      if (fatal || stopping) {
+        finish()
+        return
+      }
+      let next
+      try {
+        const text = nextLine()
+        if (text === null) return
+        next = parse(text)
+      } catch {
+        return
+      }
+      dispatch(next !== null && typeof next === 'object' ? next : {})
+      later(step, 0)
+    }
+
+    write(MARK + ' started')
+    let completion
+    try {
+      completion = evaluate(toText(given.code ?? ''))
+    } catch (thrown) {
+      fail(thrown)
+      fatal = true
+    }
+    if (!fatal) {
+      after(completion, (status) => {
+        if (status === 'error') fatal = true
+      })
+    }
+    if (fatal) stepFailure = failure
+    if (later !== null) later(step, 0)
+    else {
+      fatal = true
+      if (stepFailure === null)
+        stepFailure = { message: 'This engine has no timer: a live app cannot run in it.', line: null, column: null }
+      stepLine()
+      finish()
+    }
+  }
+
+  function finish() {
     try {
       const errorJson =
         failure === null
@@ -244,37 +494,21 @@ function driver(MARK, LIMITS, prologue, api, elements, drawing, constants) {
       const staged = made.proposals()
       let proposals = ''
       for (let i = 0; i < staged.length; i++) proposals += (i ? ',' : '') + staged[i]
+      // A failed run writes nothing (docs/29 §3): its writes are dropped here, never handed out.
+      const written = made.stored()
+      let stored = ''
+      for (let i = 0; failure === null && i < written.length; i++) stored += (i ? ',' : '') + written[i]
       // The output has what the rest leaves of the answer's room, and a line saying what it lost.
-      let room = LIMITS.answerBytes - 256 - errorJson.length - ui.length - proposals.length
-      let lines = ''
-      let kept = 0
-      for (let i = 0; i < output.length; i++) {
-        const entry = output[i]
-        let one = '{"level":' + string(entry.level) + ',"text":' + string(entry.text)
-        if (hasOwn(entry, 'line')) one += ',"line":' + number(entry.line) + ',"column":' + number(entry.column)
-        if (hasOwn(entry, 'stack') && entry.stack) one += ',"stack":' + string(entry.stack)
-        one += '}'
-        if (one.length + 1 > room) {
-          dropped += output.length - i
-          break
-        }
-        lines += (kept ? ',' : '') + one
-        kept++
-        room -= one.length + 1
-      }
-      if (dropped) {
-        lines +=
-          (kept ? ',' : '') +
-          '{"level":"note","text":' +
-          string(dropped + ' more line' + (dropped === 1 ? '' : 's') + ' of output left out.') +
-          '}'
-      }
+      const room = LIMITS.answerBytes - 256 - errorJson.length - ui.length - proposals.length - stored.length
+      const lines = outputJson(room)
       write(
         MARK +
           ' answer {"ui":' +
           ui +
           ',"proposals":[' +
           proposals +
+          '],"stored":[' +
+          stored +
           '],"output":[' +
           lines +
           '],"error":' +

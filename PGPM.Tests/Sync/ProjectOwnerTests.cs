@@ -173,7 +173,7 @@ public sealed class ProjectOwnerTests
             "groups", "persons", "statuses", "sections", "field_definitions", "project_templates", "template_statuses", "template_sections",
             "template_field_defaults", "template_milestones", "assignment_roles", "saved_views", "maps", "map_shares", "map_layers", "map_elements",
             "user_settings", "report_types", "initiative_forms", "initiative_form_fields", "initiative_form_shares", "initiative_form_groups",
-            "app_settings", "apps", "app_shares",
+            "app_settings", "apps", "app_shares", "app_records",
         ];
         var reporters = await GroupAsync(app, "po-reporters");
         var owner = await UserAsync(app, "po-wowner");

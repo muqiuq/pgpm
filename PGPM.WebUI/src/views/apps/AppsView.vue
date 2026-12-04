@@ -20,6 +20,7 @@ import { repo } from '@/local/repo'
 import type { AppRow, AppShareRow } from '@/local/rows'
 import { useLive } from '@/local/useLive'
 import { useSession } from '@/stores/session'
+import { noticedApps as notices } from '@/apps/liveUi'
 
 /**
  * *Work → Apps* (docs/25-apps.md §7.2): one's apps and those shared with one, from the device (offline too) – name,
@@ -28,6 +29,7 @@ import { useSession } from '@/stores/session'
  * *AI: Use*, the app opens with the chat already at work.
  */
 const router = useRouter()
+const noticedApps = computed(() => notices.value)
 const session = useSession()
 const users = useUserPersons()
 const groups = useGroups()
@@ -143,6 +145,13 @@ async function create() {
           <RouterLink :to="{ name: 'app', params: { id: data.id } }" class="name">
             <i :class="`pi pi-${data.icon ?? 'objects-column'}`" aria-hidden="true" />
             <span>{{ data.name }}</span>
+            <Tag v-if="data.mode === 'live'" value="Live" severity="success" class="live-tag" />
+            <i
+              v-if="noticedApps.has(data.id)"
+              class="pi pi-circle-fill notice-dot"
+              title="This live app has a notice for you."
+              aria-label="New notice"
+            />
             <i
               v-if="locked(data)"
               class="pi pi-lock muted"
@@ -234,6 +243,16 @@ async function create() {
 </template>
 
 <style scoped>
+.live-tag {
+  font-size: 0.7rem;
+  padding: 0 0.35rem;
+}
+
+.notice-dot {
+  font-size: 0.5rem;
+  color: var(--p-primary-color);
+}
+
 .label {
   font-weight: 500;
 }

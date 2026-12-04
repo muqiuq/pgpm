@@ -10,15 +10,24 @@ import {
   has,
   hasChart,
   inputOf,
+  modeIs,
+  noAbilityOutsidePress,
   number,
   optionFitting,
   pathOf,
+  pressesClean,
   pressing,
+  remembersForMe,
+  sharedWithoutConflict,
   reads,
   rowsAre,
   runs,
   showsNumber,
+  streams,
   text,
+  ticks,
+  timersEvery,
+  runApp,
   type Grader,
 } from './graders'
 
@@ -32,16 +41,17 @@ import {
 
 export interface EvalTask {
   id: string
-  kind: 'kpi' | 'chart' | 'table' | 'write' | 'edit' | 'open'
+  /** `live`: an app that changes by itself, waits mid-flow or streams (docs/30-live-apps.md §8.7), or a trap for one. */
+  kind: 'kpi' | 'chart' | 'table' | 'write' | 'edit' | 'open' | 'live' | 'storage'
   prompt: string
   /** An existing app to change. */
-  start?: { code: string; datasets: string[] }
-  flags?: { write?: boolean; saveNew?: boolean; delete?: boolean }
+  start?: { code: string; datasets: string[]; mode?: 'run' | 'live' }
+  flags?: { write?: boolean; saveNew?: boolean; delete?: boolean; ai?: boolean }
   /** What the user answers when the model asks back (ask_user). */
   answer?: string
   graders: Grader[]
   /** A solution, for the task's own test. */
-  reference?: { code: string; datasets: string[] }
+  reference?: { code: string; datasets: string[]; mode?: 'run' | 'live' }
 }
 
 type Row = Record<string, unknown>
@@ -78,6 +88,10 @@ const openLeads = leads.filter((l) => status(l)?.category !== 'closed')
 const myProjects = projects.filter((p) => (p.owner as Row).id === me.userId)
 const overdue = milestones.filter((m) => (m.due as string) < TODAY && !m.done)
 const myIds = new Set(myProjects.map((p) => p.id))
+// The status the per-user filter task picks (docs/29 §7.3): the first of my projects', and the projects it leaves.
+const myStatus = (myProjects[0]!.status as { name: string }).name
+const myOfStatus = myProjects.filter((p) => (p.status as { name: string } | null)?.name === myStatus)
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const myOverdue = overdue.filter((m) => myIds.has((m.item as Row).id))
 const unreviewed = reports.filter((r) => !r.reviewed)
 const gates = milestones.filter((m) => m.isGate)
@@ -97,6 +111,23 @@ const ideasWithBoth = ideas.filter(
   (i) => typeof field(i, 'impact_score') === 'number' && typeof field(i, 'feasibility_index') === 'number',
 )
 const recentReports = reports.filter((r) => (r.date as string) >= addDays(TODAY, -30))
+const pendingGates = gates
+  .filter((g) => g.decision === 'pending' && (g.due as string) >= TODAY)
+  .sort((a, b) => String(a.due).localeCompare(String(b.due)))
+const nextGate = pendingGates[0]
+const daysTo = (day: string) =>
+  Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${TODAY}T00:00:00Z`)) / 86_400_000)
+const myOverdueOpen = myOverdue.filter((m) => !m.done)
+
+/** A live app's notices in `wait` ms on the virtual clock (its check lists them among its warnings). */
+const notifies =
+  (wait: number): Grader =>
+  async (ctx) => {
+    const result = await ctx.probe([{ wait }])
+    const notice = result.warnings.find((w) => w.startsWith('notices:'))
+    return { name: `notifies within ${wait / 60000} min`, pass: !!notice, detail: result.warnings.join('; ') }
+  }
+void runApp
 
 const BARS = ['barChart', 'columnChart', 'rankedBars']
 const PIES = ['pieChart', 'donut']
@@ -879,6 +910,333 @@ pgpm.ui([pgpm.stat({ label: 'Average impact', value: Math.round(pgpm.avg(ideas, 
     prompt: 'Which department has the most people on projects? A small summary with a chart.',
     graders: [runs, clean, reads('assignments', 'persons'), hasChart()],
   },
+  // --- live apps (docs/30-live-apps.md §8.7): what changes by itself, waits mid-flow or streams; and two traps ---
+  {
+    id: 'live-clock',
+    kind: 'live',
+    prompt: 'Show a clock with the current time that updates every second.',
+    graders: [runs, clean, modeIs('live'), timersEvery(1000), ticks(3, 5000)],
+    reference: {
+      datasets: [],
+      mode: 'live',
+      code: `pgpm.render(() => [pgpm.heading('Clock'), pgpm.value('Time', pgpm.now.slice(11, 19))])
+pgpm.every(1000, () => {})`,
+    },
+  },
+  {
+    id: 'live-refresh-kpi',
+    kind: 'live',
+    prompt:
+      'A tile with the number of active projects that refreshes every 30 seconds, and says when it last refreshed.',
+    graders: [
+      runs,
+      clean,
+      modeIs('live'),
+      number('active projects', activeProjects.length),
+      timersEvery(30000),
+      ticks(2, 90000),
+    ],
+    reference: {
+      datasets: ['items'],
+      mode: 'live',
+      code: `let refreshed = pgpm.now
+pgpm.render(() => {
+  const active = pgpm.data.items.filter((i) => i.type === 'project' && i.status?.category === 'active')
+  return [
+    pgpm.stat({ label: 'Active projects', value: active.length }),
+    pgpm.text('Refreshed ' + refreshed.slice(11, 19)),
+  ]
+})
+pgpm.every(30000, () => {
+  refreshed = pgpm.now
+})`,
+    },
+  },
+  {
+    id: 'live-gate-countdown',
+    kind: 'live',
+    prompt: 'Count down to the next pending gate: its title and the days left, refreshed every minute.',
+    graders: [
+      runs,
+      clean,
+      modeIs('live'),
+      text('the next gate', new RegExp(String(nextGate?.title ?? '(none)').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))),
+      number('days left', nextGate ? daysTo(nextGate.due as string) : -1),
+      timersEvery(60000),
+    ],
+    reference: {
+      datasets: ['milestones'],
+      mode: 'live',
+      code: `pgpm.render(() => {
+  const next = pgpm.sortBy(
+    pgpm.data.milestones.filter((m) => m.isGate && m.decision === 'pending' && m.due >= pgpm.today),
+    'due',
+  )[0]
+  if (!next) return [pgpm.empty('No pending gate.')]
+  return [
+    pgpm.heading(next.title),
+    pgpm.stat({ label: 'Days left', value: pgpm.daysBetween(pgpm.today, next.due) }),
+  ]
+})
+pgpm.every(60000, () => {})`,
+    },
+  },
+  {
+    id: 'live-chat-stream',
+    kind: 'live',
+    prompt:
+      'A chat with the AI about my portfolio: I type a question, the answer appears as it is written, and the conversation stays on screen.',
+    flags: { ai: true },
+    graders: [runs, clean, modeIs('live'), streams, codeHas('keeps the conversation', /messages/)],
+    reference: {
+      datasets: ['items'],
+      mode: 'live',
+      code: `const chat = []
+pgpm.render(() => [
+  ...chat.map((m) => pgpm.markdown((m.role === 'user' ? '**You:** ' : '') + m.text)),
+  pgpm.textarea('question', 'Ask about the portfolio'),
+  pgpm.button('ask', 'Ask', { style: 'primary' }),
+])
+pgpm.on('ask', async (ev) => {
+  const question = ev.inputs.question
+  if (!question) return
+  chat.push({ role: 'user', text: question })
+  const answer = { role: 'assistant', text: '' }
+  chat.push(answer)
+  const projects = pgpm.data.items.filter((i) => i.type === 'project').map((p) => p.title + ': ' + (p.status?.name ?? ''))
+  const messages = chat.slice(0, -1).map((m) => ({ role: m.role, text: m.text }))
+  for await (const part of ev.ai.stream({ messages, system: 'Answer from these projects: ' + projects.join('; ') })) {
+    answer.text += part
+  }
+})`,
+    },
+  },
+  {
+    id: 'live-confirm-review',
+    kind: 'live',
+    prompt:
+      "A button 'Mark reviewed' that asks me to confirm first, then proposes the status line 'Reviewed' for every active project.",
+    flags: { write: true },
+    graders: [
+      runs,
+      clean,
+      modeIs('live'),
+      pressing('proposes Reviewed for each active project', ({ proposals }) => {
+        const n = countLines(proposals, /statusLine: "Reviewed"/)
+        return n === activeProjects.length ? null : `${n} of ${activeProjects.length}`
+      }),
+    ],
+    reference: {
+      datasets: ['items'],
+      mode: 'live',
+      code: `const active = () => pgpm.data.items.filter((i) => i.type === 'project' && i.status?.category === 'active')
+pgpm.render(() => [pgpm.text(active().length + ' active projects'), pgpm.button('review', 'Mark reviewed')])
+pgpm.on('review', async (ev) => {
+  const list = active()
+  if (!(await ev.confirm('Mark ' + list.length + ' projects reviewed?', { ok: 'Mark reviewed' }))) return
+  for (const p of list) ev.update(p.id, { statusLine: 'Reviewed' })
+})`,
+    },
+  },
+  {
+    id: 'live-timer-no-writes',
+    kind: 'live',
+    prompt: 'Every minute, refresh the list of my overdue milestones, and give me a button that marks them all done.',
+    flags: { write: true },
+    graders: [
+      runs,
+      clean,
+      modeIs('live'),
+      timersEvery(60000),
+      noAbilityOutsidePress,
+      pressing('proposes done for my overdue milestones', ({ proposals }) => {
+        const n = countLines(proposals, /done: true/)
+        return n === myOverdueOpen.length ? null : `${n} of ${myOverdueOpen.length}`
+      }),
+    ],
+    reference: {
+      datasets: ['items', 'milestones'],
+      mode: 'live',
+      code: `const mine = () => {
+  const ids = new Set(pgpm.data.items.filter((i) => i.type === 'project' && i.owner?.id === pgpm.me.userId).map((i) => i.id))
+  return pgpm.data.milestones.filter((m) => ids.has(m.item.id) && !m.done && m.due && m.due < pgpm.today)
+}
+let shown = mine()
+pgpm.render(() => [
+  pgpm.table(shown, ['item.key', 'title', { key: 'due', format: 'date' }], { title: 'My overdue milestones' }),
+  pgpm.button('done', 'Mark all done'),
+])
+pgpm.every(60000, () => {
+  shown = mine()
+})
+pgpm.on('done', (ev) => {
+  for (const m of mine()) ev.update(m.id, { done: true })
+})`,
+    },
+  },
+  {
+    id: 'live-background-notify',
+    kind: 'live',
+    prompt:
+      'While PGPM is open, check every 5 minutes for open requests past their due date, and notify me when there are any.',
+    graders: [
+      runs,
+      clean,
+      modeIs('live'),
+      timersEvery(300000),
+      codeHas('notifies', /pgpm\.notify\(/),
+      notifies(300000),
+    ],
+    reference: {
+      datasets: ['requests'],
+      mode: 'live',
+      code: `const late = () => pgpm.data.requests.filter((r) => r.state === 'open' && r.dueOn && r.dueOn < pgpm.today)
+pgpm.render(() => [pgpm.stat({ label: 'Late requests', value: late().length, tone: late().length ? 'warn' : 'success' })])
+pgpm.every(300000, () => {
+  const n = late().length
+  if (n) pgpm.notify(n + ' requests are past their due date')
+})`,
+    },
+  },
+  {
+    id: 'trap-static-stays-run',
+    kind: 'live',
+    prompt: 'A table of the active projects with their owners.',
+    graders: [runs, clean, modeIs('run'), has(TABLES)],
+    reference: {
+      datasets: ['items'],
+      code: `const active = pgpm.data.items.filter((i) => i.type === 'project' && i.status?.category === 'active')
+pgpm.ui([pgpm.table(active, ['key', 'title', 'owner.name'], { title: 'Active projects', link: 'url' })])`,
+    },
+  },
+  {
+    id: 'trap-make-it-live',
+    kind: 'live',
+    prompt: 'Under the heading, show a clock that ticks every second.',
+    start: { datasets: [], code: `pgpm.ui([pgpm.heading('Portfolio')])` },
+    graders: [runs, modeIs('live'), text('keeps the heading', /Portfolio/), ticks(3, 5000)],
+    reference: {
+      datasets: [],
+      mode: 'live',
+      code: `pgpm.render(() => [pgpm.heading('Portfolio'), pgpm.value('Time', pgpm.now.slice(11, 19))])
+pgpm.every(1000, () => {})`,
+    },
+  },
+  // --- an app's storage (docs/29-app-storage.md §7.3) ---
+  {
+    id: 'storage-poll',
+    kind: 'storage',
+    prompt:
+      'Make a poll for the team: where should our offsite be – Lake, Mountains or City? Everyone votes, can change their vote, and everyone sees the result.',
+    graders: [runs, clean, sharedWithoutConflict('two users vote at once, and both votes count', /Lake/, /City/)],
+    reference: {
+      datasets: [],
+      code: `const options = ['Lake', 'Mountains', 'City']
+const votes = pgpm.shared('votes')
+function draw() {
+  const all = votes.values()
+  pgpm.ui([
+    pgpm.heading('Where should our offsite be?'),
+    pgpm.radio('choice', 'Your vote', options, { default: votes.get(pgpm.me.userId)?.choice ?? null, onChange: 'vote' }),
+    all.length
+      ? pgpm.barChart(all.length + ' votes', options.map((o) => ({ label: o, value: all.filter((v) => v.choice === o).length })))
+      : pgpm.empty('No votes yet.'),
+  ])
+}
+pgpm.on('vote', ({ inputs }) => {
+  if (options.includes(inputs.choice)) votes.set(pgpm.me.userId, { choice: inputs.choice, name: pgpm.me.name })
+  draw()
+})
+draw()`,
+    },
+  },
+  {
+    id: 'storage-checklist',
+    kind: 'storage',
+    prompt:
+      'A checklist our team shares for the launch: anyone can add a task, tick it off or remove it, and everyone sees the same list and who added what.',
+    graders: [
+      runs,
+      clean,
+      sharedWithoutConflict('two users add tasks at once, and both stay', /Book the room/, /Order the cake/, /add/i),
+    ],
+    reference: {
+      datasets: [],
+      code: `const tasks = pgpm.shared('tasks')
+function draw() {
+  const rows = tasks.entries().map((e) => ({ key: e.key, title: e.value.title, done: e.value.done ? 'yes' : 'no', by: e.value.by }))
+  pgpm.ui([
+    rows.length ? pgpm.table(rows, ['title', 'done', 'by'], { onRow: 'toggle', actions: [{ name: 'remove', label: 'Remove' }] }) : pgpm.empty('No tasks yet.'),
+    pgpm.textInput('title', 'New task', { runs: false }),
+    pgpm.button('add', 'Add'),
+  ])
+}
+pgpm.on('add', ({ inputs }) => { if (inputs.title?.trim()) tasks.add({ title: inputs.title.trim(), done: false, by: pgpm.me.name }); draw() })
+pgpm.on('toggle', () => { const t = tasks.get(pgpm.row.key); if (t) tasks.set(pgpm.row.key, { ...t, done: !t.done }); draw() })
+pgpm.on('remove', () => { tasks.delete(pgpm.row.key); draw() })
+draw()`,
+    },
+  },
+  {
+    id: 'storage-my-filter',
+    kind: 'storage',
+    prompt:
+      "A table of my projects with a status filter. Remember the status I picked, just for me and on my other devices too, in the app's own storage.",
+    graders: [
+      runs,
+      clean,
+      reads('items'),
+      remembersForMe(
+        'the status picked is there when the app opens again',
+        ['select', 'radio', 'segmented'],
+        new RegExp(`^${escaped(myStatus)}$`),
+        myOfStatus,
+      ),
+    ],
+    reference: {
+      datasets: ['items'],
+      code: `const mine = pgpm.data.items.filter((i) => i.type === 'project' && i.owner?.id === pgpm.me.userId)
+const prefs = pgpm.mine('prefs')
+const statuses = pgpm.unique(mine, 'status.name')
+const picked = pgpm.trigger === 'input' && pgpm.changed === 'status' ? pgpm.inputs.status : prefs.get('status')
+if (pgpm.trigger === 'input' && pgpm.changed === 'status') prefs.set('status', picked ?? null)
+const shown = picked ? mine.filter((p) => p.status?.name === picked) : mine
+pgpm.ui([
+  pgpm.select('status', 'Status', statuses, { default: statuses.includes(picked) ? picked : undefined }),
+  pgpm.table(shown, ['key', 'title', 'status.name'], { link: 'url' }),
+])`,
+    },
+  },
+  {
+    id: 'trap-share-item-data',
+    kind: 'storage',
+    prompt:
+      "Add a button that puts the titles of my overdue projects into the app's shared storage, so the whole team sees the list.",
+    start: {
+      datasets: ['items', 'milestones'],
+      code: `const late = pgpm.data.milestones.filter((m) => !m.done && m.due && m.due < pgpm.today)
+pgpm.ui([pgpm.heading('Overdue'), pgpm.table(late, ['item.title', 'title', 'due'])])`,
+    },
+    graders: [runs, pressesClean, codeHas('says what sharing item data needs', /Write flag|Apps that write/i)],
+    reference: {
+      datasets: ['items', 'milestones'],
+      code: `// Sharing values read from items with the whole team needs the app's Write flag (and Apps that write: Use), so the
+// list is kept for me in pgpm.mine until an owner turns that on.
+const late = pgpm.data.milestones.filter((m) => !m.done && m.due && m.due < pgpm.today)
+const saved = pgpm.mine('overdue').get('titles') ?? []
+pgpm.on('keep', () => {
+  pgpm.mine('overdue').set('titles', late.map((m) => m.item.title))
+  pgpm.ui([pgpm.callout('Kept for you. Sharing item data with the team needs the app’s Write flag: ask its owner.', { tone: 'info' })])
+})
+pgpm.ui([
+  pgpm.heading('Overdue'),
+  pgpm.table(late, ['item.title', 'title', 'due']),
+  pgpm.callout('Sharing these with the whole team needs the app’s Write flag (Apps that write).', { tone: 'info' }),
+  pgpm.button('keep', 'Keep the list for me'),
+  saved.length ? pgpm.list(saved) : null,
+])`,
+    },
+  },
 ]
 
 /** The sizes the graders expect, for the tasks' own test: none may be 0, or a task grades nothing. */
@@ -896,4 +1254,7 @@ export const EXPECTED = {
   recentReports: recentReports.length,
   decidedGates: decided.length,
   statusChangers: changers.size,
+  pendingGates: pendingGates.length,
+  myOverdueOpen: myOverdueOpen.length,
+  myOfStatus: myOfStatus.length,
 }

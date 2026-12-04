@@ -6458,14 +6458,20 @@ export interface components {
             text: string;
             model: string;
         };
+        AppAiMessage: {
+            role?: string;
+            text?: string;
+        };
         AppAiRequest: {
             /** Format: uuid */
             appId?: string;
-            prompt?: string;
+            prompt?: null | string;
+            messages?: null | components["schemas"]["AppAiMessage"][];
             system?: null | string;
             model?: null | string;
             /** Format: int32 */
             maxTokens?: null | number;
+            stream?: boolean;
         };
         /** @enum {unknown} */
         AppChangeVia: "ui" | "ai" | "restore" | "package" | "mcp";
@@ -6523,6 +6529,7 @@ export interface components {
             code: string;
             datasets: string[];
             flags: components["schemas"]["JsonObject"];
+            mode: string;
         };
         AppVersionItem: {
             /** Format: int32 */
@@ -6538,6 +6545,7 @@ export interface components {
             createdAt: string;
             /** Format: int32 */
             lines: number;
+            mode: string;
         };
         /** @enum {unknown} */
         Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Initiatives" | "Maps" | "History" | "RecentChanges" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System" | "Ai" | "Apps" | "AppWrites";

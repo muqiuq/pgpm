@@ -68,6 +68,7 @@ public sealed class SyncSecurityTests
         var (projectSection, request) = (Ids.New(), Ids.New());
         var (report, reportFile) = (Ids.New(), Ids.New());
         var (appId, appShare, appBatch) = (Ids.New(), Ids.New(), Ids.New());
+        var (sharedEntry, ownEntry) = (Ids.New(), Ids.New());
         var reportType = await Content.ReportKit.ReportTypeAsync(app, "project");
         var batch = Ids.New();
         var mapBatch = Ids.New();
@@ -104,6 +105,10 @@ public sealed class SyncSecurityTests
             // docs/25 §7.1: the owner's app, shared with the team.
             Insert("apps", appId, Row(("name", "Owner's app"), ("code", "pgpm.ui([])"), ("settings", new JsonObject())), appBatch),
             Insert("app_shares", appShare, Row(("appId", appId.ToString()), ("groupId", team.ToString()), ("access", "edit")), appBatch),
+            // docs/29 §4.1: its storage, a shared entry and the owner's own.
+            Insert("app_records", sharedEntry, Row(("appId", appId.ToString()), ("collection", "notes"), ("key", "a"), ("value", "shared"))),
+            Insert("app_records", ownEntry, Row(("appId", appId.ToString()), ("userId", owner.ToString()), ("collection", "notes"), ("key", "a"),
+                ("value", "own"))),
         ]);
         Assert.IsTrue(created.Arr("results").All(r => r.Str("status") == "accepted"), created["results"]!.ToJsonString());
         await ownerClient.SyncAllAsync();
@@ -113,7 +118,8 @@ public sealed class SyncSecurityTests
             ("milestones", milestone), ("dod_items", dod), ("assignments", assignment), ("item_links", link), ("files", file), ("maps", map),
             ("map_shares", mapShare), ("map_layers", layer), ("map_elements", element), ("files", mapImage), ("saved_views", view),
             ("user_settings", setting), ("persons", person), ("item_sections", projectSection), ("form_requests", request),
-            ("status_reports", report), ("files", reportFile), ("apps", appId), ("app_shares", appShare),
+            ("status_reports", report), ("files", reportFile), ("apps", appId), ("app_shares", appShare), ("app_records", sharedEntry),
+            ("app_records", ownEntry),
         };
         var before = await StateAsync(owned);
 
@@ -242,6 +248,14 @@ public sealed class SyncSecurityTests
             (Insert("app_shares", Ids.New(), Row(("appId", appId.ToString()), ("userId", stranger.ToString()), ("access", "manage"))), "missing_access"),
             (PatchOf("app_shares", appShare, "access", "edit", "manage"), "missing_access"),
             (DeleteOf("app_shares", appShare), "missing_access"),
+            // docs/29 §5: the storage of an app one can't use, and nobody's own entries but one's own.
+            (Insert("app_records", Ids.New(), Row(("appId", appId.ToString()), ("collection", "notes"), ("key", "b"), ("value", 1))), "parent_missing"),
+            (Insert("app_records", Ids.New(), Row(("appId", appId.ToString()), ("userId", owner.ToString()), ("collection", "notes"), ("key", "b"),
+                ("value", 1))), "missing_access"),
+            (PatchOf("app_records", sharedEntry, "value", "shared", "mine"), "missing_access"),
+            (PatchOf("app_records", ownEntry, "value", "own", "mine"), "missing_access"),
+            (DeleteOf("app_records", sharedEntry), "missing_access"),
+            (DeleteOf("app_records", ownEntry), "missing_access"),
         ]);
         var answer = await strangerClient.SyncAllAsync(cases.Select(c => c.Mutation));
         var results = answer.Arr("results");

@@ -197,6 +197,7 @@ describe('checkApp', () => {
     expect(d.run).toHaveBeenCalledWith(
       {
         code: 'pgpm.ui([pgpm.heading("Hi")])',
+        mode: 'run',
         datasets: ['items'],
         flags: { write: true, saveNew: false, delete: false, ai: false },
         timeLimit: 7,

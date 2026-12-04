@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { apiNamesOf } from '../api/members'
 import { API_NAMES, ELEMENTS } from '../elements/registry'
 import { appDriver, LIMITS, type AppOutcome, type AppRunInput } from './app'
 import { runDriver, type Ask } from './engine'
@@ -47,8 +48,14 @@ describe('the pgpm global', () => {
       code: "pgpm.ui([pgpm.value('keys', Object.keys(pgpm)), pgpm.value('frozen', Object.isFrozen(pgpm))])",
     })
     const [keys, frozen] = (out.ui as { value: unknown }[]).map((d) => d.value)
-    expect([...(keys as string[])].sort()).toEqual([...new Set([...API_NAMES, ...ELEMENTS.map((e) => e.kind)])].sort())
+    expect([...(keys as string[])].sort()).toEqual(
+      [...new Set([...apiNamesOf('run'), ...ELEMENTS.map((e) => e.kind)])].sort(),
+    )
     expect(frozen).toBe(true)
+  })
+
+  it('has every element besides the API in either mode, and no element takes an API name', () => {
+    for (const kind of ELEMENTS.map((e) => e.kind)) expect(API_NAMES).not.toContain(kind)
   })
 })
 

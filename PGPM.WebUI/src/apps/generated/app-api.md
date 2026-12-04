@@ -1,22 +1,45 @@
 ## How an app runs
-- One JavaScript file (ES2023, QuickJS) run from top to bottom: read pgpm.data and pgpm.inputs, build rows, call pgpm.ui([...]) once. No imports, DOM, network, timers or Intl.
-- It runs when opened, when an input changes, when the data changes (live), and when something is pressed. pgpm.trigger says which; only a press may write, download or ask the AI.
+- One JavaScript file (ES2023, QuickJS): no imports, DOM, network or Intl. An app has a mode, run (the default) or live.
 - Writes are proposals: the user sees them field by field and applies them (an app with the Write flag only). Save new without asking saves creates at once, with one Undo.
-- Limits: 10 s per run (settings), 2 MiB of screen, 5,000 table rows, 500 points per chart (2,000 for a scatter), 1,000 proposals, 500 console lines.
+- Limits: 10 s per run, or per step of a live app (settings), 2 MiB of screen, 5,000 table rows, 500 points per chart (2,000 for a scatter), 1,000 proposals, 500 console lines.
 - An element is left out with an error at its line when its parameters are wrong; an unknown settings key throws at its line.
 - Colours are names: tones neutral|info|success|warn|danger; series c0…c9. Formats (format: on elements, columns and charts): number | integer | decimal | percent | money | compact | date | datetime | month | days | hours – a percent is a fraction (0.42 is 42 %), money takes 'money:EUR'.
 - console.log goes to the Output.
 
+### Run apps (mode: run)
+- Run from top to bottom on every event: read pgpm.data and pgpm.inputs, build rows, call pgpm.ui([...]) once. No timers.
+- It runs when opened, when an input changes, when the data changes (live), and when something is pressed. pgpm.trigger says which; only a press may write, download or ask the AI (pgpm.create/update/…, pgpm.download, pgpm.ai).
+
+### Live apps (mode: live)
+- A session that stays open while the app is shown: the top level runs once – keep state in top-level variables, register handlers and timers, and draw with pgpm.render(() => [...]), which the session calls again after every step.
+- A step is everything that runs for one event: a press, an input, a timer, a data change (pgpm.data is the new data; render shows it), an answer arriving. Handlers may be async: each await of something outside (ev.ai, ev.confirm, pgpm.sleep) ends a step, and the screen shows what render returns then – progress as it happens.
+- Only a press’s ev may write, download, ask the AI or confirm: pgpm.on('save', async (ev) => { … ev.update(id, patch) … }). Its abilities end when the handler’s promise settles – await inside it. Timers, inputs without onChange and data changes read and redraw, nothing more.
+- Timers: pgpm.every(ms, fn), pgpm.after(ms, fn), await pgpm.sleep(ms) – at least 1,000 ms, at most 20; paused while the app is hidden unless it runs in the background (settings).
+- A handler that throws shows its error at its line, and the session goes on; an error at the top level ends it. A new version of the code starts a new session.
+- Use a live app for what changes by itself (ticking, countdowns, refreshing), waits mid-flow (a confirmation, a streamed answer, a dialogue with the AI), or keeps state across interactions; otherwise a run app.
+
+### Storage (pgpm.shared, pgpm.mine)
+- An app keeps its own data as JSON entries in named collections: pgpm.shared('votes') is shared by every user of the app, pgpm.mine('prefs') is only this user's. Entries survive runs, sessions and devices, and work offline (they sync).
+- Reads see a snapshot taken when the run (or step) began, plus the run’s own writes. Others’ changes arrive as a data change: a run app runs again, a live app gets a data step and render shows them.
+- Writing: pgpm.mine in any run or step; pgpm.shared only in a press (a run app's pgpm.on handler; a live app writes through ev.shared('votes')), so opening an app never changes what others see. A run app's writes are saved only if the run ends without an error.
+- For what many users write – votes, comments, check-ins, sign-ups – use add(value): each entry gets a new key and nobody conflicts. set(key, value) on a shared key is compare-and-set: if someone changed it since the run read it, the write is refused and the user is told; pgpm.conflicts lists those in the next run. Keep one entry per user or per thing, never one big shared document everybody rewrites.
+- Values are JSON only (no Date: store an ISO string; no functions, Map, Set, NaN). Limits: an entry 64 KB; shared 10,000 entries and 8 MB per app; mine 2,000 entries and 2 MB per user; 50 collections; 1,000 writes per run. Put a version in values whose shape may change, and read old shapes.
+- The guard: an app that reads PGPM data (any dataset but catalogue and me) writes shared entries only with its Write flag, and only for users with Apps that write: Use – otherwise its shared writes throw with that reason. Polls, checklists and team notes that read only catalogue/me need nothing.
+- pgpm.keep(name, value) is for a screen’s small state (16 KB); pgpm.mine is for data the app owns.
+
 ## pgpm
-- pgpm.ui([elements]): the screen, called once per run with the elements in order (null/false entries are skipped).
-- pgpm.on(name, handler): what a press does – a button, a canvas or chart click, a table row action, an input with onChange. The handler gets { inputs, button, point }; writes, downloads and pgpm.ai work only here.
+- (run apps) pgpm.ui([elements]): the screen, called once per run with the elements in order (null/false entries are skipped).
+- (live apps) pgpm.ui([elements]): sets the screen by hand; a live app draws with pgpm.render() instead, which the session calls after every step.
+- (run apps) pgpm.on(name, handler): what a press does – a button, a canvas or chart click, a table row action, an input with onChange. The handler gets { inputs, button, point }; writes, downloads and pgpm.ai work only here.
+- (live apps) pgpm.on(name, async (ev) => { … }): what a press does – a button, a canvas or chart click, a table row action, an input with onChange. The handler gets the press's ev, the only way to propose changes, download, ask the AI or confirm; its abilities end when the handler's promise settles, so await inside it. Reserved names: pgpm.on('data' | 'input' | 'visible' | 'hidden' | 'stop', fn) – the data changed, an input without onChange changed (fn gets its name), the app was shown or hidden, the session ends (1 s at most).
 - pgpm.inputs: the inputs’ values by name (what the user typed or chose; a default until then), and what pgpm.keep() kept.
-- pgpm.pressed: the name of what was pressed in a press run ('run', a button, a click's onClick); null otherwise.
-- pgpm.point: a click on a canvas ({ canvas, x, y, region }) or a chart ({ chart, series, label, value, id }).
-- pgpm.trigger: why the app runs – 'open' (opened, code saved), 'input' (an input changed), 'data' (the data changed), 'press'. Only 'press' may write.
+- (run apps) pgpm.pressed: the name of what was pressed in a press run ('run', a button, a click's onClick); null otherwise.
+- (run apps) pgpm.point: a click on a canvas ({ canvas, x, y, region }) or a chart ({ chart, series, label, value, id }).
+- (run apps) pgpm.trigger: why the app runs – 'open' (opened, code saved), 'input' (an input changed), 'data' (the data changed), 'press'. Only 'press' may write.
+- (live apps) pgpm.trigger: what started the step that runs now – 'open', 'press', 'input', 'data', 'timer', 'reply' (an answer arrived), 'visible', 'hidden', 'online', 'stop'.
 - pgpm.changed: the input whose change started this run.
-- pgpm.row: the table row a press came from (onRow, a row action).
-- pgpm.selection: the rows ticked in a table with select: 'many', in the press that follows.
+- (run apps) pgpm.row: the table row a press came from (onRow, a row action).
+- (run apps) pgpm.selection: the rows ticked in a table with select: 'many', in the press that follows.
 - pgpm.context: { type, id } when the app was opened from an item (Open with); null otherwise.
 - pgpm.permissions: { write, saveNew, delete, ai } – the app’s flags, which only a person sets.
 - pgpm.online: whether the device is online.
@@ -42,14 +65,43 @@
 - pgpm.addDays(day, n): YYYY-MM-DD n days later.
 - pgpm.startOfWeek(day): the Monday of its week.
 - pgpm.startOfMonth(day): the first of its month.
-- pgpm.create(type, fields): proposes a new object – note, idea, lead, project ({ title, description, status, statusLine, fields: { key: value } }), report ({ item, type, title, short, date }), milestone ({ item, title, due, kind }); returns a provisional id ('new:1') for update/link in the same press.
-- pgpm.update(id, patch): proposes a change – an item ({ title, description, status, statusLine, fields: { key: value } }), a milestone ({ title, due, done }), a criterion ({ state: open|done|na, note }), a report ({ reviewed, reviewNote }).
-- pgpm.delete(id): proposes deleting an item, milestone or report (to the Trash; needs the Delete flag).
-- pgpm.link(from, to, kind?): proposes a link – kind 'contributes_to' | 'learning_of' | 'depends_on' | 'related' (default).
-- pgpm.unlink(from, to, kind?): proposes removing a link (needs the Delete flag).
-- pgpm.download(name, content, { mime }?): offers a file from this press (CSV, JSON, text; at most 10 files, 16 MiB).
-- pgpm.ai(prompt, { system, model, maxTokens }?): asks the AI in a press of an app with the AI flag, for users with AI: Use; returns { ok, text, error } and never throws (at most 10 per run).
+- (run apps) pgpm.create(type, fields): proposes a new object – note, idea, lead, project ({ title, description, status, statusLine, fields: { key: value } }), report ({ item, type, title, short, date }), milestone ({ item, title, due, kind }); returns a provisional id ('new:1') for update/link in the same press.
+- (run apps) pgpm.update(id, patch): proposes a change – an item ({ title, description, status, statusLine, fields: { key: value } }), a milestone ({ title, due, done }), a criterion ({ state: open|done|na, note }), a report ({ reviewed, reviewNote }).
+- (run apps) pgpm.delete(id): proposes deleting an item, milestone or report (to the Trash; needs the Delete flag).
+- (run apps) pgpm.link(from, to, kind?): proposes a link – kind 'contributes_to' | 'learning_of' | 'depends_on' | 'related' (default).
+- (run apps) pgpm.unlink(from, to, kind?): proposes removing a link (needs the Delete flag).
+- (run apps) pgpm.download(name, content, { mime }?): offers a file from this press (CSV, JSON, text; at most 10 files, 16 MiB).
+- (run apps) pgpm.ai(prompt, { system, model, maxTokens }?): asks the AI in a press of an app with the AI flag, for users with AI: Use; returns { ok, text, error } and never throws (at most 10 per run).
 - pgpm.drawing(width, height): a recorded Canvas 2D drawing for pgpm.canvas() – rect, path, arc, text, transforms; colours by theme name.
+- pgpm.mode: 'run' (the app runs once per event) or 'live' (a session that stays open while the app is shown).
+- (live apps) pgpm.render(() => [elements]): how a live app draws – the session calls it after every step (opening, presses, inputs, timers, data changes, answers) and shows what it returns; keep the state in top-level variables and let render read it.
+- (live apps) pgpm.every(ms, fn): calls fn every ms milliseconds while the app is shown (at least 1,000; at most 20 timers); returns an id for pgpm.cancel. A timer reads and redraws – it never writes or asks the AI.
+- (live apps) pgpm.after(ms, fn): calls fn once, ms milliseconds from now (at least 1,000); returns an id for pgpm.cancel.
+- (live apps) await pgpm.sleep(ms): waits ms milliseconds (at least 1,000) – inside a handler, between steps of a flow.
+- (live apps) pgpm.cancel(id): stops a timer of pgpm.every or pgpm.after; false when it had ended.
+- (live apps) pgpm.notify(text): a short notice on the user’s screen and a dot on the app (at most one a minute) – for a live app that runs in the background.
+- (run apps) pgpm.shared('votes'): a collection of JSON entries all users of the app share – get(key), has(key), keys(), values(), entries() ([{ key, value, by, at }]), size; set(key, value), add(value) → a new key, delete(key). Reads work in every run and see the run's own writes; writes only in a press, and saved only when the run ends well. Two users who set the same key at once conflict (the later one is refused, see pgpm.conflicts); add() never conflicts – use it for what many users write (votes, comments). pgpm.shared.collections(), pgpm.shared.usage ({ entries, bytes, maxEntries: 10000, maxBytes: 8 MB }). An app that reads PGPM data (any dataset but catalogue and me) writes shared entries only with its Write flag, for users with Apps that write: Use.
+- (live apps) pgpm.shared('votes'): the collections all users of the app share, to read (as in a run app: get, has, keys, values, entries, size, collections(), usage); written only in a press, through ev.shared('votes').set/add/delete. Changes by others arrive as a data step (render shows them).
+- pgpm.mine('prefs'): a collection only this user has in this app, as pgpm.shared, written in any run (or any step of a live app): get, set, add, delete, … (2,000 entries, 2 MB per user). For data the app owns – a user's filters, drafts, follow-ups; pgpm.keep is for a screen's small state.
+- pgpm.conflicts: the shared entries this user set that someone else had changed first, so theirs stayed – [{ collection, key, yours, theirs, by, at }]; handed to the next run once, to merge or to say so.
+- (live apps) pgpm.session: { startedAt, steps, engine } – when the session started, how many steps it has run, and the engine ('jspi', 'asyncify').
+
+## ev (a live app’s press)
+- ev.button: what was pressed – a button's name, a click's onClick, a row action, an input's onChange.
+- ev.point: a click on a canvas or a chart, as pgpm.point is in a run app.
+- ev.row: the table row the press came from.
+- ev.selection: the rows ticked in a table with select: 'many'.
+- ev.changed: the input whose onChange made this press.
+- ev.inputs: the inputs’ values as the press found them.
+- ev.create(type, fields): proposes a new object, as pgpm.create does in a run app (the Write flag); its provisional id.
+- ev.update(id, patch): proposes a change, as pgpm.update does in a run app.
+- ev.delete(id): proposes a deletion (the Delete flag).
+- ev.link(from, to, kind?): proposes a link.
+- ev.unlink(from, to, kind?): proposes removing a link (the Delete flag).
+- ev.download(name, content, { mime }?): offers a file from this press (at most 10, 16 MiB).
+- ev.ai.ask(prompt, { system, model, maxTokens }?) or ev.ai.ask({ messages: [{ role: 'user' | 'assistant', text }], system?, model?, maxTokens? }): a promise of { ok, text, error } – never rejected (the AI flag, AI: Use; 10 per press). ev.ai.stream(the same): the answer as it is written – for await (const part of answer) { … }, then answer.ok, answer.text, answer.error.
+- ev.shared('votes'): the shared collection, to write in this press – set(key, value), add(value) → a new key, delete(key), and the reads of pgpm.shared; saved when the step ends. add() never conflicts.
+- await ev.confirm(text, { ok, cancel, danger }?): asks the user to confirm; true or false.
 
 ## Layout
 - pgpm.columns(children, { spans, gap, align }): elements side by side in 12 columns, wrapping; spans [6, 6] (or a child's own span) gives each its width, equal by default; on a narrow screen they stack; gap 'small' | 'large', align 'top' | 'center' | 'stretch'

@@ -24,15 +24,18 @@ public sealed class AppShareRequest
 
 public sealed record AppShareItem(Guid Id, Guid? GroupId, Guid? UserId, string Name, ItemAccess Access);
 
-/// <summary>A version as the <i>Versions</i> drawer lists it (docs/25 §7.5).</summary>
+/// <summary>A version as the <i>Versions</i> drawer lists it (docs/25 §7.5), with the mode it had (docs/30 §4).</summary>
 public sealed record AppVersionItem(int N, AppChangeVia Source, Guid? UserId, string? UserName, string? Summary, Guid? ChatMessageId, DateTime CreatedAt,
-    int Lines);
+    int Lines, string Mode);
 
-public sealed record AppVersionDetail(AppVersionItem Version, string Code, IReadOnlyList<string> Datasets, JsonObject Flags);
+public sealed record AppVersionDetail(AppVersionItem Version, string Code, IReadOnlyList<string> Datasets, JsonObject Flags, string Mode);
 
-/// <summary>A change of an app's code made on the server (docs/25 §9.3: the chat's tools; a restore): what it was based on, and the result.</summary>
+/// <summary>
+/// A change of an app's code made on the server (docs/25 §9.3: the chat's tools; a restore): what it was based on, and the result. The
+/// mode and <c>settings.background</c> (docs/30 §8.2) go in the same unit as the code; <c>timeLimit</c> stays the user's.
+/// </summary>
 public sealed record AppCodeChange(string? Code = null, IReadOnlyList<string>? Datasets = null, string? Name = null, string? Description = null,
-    IReadOnlyList<string>? Contexts = null);
+    IReadOnlyList<string>? Contexts = null, string? Mode = null, bool? Background = null);
 
 public sealed record AppCodeResult(AppEntity App, int Version);
 
@@ -136,10 +139,10 @@ public sealed class AppService(PgpmDbContext db, SyncWriter writer, IHttpContext
     {
         await new AccessService(db).RequireAppAsync(viewer, appId, ItemAccess.Read, ct);
         var rows = await db.AppVersions.AsNoTracking().Where(v => v.AppId == appId).OrderByDescending(v => v.N)
-            .Select(v => new { v.N, v.Source, v.UserId, v.Summary, v.ChatMessageId, v.CreatedAt, v.Code }).ToListAsync(ct);
+            .Select(v => new { v.N, v.Source, v.UserId, v.Summary, v.ChatMessageId, v.CreatedAt, v.Code, v.Mode }).ToListAsync(ct);
         var names = await NamesAsync(rows.Select(r => r.UserId), ct);
         return [.. rows.Select(v => new AppVersionItem(v.N, v.Source, v.UserId, v.UserId is { } u ? names.GetValueOrDefault(u) : null, v.Summary,
-            v.ChatMessageId, v.CreatedAt, Lines(v.Code)))];
+            v.ChatMessageId, v.CreatedAt, Lines(v.Code), v.Mode))];
     }
 
     public async Task<AppVersionDetail> VersionAsync(Viewer viewer, Guid appId, int n, CancellationToken ct)
@@ -148,16 +151,19 @@ public sealed class AppService(PgpmDbContext db, SyncWriter writer, IHttpContext
         var v = await db.AppVersions.AsNoTracking().SingleOrDefaultAsync(x => x.AppId == appId && x.N == n, ct) ?? throw ApiException.NotFound("Version");
         var names = await NamesAsync([v.UserId], ct);
         return new AppVersionDetail(new AppVersionItem(v.N, v.Source, v.UserId, v.UserId is { } u ? names.GetValueOrDefault(u) : null, v.Summary,
-            v.ChatMessageId, v.CreatedAt, Lines(v.Code)), v.Code, v.Datasets, JsonNode.Parse(v.Flags)!.AsObject());
+            v.ChatMessageId, v.CreatedAt, Lines(v.Code), v.Mode), v.Code, v.Datasets, JsonNode.Parse(v.Flags)!.AsObject(), v.Mode);
     }
 
-    /// <summary>A version's code and datasets back, as a new version (<c>restore</c>, docs/25 §7.5); the flags stay as they are.</summary>
+    /// <summary>
+    /// A version's code, datasets and mode back, as a new version (<c>restore</c>, docs/25 §7.5, docs/30 §4); the flags and settings
+    /// stay as they are.
+    /// </summary>
     public async Task<AppCodeResult> RestoreAsync(Viewer viewer, Guid appId, int n, CancellationToken ct)
     {
         await new AccessService(db).RequireAppAsync(viewer, appId, ItemAccess.Edit, ct);
         var v = await db.AppVersions.AsNoTracking().SingleOrDefaultAsync(x => x.AppId == appId && x.N == n, ct) ?? throw ApiException.NotFound("Version");
         using var note = AppVersionNote.Use(new AppVersionNote(null, $"Restored v{n}"));
-        return await ChangeAsync(viewer, appId, null, new AppCodeChange(v.Code, v.Datasets), ChangeSource.Restore, ct);
+        return await ChangeAsync(viewer, appId, null, new AppCodeChange(v.Code, v.Datasets, Mode: v.Mode), ChangeSource.Restore, ct);
     }
 
     /// <summary>
@@ -198,6 +204,14 @@ public sealed class AppService(PgpmDbContext db, SyncWriter writer, IHttpContext
         if (change.Description is { } description && description != app.Description)
         {
             Set("description", app.Description, description);
+        }
+        if (change.Mode is { } mode && mode != app.Mode)
+        {
+            Set("mode", app.Mode, mode);
+        }
+        if (change.Background is { } background && Background(app.Settings) is var was && was != background)
+        {
+            Set("settings.background", was, background);
         }
         if (changes.Count == 0)
         {
@@ -255,6 +269,12 @@ public sealed class AppService(PgpmDbContext db, SyncWriter writer, IHttpContext
         var list = ids.Where(i => i is not null).Select(i => i!.Value).Distinct().ToList();
         return list.Count == 0 ? [] : await db.Users.AsNoTracking().Where(u => list.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
     }
+
+    /// <summary><c>settings.background</c> as it is (docs/30 §6.10), null when not set.</summary>
+    internal static bool? Background(string settings) =>
+        JsonNode.Parse(settings)?["background"] is { } node && node.GetValueKind() is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False
+            ? node.GetValue<bool>()
+            : null;
 
     private static int Lines(string code) => code.Length == 0 ? 0 : code.Count(c => c == '\n') + 1;
 }

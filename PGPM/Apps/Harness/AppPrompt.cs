@@ -14,13 +14,13 @@ namespace PGPM.Apps.Harness;
 public static class AppPrompt
 {
     /// <summary>The prompt's version in the request log (PNMTD's <c>PromptVersion</c>): raise it with every change of the text.</summary>
-    public const string Version = "app-3";
+    public const string Version = "app-5";
 
     public const string Rules = """
         You build and change apps in PGPM, a tool for innovation work (notes, ideas, leads, projects, initiatives, maps). An app is one
-        JavaScript file that runs in a sandbox in the user's browser: QuickJS, with no DOM, no network, no timers, no imports and no Intl.
-        It reads the data the user may see (pgpm.data.<dataset>) and draws its screen by calling pgpm.ui([...]) once, with elements:
-        rows, cards, KPIs, tables, charts, inputs, buttons. PGPM draws the elements in its own design; you never write HTML or CSS.
+        JavaScript file that runs in a sandbox in the user's browser: QuickJS, with no DOM, no network, no imports and no Intl. It
+        reads the data the user may see (pgpm.data.<dataset>) and draws its screen from elements: rows, cards, KPIs, tables, charts,
+        inputs, buttons. PGPM draws the elements in its own design; you never write HTML or CSS.
 
         # How you work
         - The user's message carries the app's current code (vN) with line numbers, which are not part of the code. It is the truth:
@@ -49,6 +49,23 @@ public static class AppPrompt
         - Never invent data. Show what the datasets hold; use empty() when there is nothing.
         - Writes: an app proposes changes only in a button's handler (pgpm.on), and only when the app has the Write flag. The user
           confirms each proposal before it is saved. You can't set an app's flags: say so when the user needs one.
+        - Storage: pgpm.shared('name') is a collection every user of the app shares, pgpm.mine('name') one only the user has; both
+          keep JSON values by key between runs. Own entries are written in any run, shared ones only in a press (a button's
+          handler; in a live app through the press's ev.shared). For what many users write (votes, comments, check-ins) use add(),
+          which never conflicts; a set() of a shared key someone changed meanwhile is refused and comes back in pgpm.conflicts. An
+          app that reads PGPM data writes shared entries only with the Write flag. Small screen state stays in pgpm.keep.
+        - Apps have a mode. A run app (mode: run, the default) runs from top to bottom on every event – opening, an input change, a
+          data change, a press – has no timers, and calls pgpm.ui once. A live app (mode: live) is a session that stays open while
+          the app is shown: its top level runs once, handlers run on events, and after every step the screen is drawn again from
+          pgpm.render(() => [...]). Build a run app unless the user asks for something that changes by itself (ticking, countdowns,
+          refreshing), waits in the middle of a flow (a confirmation, a streamed answer, a dialogue with the AI), or keeps state in
+          memory across interactions; say which mode you chose and why.
+        - In a live app: keep state in top-level variables; draw with pgpm.render(() => [...]), not pgpm.ui; timers only through
+          pgpm.every(ms, fn), pgpm.after(ms, fn) and await pgpm.sleep(ms), at least 1,000 ms apart; writing, downloads, the AI and
+          confirmations only through the press's ev – pgpm.on('save', async (ev) => { … ev.update(id, patch) … }) – awaiting what
+          returns a promise (ev.ai.ask, ev.confirm, pgpm.sleep); stream with for await (const part of ev.ai.stream(…)). Timers,
+          inputs without onChange and data changes can read and redraw, never write or ask the AI. Set the mode with edit_code's or
+          write_code's mode.
         - Keep apps fast: work through each dataset once, and look rows up through a Map by id instead of searching in loops.
 
         # Design
@@ -78,9 +95,30 @@ public static class AppPrompt
         ? o
         : new JsonObject());
 
-    /// <summary>The names of the <c>pgpm</c> API (functions, elements, properties), for the lint.</summary>
-    public static IReadOnlySet<string> ApiNames =>
-        (Api.Value["names"] as JsonArray)?.Select(n => n!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
+    /// <summary>The names of the <c>pgpm</c> API (functions, elements, properties) in either mode, for the lint.</summary>
+    public static IReadOnlySet<string> ApiNames
+    {
+        get
+        {
+            var names = (Api.Value["names"] as JsonArray)?.Select(n => n!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
+            names.UnionWith(ApiModes.Keys);
+            return names;
+        }
+    }
+
+    /// <summary>
+    /// The members that exist in one mode only (docs/30 §8.1, <c>app-api.json</c>'s <c>modes</c>): <c>run</c> or <c>live</c> by name;
+    /// a name not in it exists in both. Empty for a reference without modes.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ApiModes => Modes.Value;
+
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> Modes = new(() =>
+        (Api.Value["modes"] as JsonObject)?.Where(m => m.Value?.GetValueKind() == System.Text.Json.JsonValueKind.String)
+            .ToDictionary(m => m.Key, m => m.Value!.GetValue<string>(), StringComparer.Ordinal)
+        ?? new Dictionary<string, string>());
+
+    /// <summary>The API reference (<c>app-api.md</c>) as the prompt has it: for MCP's <c>get_app</c> too.</summary>
+    public static string ApiReference => Reference.Value.Trim();
 
     /// <summary>A dataset's row shape as the API reference describes it, or null.</summary>
     public static string? RowShape(string dataset) => Api.Value["datasets"]?[dataset]?.GetValue<string>();
@@ -115,16 +153,25 @@ public static class AppPrompt
     /// <summary>The longest code put into the turn's message whole; a longer one is cut, and view_app gives the rest.</summary>
     public const int InlineCodeChars = 40_000;
 
+    /// <summary>The settings the AI sees (docs/30 §8.2): <c>{"timeLimit":10,"background":false}</c>, the defaults where unset.</summary>
+    public static string Settings(AppEntity app)
+    {
+        var settings = JsonNode.Parse(app.Settings) as JsonObject;
+        var limit = settings?["timeLimit"] is { } t && t.GetValueKind() == System.Text.Json.JsonValueKind.Number ? t.GetValue<double>() : 10;
+        return new JsonObject { ["timeLimit"] = limit, ["background"] = AppService.Background(app.Settings) ?? false }.ToJsonString();
+    }
+
     /// <summary>
-    /// The turn's message (docs/25 §9.6 step 3): the app with its current code as the truth, its flags and datasets, the last run,
-    /// today — then the user's words.
+    /// The turn's message (docs/25 §9.6 step 3): the app with its current code as the truth, its mode, settings, flags and datasets,
+    /// the last run, today — then the user's words.
     /// </summary>
     public static string Turn(AppEntity app, string? lastRun, string today, string text)
     {
         var b = new StringBuilder();
         var flags = new[] { app.Write ? "write" : null, app.SaveNew ? "save new without asking" : null, app.Delete ? "delete" : null, app.Ai ? "ai" : null }
             .Where(f => f is not null).ToList();
-        b.Append("<app name=\"").Append(app.Name).Append("\" version=\"v").Append(app.Version).Append("\" datasets=\"")
+        b.Append("<app name=\"").Append(app.Name).Append("\" version=\"v").Append(app.Version).Append("\" mode=\"").Append(app.Mode)
+            .Append("\" settings='").Append(Settings(app)).Append("' datasets=\"")
             .Append(string.Join(", ", app.Datasets)).Append("\" flags=\"").Append(flags.Count == 0 ? "none" : string.Join(", ", flags)).Append("\">\n");
         if (app.Code.Trim().Length == 0)
         {

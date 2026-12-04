@@ -201,11 +201,14 @@ internal sealed class SyncClient(HttpClient http)
             }
             if (eviction.Str("kind") == "app")
             {
-                // An app the user lost access to (docs/25 §7.1): the app and its shares.
+                // An app the user lost access to (docs/25 §7.1): the app, its shares and its storage (docs/29 §4.1).
                 Store.GetValueOrDefault("apps")?.Remove(id);
-                foreach (var share in Rows("app_shares").Where(r => r.Str("appId") == id.ToString()).ToList())
+                foreach (var table in new[] { "app_shares", "app_records" })
                 {
-                    Store["app_shares"].Remove(Guid.Parse(share.Str("id")!));
+                    foreach (var child in Rows(table).Where(r => r.Str("appId") == id.ToString()).ToList())
+                    {
+                        Store[table].Remove(Guid.Parse(child.Str("id")!));
+                    }
                 }
                 continue;
             }

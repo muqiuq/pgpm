@@ -81,6 +81,8 @@ public static class SyncTables
         // Apps (docs/25 §7.1).
         new Apps.AppsTable(),
         new Apps.AppSharesTable(),
+        // An app's storage (docs/29 §4.1): below its app.
+        new Apps.AppRecordsTable(),
         // Status reports (doc 16) before files: a report's files hang below it.
         new StatusReportsTable(),
         new FilesTable(),

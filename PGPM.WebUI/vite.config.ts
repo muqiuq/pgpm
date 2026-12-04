@@ -79,6 +79,8 @@ export default defineConfig({
               // mjs: pdf.js' worker (doc 21 §5.3), for previews and the viewer offline. wasm: the apps' engine, QuickJS
               // (docs/25-apps.md §5.1, about 1.5 MB), so apps run offline.
               globPatterns: ['**/*.{js,mjs,css,html,woff2,wasm}', '**/codicon-*.ttf'],
+              // The live apps' Asyncify engine only where there's no JSPI: kept by sw.ts once fetched (docs/30 §5.4).
+              globIgnores: ['**/node_modules/**/*', '**/qjs-wasi.asyncify*.wasm'],
               maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
             },
             devOptions: { enabled: false },
@@ -114,5 +116,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.ts', 'evals/**/*.test.ts'],
     restoreMocks: true,
+    // Live apps wait in the engine with JSPI where Node has it (behind a flag in Node 24), so their tests run on both of
+    // the engines a browser may use (docs/30-live-apps.md §5.3).
+    execArgv: ['--experimental-wasm-jspi'],
   },
 })

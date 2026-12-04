@@ -170,7 +170,10 @@ async function attempt(task: EvalTask, n: number): Promise<Attempt> {
     }
 
     const final = await pgpm.latest(appId)
-    const graded = await grade({ code: final.code, datasets: final.datasets, flags: final.flags }, task.graders)
+    const graded = await grade(
+      { code: final.code, datasets: final.datasets, mode: final.mode, flags: final.flags },
+      task.graders,
+    )
     result.graders = graded.results
     result.pass = graded.results.every((g) => g.pass)
     result.screen = graded.open.screenText

@@ -43,6 +43,7 @@ const RIGHT_POLL_FD_READWRITE = 1n << 27n
 const EVENTTYPE_CLOCK = 0
 const EVENTTYPE_FD_READ = 1
 const EVENTRWFLAGS_HANGUP = 1
+const SUBCLOCKFLAGS_ABSTIME = 1
 
 interface Stream {
   /** Whether a line asked for the run to end. */
@@ -100,6 +101,30 @@ function stream(cap: number, onLine: ((line: string) => boolean) | null): Stream
   }
 }
 
+/**
+ * How a program waits for its next input without blocking (docs/30-live-apps.md §5.1): `jspi` parks the engine's stack
+ * in the browser (WebAssembly.Suspending), `asyncify` unwinds and rewinds the Asyncify build of the same engine.
+ */
+export type WaitMode = 'jspi' | 'asyncify'
+
+export interface WasiWait {
+  mode: WaitMode
+  /**
+   * Asked, when the program reads on with all of its input read, for what comes next; the engine waits until it is
+   * there. Null ends standard input, for good.
+   */
+  next: () => Promise<Uint8Array | null>
+}
+
+/** Whether this JavaScript engine has JSPI (Chrome 137, Firefox 153, Safari 27; Node behind a flag). */
+export const hasJspi = (): boolean => {
+  const wasm = (globalThis as { WebAssembly?: Record<string, unknown> }).WebAssembly
+  return typeof wasm?.Suspending === 'function' && typeof wasm?.promising === 'function'
+}
+
+/** The Asyncify unwind buffer: the engine's stack while it waits. Taken once, at the first wait. */
+export const UNWIND_BYTES = 1024 * 1024
+
 export interface WasiOptions {
   args: string[]
   stdin?: Uint8Array
@@ -108,6 +133,8 @@ export interface WasiOptions {
   onLine?: ((line: string) => boolean) | null
   /** Asked, when the program reads on with all of its input read, for what comes next (a question's answer). */
   more?: (() => Uint8Array | null) | null
+  /** A session's way of waiting for its next input (docs/30 §5.1); without, the program runs straight through. */
+  wait?: WasiWait | null
 }
 
 export interface WasiEnd {
@@ -122,6 +149,13 @@ export interface WasiHost {
   imports: WebAssembly.Imports
   /** Run the program to its end. Never throws: an engine that failed is `crash`. */
   start(instance: WebAssembly.Instance): WasiEnd
+  /**
+   * Run a program that waits (`wait`) to its end, waiting as often as it reads past its input. Never rejects: an engine
+   * that failed is `crash`.
+   */
+  startWaiting(instance: WebAssembly.Instance): Promise<WasiEnd>
+  /** The engine's memory now, in bytes (a session reports it after each step). */
+  memoryBytes(): number
 }
 
 type Fn = (...args: number[]) => number
@@ -142,6 +176,7 @@ export function createWasi({
   cap = STREAM_CAP,
   onLine = null,
   more = null,
+  wait = null,
 }: WasiOptions): WasiHost {
   const encoder = new TextEncoder()
   const argBytes = args.map((arg) => encoder.encode(`${arg}\0`))
@@ -152,6 +187,17 @@ export function createWasi({
   /** How much of it has been read. */
   let read = 0
   let memory: WebAssembly.Memory | null = null
+  /**
+   * The monotonic clock's floor, in nanoseconds: a sleep returns at once (poll_oneoff), and moves the clock on to its
+   * end, so the engine's own timer (os.setTimeout, which the driver uses to know nothing is left to run) is due at once
+   * rather than spun for until a real millisecond has passed (docs/30 §5.6: 2,000 of them took 2 s, now 18 ms).
+   * Real time catches the floor up; it never runs backwards.
+   */
+  let floorNs = 0n
+  const monotonicNs = () => {
+    const real = BigInt(Math.round(performance.now() * 1e6))
+    return real > floorNs ? real : floorNs
+  }
 
   // Views are made afresh on every call: a grown memory detaches the old buffer.
   const view = () => new DataView(memory!.buffer)
@@ -197,11 +243,11 @@ export function createWasi({
 
     // The wall clock for Date, a monotonic one for performance.now(). Both in nanoseconds.
     clock_time_get(id, _precision, timePtr) {
-      let ms: number
-      if (id === 0) ms = Date.now()
-      else if (id >= 1 && id <= 3) ms = performance.now()
+      let ns: bigint
+      if (id === 0) ns = BigInt(Date.now()) * 1_000_000n
+      else if (id >= 1 && id <= 3) ns = monotonicNs()
       else return ERRNO.INVAL
-      view().setBigUint64(timePtr, BigInt(Math.round(ms * 1e6)), true)
+      view().setBigUint64(timePtr, ns, true)
       return ERRNO.SUCCESS
     },
 
@@ -279,6 +325,19 @@ export function createWasi({
     poll_oneoff(inPtr, outPtr, count, eventsPtr) {
       if (count === 0) return ERRNO.INVAL
       const dv = view()
+      // The shortest sleep asked for is over at once: the monotonic clock moves on to its end.
+      let until: bigint | null = null
+      for (let i = 0; i < count; i++) {
+        const sub = inPtr + i * 48
+        if (dv.getUint8(sub + 8) !== EVENTTYPE_CLOCK) continue
+        const clockId = dv.getUint32(sub + 16, true)
+        if (clockId < 1 || clockId > 3) continue
+        const timeout = dv.getBigUint64(sub + 24, true)
+        const absolute = (dv.getUint16(sub + 40, true) & SUBCLOCKFLAGS_ABSTIME) !== 0
+        const end = absolute ? timeout : monotonicNs() + timeout
+        if (until === null || end < until) until = end
+      }
+      if (until !== null && until > floorNs) floorNs = until
       for (let i = 0; i < count; i++) {
         const sub = inPtr + i * 48
         const event = outPtr + i * 32
@@ -305,6 +364,70 @@ export function createWasi({
     },
   }
 
+  // --- waiting (docs/30 §5.1): the one point where a session's engine waits is a read past its input ---
+
+  const readNow = wasi.fd_read!
+  /** What the program reads next has to be waited for. */
+  const mustWait = (fd: number) => fd === STDIN && read >= input.length
+  const take = (bytes: Uint8Array | null) => {
+    if (bytes?.length) {
+      input = bytes
+      read = 0
+    }
+  }
+
+  /** Asyncify's state, its exports, the buffer it unwinds into, and what the unwound engine waits for. */
+  type AsyncifyExports = {
+    asyncify_start_unwind: (ptr: number) => void
+    asyncify_stop_unwind: () => void
+    asyncify_start_rewind: (ptr: number) => void
+    asyncify_stop_rewind: () => void
+  }
+  let unwinding: 'no' | 'unwinding' | 'rewinding' = 'no'
+  let asyncifyExports: AsyncifyExports | null = null
+  let unwindPtr = 0
+  let waitingFor: Promise<Uint8Array | null> | null = null
+
+  if (wait?.mode === 'jspi') {
+    const Suspending = (WebAssembly as unknown as { Suspending: new (fn: Fn) => Fn }).Suspending
+    wasi.fd_read = new Suspending(((fd: number, iovs: number, iovsLen: number, readPtr: number) => {
+      if (!mustWait(fd)) return readNow(fd, iovs, iovsLen, readPtr)
+      return wait.next().then((bytes) => {
+        take(bytes)
+        return readNow(fd, iovs, iovsLen, readPtr)
+      })
+    }) as unknown as Fn) as unknown as Fn
+  } else if (wait?.mode === 'asyncify') {
+    wasi.fd_read = (fd, iovs, iovsLen, readPtr) => {
+      if (unwinding === 'rewinding') {
+        // The engine is back inside the read it waited in: it reads what came.
+        asyncifyExports!.asyncify_stop_rewind()
+        unwinding = 'no'
+        return readNow(fd, iovs, iovsLen, readPtr)
+      }
+      if (!mustWait(fd)) return readNow(fd, iovs, iovsLen, readPtr)
+      // The buffer is taken at the first wait, never before: pages grown before the program's allocator starts would be
+      // its heap. Its header is where the unwound stack begins and where it may end.
+      if (unwindPtr === 0) unwindPtr = memory!.grow(Math.ceil((UNWIND_BYTES + 8) / 65536)) * 65536
+      const dv = view()
+      dv.setUint32(unwindPtr, unwindPtr + 8, true)
+      dv.setUint32(unwindPtr + 4, unwindPtr + 8 + UNWIND_BYTES, true)
+      waitingFor = wait.next()
+      asyncifyExports!.asyncify_start_unwind(unwindPtr)
+      unwinding = 'unwinding'
+      return ERRNO.SUCCESS
+    }
+  }
+
+  const ended = (code: number | null, crash: Error | null): WasiEnd => ({
+    code,
+    crash,
+    stdout: out.text(),
+    stderr: err.text(),
+    dropped: { stdout: out.dropped(), stderr: err.dropped() },
+  })
+  const asCrash = (thrown: unknown) => (thrown instanceof Error ? thrown : new Error(String(thrown)))
+
   return {
     imports: { wasi_snapshot_preview1: wasi },
     start(instance) {
@@ -316,15 +439,42 @@ export function createWasi({
         code = 0
       } catch (thrown) {
         if (thrown instanceof WasiExit) code = thrown.code
-        else crash = thrown instanceof Error ? thrown : new Error(String(thrown))
+        else crash = asCrash(thrown)
       }
-      return {
-        code,
-        crash,
-        stdout: out.text(),
-        stderr: err.text(),
-        dropped: { stdout: out.dropped(), stderr: err.dropped() },
+      return ended(code, crash)
+    },
+    async startWaiting(instance) {
+      memory = instance.exports.memory as WebAssembly.Memory
+      if (!wait) return this.start(instance)
+      if (wait.mode === 'jspi') {
+        try {
+          const promising = (WebAssembly as unknown as { promising: (fn: () => void) => () => Promise<void> }).promising
+          await promising(instance.exports._start as () => void)()
+          return ended(0, null)
+        } catch (thrown) {
+          return thrown instanceof WasiExit ? ended(thrown.code, null) : ended(null, asCrash(thrown))
+        }
+      }
+      const exports = instance.exports as unknown as AsyncifyExports & { _start: () => void }
+      if (typeof exports.asyncify_start_unwind !== 'function') {
+        return ended(null, new Error('This engine file cannot wait: it is not the Asyncify build.'))
+      }
+      asyncifyExports = exports
+      for (;;) {
+        try {
+          exports._start()
+        } catch (thrown) {
+          return thrown instanceof WasiExit ? ended(thrown.code, null) : ended(null, asCrash(thrown))
+        }
+        if (unwinding !== 'unwinding') return ended(0, null)
+        exports.asyncify_stop_unwind()
+        unwinding = 'no'
+        take(await waitingFor!)
+        waitingFor = null
+        exports.asyncify_start_rewind(unwindPtr)
+        unwinding = 'rewinding'
       }
     },
+    memoryBytes: () => memory?.buffer.byteLength ?? 0,
   }
 }

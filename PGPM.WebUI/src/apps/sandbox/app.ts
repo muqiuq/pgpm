@@ -1,3 +1,4 @@
+import type { AppMode } from '../api/members'
 import { DRAWING_SPEC, normalisePoint, type Point } from '../elements/drawing'
 import { helpersSource } from '../elements/registry'
 import { apiSource } from './api.js'
@@ -38,6 +39,87 @@ export const LIMITS = {
 } satisfies EngineLimits & Record<string, number>
 
 export type AppLimits = typeof LIMITS
+
+/** A live app's own limits (docs/30-live-apps.md §6.6–§6.8, §6.10, §7.1). */
+export const LIVE = {
+  /** A timer waits at least this long; shorter ones are raised to it with a note. */
+  minTimerMs: 1000,
+  maxTimers: 20,
+  /** Host calls (the AI, confirmations) waiting at once. */
+  maxCalls: 16,
+  /** pgpm.notify()'s text. */
+  noticeChars: 200,
+  /** The messages of a dialogue with the AI (ev.ai.ask({ messages })). */
+  maxMessages: 40,
+} as const
+
+/**
+ * An app's storage (docs/29-app-storage.md §4.4): fixed, and checked with the same numbers on the server
+ * (`AppStorageLimits`). Bytes are the values' JSON text.
+ */
+export const STORAGE = {
+  /** One entry's value. */
+  valueBytes: 64 * 1024,
+  shared: { entries: 10_000, bytes: 8 * 1024 * 1024 },
+  mine: { entries: 2_000, bytes: 2 * 1024 * 1024 },
+  /** Per app and scope. */
+  collections: 50,
+  collectionChars: 64,
+  keyChars: 200,
+  /** What one run, or one step of a live app, may write. */
+  writes: 1000,
+  writeBytes: 2 * 1024 * 1024,
+} as const
+
+export type StorageScope = 'shared' | 'mine'
+
+/** An entry as a run is handed it. `by`: who last wrote a shared entry. */
+export interface StorageEntry {
+  key: string
+  value: unknown
+  by: { id: string; name: string } | null
+  at: string | null
+  /** The value's JSON text's length. */
+  bytes: number
+}
+
+/** A shared entry this user's change didn't get through to (docs/29 §4.5): `pgpm.conflicts`. */
+export interface StorageConflict {
+  collection: string
+  key: string
+  yours: unknown
+  theirs: unknown
+  by: string | null
+  at: string | null
+}
+
+/** What a run is handed of the app's storage (docs/29 §4.2): built on the device, as JSON text, once per change. */
+export interface StorageSnapshot {
+  shared: Record<string, StorageEntry[]>
+  mine: Record<string, StorageEntry[]>
+  usage: Record<StorageScope, { entries: number; bytes: number }>
+  conflicts: StorageConflict[]
+  /** Whether this user may write the shared entries, and why not (docs/29 §6). */
+  canShare: boolean
+  why: string | null
+  me: { id: string; name: string } | null
+}
+
+/** A run's write, as it comes out (docs/29 §4.3): applied only after a good run, checked again on the device. */
+export interface StoredWrite {
+  scope: StorageScope
+  collection: string
+  key: string
+  op: 'set' | 'delete'
+  value: unknown
+  /** Whether the entry was there when the run read it, and (shared entries) its value then: compare-and-set. */
+  existed: boolean
+  old: unknown
+  line: number | null
+}
+
+/** How an app runs: a run per event (docs/25 §5.2), or a session (docs/30 §4). */
+export type { AppMode }
 
 /** The datasets an app may read (docs/25 §5.5), in the order the code view lists them. */
 export const DATASETS = [
@@ -165,6 +247,10 @@ export interface FormatRules {
 /** What one run is handed. `data` holds each dataset as its JSON text, built once (local/appData.ts). */
 export interface AppRunInput {
   code: string
+  /** `live`: the input starts a session (docs/30 §6); the run's own fields are its opening's. */
+  mode?: AppMode
+  /** Which engine a session waits in (`jspi`, `asyncify`, `node`): `pgpm.session.engine`. */
+  engine?: string | null
   trigger: Trigger
   /** The handler pressed: `run`, a button, a canvas's or an input's `onChange`. */
   button?: string
@@ -188,6 +274,8 @@ export interface AppRunInput {
   timeZone?: string
   language?: string
   format?: Partial<FormatRules>
+  /** The app's storage, a {@link StorageSnapshot} as JSON text (docs/29 §4.2); none: empty, nothing shared. */
+  storage?: string
 }
 
 export interface OutputLine {
@@ -215,6 +303,8 @@ export interface OfferedFile {
   mime: string
   text?: string
   base64?: string
+  /** A live app's press that offered it (`ev.download`). */
+  press?: number
 }
 
 export interface AppOutcome {
@@ -226,6 +316,8 @@ export interface AppOutcome {
   error: RunError | null
   questions: number
   message?: string
+  /** What a good run wrote to the app's storage (docs/29 §4.3). */
+  stored?: StoredWrite[]
 }
 
 // --- what goes in --------------------------------------------------------------------------------------------------
@@ -251,6 +343,8 @@ export function stdin(input: AppRunInput): string {
   const write = permissions.write === true
   const head = JSON.stringify({
     code: String(input.code ?? ''),
+    mode: input.mode === 'live' ? 'live' : 'run',
+    engine: typeof input.engine === 'string' ? input.engine : null,
     trigger: input.trigger ?? 'open',
     button: typeof input.button === 'string' && input.button ? input.button : 'run',
     changed: typeof input.changed === 'string' ? input.changed : null,
@@ -275,13 +369,74 @@ export function stdin(input: AppRunInput): string {
     language: input.language ?? 'en',
     format: plainObject(input.format),
   })
-  const given = plainObject(input.data)
+  return `${head.slice(0, -1)},"data":${datasetsJson(input.data)},"storage":${storageText(input.storage)}}\n`
+}
+
+/** The storage snapshot's text as handed in: a JSON object, or the empty one. */
+function storageText(text: unknown): string {
+  return typeof text === 'string' && text.trimStart()[0] === '{' ? text : '{}'
+}
+
+/** The datasets as one JSON object, from their texts as they are (never parsed and written again). */
+function datasetsJson(data: unknown): string {
+  const given = plainObject(data)
   const parts: string[] = []
   for (const name of DATASETS) {
     const text = datasetText(given[name])
     if (text !== null) parts.push(`${JSON.stringify(name)}:${text}`)
   }
-  return `${head.slice(0, -1)},"data":{${parts.join(',')}}}\n`
+  return `{${parts.join(',')}}`
+}
+
+/** An event of a live app's session (docs/30 §6.2), as the page sends it; the time comes with every one. */
+export type SessionEvent = { now?: string; today?: string; online?: boolean; inputs?: Record<string, unknown> } & (
+  | {
+      type: 'press'
+      press: number
+      button: string
+      changed?: string | null
+      point?: Point | Record<string, unknown> | null
+      row?: unknown
+      selection?: unknown[]
+    }
+  | { type: 'input'; changed: string }
+  | { type: 'timer'; id: number }
+  | {
+      type: 'reply'
+      id: number
+      part?: string
+      done?: boolean
+      ok?: boolean
+      text?: string | null
+      error?: string | null
+      message?: string
+      value?: unknown
+    }
+  | {
+      type: 'data'
+      data: Partial<Record<DatasetName, string>>
+      unavailable?: DatasetName[]
+      /** The storage, when it changed (docs/30 §7.3): a snapshot's JSON text. */
+      storage?: string
+    }
+  | { type: 'visible' | 'hidden' | 'online' | 'stop' }
+)
+
+/** One event as the line the driver reads: JSON on one line; a data change's datasets go in as their texts. */
+export function eventLine(event: SessionEvent): string {
+  if (event.type !== 'data') {
+    const { point, ...rest } = event as SessionEvent & { point?: unknown }
+    return JSON.stringify(event.type === 'press' ? { ...rest, point: normalisePoint(point as never) } : rest)
+  }
+  const { data, unavailable, storage, ...rest } = event
+  const head = JSON.stringify({
+    ...rest,
+    unavailable: Array.isArray(unavailable)
+      ? unavailable.filter((name) => (DATASETS as readonly string[]).includes(name))
+      : [],
+  })
+  const store = storage === undefined ? '' : `,"storage":${storageText(storage)}`
+  return `${head.slice(0, -1)},"data":${datasetsJson(data)}${store}}`
 }
 
 /**
@@ -310,6 +465,8 @@ export function source(mark: string, limits: AppLimits = LIMITS): string {
     datasets: DATASETS,
     creatable: CREATABLE,
     relations: RELATIONS,
+    live: LIVE,
+    storage: STORAGE,
   })
   return (
     `(${driverSource()})(${JSON.stringify(mark)}, ${caps}, ${prologueSource()}, ${apiSource()}, ${helpersSource()}, ` +
@@ -420,7 +577,45 @@ export function readAnswer(answer: unknown, limits = LIMITS): Omit<AppOutcome, '
           column: position((failed as RunError).column),
         }
       : null
-  return { status: error ? 'error' : 'ok', ui: Array.isArray(said.ui) ? said.ui : null, output, proposals, error }
+  return {
+    status: error ? 'error' : 'ok',
+    ui: Array.isArray(said.ui) ? said.ui : null,
+    output,
+    proposals,
+    error,
+    stored: readStored(said.stored),
+  }
+}
+
+/**
+ * The writes a run or step made, read again out here: well-formed ones only, within the limits of one run (docs/29 §4.4).
+ * The device checks them once more against what it holds when it applies them (local/storage.ts).
+ */
+export function readStored(list: unknown): StoredWrite[] {
+  const out: StoredWrite[] = []
+  let bytes = 0
+  for (const raw of Array.isArray(list) ? list : []) {
+    if (out.length >= STORAGE.writes) break
+    const w = plainObject(raw)
+    if (w.scope !== 'shared' && w.scope !== 'mine') continue
+    if (typeof w.collection !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(w.collection)) continue
+    if (typeof w.key !== 'string' || w.key.length < 1 || w.key.length > STORAGE.keyChars) continue
+    if (w.op !== 'set' && w.op !== 'delete') continue
+    const size = w.op === 'set' ? JSON.stringify(w.value ?? null).length : 0
+    if (size > STORAGE.valueBytes || bytes + size > STORAGE.writeBytes) continue
+    bytes += size
+    out.push({
+      scope: w.scope,
+      collection: w.collection,
+      key: w.key,
+      op: w.op,
+      value: w.op === 'set' ? (w.value ?? null) : null,
+      existed: w.existed === true,
+      old: w.old ?? null,
+      line: position(w.line),
+    })
+  }
+  return out
 }
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
@@ -441,7 +636,7 @@ export function readFiles(lines: unknown, limits = LIMITS): OfferedFile[] {
     } catch {
       continue
     }
-    const { name, mime, text, base64 } = said
+    const { name, mime, text, base64, press } = said
     const asText = Object.hasOwn(said, 'text')
     if (asText === Object.hasOwn(said, 'base64')) continue
     if (
@@ -452,10 +647,135 @@ export function readFiles(lines: unknown, limits = LIMITS): OfferedFile[] {
     if (!isDownloadName(name) || names.has(name) || (mime !== null && !isDownloadMime(mime))) continue
     names.add(name)
     const type = (mime as string | null) ?? downloadMime(name, asText)
-    files.push(asText ? { name, mime: type, text: text as string } : { name, mime: type, base64: base64 as string })
+    const by = Number.isInteger(press) ? { press: press as number } : {}
+    files.push(
+      asText
+        ? { name, mime: type, text: text as string, ...by }
+        : { name, mime: type, base64: base64 as string, ...by },
+    )
   }
   return files
 }
 
 /** The app's driver, as engine.ts runs it. */
 export const appDriver: Driver<AppRunInput, AppLimits, AppOutcome> = { LIMITS, stdin, source, outcome }
+
+// --- a live app's steps (docs/30 §6.2) -----------------------------------------------------------------------------
+
+/** A host call a step made: a question to the AI, or a confirmation. */
+export type SessionCall =
+  | { id: number; kind: 'ai'; press: number; stream: boolean; question: Record<string, unknown> }
+  | {
+      id: number
+      kind: 'confirm'
+      press: number
+      text: string
+      ok: string | null
+      cancel: string | null
+      danger: boolean
+    }
+
+export interface SessionPress {
+  id: number
+  button: string
+  status: 'ok' | 'error'
+  proposals: Proposal[]
+}
+
+/** One step of a session, checked and capped out here as an answer is. */
+export interface SessionStep {
+  n: number
+  event: string
+  /** The top level failed, or the step could not be written: the session ends with it. */
+  fatal: boolean
+  /** The step's first error, at its line (a handler that threw); the session goes on unless `fatal`. */
+  error: RunError | null
+  /** The screen, when the step drew a different one; null when it stayed as it was. */
+  ui: unknown[] | null
+  output: OutputLine[]
+  presses: SessionPress[]
+  calls: SessionCall[]
+  cancel: number[]
+  timers: { set: { id: number; ms: number; repeat: boolean }[]; clear: number[] }
+  notify: string[]
+  /** What the step wrote to the app's storage (docs/30 §7.3): applied when the step is taken. */
+  stored: StoredWrite[]
+  open: { calls: number; timers: number }
+}
+
+const ints = (list: unknown): number[] =>
+  (Array.isArray(list) ? list : []).filter((n): n is number => Number.isInteger(n) && (n as number) > 0)
+
+/** A step's line, read again out here: whatever ran inside, only what fits the limits reaches the page. */
+export function readStep(json: string, limits = LIMITS): SessionStep | null {
+  let said: Record<string, unknown>
+  try {
+    said = plainObject(JSON.parse(json))
+  } catch {
+    return null
+  }
+  const { output, error } = readAnswer({ output: said.output, error: said.error }, limits)
+  const presses: SessionPress[] = (Array.isArray(said.presses) ? said.presses : [])
+    .map((p) => plainObject(p))
+    .filter((p) => Number.isInteger(p.id))
+    .map((p) => ({
+      id: p.id as number,
+      button: String(p.button ?? ''),
+      status: p.status === 'ok' ? 'ok' : 'error',
+      proposals: readAnswer({ proposals: p.proposals }, limits).proposals,
+    }))
+  const calls: SessionCall[] = []
+  for (const raw of Array.isArray(said.calls) ? said.calls : []) {
+    const c = plainObject(raw)
+    if (!Number.isInteger(c.id) || !Number.isInteger(c.press)) continue
+    if (c.kind === 'ai' && c.question && typeof c.question === 'object') {
+      calls.push({
+        id: c.id as number,
+        kind: 'ai',
+        press: c.press as number,
+        stream: c.stream === true,
+        question: plainObject(c.question),
+      })
+    } else if (c.kind === 'confirm' && typeof c.text === 'string') {
+      calls.push({
+        id: c.id as number,
+        kind: 'confirm',
+        press: c.press as number,
+        text: fitText(c.text, 500),
+        ok: typeof c.ok === 'string' ? fitText(c.ok, 40) : null,
+        cancel: typeof c.cancel === 'string' ? fitText(c.cancel, 40) : null,
+        danger: c.danger === true,
+      })
+    }
+  }
+  const timers = plainObject(said.timers)
+  const open = plainObject(said.open)
+  return {
+    n: Number.isInteger(said.n) ? (said.n as number) : 0,
+    event: typeof said.event === 'string' ? fitText(said.event, 40) : 'unknown',
+    fatal: said.fatal === true,
+    error,
+    ui: Array.isArray(said.ui) ? said.ui : null,
+    output,
+    presses,
+    calls: calls.slice(0, LIVE.maxCalls),
+    cancel: ints(said.cancel),
+    timers: {
+      set: (Array.isArray(timers.set) ? timers.set : [])
+        .map((t) => plainObject(t))
+        .filter((t) => Number.isInteger(t.id) && typeof t.ms === 'number' && t.ms >= LIVE.minTimerMs)
+        .slice(0, LIVE.maxTimers)
+        .map((t) => ({ id: t.id as number, ms: Math.round(t.ms as number), repeat: t.repeat === true })),
+      clear: ints(timers.clear),
+    },
+    notify: (Array.isArray(said.notify) ? said.notify : [])
+      .filter((t): t is string => typeof t === 'string')
+      .slice(0, 5)
+      .map((t) => fitText(t, LIVE.noticeChars)),
+    stored: readStored(said.stored),
+    open: {
+      calls: Number.isInteger(open.calls) ? (open.calls as number) : 0,
+      timers: Number.isInteger(open.timers) ? (open.timers as number) : 0,
+    },
+  }
+}

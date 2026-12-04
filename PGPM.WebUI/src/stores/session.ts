@@ -167,6 +167,8 @@ export const useSession = defineStore('session', () => {
     } catch {
       // Signed out on the server already, or unreachable: the session ends here either way.
     }
+    // Live apps running in the background end with the user's session (docs/30-live-apps.md §6.10).
+    await import('@/apps/backgroundSessions').then((m) => m.endAll()).catch(() => undefined)
     await wipeLocalData()
     set(null)
   }

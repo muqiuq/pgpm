@@ -34,7 +34,7 @@ export interface TableDef {
 }
 
 /** The Dexie version of the schema; raise it with every change of {@link tables} or the local stores. */
-export const dbVersion = 9
+export const dbVersion = 10
 
 /** Members every synced row has that only the server sets (data model §1.1). */
 export const syncedColumns = [
@@ -294,6 +294,7 @@ export const tables: readonly TableDef[] = [
       icon: null,
       datasets: ['items'],
       contexts: [],
+      mode: 'run',
       settings: {},
       write: false,
       saveNew: false,
@@ -313,6 +314,17 @@ export const tables: readonly TableDef[] = [
     parents: [{ table: 'apps', key: 'appId' }],
     writes: 'insert',
     since: 9,
+  },
+  // --- 10 (docs/29-app-storage.md §4.1): an app's storage – shared entries (no user) and each user's own; evicted with
+  // the app. By `appId` only: a shared entry's null `userId` is no IndexedDB key.
+  {
+    name: 'app_records',
+    indexes: ['appId'],
+    parents: [{ table: 'apps', key: 'appId' }],
+    writes: 'all',
+    serverOwned: ['appVersion'],
+    defaults: () => ({ appVersion: null }),
+    since: 10,
   },
 ]
 

@@ -172,9 +172,15 @@ public sealed class SyncWrite : IAsyncDisposable
     /// <summary>
     /// A change an app proposed (docs/25 §8.3): the app exists and the user may use it, it has <i>Write</i> (and <i>Delete</i> for a
     /// deletion), the user has <i>Apps that write: Use</i>, and the table is an item's. The change is then the app's in the History.
+    /// <c>app_records</c> with a via is refused (<c>not_supported</c>): storage goes without one (docs/29 §4.2).
     /// </summary>
     private async Task<ChangeContext> ViaAsync(SyncMutationIn m, SyncVia via, CancellationToken ct)
     {
+        // An app's storage is the app's own, written without via under its own rules (docs/29 §4.1, §6): never a proposal.
+        if (m.Table == Apps.AppRecordsTable.TableName)
+        {
+            throw new SyncRejection(SyncCodes.NotSupported, "An app's storage is written without via.");
+        }
         var app = await Db.Apps.AsNoTracking().FirstOrDefaultAsync(a => a.Id == via.App && !a.Deleted, ct);
         if (app is null || await Access.AppAccessAsync(Viewer, app.Id, ct) == Items.ItemAccess.None)
         {

@@ -10,6 +10,8 @@
  * - Never handled: /api, /mcp, the OIDC callbacks, /healthz, anything but GET, `cache: 'no-store'` (swRules.ts).
  * - Updates: a new worker waits until the page's toast posts 'skip-waiting' (src/pwa/register.ts).
  * - Background Sync: the 'pgpm-sync' event is passed on to every open page as { type: 'pgpm-sync' }.
+ * - The live apps' Asyncify engine (docs/30-live-apps.md §5.4) is not precached – browsers with JSPI never need it –
+ *   but kept once fetched (cache first, the newest build's only), so live apps run offline on the others too.
  */
 import { clientsClaim } from 'workbox-core'
 import {
@@ -74,6 +76,26 @@ registerRoute(
 registerRoute(
   ({ request, url }) => !bypasses(request, url, self.location.origin) && getCacheKeyForURL(url.href) !== undefined,
   async ({ request }) => (await matchPrecache(request)) ?? fetch(request),
+)
+
+const ENGINE_CACHE = 'pgpm-live-engine'
+const isLiveEngine = (url: URL) =>
+  url.origin === self.location.origin && /\/qjs-wasi\.asyncify[-.][^/]*\.wasm$/.test(url.pathname)
+
+registerRoute(
+  ({ request, url }) => request.method === 'GET' && isLiveEngine(url),
+  async ({ request }) => {
+    const cache = await caches.open(ENGINE_CACHE)
+    const kept = await cache.match(request)
+    if (kept) return kept
+    const answer = await fetch(request)
+    if (answer.ok) {
+      // One build's engine: an older one is let go.
+      for (const old of await cache.keys()) await cache.delete(old)
+      await cache.put(request, answer.clone())
+    }
+    return answer
+  },
 )
 
 self.addEventListener('sync', (event) => {

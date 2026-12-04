@@ -13,7 +13,7 @@ namespace PGPM.Apps.Harness;
 /// What the chat learns of this instance (docs/25 §9.3 <c>describe_data</c>, §9.6 the session part): the item types, the statuses
 /// with their categories, the fields the user may see with key, label, type and options, the templates, report types and roles —
 /// as the user sees them (MCP's <see cref="ToolConfig"/>), names not ids. A field of a section above <c>Ai:MaxClearance</c> is
-/// named (the code may use it), and marked: its values never reach the model (docs/25 §9.10).
+/// named (the code may use it), and marked: its values never reach the model (docs/25 §9.10). And the app's storage (docs/29 §7.3).
 /// </summary>
 public sealed class AppCatalogue(PgpmDbContext db)
 {
@@ -127,6 +127,76 @@ public sealed class AppCatalogue(PgpmDbContext db)
             parts.Add($" = {op} of {string.Join(", ", config.Inputs ?? [])}");
         }
         return string.Concat(parts);
+    }
+
+    /// <summary>Collections shown with samples, per scope; the rest by name and count.</summary>
+    public const int SampledCollections = 10;
+
+    /// <summary>Characters of a sample's key and value.</summary>
+    public const int SampleChars = 300;
+
+    /// <summary>
+    /// <c>describe_data</c>'s part on the app's storage (docs/29 §7.3): its shared collections and the user's own, each with its
+    /// count and up to 3 entries (newest first, values cut at <see cref="SampleChars"/>). The entries are what users typed or the
+    /// code kept: the caller marks them untrusted. An app that reads PGPM data may have kept confidential values, so its entries
+    /// are shown only when <c>Ai:MaxClearance</c> lets every level reach the model (docs/25 §9.10). Null when the storage is empty.
+    /// </summary>
+    public async Task<string?> StorageAsync(Viewer viewer, AppEntity app, int maxClearance, CancellationToken ct)
+    {
+        var me = viewer.UserId;
+        var rows = db.AppRecords.AsNoTracking().Where(r => r.AppId == app.Id && !r.Deleted && (r.UserId == null || r.UserId == me));
+        var collections = await rows.GroupBy(r => new { Shared = r.UserId == null, r.Collection })
+            .Select(g => new { g.Key.Shared, g.Key.Collection, Count = g.Count() }).ToListAsync(ct);
+        if (collections.Count == 0)
+        {
+            return null;
+        }
+        var samples = app.Datasets.All(d => d is "catalogue" or "me") || maxClearance >= Confidentiality.StrictlyConfidential;
+        var b = new StringBuilder();
+        foreach (var shared in new[] { true, false })
+        {
+            var scope = collections.Where(c => c.Shared == shared).OrderBy(c => c.Collection, StringComparer.Ordinal).ToList();
+            if (scope.Count == 0)
+            {
+                continue;
+            }
+            b.AppendLine(shared ? "pgpm.shared (every user of the app):" : "pgpm.mine (this user's own):");
+            for (var i = 0; i < scope.Count; i++)
+            {
+                var c = scope[i];
+                b.Append("  ").Append(c.Collection).Append(": ").Append(c.Count).AppendLine(c.Count == 1 ? " entry" : " entries");
+                if (!samples || i >= SampledCollections)
+                {
+                    continue;
+                }
+                var entries = await rows.Where(r => (r.UserId == null) == shared && r.Collection == c.Collection).OrderByDescending(r => r.UpdatedAt)
+                    .Take(3).Select(r => new { r.Key, r.Value }).ToListAsync(ct);
+                foreach (var e in entries)
+                {
+                    b.Append("    ").Append(Cut(e.Key)).Append(" = ").AppendLine(Cut(Compact(e.Value)));
+                }
+            }
+        }
+        if (!samples)
+        {
+            b.AppendLine("(Entries not shown: the app reads PGPM data, so they may hold confidential values.)");
+        }
+        return b.ToString();
+    }
+
+    private static string Cut(string text) => text.Length <= SampleChars ? text : text[..SampleChars] + "…";
+
+    /// <summary>jsonb as PostgreSQL gives it back (<c>{"a": 1}</c>), compact.</summary>
+    private static string Compact(string json)
+    {
+        try
+        {
+            return System.Text.Json.Nodes.JsonNode.Parse(json)?.ToJsonString(Sync.WireJson.Options) ?? "null";
+        }
+        catch (JsonException)
+        {
+            return json;
+        }
     }
 
     /// <summary>The field keys the lint knows (docs/25 §9.3.1 step 6).</summary>

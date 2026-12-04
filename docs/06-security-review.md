@@ -2,7 +2,8 @@
 
 > Status: v1.0 (2026-11-27) · phase 7 hardening, track H1 · v1.1 (2026-11-28) · the access paths of the 1.x roadmap
 > (§5) · v1.1 update (2026-11-29) · report on, menus by access and initiatives (§5.10–§5.14) · update (2026-11-30) ·
-> apps and the AI under them ([doc 25](25-apps.md), §6, S-53–S-66)
+> apps and the AI under them ([doc 25](25-apps.md), §6, S-53–S-66) · update (2026-12-04) · apps' storage ([doc 29](29-app-storage.md),
+> §6.6, S-68–S-69)
 > Spec: [03 Implementation](03-implementation-reference.md) §3–§7, §10, §11 · [05 Build plan](05-build-plan.md) §3 phase 7 ·
 > [09 Roadmap 1.x](09-roadmap-1.x.md) and its plans [11](11-readable-history.md)–[18](18-persons-on-device.md) ·
 > [20 Initiatives, reporting](20-initiatives-reporting-roles.md) §9
@@ -110,11 +111,14 @@ owners filling out milestones, P11 menus by access, P12 initiatives; §5.10–§
 | S-65 | Apps | `pgpm.ai` hands the CSRF token to the run's worker | Info | only for an app with the *AI* flag and a viewer with *AI: Use*; it stays in the worker, never in the engine; the call is same-origin and the server checks the right, the app's *use* and its flag again | `run.test.ts` (*asks synchronously with the CSRF token, and not at all offline*), `AppHarnessTests.AnAppAsksTheAiOnlyWithItsFlag` |
 | S-66 | Chats | A chat holds what the AI saw of its user's data | Info | on the server, its user's alone (no endpoint lists another's); hidden once the user loses *edit* on the app; deleted `Ai:ChatDays` (180) after its last message; its requests are in the log (S-61) | `AppHarnessTests.OnesChatsAreOnesOwn` |
 | S-67 | Recent changes | The Dashboard's *Recent changes* (doc 31) tells who changed which object lately, across every object a user reads | Info | by design, with its own right (*Recent changes: View*, nobody by default): only items and maps readable now (`AccessService.Readable` / `ReadableMaps`, per request), no templates, nothing in the Trash; only rows the viewer would see in the History count (`HistoryPresenter.Visible`), so an item changed only in a hidden section or by a report above their clearance has no line; never what changed (`changes` isn't read); 14 days, at most 20 objects, no paging; MCP the same | `RecentChangesTests` |
+| S-68 | App storage | Shared storage (doc 29) is a new way for data to pass between users: an app runs on each viewer's data, and its code could copy a confidential value the viewer sees into an entry every user of the app – the author too – then reads | Low | contained (doc 29 §6, S2): a shared entry of an app that reads any dataset beyond `catalogue` and `me` is written only with the app's *Write* flag and the writer's *Apps that write: Use* – the trust of S-56/S-57 –, checked by the server on every insert, patch and delete against the app's current datasets and flags; shared entries are written only in a press (the page); own entries never leave their user (not even to an admin); the AI and MCP never write storage, nor does a `via`. **Residual**: in an app with *Write*, its users' trust extends to what the code shares | `AppStorageTests.SharedEntriesOfAnAppThatReadsPgpmDataNeedWriteAndTheRight`, `SharedEntriesAreEveryUsersOwnEntriesOnlyTheirs`, `TheAiAndMcpNeverWriteStorage`, `SyncSecurityTests` |
+| S-69 | App storage | `describe_data` shows the model an app's storage: what users typed, or what the code kept from PGPM data | Info | accepted: counts per collection always; up to 3 entries each (values cut at 300 characters) only for an app without PGPM data, or when `Ai:MaxClearance` lets every level out – otherwise the entries are left out, as their level can't be known; the shared entries and the user's own only; inside `<data untrusted="true">`, cleaned and scanned (S-58). The limits (`storage_full`) bound what a device holds and the model can be shown | `AppHarnessTests.DescribeDataListsTheAppsStorageAsData`, `AppStorageTests.TheLimitsHoldPerScope` |
 
 **Counts (1.1):** Medium 1 (fixed) · Low 5 (S-24, S-25 fixed; S-26, S-27, S-38 accepted) · Info 16 (accepted or by
 design). **Doc 21 (S-45–S-50):** Low 1 (S-48, accepted) · Info 5 (by design). **Doc 23 (S-51, S-52):** Info 2 (by
 design). **Doc 25 (S-53–S-66):** Low 7 (S-53, S-56, S-57, S-58, S-59, S-62 accepted or contained; S-60 fixed) · Info 7
-(by design or accepted). **Doc 31 (S-67):** Info 1 (by design). **Overall:** High 1 · Medium 4 · Low 22 (11 fixed) · Info 40. Nothing Critical; open: the
+(by design or accepted). **Doc 31 (S-67):** Info 1 (by design). **Doc 29 (S-68, S-69):** Low 1 (contained) · Info 1
+(accepted). **Overall:** High 1 · Medium 4 · Low 23 (11 fixed) · Info 41. Nothing Critical; open: the
 decision on S-26.
 
 ## 3. Areas (release 1.0)
@@ -593,6 +597,16 @@ element registry and draws with PGPM's components. Limits: 256 MiB memory, 128 K
 a time limit of 3–60 s on a clock that runs only while the engine does. The engine file is pinned by its SHA-256. The
 only change to the policy is `'wasm-unsafe-eval'` (S-54). Residual: S-53.
 
+**Live apps** ([doc 30](30-live-apps.md) §9): a live app's engine stays alive in its worker while the app is shown and
+waits between events – with JSPI where the browser has it, otherwise in `qjs-wasi.asyncify.wasm`, derived from the pinned
+file by a pinned Binaryen and pinned by its own SHA-256 (`tools/quickjs.sh derive`); no new CSP source, no cross-origin
+isolation. **Nothing happens without a click**: proposals, downloads, questions to the AI and confirmations exist only on
+a press's `ev` and end with its handler; timers, inputs and data changes only redraw, and the server's gates of §6.3 hold
+unchanged. The time limit holds per step; memory stays capped at 256 MiB for the whole session. A session holds the
+viewer's data in its worker for as long as it lives and ends at sign-out, on losing the app and with the tab; nothing new
+is stored. `pgpm.notify` shows the app's own text on the user's own device, at most once a minute. The AI's checks of a
+live app never reach a model: its questions get a stub answer.
+
 ### 6.3 Writes from apps
 
 An app never writes: it **proposes**, in a press, and the viewer applies after confirming – with their own access,
@@ -630,3 +644,27 @@ S-57.
   its own run, recursion, memory, input limits, writes only in a press and with the flags), `run.test.ts` (the time
   limit terminates the worker, the CSRF token only with the flag), `apps/agent.test.ts`, `apps/chat/clientTools.test.ts`
   (the cap on samples); end to end `e2e/apps.spec.ts` (under the production CSP).
+
+### 6.6 Storage of apps (doc 29)
+
+An app keeps entries in `app_records` (docs/02 §15): shared by its users, or one user's own. **Threat** (doc 29 §6): the
+code copies what a viewer may see – a confidential field, a report – into a shared entry, where every user of the app
+reads it, the author included; or a user reaches another user's own entries. **Controls**, all on the server
+(`AppRecordsTable`), whatever the client does:
+
+- **Visibility**: shared entries of the apps the viewer may use, and the viewer's own; never another user's own entries,
+  admins included. An entry is written as shared or as the writer's own, never as another user's.
+- **The guard** (S-68): a shared entry of an app that reads any dataset beyond `catalogue` and `me` needs the app's
+  *Write* flag and the writer's *Apps that write: Use* (`missing_right`), checked on insert, patch and delete against
+  the app as it is at the write; *manage* of the app deletes shared entries regardless (clearing what is there shares
+  nothing). Apps without PGPM data share only what their users type.
+- **No assistant writes**: `source = ai` is refused (`missing_right`), MCP and a `via` too (`not_supported`); the AI's own
+  runs write on a copy that is thrown away (doc 29 §5).
+- **Bounds**: a value ≤ 64 KiB, 10,000 entries and 8 MiB shared per app, 2,000 entries and 2 MiB per user and app, 50
+  collections per scope (`storage_full`), checked under the sync counter's lock – what every device of every user holds.
+- **The model** (S-69): `describe_data` shows entries only where they can't hold PGPM data or every level may reach the
+  model, as untrusted data.
+
+Tests: `PGPM.Tests/Content/AppStorageTests.cs` (visibility, the guard, *manage*'s clear, AI and MCP, checks, limits under
+concurrent batches, merges and conflicts, the Trash and eviction), the stranger test with `app_records`
+(`SyncSecurityTests`), `SyncRegistryTests` (the round trip), `AppHarnessTests.DescribeDataListsTheAppsStorageAsData`.

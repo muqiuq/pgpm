@@ -39,7 +39,13 @@ public sealed class AppEntity : SyncedEntity
     /// <summary>The item types it opens with (docs/25 §6.5).</summary>
     public List<string> Contexts { get; set; } = [];
 
-    /// <summary>jsonb <c>{timeLimit, refreshOnChange}</c>.</summary>
+    /// <summary>
+    /// <c>run</c> (one run per event) or <c>live</c> (a session while the app is shown) (docs/30 §4, <see cref="AppModes"/>):
+    /// versioned like the datasets, set with edit access, by the AI too.
+    /// </summary>
+    public string Mode { get; set; } = AppModes.Run;
+
+    /// <summary>jsonb <c>{timeLimit, background}</c> (docs/30 §4).</summary>
     public string Settings { get; set; } = "{}";
 
     /// <summary>Proposes changes, applied after confirming (needs <i>Apps that write</i>).</summary>
@@ -84,6 +90,59 @@ public sealed class AppShareEntity : SyncedEntity
 }
 
 /// <summary>
+/// One entry of an app's storage (docs/29 §4.1, <c>app_records</c>) [S]: a collection, a key and a JSON value, shared by every user of
+/// the app (<see cref="UserId"/> null) or one user's own. No History; deleted, restored and evicted with the app. Not versioned: a
+/// restored version of the code leaves it alone, a duplicate of the app starts empty.
+/// </summary>
+public sealed class AppRecordEntity : SyncedEntity
+{
+    public Guid AppId { get; set; }
+
+    /// <summary>Null: shared by the app's users; else the entry is this user's, and only theirs.</summary>
+    public Guid? UserId { get; set; }
+
+    /// <summary><c>[a-z0-9_-]</c>, 1 to 64 characters.</summary>
+    public string Collection { get; set; } = "";
+
+    /// <summary>1 to 200 characters.</summary>
+    public string Key { get; set; } = "";
+
+    /// <summary>jsonb: any JSON value, at most 64 KiB as text (<see cref="AppStorageLimits.ValueChars"/>).</summary>
+    public string Value { get; set; } = "null";
+
+    /// <summary>Server-owned: the app's version (<see cref="AppEntity.Version"/>) that last wrote the entry.</summary>
+    public int AppVersion { get; set; }
+
+    /// <summary>Hidden: the value's length as compact JSON, summed for the storage's size limit (docs/29 §4.4).</summary>
+    public int ValueSize { get; set; }
+}
+
+/// <summary>
+/// The limits of an app's storage (docs/29 §4.4, S5: fixed), the same numbers as the page's (<c>sandbox/app.ts</c>). Sizes are
+/// characters of compact JSON (<c>JSON.stringify(value).length</c>).
+/// </summary>
+public static class AppStorageLimits
+{
+    public const int CollectionChars = 64;
+    public const int KeyChars = 200;
+
+    /// <summary>A value: 64 KiB as JSON, as a <c>user_settings</c> value.</summary>
+    public const int ValueChars = 64 * 1024;
+
+    public const int SharedEntries = 10_000;
+    public const long SharedChars = 8L * 1024 * 1024;
+
+    /// <summary>Per user and app.</summary>
+    public const int OwnEntries = 2_000;
+
+    /// <summary>Per user and app.</summary>
+    public const long OwnChars = 2L * 1024 * 1024;
+
+    /// <summary>Per app and scope (shared, or one user's own).</summary>
+    public const int Collections = 50;
+}
+
+/// <summary>
 /// One version of an app's code (docs/25 §7.1, <c>app_versions</c>, server-only): written by the server whenever the code, the
 /// datasets or a flag change, however they change, in the same unit. The newest 200 per app are kept.
 /// </summary>
@@ -102,6 +161,9 @@ public sealed class AppVersionEntity
     /// <summary>jsonb <c>{write, saveNew, delete, ai}</c>.</summary>
     public string Flags { get; set; } = "{}";
 
+    /// <summary>The app's mode as it was (docs/30 §4): a restore brings it back with the code.</summary>
+    public string Mode { get; set; } = AppModes.Run;
+
     public AppChangeVia Source { get; set; }
 
     public Guid? UserId { get; set; }
@@ -112,6 +174,15 @@ public sealed class AppVersionEntity
     public string? Summary { get; set; }
 
     public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>An app's modes (docs/30 §4, <c>apps.mode</c>): a run app runs from top to bottom on every event, a live app is a session.</summary>
+public static class AppModes
+{
+    public const string Run = "run";
+    public const string Live = "live";
+
+    public static readonly IReadOnlyList<string> All = [Run, Live];
 }
 
 /// <summary>The datasets an app may read (docs/25 §5.5): what a device holds; P37 adds the server's.</summary>

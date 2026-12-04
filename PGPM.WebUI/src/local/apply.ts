@@ -191,6 +191,9 @@ export async function applyChanges(
   return { rows, evicted: evicted.filter((_, i) => !back[i]) }
 }
 
+/** A conflict the sync dialog shows: an app's storage entries are the app's to merge (docs/29 §4.5), not the user's. */
+const counted = (table: string) => table !== 'app_records'
+
 /** The reset (docs/03 §11.7): every synced store emptied; the outbox, conflicts, drafts and files stay. */
 export async function clearSyncedTables(db: PgpmDb): Promise<void> {
   for (const table of db.syncedTables()) await table.clear()
@@ -347,7 +350,7 @@ export async function applyResults(
     const current = result.current ?? null
     const kind = result.kind
     if (kind === 'deleted_by_other') {
-      summary.conflicts++
+      if (counted(table)) summary.conflicts++
       const fields: Record<string, ConflictField> = {}
       for (const [key, change] of Object.entries(entry.changes ?? {})) {
         fields[key] = { mine: change.new, old: change.old, theirs: null, by: null, at: null }
@@ -375,7 +378,7 @@ export async function applyResults(
       continue
     }
     if (kind === 'changed_since_delete') {
-      summary.conflicts++
+      if (counted(table)) summary.conflicts++
       await addConflict(db, {
         table,
         rowId: id,
@@ -418,7 +421,7 @@ export async function applyResults(
       }
     }
     if (keys.length) {
-      summary.conflicts++
+      if (counted(table)) summary.conflicts++
       await addConflict(db, {
         table,
         rowId: id,

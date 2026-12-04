@@ -13,7 +13,9 @@
 > initiatives – `items.initiative_form_id`, the four initiative form tables (§7.13),
 > the area `initiatives` –, `statuses.on_convert`; IndexedDB version 6; the migrations
 > `ReportOnMilestones`, `Initiatives`, `OnConvert`); apps and the AI as built ([25](25-apps.md): §3 `ai_*`, §15
-> `apps`, `app_shares`, `app_versions`, `change_log.app_id`; IndexedDB version 9; the migrations `AiFoundation`, `Apps`, `AppVersionsFromMcp`)
+> `apps`, `app_shares`, `app_versions`, `change_log.app_id`; IndexedDB version 9; the migrations `AiFoundation`, `Apps`, `AppVersionsFromMcp`); live apps ([30](30-live-apps.md) §4: `apps.mode`,
+> `app_versions.mode`, `settings.background`; the migration `LiveApps`); an app's storage ([29](29-app-storage.md) §4.1:
+> `app_records`; IndexedDB version 10; the migration `AppRecords`)
 > Related: [01-functional-overview.md](01-functional-overview.md) · [03-implementation-reference.md](03-implementation-reference.md) · [04-innovation-methodology.md](04-innovation-methodology.md) · [05-build-plan.md](05-build-plan.md)
 
 ## 1. Conventions
@@ -1327,6 +1329,7 @@ columns let a share insert find its item's insert in an earlier request.
 | `status_reports` | item readable **and** `level` ≤ the user's clearance |
 | `maps`, `map_shares`, `map_layers`, `map_elements`, `files` (map) | map readable, or map is a template |
 | `apps`, `app_shares` | app usable: admin, owner, or shared with a group of the user's or with the user (§15) |
+| `app_records` | app usable, and the entry shared (`user_id` null) or the user's own – never another user's, admins included (§15) |
 | `persons` | a `person_refs` row makes the person visible (§5): own, of a live readable item (section visible), of a live readable map |
 | `groups`, configuration tables | always (`sections`, `field_definitions`, `template_field_defaults`, `initiative_form_fields`: only if visible) |
 | `saved_views` | own or shared |
@@ -1446,7 +1449,7 @@ No row: the defaults.
 ## 14. Client database (IndexedDB, Dexie)
 
 Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
-`dbVersion` 9).
+`dbVersion` 10).
 
 | Store | Key | Indexes | Content |
 |---|---|---|---|
@@ -1470,6 +1473,7 @@ Database `pgpm`, additive versioned migrations (the registry `local/tables.ts`,
 | 7 | `app_settings` (doc 21 §2.8) |
 | 8 | the index `status_reports.reviewState` (doc 21 §4.7: the reports to review) |
 | 9 | `apps` (index `ownerUserId`), `app_shares` (indexes `appId`, `groupId`, `userId`, below their app); the local store `app_screens` (doc 25) |
+| 10 | `app_records` (index `appId`, below its app; a shared entry's null `userId` is no key, so no compound index – doc 29) |
 
 Rows are stored whole, so new columns without an index need no version:
 `field_values.comment`, `items.statusLine…`, `sections.level`,
@@ -1547,7 +1551,7 @@ merged entry keeps the first one's `mutationId`, `seq`, `batch` and `baseRev`):
 *Keep mine* creates a new patch with `old = theirs`, `new = mine`; *Keep theirs*
 drops the entry; *Edit* creates a patch with the edited value.
 
-## 15. Apps (doc 25 §7; migration `Apps`)
+## 15. Apps (doc 25 §7; migration `Apps`; the mode: doc 30 §4, migration `LiveApps`; storage: doc 29, migration `AppRecords`)
 
 ### `apps` [S]
 
@@ -1563,7 +1567,8 @@ open, run and are edited offline.
 | `code` | text | ≤ 256 KB (CHECK `char_length(code) <= 262144`); not in the History (its versions are) |
 | `datasets` | text[] | what it reads, each once: `items`, `milestones`, `reports`, `requests`, `assignments`, `links`, `maps`, `persons`, and the server's `history`, `audit`, `mcpLog`, `aiUsage`, `directory`, `system` |
 | `contexts` | text[] | item types it opens with (*Open with*): `note`, `idea`, `lead`, `project`, `initiative` |
-| `settings` | jsonb | `{ "timeLimit": 10 }` – an object, `timeLimit` 3–60 s |
+| `mode` | text | `run` (default: one run per event) \| `live` (a session while shown, doc 30 §4) (CHECK `ck_apps_mode`); versioned, set with *edit*, by the AI too |
+| `settings` | jsonb | `{ "timeLimit": 10, "background": false }` – an object, `timeLimit` 3–60 s (per run, or per step of a live app), `background` a bool (a live app's timers run on while it isn't shown) |
 | `write`, `save_new`, `delete`, `ai` | bool | the flags; `save_new` and `delete` need `write` (CHECK `ck_apps_flags`) |
 | `owner_user_id` | uuid | server-owned: the creator; no foreign key (an app outlives its owner's account, as a map) |
 | `version` | int | server-owned: the current version's number (`app_versions.n`), 1 for a new app |
@@ -1574,8 +1579,8 @@ open, run and are edited offline.
 - **Patch**: *edit* access; a flag needs *manage*, and `write`, `save_new` or `delete` also *Apps that write: Create*;
   `code` or `datasets` of an app with `write` need *Apps that write: Create*; a flag changed with `source = ai` is
   refused (`missing_right`: the AI never sets a flag). **Delete**: *manage*, to the Trash (`root_kind` `app`).
-- **Every change of `code`, `datasets` or a flag** – by the sync, the chat, MCP or a restore – adds an `app_versions` row
-  in the same unit and raises `version`.
+- **Every change of `code`, `datasets`, `mode` or a flag** – by the sync, the chat, MCP or a restore – adds an
+  `app_versions` row in the same unit and raises `version`.
 
 ### `app_shares` [S, ro after creation]
 
@@ -1602,6 +1607,7 @@ who lost it; kept when the app is deleted; no History.
 | `n` | int | unique per app (`app_id`, `n`) |
 | `code`, `datasets` | text, text[] | as they were |
 | `flags` | jsonb | `{ "write", "saveNew", "delete", "ai" }` |
+| `mode` | text | `run` \| `live`, as it was (CHECK `ck_app_versions_mode`; migration `LiveApps`) |
 | `source` | text | `ui` (the sync) \| `ai` \| `restore` \| `package` (unused until apps come in packages) \| `mcp` |
 | `user_id` | uuid null | who |
 | `chat_message_id` | uuid null | the chat message whose tool call made it |
@@ -1609,4 +1615,45 @@ who lost it; kept when the app is deleted; no History.
 | `created_at` | timestamptz | |
 
 The newest 200 per app are kept. Read through `GET /api/v1/apps/{id}/versions` (*Use*); a restore (*edit*) writes a
-version's code and datasets back as a new version, the flags as they are.
+version's code, datasets and mode back as a new version, the flags and settings as they are.
+
+### `app_records` [S] (an app's storage, doc 29)
+
+What an app keeps between runs (`pgpm.shared`, `pgpm.mine`): one row per entry, a collection, a key and a JSON value,
+shared by the app's users or one user's own.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | v7, from the client |
+| `app_id` | uuid → apps | cascade; the parent: deleted, restored and evicted with the app |
+| `user_id` | uuid null → users | cascade; **null: shared** by every user of the app; else the entry is this user's, and only theirs |
+| `collection` | text | 1–64 of `[a-z0-9_-]` (CHECK `ck_app_records_collection`) |
+| `key` | text | 1–200 (CHECK `ck_app_records_key`) |
+| `value` | jsonb | any JSON value, ≤ 64 KiB as compact JSON (65,536 characters) |
+| `app_version` | int | server-owned: the app's `version` at the write (insert and patch) |
+| `value_size` | int | hidden (never delivered): the value's length as compact JSON, summed for the limits |
+| + synced-row columns (`created_by`, `updated_by`: who wrote it) | | |
+
+Unique (`app_id`, `user_id`, `collection`, `key`) where not deleted, `NULLS NOT DISTINCT` (`ix_app_records_entry`: one
+shared entry per key); index (`app_id`, `user_id`, `collection`). No History. Not versioned: a restored version of the
+code leaves the storage alone; a *Duplicate* of the app starts empty.
+
+- **Delivered**: the shared entries of the apps the user may use, and the user's own entries there (§11.5).
+- **Insert, patch**: *Use* of the app, not deleted (`parent_missing` otherwise); `user_id` null or the writer's own
+  (another user's: `missing_access`); patchable: `value` only. **Shared entries** of an app that reads any dataset (beyond
+  `catalogue` and `me`, which every app gets) need the app's `write` flag and the writer's *Apps that write: Use*
+  (`missing_right`: "Saving to this app's shared storage needs Apps that write: Use: the app reads PGPM data.", doc 29 §6),
+  checked against the app as it is at the write.
+- **Delete**: an own entry by its user; a shared one with *Use* under the same guard (the code), or with *manage* of the
+  app regardless (the storage drawer's *Clear*).
+- **Never** from the AI (`source = ai`: `missing_right`) or MCP (`not_supported`), nor with a `via` (`not_supported`: the
+  entries are the app's already).
+- **Limits** (`AppStorageLimits`, doc 29 §4.4): shared, per app, 10,000 entries and 8 MiB (the sum of `value_size`); own,
+  per user and app, 2,000 entries and 2 MiB; 50 collections per app and scope. Checked on an insert of a new key and on a
+  value that grows, counting live rows: `storage_full` ("The app's shared storage is full (10,000 entries): delete entries
+  first.", "… (8 MB) …", "Your storage in this app is full (2,000 entries) …", "At most 50 collections in the app's shared
+  storage: delete one first."). The sync counter's lock, taken before a write unit reads, keeps two batches from both
+  passing.
+- **Merges** (per row, docs/03 §11.5): a second insert of a shared key is `PatchFromNull` (another value: a conflict on
+  `value`, theirs kept), of an own key `PatchOverwrite` (the later wins). A patch of a shared entry is compare-and-set (its
+  `old` must be the current value, else a conflict); of an own entry last-writer-wins.

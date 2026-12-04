@@ -27,5 +27,18 @@ export default defineConfig({
   projects: [
     { name: 'first-admin', testMatch: /identity\.spec\.ts$/, use: browser },
     { name: 'chromium', testIgnore: /identity\.spec\.ts$/, dependencies: ['first-admin'], use: browser },
+    // Live apps wait in the engine with each browser's own JSPI, or the Asyncify engine (docs/30-live-apps.md §5.7).
+    {
+      name: 'firefox',
+      testMatch: /apps-live\.spec\.ts$/,
+      dependencies: ['first-admin'],
+      use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'webkit',
+      testMatch: /apps-live\.spec\.ts$/,
+      dependencies: ['first-admin'],
+      use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } },
+    },
   ],
 })

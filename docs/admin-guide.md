@@ -823,6 +823,22 @@ viewer's browser, on the viewer's data, in a sandbox, and propose changes only (
 with the *AI* flag may ask it questions. PGPM calls the models of a provider you configure – OpenRouter by default, or any
 OpenAI-compatible server – and logs every call.
 
+**Live apps** ([doc 30](30-live-apps.md)) stay open while they are shown: timers, answers streamed as they are written,
+confirmations. They need nothing to switch on. Browsers with JSPI – Chrome and Edge 137, Firefox 153, Safari 27 –
+run them at full speed; older ones (iPads and Macs before Safari 27, Firefox ESR before 153) in a compatibility engine,
+about 1.5 times slower, which they fetch once after sign-in (2.3 MB, then offline too). A live app may write, download or
+ask the AI only in a press, as every app; *Apps that write* still governs writing. Up to three live apps per tab may keep
+running in the background while PGPM is open; none runs when no tab is.
+
+**An app's storage** ([doc 29](29-app-storage.md)): apps keep JSON entries of their own, shared by all users of an app
+or per user, in the synced table `app_records` (migration `AppRecords`). The limits are fixed: an entry 64 KB, an app's
+shared entries 10,000 and 8 MB, a user's own entries in an app 2,000 and 2 MB, 50 collections – every device of every
+user holds the shared entries of the apps they can use. **What the guard means for *Apps that write***: an app that reads
+PGPM data (any dataset beyond the catalogue and *me*) may write shared entries only with its *Write* flag, for users with
+*Apps that write: Use* – the same trust as for proposing changes, since shared entries are a way for what one user sees
+to reach every user of the app. Apps that read nothing of PGPM (polls, checklists) need no right. Entries aren't in the
+History; deleting an app takes them to the Trash with it. Admins don't see other users' own entries.
+
 **Switching it on.** The AI is off until three things are there:
 
 1. `Ai__Enabled=true` and a provider's key in `.env`, then `docker compose up -d`:

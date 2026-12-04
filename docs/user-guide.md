@@ -1173,6 +1173,23 @@ code** opens the line. Charts have *Show as table* and downloads (PNG, SVG, CSV)
 beside the chat, **Ask AI about this card**, which starts your message to the AI with that card. What you
 type into an app's inputs is kept for you, on all your devices.
 
+**Live apps.** Some apps are **live** (a *Live* tag in *Apps*): they stay open while you look at them and change by
+themselves – a clock, a countdown, a figure that refreshes –, show the AI's answer as it is written, and may ask you to
+confirm before they propose anything. The line above such an app says *Live* and what it is doing; **Stop** ends it,
+**Restart** starts it again. A live app only changes data when you press one of its buttons, as every app. With *Keep
+running in the background* (⋯ → *Settings*), it goes on while you work elsewhere in PGPM and may show you a notice; a dot
+in *Apps* marks a notice you haven't seen. Ask the AI for one (“a clock that ticks”), or choose **Live** under ⋯ →
+*Settings* → *How it runs*. On older browsers a live app runs more slowly (*compatibility engine*).
+
+**An app's own data.** An app can keep data of its own: **shared** entries everyone who uses it sees – the votes of a
+poll, a team's checklist – and entries only **you** have in it, such as the filter you chose or your notes. They work
+offline and follow you to your other devices. Opening an app never changes what others see: shared entries are written
+only when you press something. If someone else changed the same entry a moment before you, yours isn't saved and the app
+says so (*1 change to shared storage wasn't saved … Run again*). An app that reads PGPM's data shares entries only when
+it has the **Write** flag and you have *Apps that write: Use*; otherwise it tells you why at that line. **⋯ → Storage**
+shows what the app keeps: *Shared* and *Mine*, how full each is, the entries with who wrote them and when, and *Export
+JSON*. You may delete your own entries; deleting shared ones needs *manage* on the app.
+
 **The code.** **Code** shows the app's JavaScript in the same editor as PGPM's texts, with suggestions for the app's
 functions and your field keys, and problems underlined as you type. **Run** (Ctrl/⌘ Enter) tries your text without
 saving, **Save** (Ctrl/⌘ S) saves it as a new version, offline too. The chips above the editor are the data the app
