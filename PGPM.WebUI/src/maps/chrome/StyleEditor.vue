@@ -276,8 +276,12 @@ const opacities = [1, 0.85, 0.7, 0.5, 0.3].map((v) => ({ label: `${Math.round(v 
   gap: var(--pgpm-space-3);
 }
 
+/* The stacked spinner buttons sit inside the input, which reserves their width plus a field
+   padding on the right: room for four characters ("12.5", "120") comes on top of that. */
 .style-editor :deep(.number) {
-  width: 4.5rem;
+  width: calc(
+    4ch + var(--p-form-field-sm-padding-x) + var(--p-form-field-padding-x) + var(--p-inputnumber-button-width) + 2px
+  );
 }
 
 .toggles {

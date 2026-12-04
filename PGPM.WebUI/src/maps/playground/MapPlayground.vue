@@ -363,7 +363,10 @@ onBeforeUnmount(() => releaseRail?.())
   gap: var(--pgpm-space-2);
 }
 
+/* Room for "100" beside the stacked spinner buttons, which sit inside the input (StyleEditor). */
 .quick-edit :deep(.number) {
-  width: 4.5rem;
+  width: calc(
+    4ch + var(--p-form-field-sm-padding-x) + var(--p-form-field-padding-x) + var(--p-inputnumber-button-width) + 2px
+  );
 }
 </style>

@@ -194,6 +194,25 @@ test('a hollow rectangle lets a click inside reach what is below it; its edge se
   await expect(outline(ana)).toHaveAttribute('width', outer!)
 })
 
+test('the style panel’s number fields show their whole value beside the spinner buttons', async ({ browser }) => {
+  const ana = await device(browser, team.users[0]!)
+  await createCanvas(ana, 'Wide values')
+  await drawRect(ana, [200, 200], [320, 280])
+  await expect(outline(ana)).toHaveCount(1)
+  for (const [id, value] of [
+    ['style-width', '12.5'],
+    ['style-font', '120'],
+    ['style-radius', '200'],
+  ] as const) {
+    const input = ana.locator(`#${id}`)
+    await input.fill(value)
+    await input.press('Tab')
+    await expect(input).toHaveValue(value)
+    // Nothing of the text hidden under the buttons: the input's content fits its box.
+    expect(await input.evaluate((el: HTMLInputElement) => el.scrollWidth <= el.clientWidth), id).toBe(true)
+  }
+})
+
 test('on a map from Customer journey, clicks go through the locked grid; ten point at Layers; a selectable lock selects (doc 24 §4, §5)', async ({
   browser,
 }) => {
