@@ -1,6 +1,6 @@
 # PGPM 1.1 – Release Notes
 
-> Release 1.1.8 · image `ghcr.io/muqiuq/pgpm:v1.1.8` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
+> Release 1.1.9 · image `ghcr.io/muqiuq/pgpm:v1.1.9` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
@@ -12,6 +12,14 @@ into ideas, projects or notes, and editors that save without closing. The packag
 ship together (P13 of doc 20 was not built: its §2 explains assignment roles as they are); each has its plan with what
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
+
+**1.1.9** changes, against 1.1.8:
+- **Create user on a Microsoft person** ([doc 33](33-user-from-microsoft-person.md)): a colleague the directory sync
+  brought in can get their user before their first sign-in – the person's page → *Create user* – so that one can share
+  with them at once. The user signs in with Microsoft (no password), also while `Entra:AutoProvision` is off; no second
+  user or person is created at the sign-in. Admins always; while Microsoft sign-in and `Entra:AutoProvision` are on,
+  also users with *Persons: View* (the colleague would get the user at their first sign-in anyway).
+- No migration; no reset.
 
 **1.1.8** changes, against 1.1.7:
 - **Live apps** ([doc 30](30-live-apps.md)): an app can be **live** (⋯ → *Settings* → *How it runs*, or ask the AI) – it
