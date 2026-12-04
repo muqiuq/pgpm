@@ -64,6 +64,12 @@ export const personsApi = {
   get: async (id: string): Promise<PersonRow> =>
     (await call(client.GET('/api/v1/persons/{id}', { params: { path: { id } } }))) as unknown as PersonRow,
   departments: (): Promise<string[]> => call(client.GET('/api/v1/persons/departments')),
+  /**
+   * *Create user* on a Microsoft person (doc 33): the colleague's user before their first sign-in; the person as the pull
+   * delivers it, now with its `userId`.
+   */
+  createUser: async (id: string): Promise<PersonRow> =>
+    (await call(client.POST('/api/v1/persons/{id}/user', { params: { path: { id } } }))) as unknown as PersonRow,
   reconcile: async (body: ReconcileRequest): Promise<ReconcileAnswer> =>
     (await call(client.POST('/api/v1/persons/reconcile', { body }))) as unknown as ReconcileAnswer,
 }

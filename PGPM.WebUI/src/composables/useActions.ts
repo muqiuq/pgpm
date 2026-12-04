@@ -50,14 +50,14 @@ export function useActions() {
     return ok
   }
 
-  /** Asks with a danger button; resolves true when confirmed. */
-  function ask(header: string, message: string, accept = 'Delete'): Promise<boolean> {
+  /** Asks with a danger button (a plain one with `danger: false`); resolves true when confirmed. */
+  function ask(header: string, message: string, accept = 'Delete', { danger = true } = {}): Promise<boolean> {
     return new Promise((resolve) =>
       confirm.require({
         header,
         message,
         icon: 'pi pi-exclamation-triangle',
-        acceptProps: { label: accept, severity: 'danger' },
+        acceptProps: danger ? { label: accept, severity: 'danger' } : { label: accept },
         rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
         accept: () => resolve(true),
         reject: () => resolve(false),

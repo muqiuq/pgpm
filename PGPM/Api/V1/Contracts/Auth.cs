@@ -26,7 +26,8 @@ public sealed record LoginResponse(string Next, MeResponse? Me);
 /// <summary>
 /// Who is signed in and what they may do (docs/03 §4.5, §6.1): the admin flag, or the level per area their groups give;
 /// their groups and their person (docs/03 §6.3); the confidentiality level they are cleared for (1–3, docs/14 §2.2), so
-/// that the device shows the level tags.
+/// that the device shows the level tags. <see cref="CanCreateUsersFromPersons"/>: <i>Create user</i> on a Microsoft person
+/// (doc 33) – admins, and <i>Persons: View</i> while Microsoft sign-in and Entra:AutoProvision are on.
 /// </summary>
 public sealed record CurrentUser(
     Guid Id,
@@ -40,7 +41,8 @@ public sealed record CurrentUser(
     bool IsTotpEnabled,
     bool HasPassword,
     bool HasMicrosoftAccount,
-    short Clearance);
+    short Clearance,
+    bool CanCreateUsersFromPersons);
 
 /// <summary>
 /// What the UI must do before anything else: change the password (every other call is 403 must_change_password until

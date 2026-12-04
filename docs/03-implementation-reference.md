@@ -348,6 +348,7 @@ round trip and a map's sharing round trip (`ConfigContractTests`, `MapsContractT
 | `GET /api/v1/persons/departments` · `GET /api/v1/persons/{id}` | 〃 | → the active persons' departments (the Persons page's filter) / one person of the directory (404 when unknown or deleted) |
 | `GET /api/v1/persons/search?text&users` (doc 22) | signed in | → `[person row]`, rows as the pull delivers them: the pickers' *From the directory* and the owner transfer – every word of `text` (trimmed, at least 2 characters, else 400 `validation_failed` on `text`) in name, e-mail, job title, department or company; active persons only, `users=true` the persons of active users; at most 30 by name, no paging, no total |
 | `POST /api/v1/persons/reconcile` (1.2) | signed in | `{have, need, needUsers}` (at most 5,000 / 1,000 / 1,000 ids) → `{gone, rows}` (§8.4) |
+| `POST /api/v1/persons/{id}/user` (doc 33) | admin; while `Entra:Enabled` and `Entra:AutoProvision`, *Persons: View* (else 403) | the user of an active Microsoft person without one (§5.3) → 201 with the person row (its `userId` set); 404; 409 `not_microsoft` (manual, inactive), `duplicate_key` (has a user, or the username is taken: link the account to that user instead) |
 | `GET /api/v1/config/report-types` · `POST` · `PUT …/{id}` · `POST …/{id}/archive` · `/unarchive` · `PUT …/order {ids}` · `DELETE …/{id}` (1.3, doc 16) | Configuration: Manage | `{name (1–100), description? (≤ 500), icon?, color, appliesTo ⊆ [idea, lead, project] (not empty), needsAttention?, bodyTemplate? (≤ 10,000)}` → `ReportTypeItem {id, name, description, icon, color, appliesTo, needsAttention, bodyTemplate, sortOrder, isArchived, rev, reports}` (`reports`: how many reports have it, deleted ones included); 409 `duplicate_name` (live, not archived types, ignoring case), 409 `report_type_in_use` for deleting a type with reports |
 | `GET /api/v1/info` (anonymous) | – | 1.1: also `maps: {videoSites, maxVideoBytes}` (`Maps:VideoSites`, `Files:MaxVideoBytes`), kept by the client for an offline start (`maps/media.ts`); doc 21: `branding: {logoText, logo}` (the second line, the own logo's SHA-256 or null), kept in localStorage (`local/branding.ts`) |
 | `GET /api/v1/info/logo/{sha256}` (anonymous, doc 21 §3.4) | – | the own logo's bytes (`image/png`, `image/jpeg` or `image/webp`, inline, `Cache-Control: public, max-age=31536000, immutable`); 404 for any other hash |
@@ -512,7 +513,7 @@ without a password (Microsoft only) has no PGPM TOTP: setup answers 409 `passwor
 |---|---|
 | `POST /api/v1/auth/login` | `{next:"done"\|"totp", me}` (`me` as `/auth/me` when done); for `totp` a 5-min `pgpm.2fa` cookie (path `/api/v1/auth`); 401 `invalid_credentials`, 429 `locked_out`, 403 `local_login_not_allowed` |
 | `POST /api/v1/auth/login/totp`, `POST /auth/totp/daily`, `POST /auth/logout` | |
-| `GET /api/v1/auth/me` | `{user: {id, username, displayName, email, isAdmin, rights: {Area: Level}, groupIds, personId, isTotpEnabled, hasPassword, hasMicrosoftAccount, clearance}, flags, session: {totpDue, signedInUntil, authMethod}}` (`clearance` 1–3 since 1.2), issues XSRF cookie; kept for an offline start (phase 1: `localStorage` `pgpm.session` with the rights catalogue; phase 2 moves it into IndexedDB `meta`, §15 #22) |
+| `GET /api/v1/auth/me` | `{user: {id, username, displayName, email, isAdmin, rights: {Area: Level}, groupIds, personId, isTotpEnabled, hasPassword, hasMicrosoftAccount, clearance, canCreateUsersFromPersons}, flags, session: {totpDue, signedInUntil, authMethod}}` (`clearance` 1–3 since 1.2), issues XSRF cookie; kept for an offline start (phase 1: `localStorage` `pgpm.session` with the rights catalogue; phase 2 moves it into IndexedDB `meta`, §15 #22) |
 | `GET /api/v1/auth/options` | `{microsoft: bool, local: bool}` **[GGITSV]** – `local` is whether `Auth:LocalLoginNetworks` allows the caller's address |
 | `GET /api/v1/auth/sso/microsoft?returnTo=` | SSO start **[GGITSV]** |
 | `/api/v1/account/{password, sessions/revoke, totp/*, access, mcp/*}` | own account |
@@ -631,6 +632,13 @@ transaction:
    `Entra:AutoProvision` is off). A manual person the user had becomes the account's Microsoft person when the
    directory has none yet (it keeps its assignments); otherwise the directory person is linked and the manual one
    let go (stays, without a user).
+
+**A user created on a Microsoft person** (doc 33, `POST /api/v1/persons/{id}/user`, `UserAccounts.CreateFromPersonAsync`):
+before the first sign-in, from the person's (tenant, object id), UPN, name and e-mail – username as in step 2
+(`UserAccounts.MicrosoftUserName`), no password, no groups, not an admin; the person is linked (step 6) in the same
+transaction; audit `user.created`. The first sign-in matches it in step 1, so neither step 2 nor `Entra:AutoProvision`
+applies, and steps 4–5 add the groups. Who: admins; while `Entra:Enabled` and `Entra:AutoProvision` are on, also
+*Persons: View* (`UserAccounts.MayCreateFromPerson`, also `me.user.canCreateUsersFromPersons` for the UI).
 
 Logout: `POST /api/v1/auth/logout` ends the PGPM session only – **no Entra
 single sign-out** (document it in the UI).

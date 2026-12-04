@@ -3,7 +3,7 @@ import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import Tag from 'primevue/tag'
 import type { MenuItem } from 'primevue/menuitem'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
@@ -12,6 +12,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import MoreMenu from '@/components/MoreMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
+import { useActions } from '@/composables/useActions'
 import { useNotify } from '@/composables/useNotify'
 import { itemRoute, itemTypes } from '@/domain/itemTypes'
 import { localDb } from '@/local/db'
@@ -28,7 +29,9 @@ import PersonDialog from './PersonDialog.vue'
  * the person – the item (or milestone) and the role; an item not on this device is *restricted*. A person not on this
  * device comes from the directory online (docs/18 §3.2); offline only the device's persons open. *Edit* and
  * *Deactivate* with Persons: Edit (a person from the directory is stored on the device first); a Microsoft person's
- * directory fields are the directory sync's (only the notes are edited here), and the sync deactivates it.
+ * directory fields are the directory sync's (only the notes are edited here), and the sync deactivates it. *Create user*
+ * on an active Microsoft person without a user (doc 33, online): the colleague's user before their first sign-in, so
+ * that one can share with them – admins, and Persons: View while Microsoft sign-in creates accounts by itself.
  */
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -104,6 +107,45 @@ async function edit() {
   editing.value = true
 }
 const canEdit = computed(() => session.allows(['Persons', 'Edit']))
+
+const queryClient = useQueryClient()
+const { ask } = useActions()
+const creatingUser = ref(false)
+const canCreateUser = computed(
+  () =>
+    online.value &&
+    !!session.user?.canCreateUsersFromPersons &&
+    p.value?.source === 'microsoft' &&
+    p.value.isActive !== false &&
+    !p.value.userId,
+)
+
+async function createUser() {
+  const x = p.value
+  if (!x) return
+  const signIn = x.email ?? x.userPrincipalName
+  if (
+    !(await ask(
+      `Create a user for ${x.displayName}?`,
+      `They sign in with Microsoft${signIn ? ` (${signIn})` : ''}. Without a group they see only what is shared with them.`,
+      'Create user',
+      { danger: false },
+    ))
+  )
+    return
+  creatingUser.value = true
+  try {
+    const row = await personsApi.createUser(x.id)
+    if (onDevice.value) await storeDirectoryPerson(row)
+    else queryClient.setQueryData(personKeys.person(x.id), row)
+    await queryClient.invalidateQueries({ queryKey: [...personKeys.directory] })
+    notify.success('User created', `${x.displayName} can be shared with now.`)
+  } catch (e) {
+    notify.error(e, 'No user created')
+  } finally {
+    creatingUser.value = false
+  }
+}
 const manual = computed(() => p.value?.source === 'manual')
 const editing = ref(false)
 
@@ -210,7 +252,19 @@ const more = computed<MenuItem[]>(() =>
                 <template v-if="p.userId">
                   Linked to a user account<template v-if="p.userId === session.user?.id"> (you)</template>
                 </template>
-                <span v-else class="muted">None</span>
+                <template v-else>
+                  <span class="muted">None</span>
+                  <Button
+                    v-if="canCreateUser"
+                    label="Create user"
+                    icon="pi pi-user-plus"
+                    size="small"
+                    text
+                    class="create-user"
+                    :loading="creatingUser"
+                    @click="createUser"
+                  />
+                </template>
               </dd>
               <template v-if="p.source === 'microsoft'">
                 <dt>Directory sync</dt>
@@ -265,6 +319,10 @@ const more = computed<MenuItem[]>(() =>
 
 .notes {
   white-space: pre-wrap;
+}
+
+.create-user {
+  margin-left: var(--pgpm-space-2);
 }
 
 .assignments {

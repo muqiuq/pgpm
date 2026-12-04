@@ -201,6 +201,9 @@ public sealed class EndpointAuditTests
         ["GET /api/v1/persons/departments"] = "Persons:View",
         ["GET /api/v1/persons/{id:guid}"] = "Persons:View",
         ["POST /api/v1/persons/reconcile"] = "signed-in",
+        // Create user on a Microsoft person (doc 33): admins, and Persons: View while Entra:AutoProvision is on (403 otherwise,
+        // once the person is found).
+        ["POST /api/v1/persons/{id:guid}/user"] = "Persons:View",
         // The directory sync (docs/03 §8).
         ["GET /api/v1/directory/status"] = "Directory:Manage",
         ["POST /api/v1/directory/sync"] = "Directory:Manage",

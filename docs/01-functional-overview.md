@@ -1491,6 +1491,11 @@ PNMTD model, Microsoft SSO from GGITSV (doc 03 §4–§7).
 - Admin actions: create (temporary password, 7 days), reset password, reset 2FA,
   unlock, deactivate (ends sessions and MCP tokens), link/unlink Microsoft
   account. The last active admin can't be removed.
+- **Create user on a Microsoft person** (doc 33): a person's page → *Create
+  user* makes the colleague's user before their first sign-in (no password, no
+  groups; signs in with Microsoft, also while `Entra:AutoProvision` is off), so
+  that one can share with them. Admins; while Microsoft sign-in and
+  `Entra:AutoProvision` are on, also *Persons: View*.
 - Groups: name, description, members, rights, **clearance** (§6.3), **Preselect
   for new items** (§4.2), optional Entra app role.
 - Built for thousands of groups: the groups list is searched, sorted (name,
@@ -1591,6 +1596,8 @@ the PNMTD token model:
 - **Manual**: users with *Persons: Edit* create persons for externals; every
   local user automatically gets a manual person. Directory fields of Microsoft
   persons are read-only.
+- **Create user** on an active Microsoft person without a user (online, §15.2):
+  the person becomes the new user's, and the share dialogs find them.
 - **What a device holds**: only the persons of the data its user may see, not
   the whole directory:
 

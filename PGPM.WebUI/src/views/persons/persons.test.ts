@@ -1,21 +1,32 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia } from 'pinia'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
 import Tooltip from 'primevue/tooltip'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Component } from 'vue'
+import type { MeResponse } from '@/api/auth'
 import { useDatabase } from '@/local/db'
 import type { PersonRow } from '@/local/rows'
+import { useSession } from '@/stores/session'
 import { memoryDb, until } from '@/test/memoryDb'
 import PersonDialog from './PersonDialog.vue'
 import PersonsView from './PersonsView.vue'
 import PersonView from './PersonView.vue'
 
-const { push, api } = vi.hoisted(() => ({
+const { push, api, confirmed } = vi.hoisted(() => ({
   push: vi.fn(),
-  api: { list: vi.fn(), get: vi.fn(), departments: vi.fn(), reconcile: vi.fn() },
+  api: { list: vi.fn(), get: vi.fn(), departments: vi.fn(), reconcile: vi.fn(), createUser: vi.fn() },
+  confirmed: { asked: [] as string[] },
+}))
+vi.mock('primevue/useconfirm', () => ({
+  useConfirm: () => ({
+    require: (o: { header: string; accept: () => void }) => {
+      confirmed.asked.push(o.header)
+      o.accept()
+    },
+  }),
 }))
 vi.mock('@/api/persons', async (original) => ({
   ...(await original<typeof import('@/api/persons')>()),
@@ -85,7 +96,7 @@ describe('the persons directory (docs/01 §16)', () => {
   })
 
   const mounted: { unmount(): void }[] = []
-  function mountUi(component: Component, props: Record<string, unknown> = {}) {
+  function mountUi(component: Component, props: Record<string, unknown> = {}, pinia: Pinia = createPinia()) {
     const wrapper = mount(component, {
       props,
       attachTo: document.body,
@@ -93,7 +104,7 @@ describe('the persons directory (docs/01 §16)', () => {
         plugins: [
           [PrimeVue, { unstyled: true }],
           ToastService,
-          createPinia(),
+          pinia,
           [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }],
         ],
         directives: { tooltip: Tooltip },
@@ -270,5 +281,62 @@ describe('the persons directory (docs/01 §16)', () => {
     const wrapper = mountUi(PersonView, { id: 'd1' })
     await until(() => wrapper.text().includes('This person is not on this device.'), 'the empty state')
     expect(api.get).not.toHaveBeenCalled()
+  })
+
+  /** A signed-in session that may (or may not) create users from Microsoft persons (doc 33). */
+  function signedIn(canCreateUsersFromPersons: boolean) {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useSession().set({
+      user: {
+        id: 'u-ana',
+        displayName: 'Ana Muster',
+        groupIds: [],
+        isAdmin: false,
+        rights: {},
+        personId: null,
+        canCreateUsersFromPersons,
+      },
+      flags: { mustChangePassword: false, totpSetupRequired: false },
+      session: { totpDue: false },
+    } as unknown as MeResponse)
+    return pinia
+  }
+
+  it('creates the user of a Microsoft person online, asked first; the person then has a user (doc 33)', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    confirmed.asked.length = 0
+    const colleague = person('m1', { source: 'microsoft', displayName: 'Mia Colleague', email: 'mia@contoso.com' })
+    await db.synced('persons').put(colleague as never)
+    api.createUser.mockResolvedValue({ ...colleague, userId: 'u-mia', seq: 2 })
+    const wrapper = mountUi(PersonView, { id: 'm1' }, signedIn(true))
+    await until(() => wrapper.text().includes('Create user'), 'the button')
+    wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('Create user'))!
+      .element.click()
+    await until(() => wrapper.text().includes('Linked to a user account'), 'the user')
+    expect(api.createUser).toHaveBeenCalledWith('m1')
+    expect(confirmed.asked).toEqual(['Create a user for Mia Colleague?'])
+    expect(((await db.synced('persons').get('m1')) as unknown as PersonRow).userId).toBe('u-mia')
+    expect(wrapper.text()).not.toContain('Create user')
+  })
+
+  it('offers no Create user offline, without the session’s permission, or for a manual, inactive or linked person', async () => {
+    const shown = async (row: ReturnType<typeof person>, may: boolean, online: boolean) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+      await db.synced('persons').put(row as never)
+      const wrapper = mountUi(PersonView, { id: row.id }, signedIn(may))
+      await until(() => wrapper.text().includes('User account'), 'the page')
+      return wrapper.text().includes('Create user')
+    }
+    const microsoft = (id: string, extra: Partial<PersonRow> = {}) => person(id, { source: 'microsoft', ...extra })
+    expect(await shown(microsoft('a'), true, true)).toBe(true)
+    expect(await shown(microsoft('b'), true, false)).toBe(false)
+    expect(await shown(microsoft('c'), false, true)).toBe(false)
+    expect(await shown(person('d'), true, true)).toBe(false)
+    expect(await shown(microsoft('e', { isActive: false }), true, true)).toBe(false)
+    expect(await shown(microsoft('f', { userId: 'u-f' }), true, true)).toBe(false)
+    expect(api.createUser).not.toHaveBeenCalled()
   })
 })

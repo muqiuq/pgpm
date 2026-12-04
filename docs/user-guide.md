@@ -975,6 +975,9 @@ directory stays on the server and is searched online.
   milestones and maps show as plain names. You can still assign anyone through *From the directory*. Ask an
   administrator for the right if you need to browse the directory.
 - With *Persons: Edit* you can add externals (**New person**) and change persons, also one opened from the directory.
+- **Create user** (online) on a Microsoft colleague without a user account: you can share with them right away, before
+  they first sign in, and they sign in with Microsoft. Administrators can always do this; others with *Persons: View*
+  only while the installation lets colleagues create their account by signing in with Microsoft.
 
 When nothing you may see refers to a person any more (an assignment removed, an item no longer shared), the person
 leaves your device at the next sync. After the update to release 1.1, your device drops the persons you don't work

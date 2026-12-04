@@ -177,6 +177,12 @@ Notes:
   allows it only from there, e.g. for a break-glass admin.
 - **Rotating the secret:** add a new secret, put it into `.env`, `docker compose up -d`, then delete the old one in
   Entra.
+- **A colleague's user before their first sign-in:** open their person (*Persons*, brought in by the directory sync,
+  section 4) → *Create user*. The user signs in with Microsoft and has no password and no groups until you add some
+  (or the app roles and `Entra__DefaultGroupId` give them some at the first sign-in); one can share with them at once.
+  This also admits single colleagues while `Entra__AutoProvision=false`. Admins can always do it; while Microsoft
+  sign-in and `AutoProvision` are on, so can users with *Persons: View* – the colleague would get the user at the first
+  sign-in anyway.
 - The first Microsoft sign-in links the user to their directory person. From then on the roles of that person's
   assignments can give the user access (section 7). Linking a person to another account resets the users concerned.
 

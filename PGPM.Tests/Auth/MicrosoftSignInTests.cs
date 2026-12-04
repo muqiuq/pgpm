@@ -379,4 +379,121 @@ public sealed class MicrosoftSignInTests
         await using var db = closed.NewDb();
         Assert.IsFalse(await db.Users.AnyAsync(u => u.NormalizedUsername == userName.ToLowerInvariant()));
     }
+
+    // Create user on a Microsoft person (doc 33): the colleague's user before their first sign-in.
+
+    private static async Task<Guid> PersonAsync(TestApp on, string name, string? userPrincipalName, string? email, PersonSource source = PersonSource.Microsoft,
+        bool active = true, Guid? objectId = null)
+    {
+        await using var db = on.NewDb();
+        var person = new PersonEntity
+        {
+            Id = Lib.Helper.Ids.New(), Source = source, DisplayName = name, Email = email, UserPrincipalName = userPrincipalName, IsActive = active,
+            EntraTenantId = source == PersonSource.Microsoft ? FakeEntra.Tenant : null,
+            EntraObjectId = source == PersonSource.Microsoft ? objectId ?? Guid.NewGuid() : null,
+        };
+        db.Persons.Add(person);
+        await db.SaveChangesAsync();
+        return person.Id;
+    }
+
+    private static Task<HttpResponseMessage> CreateUserAsync(HttpClient client, Guid personId) => client.PostJsonAsync($"/api/v1/persons/{personId}/user", new { });
+
+    [TestMethod]
+    public async Task AnAdminCreatesTheUserOfAMicrosoftPersonWhoThenSignsInAsItWithoutAutoProvision()
+    {
+        using var closed = entra.App(new Dictionary<string, string?> { ["Entra:AutoProvision"] = "false" });
+        using var admin = closed.Client(TestUsers.Admin);
+        var objectId = Guid.NewGuid();
+        var userName = Unique("colleague");
+        var word = $"Colleague{Guid.NewGuid():N}"[..20];
+        var personId = await PersonAsync(closed, $"{word} Keller", userName, userName.ToUpperInvariant(), objectId: objectId);
+
+        using var created = await CreateUserAsync(admin, personId);
+
+        Assert.AreEqual(HttpStatusCode.Created, created.StatusCode, await created.Content.ReadAsStringAsync());
+        var row = await created.ReadAsync<System.Text.Json.Nodes.JsonObject>();
+        var userId = Guid.Parse(row["userId"]!.ToString());
+        var user = await (await admin.GetAsync($"/api/v1/users/{userId}")).ReadAsync<UserItem>();
+        Assert.AreEqual((userName, $"{word} Keller", userName.ToUpperInvariant()), (user.Username, user.DisplayName, user.Email));
+        Assert.AreEqual((false, false, 0), (user.HasPassword, user.IsAdmin, user.Groups.Count));
+        Assert.AreEqual((objectId, FakeEntra.Tenant, (Guid?)personId), (user.MicrosoftAccount!.ObjectId, user.MicrosoftAccount.TenantId, user.PersonId));
+        Assert.IsNull(user.LastLoginAt);
+        // One can share with them now: the share dialogs search the persons of users.
+        var found = await (await admin.GetAsync($"/api/v1/persons/search?text={word}&users=true")).ReadAsync<List<System.Text.Json.Nodes.JsonObject>>();
+        CollectionAssert.AreEqual(new[] { personId.ToString() }, found.Select(p => p["id"]!.ToString()).ToArray());
+        var audit = await closed.AuditAsync(userId);
+        Assert.IsTrue(audit.Any(e => e.StartsWith("user.created:", StringComparison.Ordinal) && e.Contains("from the Microsoft person", StringComparison.Ordinal)),
+            string.Join("\n", audit));
+
+        var (location, session) = await SignInWithMicrosoftAsync(closed, objectId, userName, [], name: "Claims Name");
+
+        Assert.AreEqual("/", location, "AutoProvision is off, and the user exists");
+        var me = (await MeAsync(session)).User;
+        Assert.AreEqual((userId, (Guid?)personId), (me.Id, me.PersonId));
+        await using var db = closed.NewDb();
+        Assert.AreEqual(1, await db.Users.CountAsync(u => u.MicrosoftObjectId == objectId));
+        Assert.AreEqual(1, await db.Persons.CountAsync(p => p.EntraObjectId == objectId || p.UserId == userId), "no second person");
+    }
+
+    [TestMethod]
+    public async Task CreateUserIsRefusedForAManualInactiveOrLinkedPersonAndATakenUsername()
+    {
+        var manual = await PersonAsync(app, "Manual Colleague", null, Unique("manual"), PersonSource.Manual);
+        var inactive = await PersonAsync(app, "Gone Colleague", Unique("gone"), null, active: false);
+        var twice = await PersonAsync(app, "Twice Colleague", Unique("twice"), null);
+        var taken = Unique("taken");
+        var namesake = await PersonAsync(app, "Namesake Colleague", taken, null);
+        await (await Admin.PostJsonAsync("/api/v1/users", new { username = taken })).ReadAsync<CreatedUser>();
+
+        foreach (var (personId, status, code) in new[]
+        {
+            (manual, HttpStatusCode.Conflict, "not_microsoft"),
+            (inactive, HttpStatusCode.Conflict, "not_microsoft"),
+            (namesake, HttpStatusCode.Conflict, "duplicate_key"),
+            (Guid.NewGuid(), HttpStatusCode.NotFound, "not_found"),
+        })
+        {
+            using var response = await CreateUserAsync(Admin, personId);
+            Assert.AreEqual((status, code), (response.StatusCode, await response.CodeAsync()), personId.ToString());
+        }
+        using (var first = await CreateUserAsync(Admin, twice))
+        {
+            Assert.AreEqual(HttpStatusCode.Created, first.StatusCode);
+        }
+        using var second = await CreateUserAsync(Admin, twice);
+        Assert.AreEqual((HttpStatusCode.Conflict, "duplicate_key"), (second.StatusCode, await second.CodeAsync()));
+    }
+
+    [TestMethod]
+    public async Task AGuestsUserIsNamedByTheEmailAsAtTheFirstSignIn()
+    {
+        var email = Unique("guest");
+        var personId = await PersonAsync(app, "Guest Colleague", $"{Guid.NewGuid():N}_partner.ch#EXT#@contoso.onmicrosoft.com", email);
+
+        var row = await (await CreateUserAsync(Admin, personId)).ReadAsync<System.Text.Json.Nodes.JsonObject>();
+
+        var user = await UserAsync(Guid.Parse(row["userId"]!.ToString()));
+        Assert.AreEqual(email, user.Username);
+    }
+
+    [TestMethod]
+    public async Task WithAutoProvisionPersonsViewMayCreateTheUserOtherwiseOnlyAdmins()
+    {
+        using var closed = entra.App(new Dictionary<string, string?> { ["Entra:AutoProvision"] = "false" });
+
+        async Task<(bool Flag, HttpStatusCode Status)> TryAsync(TestApp on, HttpClient client)
+        {
+            var me = await (await client.GetAsync("/api/v1/auth/me")).ReadAsync<MeResponse>();
+            using var response = await CreateUserAsync(client, await PersonAsync(on, "Some Colleague", Unique("some"), null));
+            return (me.User.CanCreateUsersFromPersons, response.StatusCode);
+        }
+
+        Assert.AreEqual((true, HttpStatusCode.Created), await TryAsync(app, app.ClientWithRights("Persons:View")));
+        Assert.AreEqual((false, HttpStatusCode.Forbidden), await TryAsync(app, app.ClientWithRights("")));
+        Assert.AreEqual((false, HttpStatusCode.Forbidden), await TryAsync(closed, closed.ClientWithRights("Persons:Edit")));
+        Assert.AreEqual((true, HttpStatusCode.Created), await TryAsync(closed, closed.Client(TestUsers.Admin)));
+        using var off = new TestApp();
+        Assert.AreEqual((false, HttpStatusCode.Forbidden), await TryAsync(off, off.ClientWithRights("Persons:View")));
+    }
 }

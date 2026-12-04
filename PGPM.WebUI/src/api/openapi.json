@@ -5033,6 +5033,36 @@
         }
       }
     },
+    "/api/v1/persons/{id}/user": {
+      "post": {
+        "tags": [
+          "Persons"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/persons/reconcile": {
       "post": {
         "tags": [
@@ -8166,7 +8196,8 @@
           "isTotpEnabled",
           "hasPassword",
           "hasMicrosoftAccount",
-          "clearance"
+          "clearance",
+          "canCreateUsersFromPersons"
         ],
         "type": "object",
         "properties": {
@@ -8221,6 +8252,9 @@
           "clearance": {
             "type": "integer",
             "format": "int16"
+          },
+          "canCreateUsersFromPersons": {
+            "type": "boolean"
           }
         }
       },

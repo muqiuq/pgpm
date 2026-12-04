@@ -107,7 +107,7 @@ public sealed class MicrosoftSignInService(PgpmDbContext db, SessionCache sessio
     /// username rules (a guest's <c>…#EXT#@…</c>, or longer than 64 characters).
     /// </summary>
     internal static string UserNameFor(ExternalIdentity identity) =>
-        new[] { identity.PreferredUserName?.Trim(), identity.Email?.Trim(), identity.ObjectId.ToString("D") }.First(UserAccounts.IsValidUsername)!;
+        UserAccounts.MicrosoftUserName(identity.PreferredUserName, identity.Email, identity.ObjectId);
 
     private UserEntity Provision(ExternalIdentity identity, string username, AuditWho request)
     {

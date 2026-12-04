@@ -29,6 +29,77 @@ public sealed partial class UserAccounts(PgpmDbContext db, SessionCache? session
 
     public static string NewStamp() => Guid.NewGuid().ToString("N");
 
+    /// <summary>
+    /// A Microsoft account's username (docs/03 §5.3): <paramref name="preferred"/> first (the UPN), then the e-mail address,
+    /// and the object id when neither fits the username rules (a guest's <c>…#EXT#@…</c>, or longer than 64 characters).
+    /// </summary>
+    public static string MicrosoftUserName(string? preferred, string? email, Guid objectId) =>
+        new[] { preferred?.Trim(), email?.Trim(), objectId.ToString("D") }.First(IsValidUsername)!;
+
+    /// <summary>
+    /// Who may create the user of a Microsoft person (doc 33 §3): admins always; while Microsoft sign-in and
+    /// <c>Entra:AutoProvision</c> are on, also whoever opens persons' pages (<i>Persons: View</i>) – the colleague would
+    /// become a user at their first sign-in anyway, and a user without a group sees only what is shared with them.
+    /// </summary>
+    public static bool MayCreateFromPerson(Rights.UserRights rights, Microsoft.EntraOptions entra) =>
+        rights.IsAdmin || (entra is { Enabled: true, AutoProvision: true } && rights.Has(Rights.Area.Persons, Rights.Level.View));
+
+    /// <summary>
+    /// The user of a Microsoft person before the first sign-in (doc 33): the person's account, name and e-mail; no password,
+    /// no groups, not an admin; the person becomes the user's. The first sign-in finds the user by the account and adds the
+    /// app roles' groups and <c>Entra:DefaultGroupId</c> as for every Microsoft user. 404 for a missing person; 409
+    /// <c>not_microsoft</c> for a manual or inactive one, <c>duplicate_key</c> when it has a user or the username is taken.
+    /// <paramref name="refusal"/>: thrown once the person is found (the caller may not, <see cref="MayCreateFromPerson"/>).
+    /// </summary>
+    public async Task<(UserEntity User, PersonEntity Person)> CreateFromPersonAsync(Guid personId, AuditWho who, ApiException? refusal = null,
+        CancellationToken ct = default)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var person = await db.Persons.SingleOrDefaultAsync(p => p.Id == personId && !p.Deleted, ct) ?? throw ApiException.NotFound("Person");
+        if (refusal is not null)
+        {
+            throw refusal;
+        }
+        if (person is not { Source: PersonSource.Microsoft, IsActive: true, EntraTenantId: { } tenant, EntraObjectId: { } objectId })
+        {
+            throw ApiException.Conflict("not_microsoft", "Only an active Microsoft person can get a user.");
+        }
+        if (person.UserId is not null || await db.Users.AnyAsync(u => u.MicrosoftTenantId == tenant && u.MicrosoftObjectId == objectId, ct))
+        {
+            throw ApiException.Conflict(ApiErrorCodes.DuplicateKey, $"{person.DisplayName} already has a user.");
+        }
+        var username = MicrosoftUserName(person.UserPrincipalName, person.Email, objectId);
+        if (await FindAsync(username, ct) is not null)
+        {
+            throw ApiException.Conflict(ApiErrorCodes.DuplicateKey,
+                $"The username {username} belongs to another user; link the Microsoft account to that user instead (Administration → Users).");
+        }
+        var name = person.DisplayName.Trim();
+        var user = new UserEntity
+        {
+            Id = Ids.New(),
+            Username = username,
+            NormalizedUsername = Normalize(username),
+            DisplayName = name.Length == 0 ? username : name.Length <= 128 ? name : name[..128],
+            Email = CleanEmail(person.Email ?? (username.Contains('@', StringComparison.Ordinal) ? username : null)),
+            PasswordHash = null,
+            IsActive = true,
+            SecurityStamp = NewStamp(),
+            CreatedAt = Clock.UtcNow,
+            MicrosoftTenantId = tenant,
+            MicrosoftObjectId = objectId,
+            MicrosoftUserName = person.UserPrincipalName,
+        };
+        db.Users.Add(user);
+        Log(AuditEvents.UserCreated, user, who,
+            $"{username}: from the Microsoft person {person.DisplayName} ({tenant}/{objectId}), signs in with Microsoft; {Access(false, [])}");
+        await SaveAsync(ct);
+        await UserPersons.LinkMicrosoftAsync(db, user, tenant, objectId, null, null, null, who, ct);
+        await SaveAsync(ct);
+        await transaction.CommitAsync(ct);
+        return (user, person);
+    }
+
     public Task<UserEntity?> FindAsync(string username, CancellationToken ct = default)
     {
         var normalized = Normalize(username);

@@ -20,7 +20,7 @@ namespace PGPM.Api.V1;
 [Route("api/v1/auth")]
 [Authorize]
 public sealed class AuthController(AuthService auth, UserAccounts accounts, TotpSecrets secrets, PgpmDbContext db,
-    IConfiguration configuration, IOptionsMonitor<AuthOptions> authOptions) : V1ControllerBase
+    IConfiguration configuration, IOptionsMonitor<AuthOptions> authOptions, IOptionsMonitor<EntraOptions> entraOptions) : V1ControllerBase
 {
     /// <summary>
     /// Step 1. 200 <c>{ next: "done" }</c> with the session cookie, or <c>{ next: "totp" }</c> with the pgpm.2fa cookie
@@ -208,7 +208,8 @@ public sealed class AuthController(AuthService auth, UserAccounts accounts, Totp
         return new MeResponse(
             new CurrentUser(user.Id, user.Username, user.DisplayName, user.Email, rights.IsAdmin, rights.Levels, groupIds, personId,
                 user.IsTotpEnabled, user.PasswordHash is not null, user.HasMicrosoftAccount,
-                await Sharing.Confidentiality.ClearanceAsync(db, groupIds, rights.IsAdmin, ct)),
+                await Sharing.Confidentiality.ClearanceAsync(db, groupIds, rights.IsAdmin, ct),
+                UserAccounts.MayCreateFromPerson(rights, entraOptions.CurrentValue)),
             new SessionFlags(mustChange, totpRequired, totpSuggested),
             new SessionTimes(session.HasClaim(SessionClaims.TotpDue, "true"), until, method));
     }

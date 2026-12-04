@@ -1,11 +1,15 @@
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using PGPM.Api.V1.Contracts;
 using PGPM.Audit;
+using PGPM.Auth;
+using PGPM.Auth.Microsoft;
 using PGPM.Auth.Rights;
 using PGPM.Data;
 using PGPM.Persons;
 using PGPM.Sharing;
+using PGPM.Sync;
 
 namespace PGPM.Api.V1;
 
@@ -47,6 +51,24 @@ public sealed class PersonsController(PgpmDbContext db) : V1ControllerBase
     [HttpGet("{id:guid}")]
     [RequireRight(Area.Persons, Level.View)]
     public async Task<JsonObject> Get(Guid id, CancellationToken ct) => await Directory.GetAsync(id, ct);
+
+    /// <summary>
+    /// <i>Create user</i> on a Microsoft person (doc 33): the colleague's user before their first sign-in, so that one can
+    /// share with them. Admins; while Microsoft sign-in and <c>Entra:AutoProvision</c> are on, also <i>Persons: View</i>.
+    /// 201 with the person as the pull delivers it (now with its <c>userId</c>); 404 for an unknown person (before the 403 of
+    /// the condition: <i>Persons: View</i> reads persons anyway); 409 <c>not_microsoft</c>, <c>duplicate_key</c>.
+    /// </summary>
+    [HttpPost("{id:guid}/user")]
+    [RequireRight(Area.Persons, Level.View)]
+    [Audit(AuditEvents.UserCreated)]
+    public async Task<ActionResult<JsonObject>> CreateUser(Guid id, [FromServices] UserAccounts accounts, [FromServices] IOptions<EntraOptions> entra,
+        CancellationToken ct)
+    {
+        var refusal = UserAccounts.MayCreateFromPerson(User.Rights(), entra.Value) ? null
+            : ApiException.Forbidden("Only admins create users while Microsoft sign-in or its automatic accounts (Entra:AutoProvision) are off.");
+        var (_, person) = await accounts.CreateFromPersonAsync(id, AuditWho.From(HttpContext), refusal, ct);
+        return CreatedAtAction(nameof(Get), new { id }, SyncTables.Get("persons").ToWire(db, person));
+    }
 
     /// <summary>
     /// Which of the device's persons went (<c>have</c> → <c>gone</c>), and the persons it misses (<c>need</c>, and by user
