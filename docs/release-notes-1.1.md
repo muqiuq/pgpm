@@ -1,6 +1,6 @@
 # PGPM 1.1 – Release Notes
 
-> Release 1.1.6 · image `ghcr.io/muqiuq/pgpm:v1.1.6` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
+> Release 1.1.7 · image `ghcr.io/muqiuq/pgpm:v1.1.7` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
@@ -12,6 +12,24 @@ into ideas, projects or notes, and editors that save without closing. The packag
 ship together (P13 of doc 20 was not built: its §2 explains assignment roles as they are); each has its plan with what
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
+
+**1.1.7** changes, against 1.1.6:
+- **Recent changes on the Dashboard** ([doc 31](31-dashboard-recent-changes.md)), with a new right, **Recent changes:
+  View**: which of the items and maps one can read others changed in the last 14 days, one sentence per object – *Ben
+  Keller updated project P-0042 Invoice capture · 20 min ago* –, never what they changed. Five lines, *Show more* up to
+  twenty, a dot and a tile *New changes* for what is new since the last visit on the device; with *History: View* the
+  time opens the item's History at the change. Only what one can read now counts – no map templates, nothing in the
+  Trash, no change in a section one can't see or in a report above one's clearance – and one's own changes are left
+  out. Online only. **Nobody gets the right automatically**: grant it in *Groups & Rights* to the groups that should see
+  it (admins have it). MCP: `list_recent_changes`, the same lines as text; both tokens' caps include the right.
+- **Offline, checked again** ([doc 28](28-offline-audit-1.1.5-1.1.6.md)): an app runs without the server datasets it
+  can't have offline and again when the connection is back, its Versions say they are online only and its Share reads
+  from the device; the AI chat and *Administration → AI* wait for the connection instead of failing; *Duplicate…* and
+  *Convert* carry only the sections the user may edit and say when attachments still uploading were left out; Share
+  shows access through roles again below *Manage* and offline. *Default Share* is saved in one request
+  (`PUT /api/v1/groups/{id}/default-shares`), with one device reset per save.
+- The style panel's number fields (*Width*, *Font size*, *Corner radius*) show their whole value.
+- One migration (`RecentChanges`: the area *Recent changes* and an index on `change_log.at`); no reset.
 
 **1.1.6** changes, against 1.1.5:
 - **Type rights and Manage All** ([doc 26](26-rights-system-analysis.md)). Notes, ideas, leads, projects and maps offer
@@ -336,7 +354,7 @@ on GitHub's runners, then the push to Docker Hub). Against 1.1.0 it changes:
 
 ## Upgrading from 1.0
 
-With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.6` takes a backup, pulls the image and starts it; the database is **migrated
+With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.7` takes a backup, pulls the image and starts it; the database is **migrated
 automatically** at the start, and the browsers upgrade their local database by themselves
 ([admin guide §9](admin-guide.md#9-backup-restore-update) lists what each migration does). No new first sync: devices
 receive the rows the migrations changed (one reset for some users, below). What changes for whom:

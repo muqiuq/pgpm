@@ -16,7 +16,7 @@ FILES_MOUNT=/var/lib/pgpm/files
 # shellcheck disable=SC2034
 KEYS_MOUNT=/var/lib/pgpm/keys
 # The release this deploy/ folder belongs to: docker-compose.yml's default tag.
-DEFAULT_TAG=v1.1.6
+DEFAULT_TAG=v1.1.7
 DEFAULT_IMAGE=ghcr.io/muqiuq/pgpm
 
 say() { (( ${QUIET:-0} )) || echo "$@"; }
