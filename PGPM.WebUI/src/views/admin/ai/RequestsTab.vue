@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 import Column from 'primevue/column'
+import Message from 'primevue/message'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { computed, ref, watch } from 'vue'
@@ -9,6 +10,7 @@ import { aiAdminApi, aiKeys, type AiOutcome, type AiRequestItem, type AiRequestQ
 import ListTable from '@/components/ListTable.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
 import { useServerTable } from '@/composables/useServerTable'
+import { useOnline } from '@/local/lookups'
 import RequestDrawer from './RequestDrawer.vue'
 import { outcomeLabel, outcomeSeverity, outcomes, purposes, roleLabel, tokens, usd } from './aiFormat'
 
@@ -18,6 +20,7 @@ import { outcomeLabel, outcomeSeverity, outcomes, purposes, roleLabel, tokens, u
  * run's *Requests* on the Runs tab (`?user=`, `?run=`). A row opens what was sent and answered (`?request=` opens one).
  */
 const route = useRoute()
+const online = useOnline()
 const router = useRouter()
 const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
 const role = ref<AiRole | null>(text(route.query.role) as AiRole | null)
@@ -137,6 +140,9 @@ function open(id: number | null) {
       />
       <span v-if="active" class="muted small">{{ active }} filter{{ active === 1 ? '' : 's' }}</span>
     </div>
+    <Message v-if="!online" severity="secondary" :closable="false" data-testid="offline-hint">
+      Available online only: the request log is read from the server.
+    </Message>
     <ListTable
       :table="table"
       what="AI requests"

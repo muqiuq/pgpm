@@ -165,4 +165,24 @@ describe('AppChatRuns', () => {
     await expect(other.start('app-9', { text: 'Hi' })).rejects.toThrow('You need AI: Use.')
     expect(other.state('app-9')).toBeUndefined()
   })
+  it('keeps trying past its retries, and sends a Stop that failed offline once the run answers again (doc 28)', async () => {
+    let offline = false
+    const lost = () => Promise.reject(new TypeError('Failed to fetch'))
+    const { deps: d, api } = deps({
+      startRun: vi.fn(async () => stream([sse([user, run])])),
+      followRun: vi.fn(() => (offline ? lost() : Promise.resolve(stream([sse([user, run])], 'run-1', true)))),
+      stopRun: vi.fn(() => (offline ? lost() : Promise.resolve())),
+    })
+    offline = true
+    const runs = new AppChatRuns(d)
+    await runs.start('app-1', { text: 'Hi' })
+    await runs.stop('app-1')
+    expect(runs.state('app-1')!.stopping).toBe(true)
+    // More attempts than retryMs has entries: it doesn't give up (the server down while the browser says online).
+    await until(() => vi.mocked(api.followRun).mock.calls.length >= 6, 'more follows than retries')
+    expect(api.stopRun).toHaveBeenCalledTimes(1)
+    offline = false
+    await until(() => vi.mocked(api.stopRun).mock.calls.length === 2, 'the stop sent again')
+    expect(api.stopRun).toHaveBeenLastCalledWith('run-1')
+  })
 })

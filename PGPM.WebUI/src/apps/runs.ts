@@ -13,7 +13,7 @@ import type {
   RunError,
   Trigger,
 } from './sandbox/app'
-import { ALWAYS } from './sandbox/app'
+import { ALWAYS, SERVER_DATASETS } from './sandbox/app'
 import type { SandboxResult } from './sandbox/run'
 
 /**
@@ -84,6 +84,7 @@ export function runInput(
       online,
       permissions: app.flags,
       data,
+      unavailable: datasetsOf(app).filter((name) => SERVER_DATASETS.includes(name) && data[name] === undefined),
       today: time.today,
       now: time.now,
       timeZone: locale.timeZone,

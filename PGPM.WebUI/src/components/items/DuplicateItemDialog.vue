@@ -23,7 +23,8 @@ import { useSyncStore } from '@/stores/sync'
  * batch, then its page opens. The title (*Copy of …*), *Share with* (the original's preselected), for a project its start
  * (another one moves the end and every due date by as many days), and what comes along besides the content: milestones
  * and gates (projects, starting over), the assigned persons (off: their roles may give access), the links. The dialog
- * says what the copy gets and what stays with the original.
+ * says what the copy gets and what stays with the original, and afterwards which files were left out (still uploading
+ * from another device). A cleared start gives a project without start (nothing moves).
  */
 const props = defineProps<{ source: ItemRow; originalShares: readonly ShareSpec[] }>()
 const visible = defineModel<boolean>('visible', { default: false })
@@ -77,6 +78,12 @@ async function duplicate() {
     })
     visible.value = false
     notify.saved(`${info.value.title} duplicated`, `${result.item.title} is yours.`)
+    const left = result.leftOut.files
+    if (left)
+      notify.info(
+        left === 1 ? '1 file left out' : `${left} files left out`,
+        left === 1 ? 'It is still uploading from another device.' : 'They are still uploading from another device.',
+      )
     await router.push(itemRoute(result.item))
   } catch (e) {
     notify.error(e, 'Not duplicated')
@@ -107,7 +114,7 @@ async function duplicate() {
         <InputText id="duplicate-start" v-model="startDate" type="date" />
         <small class="field-hint">
           {{
-            source.projectStartDate
+            source.projectStartDate && startDate
               ? 'Another start moves the end date and every due date by as many days.'
               : 'The due dates stay as they are.'
           }}

@@ -34,6 +34,7 @@ import { useActions } from '@/composables/useActions'
 import { useServerTable, type ListQuery } from '@/composables/useServerTable'
 import { confidentialityLevels, levelOf, type ConfidentialityLevel } from '@/domain/confidentiality'
 import { itemRoute, itemTypes } from '@/domain/itemTypes'
+import { useOnline } from '@/local/lookups'
 import type { ItemType } from '@/local/rows'
 import { useSession } from '@/stores/session'
 import DefaultShares from './DefaultShares.vue'
@@ -47,13 +48,15 @@ import DefaultShares from './DefaultShares.vue'
  * not found are named), removed one by one. Saving applies to the members from their next request; nobody is signed
  * out. With an Entra app role its members follow the role at every Microsoft sign-in and can't be edited here. *Shared
  * with* (doc 24 §7) lists the items of a type – projects first – the group is shared with, its access to each, from the
- * server (`GET /groups/{id}/items`), read-only: shares change on the item.
+ * server (`GET /groups/{id}/items`), read-only: shares change on the item; offline it says it is available online only
+ * (a page already loaded stays), a failed load says so with *Retry* (docs/28 M9).
  */
 const props = defineProps<{ id: string }>()
 const router = useRouter()
 const session = useSession()
 const queryClient = useQueryClient()
 const { run, done, ask, notify } = useActions()
+const online = useOnline()
 
 const group = useQuery({
   queryKey: computed(() => [...adminKeys.groups, props.id]),
@@ -83,6 +86,8 @@ const shares = useServerTable<GroupShareItem>({
   pageSize: 25,
 })
 const sharePages = computed(() => Math.max(1, Math.ceil(shares.total.value / shares.pageSize.value)))
+/** Offline without a page loaded: vue-query pauses the request, so without this the panel stays empty. */
+const sharesOffline = computed(() => !online.value && !shares.query.data.value)
 const ACCESS: Record<GroupShareItem['access'], string> = {
   none: 'None',
   read: 'Read',
@@ -173,8 +178,12 @@ async function save() {
         clearance: form.value.clearance,
         rights: form.value.rights,
       })
-    for (const row of changedDefaults.value)
-      await objectAccess.setDefault(props.id, row.area, defaultLevels.value[row.area]!)
+    // All changed types in one request: one reset of the members' devices, not one per type (docs/28 M12).
+    if (changedDefaults.value.length)
+      await objectAccess.setDefaults(
+        props.id,
+        Object.fromEntries(changedDefaults.value.map((row) => [row.area, defaultLevels.value[row.area]!])),
+      )
     notify.success(`${form.value.name} saved`, 'Its members have the new rights from their next request.')
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: adminKeys.groups }),
@@ -534,7 +543,16 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
                 aria-label="Shared items of type"
                 data-testid="share-type"
               />
-              <IconField v-if="sharedOf(shareType) > 5 || shares.search.value" class="search">
+              <Message v-if="!online" severity="secondary" size="small" :closable="false" data-testid="shares-offline">
+                Available online only: what the group is shared with is listed with a connection.
+              </Message>
+              <ErrorState
+                v-else-if="shares.query.isError.value"
+                :error="shares.query.error.value"
+                what="the shared items"
+                @retry="shares.query.refetch()"
+              />
+              <IconField v-if="!sharesOffline && (sharedOf(shareType) > 5 || shares.search.value)" class="search">
                 <InputIcon class="pi pi-search" />
                 <InputText
                   v-model="shares.search.value"
@@ -544,7 +562,7 @@ const more = computed<MenuItem[]>(() => [{ label: 'Delete group…', icon: 'pi p
                   fluid
                 />
               </IconField>
-              <ul class="members shares">
+              <ul v-if="!sharesOffline" class="members shares">
                 <li v-for="item in shares.items.value" :key="item.itemId" :data-testid="`share-${item.itemId}`">
                   <RouterLink :to="itemRoute({ type: item.type, id: item.itemId })" class="ellipsis share-link"
                     ><span class="mono">{{ item.key }}</span> {{ item.title }}</RouterLink

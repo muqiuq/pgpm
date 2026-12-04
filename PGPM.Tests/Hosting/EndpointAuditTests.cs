@@ -90,7 +90,7 @@ public sealed class EndpointAuditTests
         ["DELETE /api/v1/users/{id:guid}/microsoft-account"] = "admin",
         ["GET /api/v1/groups/matrix"] = "admin",
         ["GET /api/v1/groups/{id:guid}/default-shares"] = "admin",
-        ["PUT /api/v1/groups/{id:guid}/default-shares/{area}"] = "admin",
+        ["PUT /api/v1/groups/{id:guid}/default-shares"] = "admin",
         ["GET /api/v1/sharing/{kind}/{id:guid}/audience"] = "signed-in",
         ["PUT /api/v1/sharing/{kind}/{id:guid}/users/{userId:guid}"] = "signed-in",
         ["GET /api/v1/groups"] = "admin",

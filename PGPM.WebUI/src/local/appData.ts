@@ -56,20 +56,37 @@ export type Dataset = (typeof DATASET_NAMES)[number]
 /** The server's datasets (docs/25 P37): no device tables; read online, kept a minute. */
 export const SERVER_DATASET_NAMES: readonly Dataset[] = ['history', 'audit', 'mcpLog', 'aiUsage', 'directory', 'system']
 
+/**
+ * How long a server dataset may take (doc 28 S3): a captive portal or a dying connection answers late or never, and a run
+ * waits for its data before its own time limit starts.
+ */
+export const SERVER_DATASET_MS = 15_000
+
 /** A server dataset, online (docs/25 P37): 403 (no right) is an empty dataset; offline or any other failure says so. */
-export async function readServerDataset(name: Dataset): Promise<unknown> {
-  let response: Response
+export async function readServerDataset(name: Dataset, timeoutMs = SERVER_DATASET_MS): Promise<unknown> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    response = await fetch(`/api/v1/apps/data/${encodeURIComponent(name)}`, {
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-    })
-  } catch {
-    throw new Error(`Needs a connection: ${name}.`)
+    let response: Response
+    try {
+      response = await fetch(`/api/v1/apps/data/${encodeURIComponent(name)}`, {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      })
+    } catch {
+      throw new Error(
+        controller.signal.aborted
+          ? `Needs a connection: ${name} (no answer within ${timeoutMs / 1000} s).`
+          : `Needs a connection: ${name}.`,
+      )
+    }
+    if (response.status === 403) return []
+    if (!response.ok) throw new Error(`${name} could not be read (${response.status}).`)
+    return await response.json()
+  } finally {
+    clearTimeout(timer)
   }
-  if (response.status === 403) return []
-  if (!response.ok) throw new Error(`${name} could not be read (${response.status}).`)
-  return response.json()
 }
 
 /** Who the datasets are for: the session's user (stores/session.ts). */
@@ -571,13 +588,23 @@ export class AppDatasets {
 
   private readonly fetchedAt = new Map<Dataset, number>()
 
-  /** The texts of several datasets, by name. */
+  /**
+   * The texts of several datasets, by name. `lenient` (an app's run, doc 28 M4): a server dataset that can't be had is
+   * left out instead of failing them all – the run is told, and stops only if the app reads it.
+   */
   async textsOf(
     names: readonly Dataset[],
     onBuild?: (name: Dataset) => void,
+    { lenient = false }: { lenient?: boolean } = {},
   ): Promise<Partial<Record<Dataset, string>>> {
     const out: Partial<Record<Dataset, string>> = {}
-    for (const name of names) out[name] = await this.text(name, onBuild)
+    for (const name of names) {
+      try {
+        out[name] = await this.text(name, onBuild)
+      } catch (e) {
+        if (!lenient || !SERVER_DATASET_NAMES.includes(name)) throw e
+      }
+    }
     return out
   }
 

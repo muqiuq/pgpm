@@ -24,14 +24,18 @@ import { itemRoute, itemTypes } from '@/domain/itemTypes'
 import { useTemplates } from '@/local/catalogue'
 import { localDb } from '@/local/db'
 import { useMarkdownFiles } from '@/local/files'
-import { daysInStatus, overdueReason, selectableStatuses } from '@/local/items'
-import { useGroups, useStatuses, useUserPersons } from '@/local/lookups'
+import { assignmentsOf, daysInStatus, overdueReason, selectableStatuses } from '@/local/items'
+import { useGroups, useRoles, useStatuses, useUserPersons } from '@/local/lookups'
 import { mayWriteReports, reportOnRoute } from '@/local/reports'
 import { repo } from '@/local/repo'
-import { inheritedShares } from '@/local/sharing'
+import { assignmentGrants } from '@/local/roles'
+import { inheritedShares, unexplainedAccess } from '@/local/sharing'
 import {
+  accessRank,
   allowsAccess,
   itemKey,
+  type Access,
+  type AssignmentRow,
   type ItemRow,
   type ItemShareRow,
   type ProjectTemplateRow,
@@ -54,7 +58,8 @@ import { formatDay, formatValue } from './itemList'
  * facts – the origin with its own (doc 20 §6.7: *idea I-43 …, from initiative IN-12 …*), what it was converted to, an
  * initiative's owner and creation as *Submitted by* and *Submitted on* (doc 20 §6.2), its status changed only
  * with *Initiatives: Triage* (§6.5). Every change is a patch of the local data (offline too); with *read* access it is
- * all read-only.
+ * all read-only. *Shared with* names the group shares and Default Shares; where the user's access goes beyond what those,
+ * ownership and their roles give, it says where it comes from – Manage All or a direct share (docs/28 M11).
  */
 const props = defineProps<{
   item: Stored<ItemRow>
@@ -122,6 +127,35 @@ const shareList = computed(() =>
       access: s.access,
     })),
 )
+const roles = useRoles()
+const assignments = useLive(
+  () => assignmentsOf(localDb(), props.item.id),
+  [] as Stored<AssignmentRow>[],
+  () => props.item.id,
+)
+/** The highest level the user's own roles on the item give (doc 15 §2.2). */
+const roleLevel = computed(() =>
+  assignments.value.value
+    .filter((a) => !!session.personId && a.personId === session.personId)
+    .map((a) => assignmentGrants(a, roles.byId.value))
+    .reduce<Access | null>((best, g) => (g !== 'none' && (!best || accessRank[g] > accessRank[best]) ? g : best), null),
+)
+const accessSource = computed(() => {
+  const area = info.value.create[0]
+  const source = unexplainedAccess({
+    access: props.item.access,
+    area,
+    owner: !!session.user && props.item.ownerUserId === session.user.id,
+    admin: session.isAdmin,
+    manageAll: session.can(area, 'ManageAll'),
+    groupIds: session.groupIds,
+    groups: groups.value,
+    shares: props.shares,
+    roleLevel: roleLevel.value,
+  })
+  if (source === 'manageAll') return `You manage every ${info.value.label.toLowerCase()} (Manage All).`
+  return source === 'direct' ? `You have ${props.item.access} access through a direct share.` : null
+})
 
 function invalid(field: string, message: string): never {
   throw new ApiError(400, { code: 'validation_failed', errors: { [field]: [message] } })
@@ -410,6 +444,9 @@ const fixed = computed<Fixed[]>(() => {
               <span v-for="s in shareList" :key="s.name" class="share"
                 >{{ s.name }} <small class="muted">{{ s.access }}</small></span
               >
+              <small v-if="accessSource" class="muted access-source" data-testid="access-source">{{
+                accessSource
+              }}</small>
             </dd>
             <template v-if="submitted">
               <dt>Submitted on</dt>
@@ -507,5 +544,9 @@ const fixed = computed<Fixed[]>(() => {
 .share {
   display: inline-block;
   margin-right: var(--pgpm-space-3);
+}
+
+.access-source {
+  display: block;
 }
 </style>

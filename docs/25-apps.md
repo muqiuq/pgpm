@@ -1207,7 +1207,7 @@ PLM's `plm.ai()` as `pgpm.ai(prompt, {system, model, maxTokens})`, returning `{o
 | `directory` (all persons) | Persons: View | persons API |
 | `system` | System: View | system API |
 
-- Offline, the app shows "Needs a connection: history".
+- Offline, the app runs on the device's data without it; only reading `pgpm.data.history` stops the run with "pgpm.data.history needs a connection". A server that doesn't answer within 15 s counts as offline, and the app runs again when the connection comes back (doc 28 M4, S3, M5).
 - A viewer without the right gets an empty dataset and a note.
 - The datasets come from one endpoint, `GET /api/v1/apps/data/{dataset}`, paged and capped at 10 MB. They fill PLM's
   gap "History in reports".

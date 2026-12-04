@@ -5,7 +5,7 @@ import { useSession } from '@/stores/session'
 import { localDb } from './db'
 import { useGroups } from './lookups'
 import { repo } from './repo'
-import type { Access, GroupRow, UserSettingRow } from './rows'
+import { accessRank, type Access, type GroupRow, type UserSettingRow } from './rows'
 import { useLive } from './useLive'
 
 /**
@@ -45,6 +45,39 @@ export function sharedGroupLabel(groups: readonly GroupRow[], shares: readonly S
   if (!ids.size) return 'No group shares'
   if (ids.size > 2) return `${ids.size} groups`
   return [...ids].map((id) => groups.find((g) => g.id === id)?.name ?? 'Unknown group').join(', ')
+}
+
+/**
+ * Where the user's access to an item comes from when the device can't show it (doc 26 §1, docs/28 M11): the server computes
+ * `access` per row from every source (`AccessService.EffectiveAsync`), the device knows only ownership, the admin flag,
+ * the user's groups' shares and Default Shares, their roles and their type rights. Null when those explain the access;
+ * `manageAll` for Manage on every object of the type; `direct` for the rest – a direct share to the user, which isn't
+ * synced.
+ */
+export function unexplainedAccess(input: {
+  access: Access | null | undefined
+  area: Area | undefined
+  owner: boolean
+  admin: boolean
+  manageAll: boolean
+  groupIds: readonly string[]
+  groups: readonly GroupRow[]
+  shares: readonly ShareSpec[]
+  /** The highest level the user's own roles on the item give. */
+  roleLevel?: Access | null
+}): 'manageAll' | 'direct' | null {
+  const { access, area } = input
+  if (!access || input.owner || input.admin) return null
+  const mine = new Set(input.groupIds)
+  const levels: Access[] = [
+    ...input.shares.filter((s) => mine.has(s.groupId)).map((s) => s.access),
+    ...(area
+      ? input.groups.filter((g) => mine.has(g.id) && !g.deleted).flatMap((g) => g.defaultShares?.[area] ?? [])
+      : []),
+    ...(input.roleLevel ? [input.roleLevel] : []),
+  ]
+  if (levels.some((l) => accessRank[l] >= accessRank[access])) return null
+  return input.manageAll && access === 'manage' ? 'manageAll' : 'direct'
 }
 
 /** Where a create dialog's preselection comes from. */

@@ -255,6 +255,50 @@ describe('converting an initiative (doc 20 §6.7)', () => {
     ).toBeNull()
   })
 
+  it('into a project: an image of a section the user can’t edit stays with the idea, one of an editable section comes along', async () => {
+    // *Confidential*: ideas and projects, the user may read it, not edit it (docs/14 §2.6) – the server refuses its files.
+    const confidential: SectionRow = { ...shared, id: 'sec-conf', appliesTo: ['idea', 'project'], canEdit: false }
+    const open = { ...field('open_md', 'Open notes', 'markdown'), sectionId: 'sec-data' }
+    const secret = { ...field('secret_md', 'Secret notes', 'markdown'), sectionId: confidential.id }
+    await db.synced('sections').put({ ...confidential, ...local } as never)
+    await db.synced('field_definitions').bulkPut([open, secret].map((f) => ({ ...f, ...local })) as never)
+    const idea = await repo.transaction((tx) =>
+      createItem(tx, { type: 'idea', title: 'An idea', statusId: 's-idea-new', shares: [] }),
+    )
+    const image = (id: string, sectionId: string) => ({
+      ...synced,
+      ...local,
+      id,
+      createdAt: at,
+      updatedAt: at,
+      itemId: idea.id,
+      mapId: null,
+      sectionId,
+      purpose: 'embedded',
+      fileName: `${id}.png`,
+      contentType: 'image/png',
+      sizeBytes: 3,
+      sha256: id.slice(-1).repeat(64),
+      status: 'available',
+    })
+    await db.synced('files').bulkPut([image('img-a', 'sec-data'), image('img-b', confidential.id)] as never)
+    await repo.transaction(async (tx) => {
+      await tx.create('item_sections', { itemId: idea.id, sectionId: 'sec-data', sortOrder: 10 })
+      await tx.create('item_sections', { itemId: idea.id, sectionId: confidential.id, sortOrder: 20 })
+      await tx.create('field_values', { itemId: idea.id, fieldId: open.id, value: '![a](/api/v1/files/img-a/a.png)' })
+      await tx.create('field_values', { itemId: idea.id, fieldId: secret.id, value: '![b](/api/v1/files/img-b/b.png)' })
+    })
+    await db.outbox.clear()
+
+    const result = await convertItem(repo, idea.id, statuses, { to: 'project', allows: triager })
+    const copies = (await db.synced('files').where('itemId').equals(result.item.id).toArray()) as unknown as FileRow[]
+    expect(copies).toMatchObject([{ fileName: 'img-a.png', sectionId: 'sec-data' }])
+    expect(result.copied.files).toBe(1)
+    const values = await fieldValuesOf(db, result.item.id)
+    expect(values.find((v) => v.fieldId === open.id)?.value).toBe(`![a](/api/v1/files/${copies[0]!.id}/a.png)`)
+    expect(values.some((v) => v.fieldId === secret.id)).toBe(false)
+  })
+
   it('ends the chain where an origin is not on the device', async () => {
     const idea = await repo.transaction((tx) =>
       createItem(tx, {

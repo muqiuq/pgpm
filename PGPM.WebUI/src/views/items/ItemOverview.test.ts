@@ -155,3 +155,69 @@ describe('the Overview’s Report on (doc 20 §4.1)', () => {
     expect(buttons(note)).toHaveLength(0)
   })
 })
+
+/** *Shared with* (doc 26, docs/28 M11): access the device can't explain by shares says where it comes from. */
+describe('the Overview’s Shared with', () => {
+  let db: ReturnType<typeof memoryDb>
+
+  beforeEach(() => {
+    db = memoryDb()
+    useDatabase(db)
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+  })
+  afterEach(async () => {
+    vi.unstubAllGlobals()
+    useDatabase(null)
+    await db.delete()
+  })
+
+  async function shown(row: Stored<ItemRow>, rights: Record<string, string> = {}) {
+    await db.synced('items').put(row)
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useSession().set({
+      user: { id: 'u-ana', displayName: 'Ana', groupIds: [], isAdmin: false, rights, personId: null },
+      flags: { mustChangePassword: false, totpSetupRequired: false },
+      session: { totpDue: false },
+    } as unknown as MeResponse)
+    const wrapper = mount(ItemOverview, {
+      props: { item: row, canEdit: true, shares: [] },
+      global: {
+        plugins: [
+          [PrimeVue, { unstyled: true }],
+          ToastService,
+          ConfirmationService,
+          pinia,
+          [VueQueryPlugin, { queryClient: new QueryClient() }],
+        ],
+        directives: { tooltip: Tooltip },
+        stubs: { RouterLink: { props: ['to'], template: '<a><slot /></a>' }, MarkdownView: true },
+      },
+    })
+    await until(async () => {
+      await flushPromises()
+      return wrapper.find('.overview').exists()
+    }, 'the overview')
+    return wrapper
+  }
+
+  it('says no group shares without implying no access: a direct share, or Manage All', async () => {
+    const direct = await shown(item('note', 'edit'))
+    expect(direct.text()).toContain('No group shares')
+    expect(direct.get('[data-testid="access-source"]').text()).toBe('You have edit access through a direct share.')
+    direct.unmount()
+
+    const managed = await shown(item('project', 'manage'), { Projects: 'ManageAll' })
+    expect(managed.get('[data-testid="access-source"]').text()).toBe('You manage every project (Manage All).')
+    managed.unmount()
+
+    const owned = await shown(item('note', 'manage', { ownerUserId: 'u-ana' }))
+    expect(owned.find('[data-testid="access-source"]').exists()).toBe(false)
+    owned.unmount()
+  })
+})

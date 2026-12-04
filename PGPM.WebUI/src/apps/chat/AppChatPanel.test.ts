@@ -211,4 +211,28 @@ describe('AppChatPanel', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('The AI needs a connection. The app works as usual.')
   })
+  it('offline, a new app’s words wait in the composer instead of being lost (doc 28)', async () => {
+    vi.stubGlobal('navigator', { ...navigator, onLine: false })
+    const wrapper = mountWithUi(AppChatPanel, { props: { app: app(), canChat: true } })
+    await (wrapper.vm as unknown as { send: (text: string) => Promise<void> }).send('Show the projects by phase')
+    await flushPromises()
+    expect(startRun).not.toHaveBeenCalled()
+    expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('Show the projects by phase')
+  })
+
+  it('loads the models and chats once the connection comes back (doc 28)', async () => {
+    vi.stubGlobal('navigator', { ...navigator, onLine: false })
+    const wrapper = mountWithUi(AppChatPanel, { props: { app: app(), canChat: true } })
+    await flushPromises()
+    const chatsAsked = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([input]) => String(input instanceof Request ? input.url : input).includes('/chats')).length
+    expect(chatsAsked()).toBe(0)
+    vi.stubGlobal('navigator', { ...navigator, onLine: true })
+    window.dispatchEvent(new Event('online'))
+    await flushPromises()
+    await vi.waitFor(() => expect(chatsAsked()).toBeGreaterThan(0))
+    expect(wrapper.text()).not.toContain('The AI needs a connection')
+  })
 })

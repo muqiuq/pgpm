@@ -12,6 +12,12 @@ using PGPM.Sync;
 namespace PGPM.Api.V1;
 
 public sealed record DefaultShareSetting(Area Area, ItemAccess Access, int Objects);
+
+/// <summary><c>PUT /groups/{id}/default-shares</c>: the level per type to set (<c>none</c>: off); types not named stay.</summary>
+public sealed class DefaultSharesRequest
+{
+    public Dictionary<Area, ItemAccess>? Levels { get; init; }
+}
 public sealed record MatrixGroup(Guid Id, string Name, bool ManagedByEntra);
 public sealed record MatrixColumn(Guid Id, string Name, string? Key);
 public sealed record MatrixCell(Guid GroupId, Guid ColumnId, string Source, ItemAccess? Access);
@@ -36,40 +42,55 @@ public sealed class RightsMatrixController(PgpmDbContext db, SyncWriter writer, 
         return [.. SharedAreas.Select(a => new DefaultShareSetting(a, levels.GetValueOrDefault(a), counts.GetValueOrDefault(a)))];
     }
 
-    [HttpPut("{id:guid}/default-shares/{area}")]
+    /// <summary>
+    /// The group's Default Share for the types named (doc 26 §2; types not named stay), as its page saves them: all at once,
+    /// one audit entry and one access-epoch bump for the members, so their devices reset once per save, not once per type
+    /// (docs/28 M12). <c>none</c> turns a type off; Report isn't a level of maps and apps.
+    /// </summary>
+    [HttpPut("{id:guid}/default-shares")]
     [Audit(AuditEvents.GroupRightsChanged)]
-    public async Task<IActionResult> SetDefault(Guid id, Area area, ShareLevelRequest request, CancellationToken ct)
+    public async Task<IActionResult> SetDefaults(Guid id, DefaultSharesRequest request, CancellationToken ct)
     {
-        var level = request.Access ?? throw ApiException.Invalid("access", "Choose a level or Off.");
-        if (!SharedAreas.Contains(area) || !Enum.IsDefined(level) || (area is Area.Maps or Area.Apps && level == ItemAccess.Report))
+        var wanted = request.Levels ?? throw ApiException.Invalid("levels", "Name the types to change.");
+        if (wanted.Any(w => !SharedAreas.Contains(w.Key) || !Enum.IsDefined(w.Value) || (w.Key is Area.Maps or Area.Apps && w.Value == ItemAccess.Report)))
         {
             throw ApiException.Invalid("access", "Choose a supported type and access level.");
         }
         await using var write = await writer.BeginAsync(await Viewer.OfAsync(HttpContext, ct), ChangeSource.Ui, HttpContext.TraceIdentifier, ct);
         using var scope = ChangeContext.Use(write.Context());
         var group = await db.Groups.SingleOrDefaultAsync(g => g.Id == id, ct) ?? throw ApiException.NotFound("Group");
-        var rule = await db.DefaultShares.SingleOrDefaultAsync(s => s.GroupId == id && s.Area == area, ct);
-        var before = rule?.Access ?? ItemAccess.None;
-        if (level == before)
+        var rules = await db.DefaultShares.Where(s => s.GroupId == id).ToDictionaryAsync(s => s.Area, ct);
+        List<string> changes = [];
+        foreach (var area in SharedAreas.Where(wanted.ContainsKey))
+        {
+            var (level, rule) = (wanted[area], rules.GetValueOrDefault(area));
+            var before = rule?.Access ?? ItemAccess.None;
+            if (level == before)
+            {
+                continue;
+            }
+            if (level == ItemAccess.None)
+            {
+                db.DefaultShares.Remove(rule!);
+            }
+            else if (rule is null)
+            {
+                db.DefaultShares.Add(new DefaultShare { GroupId = id, Area = area, Access = level });
+            }
+            else
+            {
+                rule.Access = level;
+            }
+            changes.Add($"{area} default share {before} → {level}");
+        }
+        if (changes.Count == 0)
         {
             return NoContent();
-        }
-        if (level == ItemAccess.None)
-        {
-            db.DefaultShares.Remove(rule!);
-        }
-        else if (rule is null)
-        {
-            db.DefaultShares.Add(new DefaultShare { GroupId = id, Area = area, Access = level });
-        }
-        else
-        {
-            rule.Access = level;
         }
         // Deliver the group's computed default shares even to creators outside the group.
         db.Entry(group).Property(g => g.Name).IsModified = true;
         AuditLog.Target(AuditTarget.Group(id, group.Name));
-        AuditLog.Summary($"{group.Name}: {area} default share {before} → {level}");
+        AuditLog.Summary($"{group.Name}: {string.Join(", ", changes)}");
         await db.SaveChangesAsync(ct);
         var members = await db.UserGroups.Where(m => m.GroupId == id).Select(m => m.UserId).ToListAsync(ct);
         await AccessService.BumpAccessEpochAsync(db, members, ct);

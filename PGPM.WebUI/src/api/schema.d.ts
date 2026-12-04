@@ -5364,37 +5364,20 @@ export interface paths {
                 };
             };
         };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/groups/{id}/default-shares/{area}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
         put: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
                     id: string;
-                    area: components["schemas"]["Area"];
                 };
                 cookie?: never;
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ShareLevelRequest"];
-                    "text/json": components["schemas"]["ShareLevelRequest"];
-                    "application/*+json": components["schemas"]["ShareLevelRequest"];
+                    "application/json": components["schemas"]["DefaultSharesRequest"];
+                    "text/json": components["schemas"]["DefaultSharesRequest"];
+                    "application/*+json": components["schemas"]["DefaultSharesRequest"];
                 };
             };
             responses: {
@@ -6620,6 +6603,11 @@ export interface components {
             access: components["schemas"]["ItemAccess"];
             /** Format: int32 */
             objects: number;
+        };
+        DefaultSharesRequest: {
+            levels?: null | {
+                [key: string]: components["schemas"]["ItemAccess"];
+            };
         };
         DirectoryCountsItem: {
             /** Format: int32 */

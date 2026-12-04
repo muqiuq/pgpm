@@ -53,8 +53,9 @@ export const objectAccess = {
       }),
     ),
   defaults: (id: string) => call(client.GET('/api/v1/groups/{id}/default-shares', { params: { path: { id } } })),
-  setDefault: (id: string, area: Area, access: ShareLevel) =>
-    call(client.PUT('/api/v1/groups/{id}/default-shares/{area}', { params: { path: { id, area } }, body: { access } })),
+  /** The changed types' levels in one request: the members' devices reset once per save, not once per type (M12). */
+  setDefaults: (id: string, levels: Partial<Record<Area, ShareLevel>>) =>
+    call(client.PUT('/api/v1/groups/{id}/default-shares', { params: { path: { id } }, body: { levels } })),
   matrix: (axis: string, groupPage: number, columnPage: number, groupSearch: string, columnSearch: string) =>
     call(
       client.GET('/api/v1/groups/matrix', {

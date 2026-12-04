@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { feasibilityKeys, playbookRatings, seedConfig, statuses } from '@/test/configFixture'
 import { memoryDb, until } from '@/test/memoryDb'
 import {
@@ -7,6 +7,7 @@ import {
   datasetUserOf,
   fieldValue,
   readDataset,
+  readServerDataset,
   TEXT_CHARS,
   type DatasetUser,
 } from './appData'
@@ -335,5 +336,35 @@ describe('the object picker', () => {
       { id: 'per-ben', title: 'Ben Bauer', subtitle: 'ben@example.org' },
     ])
     expect((await choicesFor(db, 'milestone')).map((c) => c.title)).toEqual(['G1'])
+  })
+})
+
+describe('the server’s datasets offline (doc 28)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('gives up on a server that doesn’t answer, saying it needs a connection', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) =>
+            init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
+          ),
+      ),
+    )
+    await expect(readServerDataset('history', 20)).rejects.toThrow(
+      'Needs a connection: history (no answer within 0.02 s).',
+    )
+  })
+
+  it('leaves a server dataset out for a run (lenient), and fails without it otherwise', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
+    )
+    const datasets = new AppDatasets(db, () => user)
+    const texts = await datasets.textsOf(['items', 'audit'], undefined, { lenient: true })
+    expect(Object.keys(texts)).toEqual(['items'])
+    await expect(datasets.textsOf(['items', 'audit'])).rejects.toThrow('Needs a connection: audit.')
   })
 })

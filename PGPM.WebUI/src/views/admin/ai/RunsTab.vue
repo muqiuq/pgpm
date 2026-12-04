@@ -8,6 +8,8 @@ import Tag from 'primevue/tag'
 import { computed } from 'vue'
 import { aiAdminApi, aiKeys, type AiRunItem } from '@/api/aiAdmin'
 import ErrorState from '@/components/ErrorState.vue'
+import { useOnline } from '@/local/lookups'
+import EmptyState from '@/components/EmptyState.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
 import { useActions } from '@/composables/useActions'
 import { useNow } from '@/composables/useNow'
@@ -22,6 +24,7 @@ import { canStop, checkedSeverity, duration, stateLabel, stateSeverity, tokens, 
  */
 const session = useSession()
 const manages = computed(() => session.can('Ai', 'Manage'))
+const online = useOnline()
 const runs = useQuery({ queryKey: aiKeys.runs, queryFn: aiAdminApi.runs, refetchInterval: 5_000 })
 const now = useNow()
 const { done, ask, busy } = useActions()
@@ -45,6 +48,12 @@ async function stop(run: AiRunItem) {
 
 <template>
   <ErrorState v-if="runs.isError.value" :error="runs.error.value" what="the runs" @retry="runs.refetch()" />
+  <EmptyState
+    v-else-if="!runs.data.value && !online"
+    icon="pi pi-cloud"
+    title="Available online only"
+    text="The runs are read from the server."
+  />
   <div v-else-if="!runs.data.value" class="center"><ProgressSpinner style="width: 32px; height: 32px" /></div>
   <section v-else class="panel" aria-labelledby="runs-title">
     <header id="runs-title" class="panel-header">

@@ -88,9 +88,16 @@ function pgpmApi(given, kit, elements, constants, drawingKit) {
     }
   }
   const declared = freeze(data)
+  // A server's dataset that couldn't be had (offline): the run stops where the app reads it, not before (doc 28 M4).
+  const unavailable = isArray(given.unavailable) ? given.unavailable : []
   // pgpm.data.reports without the dataset is a mistake worth a sentence, not an undefined three lines later.
   const dataView = new Proxy(declared, {
     get(target, key) {
+      if (typeof key === 'string' && !(key in target) && among(unavailable, key)) {
+        refuse(
+          'pgpm.data.' + key + ' needs a connection: ' + key + ' is read from the server, which could not be reached.',
+        )
+      }
       if (typeof key === 'string' && !(key in target) && among(datasetNames, key)) {
         refuse('pgpm.data.' + key + ': this app does not read ' + key + '; add it to its datasets.')
       }

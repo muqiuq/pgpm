@@ -84,11 +84,12 @@ const chatOptions = computed(() =>
 let ticker: ReturnType<typeof setInterval> | undefined
 const setOnline = () => (online.value = navigator.onLine)
 
-onMounted(async () => {
-  window.addEventListener('online', setOnline)
-  window.addEventListener('offline', setOnline)
-  ticker = setInterval(() => (now.value = Date.now()), 1000)
-  if (!online.value || !props.canChat) return
+/** The models and the app's chats, once online: on opening, or when the connection comes back (doc 28 S4). */
+let loadedOnce = false
+async function load() {
+  if (loadedOnce || !online.value || !props.canChat) return
+  loadedOnce = true
+  loadFailed.value = null
   try {
     await untilOnServer(props.app.id)
     const [offered, mine] = await Promise.all([modelChoices(), chatsOf(props.app.id)])
@@ -102,8 +103,19 @@ onMounted(async () => {
     const active = run.value?.view.chatId ?? mine.find((c) => c.activeRunId)?.id ?? mine[0]?.id ?? null
     await openChat(active)
   } catch (e) {
+    loadedOnce = false
     loadFailed.value = e instanceof Error ? e.message : 'The chat could not be loaded.'
   }
+}
+
+onMounted(() => {
+  window.addEventListener('online', setOnline)
+  window.addEventListener('offline', setOnline)
+  ticker = setInterval(() => (now.value = Date.now()), 1000)
+  void load()
+})
+watch(online, (isOnline) => {
+  if (isOnline) void load()
 })
 
 onBeforeUnmount(() => {
@@ -281,6 +293,8 @@ async function ask(words: string) {
 /** Starts a run with these words right away, as if typed and sent (a new app's *What should it do?*, §7.2). */
 async function sendNow(words: string) {
   collapsed.value = false
+  // Offline the words wait in the composer, not lost (doc 28 S5): Send works once the connection is back.
+  if (!online.value) return ask(words)
   await send(words)
 }
 
@@ -479,7 +493,16 @@ function resizeByKey(event: KeyboardEvent) {
         :disabled="!canChat || !online"
         @keydown="onKey"
       />
-      <Button v-if="busy" label="Stop" icon="pi pi-stop-circle" severity="danger" size="small" @click="stop" />
+      <Button
+        v-if="busy"
+        :label="run?.stopping ? 'Stopping…' : 'Stop'"
+        icon="pi pi-stop-circle"
+        severity="danger"
+        size="small"
+        :disabled="run?.stopping"
+        :title="run?.stopping && !online ? 'Stops once the connection is back' : undefined"
+        @click="stop"
+      />
       <Button
         v-else
         :label="question ? 'Answer' : 'Send'"

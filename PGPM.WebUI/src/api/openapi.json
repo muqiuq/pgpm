@@ -5338,9 +5338,7 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/groups/{id}/default-shares/{area}": {
+      },
       "put": {
         "tags": [
           "RightsMatrix"
@@ -5354,31 +5352,23 @@
               "type": "string",
               "format": "uuid"
             }
-          },
-          {
-            "name": "area",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Area"
-            }
           }
         ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ShareLevelRequest"
+                "$ref": "#/components/schemas/DefaultSharesRequest"
               }
             },
             "text/json": {
               "schema": {
-                "$ref": "#/components/schemas/ShareLevelRequest"
+                "$ref": "#/components/schemas/DefaultSharesRequest"
               }
             },
             "application/*+json": {
               "schema": {
-                "$ref": "#/components/schemas/ShareLevelRequest"
+                "$ref": "#/components/schemas/DefaultSharesRequest"
               }
             }
           },
@@ -8187,6 +8177,20 @@
           "objects": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "DefaultSharesRequest": {
+        "type": "object",
+        "properties": {
+          "levels": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ItemAccess"
+            }
           }
         }
       },

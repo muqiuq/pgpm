@@ -28,6 +28,10 @@ public sealed class ObjectAccessTests
 
     private static JsonObject Level(string level) => new() { ["access"] = level };
 
+    /// <summary>A group page's save of its Default Shares: the levels per type, in one request.</summary>
+    private static JsonObject Defaults(params (string Area, string Level)[] levels) =>
+        new() { ["levels"] = new JsonObject(levels.Select(l => KeyValuePair.Create(l.Area, (JsonNode?)JsonValue.Create(l.Level)))) };
+
     private static JsonObject Map(string name) => new() { ["name"] = name, ["kind"] = "canvas", ["settings"] = new JsonObject() };
 
     [TestMethod]
@@ -42,8 +46,8 @@ public sealed class ObjectAccessTests
         await owner.SyncAllAsync([Insert("items", old, Note("Default Share before")), Insert("maps", map, Map("Independent map"))]);
         await reader.SyncAllAsync();
         Assert.IsNull(reader.Row("items", old));
-        var policy = $"/api/v1/groups/{group}/default-shares/Notes";
-        await PutAsync(admin, policy, Level("read"));
+        var policy = $"/api/v1/groups/{group}/default-shares";
+        await PutAsync(admin, policy, Defaults(("Notes", "read")));
         await owner.SyncAllAsync([Insert("items", later, Note("Default Share after"))]);
         Assert.AreEqual("read", owner.Row("groups", group)!["defaultShares"]!.Str("Notes"));
         await reader.SyncAllAsync();
@@ -58,11 +62,40 @@ public sealed class ObjectAccessTests
         await reader.SyncAllAsync();
         Assert.AreEqual("read", reader.Row("items", old).Str("access"));
         await PutAsync(owner.Http, $"/api/v1/sharing/items/{old}/users/{member}", Level("report"));
-        await PutAsync(admin, policy, Level("none"));
+        await PutAsync(admin, policy, Defaults(("Notes", "none")));
         await reader.SyncAllAsync();
         Assert.AreEqual("report", reader.Row("items", old).Str("access"));
         Assert.IsNull(reader.Row("items", later));
-        await PutAsync(admin, $"/api/v1/groups/{group}/default-shares/Maps", Level("report"), HttpStatusCode.BadRequest);
+        await PutAsync(admin, policy, Defaults(("Maps", "report")), HttpStatusCode.BadRequest);
+    }
+
+    [TestMethod]
+    public async Task OneSaveOfSeveralDefaultSharesResetsTheMembersOnce()
+    {
+        var group = await GroupAsync(app, "defaults-once");
+        var member = await UserAsync(app, "defaults-once-member", group);
+        var admin = app.Client(TestUsers.Admin);
+        var policy = $"/api/v1/groups/{group}/default-shares";
+        async Task<int> EpochAsync()
+        {
+            await using var db = app.NewDb();
+            return await db.Users.Where(u => u.Id == member).Select(u => u.AccessEpoch).SingleAsync();
+        }
+        var epoch = await EpochAsync();
+        await PutAsync(admin, policy, Defaults(("Notes", "read"), ("Projects", "report"), ("Maps", "edit")));
+        Assert.AreEqual(epoch + 1, await EpochAsync(), "three types in one save: one reset");
+        var levels = (await (await admin.GetAsync(policy)).JsonArrayAsync()).ToDictionary(s => s.Str("area")!, s => s.Str("access"));
+        Assert.AreEqual("read", levels["Notes"]);
+        Assert.AreEqual("report", levels["Projects"]);
+        Assert.AreEqual("edit", levels["Maps"]);
+        Assert.AreEqual("none", levels["Ideas"]);
+        // Nothing changes: no reset; an invalid level among valid ones: nothing saved.
+        await PutAsync(admin, policy, Defaults(("Notes", "read")));
+        await PutAsync(admin, policy, Defaults(("Notes", "edit"), ("Apps", "report")), HttpStatusCode.BadRequest);
+        Assert.AreEqual(epoch + 1, await EpochAsync());
+        Assert.AreEqual("read", (await (await admin.GetAsync(policy)).JsonArrayAsync()).Single(s => s.Str("area") == "Notes").Str("access"));
+        await PutAsync(admin, policy, Defaults(("Notes", "none"), ("Projects", "none"), ("Maps", "none")));
+        Assert.AreEqual(epoch + 2, await EpochAsync());
     }
 
     [TestMethod]
@@ -150,15 +183,15 @@ public sealed class ObjectAccessTests
             ["name"] = "Shared app", ["code"] = "", ["datasets"] = new JsonArray("items"),
             ["contexts"] = new JsonArray(), ["settings"] = new JsonObject(),
         })]);
-        var policy = $"/api/v1/groups/{group}/default-shares/Apps";
+        var policy = $"/api/v1/groups/{group}/default-shares";
         var admin = app.Client(TestUsers.Admin);
-        await PutAsync(admin, policy, Level("read"));
+        await PutAsync(admin, policy, Defaults(("Apps", "read")));
         await reader.SyncAllAsync();
         Assert.AreEqual("read", reader.Row("apps", id).Str("access"));
         await PutAsync(owner.Http, $"/api/v1/apps/{id}/shares", new JsonArray(new JsonObject { ["userId"] = user.ToString(), ["access"] = "edit" }), HttpStatusCode.OK);
         var page = await (await owner.Http.GetAsync($"/api/v1/sharing/apps/{id}/audience?search=app-default-reader")).JsonAsync();
         CollectionAssert.AreEquivalent(new[] { "direct", "default" }, page.Arr("items").Single()!.Arr("sources").Select(s => s.Str("source")).ToArray());
-        await PutAsync(admin, policy, Level("none"));
+        await PutAsync(admin, policy, Defaults(("Apps", "none")));
         await reader.SyncAllAsync();
         Assert.AreEqual("edit", reader.Row("apps", id).Str("access"));
     }

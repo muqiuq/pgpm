@@ -178,6 +178,11 @@ export interface AppRunInput {
   online?: boolean
   permissions?: Partial<AppPermissions>
   data?: Partial<Record<DatasetName, string>>
+  /**
+   * The server's datasets the app reads that couldn't be had (offline, no answer): reading one stops the run with *needs
+   * a connection*, the rest of the app runs on the device's data (doc 28 M4).
+   */
+  unavailable?: DatasetName[]
   today?: string
   now?: string
   timeZone?: string
@@ -255,6 +260,9 @@ export function stdin(input: AppRunInput): string {
     context: input.context ?? null,
     inputs: plainObject(input.inputs),
     online: input.online === true,
+    unavailable: Array.isArray(input.unavailable)
+      ? input.unavailable.filter((name) => (DATASETS as readonly string[]).includes(name))
+      : [],
     permissions: {
       write,
       saveNew: write && permissions.saveNew === true,

@@ -5,6 +5,8 @@ import ProgressSpinner from 'primevue/progressspinner'
 import { computed } from 'vue'
 import { aiAdminApi, aiKeys } from '@/api/aiAdmin'
 import ErrorState from '@/components/ErrorState.vue'
+import { useOnline } from '@/local/lookups'
+import EmptyState from '@/components/EmptyState.vue'
 import { formatAbsolute } from '@/format'
 import { usd } from '@/views/admin/ai/aiFormat'
 
@@ -12,6 +14,7 @@ import { usd } from '@/views/admin/ai/aiFormat'
  * One's own AI usage (docs/25 §4.4, PLM's *Settings → Chat*): today against the day's limit (`Ai:UserDailyUsd`), and the last
  * 31 days, a column per day with its cost. Shown with *AI: Use* (the page decides); refreshed every minute.
  */
+const online = useOnline()
 const usage = useQuery({ queryKey: aiKeys.usage, queryFn: aiAdminApi.usage, refetchInterval: 60_000 })
 const u = computed(() => usage.data.value)
 const share = computed(() =>
@@ -39,6 +42,12 @@ const total = computed(() => days.value.reduce((sum, d) => sum + d.cost, 0))
     </div>
     <div class="panel-body body">
       <ErrorState v-if="usage.isError.value" :error="usage.error.value" what="your AI usage" @retry="usage.refetch()" />
+      <EmptyState
+        v-else-if="!u && !online"
+        icon="pi pi-cloud"
+        title="Available online only"
+        text="Your AI usage is read from the server."
+      />
       <div v-else-if="!u" class="center"><ProgressSpinner style="width: 28px; height: 28px" /></div>
       <template v-else>
         <p class="text">

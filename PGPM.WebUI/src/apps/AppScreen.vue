@@ -211,7 +211,14 @@ function fix() {
         text
         @click="emit('show-line', r.failure.value.line!, r.failure.value.column)"
       />
-      <Button v-if="canFix" label="Fix with AI" icon="pi pi-sparkles" size="small" text @click="fix" />
+      <Button
+        v-if="canFix && !r.failure.value.connection"
+        label="Fix with AI"
+        icon="pi pi-sparkles"
+        size="small"
+        text
+        @click="fix"
+      />
     </div>
     <p v-if="r.dataStopped.value" class="muted note">
       Changes of the data no longer run this app: it ran out of time three times in a row. Open it again to try once

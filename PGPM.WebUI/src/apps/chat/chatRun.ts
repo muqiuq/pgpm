@@ -24,6 +24,8 @@ export interface RunState {
   connectionLost: boolean
   /** When this device started (or picked up) the run, for the clock. */
   startedAt: number
+  /** Stop was pressed and the server hasn't ended the run yet (offline: it is sent once the connection is back). */
+  stopping?: boolean
 }
 
 export interface RunDeps {
@@ -135,6 +137,7 @@ export class AppChatRuns {
   async stop(appId: string): Promise<void> {
     const entry = this.entries.get(appId)
     if (!entry || entry.state.phase === 'ended') return
+    entry.state.stopping = true
     const runId = entry.state.view.runId
     if (!runId) {
       entry.stopWanted = true
@@ -142,9 +145,22 @@ export class AppChatRuns {
     }
     try {
       await this.deps.api.stopRun(runId)
+      entry.stopWanted = false
     } catch (e) {
       if (statusOf(e) === 404) this.end(entry, { kind: 'gone' })
+      // Offline or the server unreachable: asked again as soon as the run is reached again (doc 28 M1).
+      else entry.stopWanted = true
     }
+  }
+
+  /** A stop that couldn't be sent, sent now that the run answers again. */
+  private stopIfWanted(entry: Entry): void {
+    const runId = entry.state.view.runId
+    if (!entry.stopWanted || !runId) return
+    void this.deps.api.stopRun(runId).then(
+      () => (entry.stopWanted = false),
+      () => {},
+    )
   }
 
   // --- following ---------------------------------------------------------------------------------------------------
@@ -201,6 +217,7 @@ export class AppChatRuns {
     }
     entry.tries = 0
     entry.state.connectionLost = false
+    this.stopIfWanted(entry)
     await this.read$(entry, response)
   }
 
@@ -223,13 +240,17 @@ export class AppChatRuns {
     this.retry(entry)
   }
 
-  /** After a lost connection: again after 1, 3, 10, 30, 60 s; then only when there is a reason (online, shown). */
+  /**
+   * After a lost connection: again after 1, 3, 10, 30 s, then every 60 s – and at once when there is a reason (online,
+   * shown). A server that is down while the browser says online never sends `online` (doc 28 M2).
+   */
   private retry(entry: Entry): void {
     if (entry.state.phase === 'ended') return
     entry.state.connectionLost = true
     entry.state.phase = 'waiting'
-    const wait = this.deps.retryMs[entry.tries++]
+    const wait = this.deps.retryMs[Math.min(entry.tries++, this.deps.retryMs.length - 1)]
     if (wait === undefined) return
+    clearTimeout(entry.timer ?? undefined)
     entry.timer = setTimeout(() => void this.follow(entry), wait)
   }
 
@@ -242,6 +263,7 @@ export class AppChatRuns {
       const page = await this.deps.api.pollRun(runId, entry.state.view.seq)
       entry.tries = 0
       entry.state.connectionLost = false
+      this.stopIfWanted(entry)
       for (const event of page.events) this.apply(entry, event)
       // `apply` may have ended it.
       if ((entry.state.phase as Phase) === 'ended') return

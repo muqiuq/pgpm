@@ -145,6 +145,54 @@ describe('the Share dialog with many groups (docs/12 §3.2)', () => {
     wrapper.unmount()
   })
 
+  it('lists the access through roles from the device below manage, read-only, with the level (doc 15, docs/28 M10)', async () => {
+    await db.synced('assignment_roles').bulkPut([
+      { ...synced, id: 'r-po', name: 'Project owner', sortOrder: 10, isArchived: false, grants: 'report' },
+      { ...synced, id: 'r-sp', name: 'Sponsor', sortOrder: 20, isArchived: false },
+    ])
+    await db.synced('persons').bulkPut([
+      { ...synced, id: 'anna', displayName: 'Anna Muster', isActive: true, userId: 'u-anna' },
+      { ...synced, id: 'clara', displayName: 'Clara Roth', isActive: true, userId: null },
+      { ...synced, id: 'ben', displayName: 'Ben Keller', isActive: true, userId: 'u-ben' },
+    ])
+    const assignment = (id: string, personId: string, role: string, roleId: string) => ({
+      ...synced,
+      id,
+      itemId: 'i-1',
+      milestoneId: null,
+      personId,
+      role,
+      roleId,
+      sortOrder: `a${id}`,
+    })
+    await db
+      .synced('assignments')
+      .bulkPut([
+        assignment('1', 'anna', 'Project owner', 'r-po'),
+        assignment('2', 'clara', 'Project owner', 'r-po'),
+        assignment('3', 'ben', 'Sponsor', 'r-sp'),
+      ])
+    const reader = await open('read')
+    const roles = () => dialog()?.querySelector<HTMLElement>('[data-testid="access-through-roles"]')
+    await until(() => roles()?.querySelectorAll('li').length === 2, 'the persons with access through roles')
+    const lines = [...roles()!.querySelectorAll('li')].map((li) => [...li.children].map((c) => c.textContent!.trim()))
+    expect(lines).toEqual([
+      ['Anna Muster', 'Project owner', 'report'],
+      ['Clara Roth', 'Project owner', 'report', 'No account yet: access at first sign-in'],
+    ])
+    expect(roles()!.querySelector('button, input')).toBeNull()
+    reader.unmount()
+    document.body.innerHTML = ''
+
+    // A manager online sees them among People with access instead: not twice.
+    api.reach.mockResolvedValue({ users: 3 })
+    const manager = await open('manage')
+    await until(() => !!dialog()?.querySelector('li[data-group="g-7"]'), 'the shared group')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(roles()).toBeFalsy()
+    manager.unmount()
+  })
+
   it('transfers the owner to a user found by the server’s search, not on this device – no right needed (docs/18 §3.2, doc 22)', async () => {
     api.reach.mockResolvedValue({ users: 3 })
     api.transferOwner.mockResolvedValue(undefined)

@@ -567,16 +567,35 @@ interface FileCopy {
   copyId: string
 }
 
+interface PickedFiles {
+  picked: FileCopy[]
+  /** The files left out because their bytes are only on another device, not uploaded yet (still uploading there). */
+  waiting: number
+}
+
 /**
  * The source's files the new item gets (docs/01 §8, docs/03 §12.8): its cover, its attachments and the embedded images
  * its texts show (`texts`: the description and the Markdown values carried over), each with its copy's id. A file whose
- * bytes are only on another device and not uploaded yet stays on the source.
+ * bytes are only on another device and not uploaded yet stays on the source (counted in `waiting`). Where the copy keeps
+ * its images' sections, `editable` says which sections the user may edit: an image of another section stays on the
+ * source too – the server refuses a file in a section the user can't edit (docs/14 §2.6) – and its text keeps pointing
+ * at the original's.
  */
-function filesToCopy(db: PgpmDb, source: ItemRow, texts: readonly unknown[]): Promise<FileCopy[]> {
-  return inTransaction(pickFiles(db, source, texts))
+function filesToCopy(
+  db: PgpmDb,
+  source: ItemRow,
+  texts: readonly unknown[],
+  editable?: (sectionId: string) => boolean,
+): Promise<PickedFiles> {
+  return inTransaction(pickFiles(db, source, texts, editable))
 }
 
-async function pickFiles(db: PgpmDb, source: ItemRow, texts: readonly unknown[]): Promise<FileCopy[]> {
+async function pickFiles(
+  db: PgpmDb,
+  source: ItemRow,
+  texts: readonly unknown[],
+  editable?: (sectionId: string) => boolean,
+): Promise<PickedFiles> {
   const shown = new Set(texts.flatMap((t) => (typeof t === 'string' ? [...fileIdsIn(t)] : [])))
   const rows = ((await db.synced('files').where('itemId').equals(source.id).toArray()) as unknown as Stored<FileRow>[])
     .filter(
@@ -586,11 +605,16 @@ async function pickFiles(db: PgpmDb, source: ItemRow, texts: readonly unknown[])
     )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.id < b.id ? -1 : 1))
   const picked: FileCopy[] = []
+  let waiting = 0
   for (const file of rows) {
-    if (file.status !== 'available' && !(await db.blobs.get(file.id))) continue
+    if (file.sectionId && editable && !editable(file.sectionId)) continue
+    if (file.status !== 'available' && !(await db.blobs.get(file.id))) {
+      waiting++
+      continue
+    }
     picked.push({ file, copyId: uuidv7() })
   }
-  return picked
+  return { picked, waiting }
 }
 
 /**
@@ -720,12 +744,14 @@ export async function convertItem(
     const applies = (sectionId: string | undefined) =>
       sectioned && !!sectionId && !!catalogue.sectionById.get(sectionId)?.appliesTo.includes(to)
     const sectionIds = (await itemSectionsOf(db, sourceId)).map((s) => s.sectionId).filter(applies)
+    // Values only of sections the user may edit: the server refuses the others, their images too (docs/14 §2.6).
+    const editable = (sectionId: string) => !!catalogue.sectionById.get(sectionId)?.canEdit
     const values = new Map<string, unknown>()
     const comments = new Map<string, string>()
     const markdown = new Set<string>()
     for (const v of sectioned ? await fieldValuesOf(db, sourceId) : []) {
       const field = catalogue.fieldById.get(v.fieldId)
-      if (!field || field.type === 'score' || !applies(field.sectionId)) continue
+      if (!field || field.type === 'score' || !applies(field.sectionId) || !editable(field.sectionId)) continue
       values.set(v.fieldId, v.value)
       if (typeof v.comment === 'string' && v.comment && allowsComment(field)) comments.set(v.fieldId, v.comment)
       if (field.type === 'markdown') markdown.add(v.fieldId)
@@ -745,7 +771,7 @@ export async function convertItem(
       ...[...markdown].map((id) => values.get(id)),
       ...listed.filter((l) => l.field.type === 'markdown').map((l) => l.value),
     ]
-    const picked = await filesToCopy(db, source, texts)
+    const { picked } = await filesToCopy(db, source, texts, sectioned ? editable : undefined)
     const copyIds = new Map(picked.map((p) => [p.file.id, p.copyId]))
     const relink = <T>(text: T): T => (typeof text === 'string' ? (rewriteFileLinks(text, copyIds) as T) : text)
     for (const id of markdown) values.set(id, relink(values.get(id)))
@@ -854,8 +880,8 @@ export interface DuplicateOptions {
   /** *Share with*: the dialog preselects the original's. */
   shares: readonly ShareSpec[]
   /**
-   * Projects: the copy's start (default the original's). Another start moves the end date and every milestone's due date by
-   * as many days; without the original's start nothing moves.
+   * Projects: the copy's start – not given, the original's; `null` (cleared in the dialog), none. Another start moves the
+   * end date and every milestone's due date by as many days; without a start on either nothing moves.
    */
   startDate?: string | null
   /** Projects: the milestones and gates, starting over (default yes). */
@@ -871,6 +897,8 @@ export interface DuplicateOptions {
 export interface Duplicate {
   item: Stored<ItemRow>
   copied: { sections: number; values: number; files: number; milestones: number; assignments: number; links: number }
+  /** Files left out: their bytes are still uploading from another device (the dialog says so). */
+  leftOut: { files: number }
 }
 
 /**
@@ -912,7 +940,13 @@ export async function duplicateItem(
     if (type !== 'note' && !statusId) throw new Error(`There is no ${info.label} status yet.`)
 
     // Projects: the start, and how far everything dated moves with it.
-    const start = type === 'project' ? (options.startDate ?? source.projectStartDate ?? null) : null
+    // Not given: the original's; cleared (null): none, and nothing moves.
+    const start =
+      type === 'project'
+        ? options.startDate === undefined
+          ? (source.projectStartDate ?? null)
+          : options.startDate || null
+        : null
     const shift =
       type === 'project' && start && source.projectStartDate ? daysBetween(source.projectStartDate, start) : 0
     const moved = (date: string | null | undefined) => (date ? (shift ? addDays(date, shift) : date) : null)
@@ -922,12 +956,14 @@ export async function duplicateItem(
     const fits = (sectionId: string | undefined) =>
       sectioned && !!sectionId && !!catalogue.sectionById.get(sectionId)?.appliesTo.includes(type)
     const sectionIds = sectioned ? (await itemSectionsOf(db, sourceId)).map((s) => s.sectionId).filter(fits) : []
+    // Values only of sections the user may edit: the server refuses the others, their images too (docs/14 §2.6).
+    const editable = (sectionId: string) => !!catalogue.sectionById.get(sectionId)?.canEdit
     const values = new Map<string, unknown>()
     const comments = new Map<string, string>()
     const markdown = new Set<string>()
     for (const v of sectioned ? await fieldValuesOf(db, sourceId) : []) {
       const field = catalogue.fieldById.get(v.fieldId)
-      if (!field || field.type === 'score' || !fits(field.sectionId)) continue
+      if (!field || field.type === 'score' || !fits(field.sectionId) || !editable(field.sectionId)) continue
       values.set(v.fieldId, v.value)
       if (typeof v.comment === 'string' && v.comment && allowsComment(field)) comments.set(v.fieldId, v.comment)
       if (field.type === 'markdown') markdown.add(v.fieldId)
@@ -935,7 +971,12 @@ export async function duplicateItem(
     for (const id of sectionIds)
       for (const field of catalogue.fieldsBySection.get(id) ?? []) if (!values.has(field.id)) values.set(field.id, null)
 
-    const picked = await filesToCopy(db, source, [source.description, ...[...markdown].map((id) => values.get(id))])
+    const { picked, waiting } = await filesToCopy(
+      db,
+      source,
+      [source.description, ...[...markdown].map((id) => values.get(id))],
+      sectioned ? editable : undefined,
+    )
     const copyIds = new Map(picked.map((p) => [p.file.id, p.copyId]))
     const relink = <T>(text: T): T => (typeof text === 'string' ? (rewriteFileLinks(text, copyIds) as T) : text)
     for (const id of markdown) values.set(id, relink(values.get(id)))
@@ -984,6 +1025,7 @@ export async function duplicateItem(
     return {
       item: withoutLocal(stored) as Stored<ItemRow>,
       copied: { sections: setup.sections, values: setup.values, files: picked.length, milestones, assignments, links },
+      leftOut: { files: waiting },
     }
   })
 }

@@ -205,6 +205,57 @@ describe('duplicating an item (doc 23 §6)', () => {
     expect(await itemSectionsOf(db, copy.id)).toEqual([])
   })
 
+  it('starts a project without a start when the start is cleared: the end and due dates stay', async () => {
+    const { source } = await project()
+    const { item } = await duplicateItem(repo, source.id, statuses, { title: 'No start', shares: [], startDate: null })
+    expect(item).toMatchObject({ projectStartDate: null, projectEndDate: '2027-06-30' })
+    expect((await milestonesOf(db, item.id)).map((m) => m.dueDate)).toEqual(
+      (await milestonesOf(db, source.id)).map((m) => m.dueDate),
+    )
+  })
+
+  it('leaves the images of a section the user can’t edit with the original: the server would refuse them', async () => {
+    const { source } = await project()
+    // *Data & platform* holds the notes and their image; the user may read it, not edit it (docs/14 §2.6).
+    await db.synced('files').update(FILE, { sectionId: 'sec-data' })
+    await db.synced('sections').update('sec-data', { canEdit: false })
+    // The description shows the image too: it keeps pointing at the original's.
+    const description = `See ![Chart](/api/v1/files/${FILE}/chart.png)`
+    await db.synced('items').update(source.id, { description })
+
+    const { item, copied } = await duplicateItem(repo, source.id, statuses, { title: 'Copy', shares: [] })
+    expect(copied.files).toBe(0)
+    expect(await db.synced('files').where('itemId').equals(item.id).toArray()).toEqual([])
+    expect(item.description).toBe(description)
+    expect((await fieldValuesOf(db, item.id)).some((v) => v.fieldId === 'f-notes_md')).toBe(false)
+    const outbox = await db.outbox.toArray()
+    expect(outbox.some((e) => e.table === 'files')).toBe(false)
+  })
+
+  it('says how many files it left out: an attachment still uploading from another device', async () => {
+    const { source } = await project()
+    await db.synced('files').put({
+      ...synced,
+      ...local,
+      id: '01970000-0000-7000-8000-0000000c0002',
+      createdAt: at,
+      updatedAt: at,
+      itemId: source.id,
+      mapId: null,
+      purpose: 'attachment',
+      fileName: 'brief.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 4,
+      sha256: '2'.repeat(64),
+      status: 'pending',
+    } as never)
+    const { item, copied, leftOut } = await duplicateItem(repo, source.id, statuses, { title: 'Copy', shares: [] })
+    expect(copied.files).toBe(1)
+    expect(leftOut).toEqual({ files: 1 })
+    const copies = (await db.synced('files').where('itemId').equals(item.id).toArray()) as unknown as FileRow[]
+    expect(copies.map((f) => f.fileName)).toEqual(['chart.png'])
+  })
+
   it('refuses an initiative, read access and a missing Create right', async () => {
     const { source } = await project()
     const noProjects = (right: AreaLevel) => right.join(':') !== 'Projects:Create'

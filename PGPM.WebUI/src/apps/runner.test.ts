@@ -200,11 +200,13 @@ describe('AppRunner', () => {
   it('stops a press when the same button is pressed again, keeping nothing of it', async () => {
     let finish: (r: SandboxResult) => void = () => {}
     let signal: AbortSignal | undefined
+    let started = 0
     const runner = new AppRunner(
       app(''),
       env({
         sandbox: (_request, options) => {
           signal = options.signal
+          started += 1
           return new Promise<SandboxResult>((resolve) => {
             finish = resolve
             options.signal?.addEventListener('abort', () => resolve({ status: 'stopped', ms: 1 }))
@@ -229,11 +231,73 @@ describe('AppRunner', () => {
     })
     await opened
     const pressed = runner.press('go')
-    await vi.waitFor(() => expect(runner.running.value?.button).toBe('go'))
+    // The press's engine has started (Stop before it is the test below).
+    await vi.waitFor(() => expect(started).toBe(2))
     await runner.press('go')
     await pressed
     expect(signal?.aborted).toBe(true)
     expect(runner.output.value.at(-1)).toEqual({ level: 'note', text: 'Stopped. Nothing was kept.' })
     expect(kinds(runner)).toEqual(['button'])
+  })
+  describe('offline (doc 28)', () => {
+    it('runs without a server dataset it could not have, stops only where the app reads it, and again once online', async () => {
+      const runs: AppRunInput[] = []
+      const runner = new AppRunner(
+        app(
+          `pgpm.ui([pgpm.heading('Items: ' + pgpm.data.items.length)]); if (pgpm.data.history.length) pgpm.print('x')`,
+          {
+            datasets: ['items', 'history'],
+          },
+        ),
+        // As AppView's lenient textsOf: the history couldn't be read, so it is left out.
+        env({}, runs),
+      )
+      await runner.open()
+      expect(runs[0]!.unavailable).toEqual(['history'])
+      expect(runner.failure.value?.message).toMatch(/pgpm\.data\.history needs a connection/)
+      expect(runner.failure.value?.connection).toBe(true)
+
+      // The connection's return: the app runs again once the data settles (real time, the engine doesn't take fakes).
+      window.dispatchEvent(new Event('online'))
+      await vi.waitFor(() => expect(runs).toHaveLength(2), { timeout: DATA_SETTLE_MS + 3000 })
+      runner.dispose()
+    })
+
+    it('an app that reads only the device data runs as usual without the server datasets', async () => {
+      const runs: AppRunInput[] = []
+      const runner = new AppRunner(
+        app(`pgpm.ui([pgpm.heading('Items: ' + pgpm.data.items.length)])`, { datasets: ['items', 'audit'] }),
+        env({}, runs),
+      )
+      await runner.open()
+      expect(runs[0]!.unavailable).toEqual(['audit'])
+      expect(runner.failure.value).toBeNull()
+      expect(kinds(runner)).toEqual(['heading'])
+      runner.dispose()
+    })
+
+    it('Stop works while the data is still being prepared: the engine never starts', async () => {
+      const sandbox = vi.fn()
+      const runner = new AppRunner(app(''), env({ data: () => new Promise(() => {}), sandbox }))
+      const opened = runner.open()
+      await vi.waitFor(() => expect(runner.running.value).not.toBeNull())
+      runner.stop()
+      await opened
+      expect(sandbox).not.toHaveBeenCalled()
+      expect(runner.running.value).toBeNull()
+      expect(runner.failure.value).toBeNull()
+      expect(runner.output.value.at(-1)).toEqual({ level: 'note', text: 'Stopped. Nothing was kept.' })
+    })
+
+    it('a dataset that could not be read at all marks the failure as a connection failure', async () => {
+      const runner = new AppRunner(
+        app(''),
+        env({
+          data: () => Promise.reject(new Error('Needs a connection: history.')),
+        }),
+      )
+      await runner.open()
+      expect(runner.failure.value).toMatchObject({ status: 'unavailable', connection: true })
+    })
   })
 })

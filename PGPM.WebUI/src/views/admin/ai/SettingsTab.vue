@@ -9,6 +9,8 @@ import Tag from 'primevue/tag'
 import { computed } from 'vue'
 import { aiAdminApi, aiKeys } from '@/api/aiAdmin'
 import ErrorState from '@/components/ErrorState.vue'
+import { useOnline } from '@/local/lookups'
+import EmptyState from '@/components/EmptyState.vue'
 import { formatAbsolute } from '@/format'
 import { percent, usd } from './aiFormat'
 
@@ -19,6 +21,7 @@ import { percent, usd } from './aiFormat'
  * and user, and how well the harness does: the cache's hit rate, edit failures, runs that end clean. Refreshed every 15
  * seconds. Changing any of it is a change to .env; the models are on their own tab.
  */
+const online = useOnline()
 const status = useQuery({ queryKey: aiKeys.status, queryFn: aiAdminApi.status, refetchInterval: 15_000 })
 const s = computed(() => status.data.value)
 const budgetPercent = computed(() => (s.value?.budget.share == null ? null : Math.round(s.value.budget.share * 100)))
@@ -32,6 +35,12 @@ const keySet = computed(() => s.value?.providers.some((p) => p.keySet) ?? false)
     :error="status.error.value"
     what="the AI's settings"
     @retry="status.refetch()"
+  />
+  <EmptyState
+    v-else-if="!s && !online"
+    icon="pi pi-cloud"
+    title="Available online only"
+    text="The AI's settings are read from the server."
   />
   <div v-else-if="!s" class="center"><ProgressSpinner style="width: 32px; height: 32px" /></div>
   <div v-else class="settings">

@@ -98,8 +98,13 @@ export class AppRunner {
   readonly phase = ref<'loading' | 'preparing' | 'ready'>('loading')
   readonly preparing = ref<DatasetName | null>(null)
   readonly running = shallowRef<RunningState | null>(null)
-  /** The last run failed: the strip above the last good screen. */
-  readonly failure = shallowRef<(RunError & { status: 'error' | 'timeout' | 'unavailable' }) | null>(null)
+  /**
+   * The last run failed: the strip above the last good screen. `connection`: it failed for want of a connection (a
+   * server's dataset), which no change of the code fixes (doc 28 M6).
+   */
+  readonly failure = shallowRef<
+    (RunError & { status: 'error' | 'timeout' | 'unavailable'; connection?: boolean }) | null
+  >(null)
   readonly announcement = ref('')
   /** Data changes no longer run the app (three timeouts in a row). */
   readonly dataStopped = ref(false)
@@ -118,12 +123,18 @@ export class AppRunner {
   private unwatch: (() => void) | null = null
   private queued: RunRequest | null = null
   private codeOverride: string | null = null
+  /** The server's datasets the last run had to go without (offline): the connection's return runs the app again. */
+  private lacked: readonly DatasetName[] = []
+  private readonly reconnected = () => {
+    if (this.lacked.length) this.dataChanged()
+  }
 
   constructor(
     app: AppDefinition,
     private readonly env: RunnerEnv,
   ) {
     this.app.value = { ...app, timeLimit: clampLimit(app.timeLimit) }
+    if (typeof window !== 'undefined') window.addEventListener('online', this.reconnected)
   }
 
   /** Loads the values and the last screen, shows it, then runs the app (`open`) and follows its data. */
@@ -269,6 +280,7 @@ export class AppRunner {
 
   dispose(): void {
     this.disposed = true
+    if (typeof window !== 'undefined') window.removeEventListener('online', this.reconnected)
     clearTimeout(this.dataTimer)
     this.unwatch?.()
     this.stop()
@@ -313,9 +325,13 @@ export class AppRunner {
       if (this.running.value?.controller === controller) this.running.value = { ...this.running.value, ...change }
     }
     try {
-      const data = await this.env.data(datasetsOf(app), (name) => {
-        this.preparing.value = name
-      })
+      // Stop works while the data is prepared too (a server's dataset on a slow connection, doc 28 S3).
+      const data = await untilStopped(
+        this.env.data(datasetsOf(app), (name) => {
+          this.preparing.value = name
+        }),
+        controller.signal,
+      )
       this.preparing.value = null
       const files = new Map([...this.fileInputs.value].map(([name, f]) => [name, f.value]))
       const { input, missing } = runInput(
@@ -331,6 +347,7 @@ export class AppRunner {
         data,
         { locale: this.env.locale?.() ?? deviceLocale(), online: this.env.online?.() ?? navigatorOnline() },
       )
+      this.lacked = input.unavailable ?? []
       if (request.trigger === 'press' && missing.length) {
         this.output.value = [
           ...this.output.value,
@@ -344,6 +361,8 @@ export class AppRunner {
         this.proposals.value = []
         this.dismissFiles()
       }
+      // Stopped between the data and the engine: the engine isn't started at all.
+      if (controller.signal.aborted) throw new Error('Stopped.')
       const ai = request.trigger === 'press' && app.flags.ai ? (this.env.ai?.() ?? null) : null
       const sandbox = this.env.sandbox ?? runSandbox
       const ran = await sandbox(
@@ -365,11 +384,17 @@ export class AppRunner {
         ran,
       )
     } catch (err) {
-      this.failure.value = {
-        message: `The app could not run: ${(err as Error)?.message ?? err}`,
-        line: null,
-        column: null,
-        status: 'unavailable',
+      if (controller.signal.aborted) {
+        this.output.value = [...this.output.value, { level: 'note', text: 'Stopped. Nothing was kept.' }]
+      } else {
+        const message = (err as Error)?.message ?? String(err)
+        this.failure.value = {
+          message: `The app could not run: ${message}`,
+          line: null,
+          column: null,
+          status: 'unavailable',
+          connection: /^Needs a connection/.test(message),
+        }
       }
     } finally {
       clearTimeout(dimTimer)
@@ -408,10 +433,15 @@ export class AppRunner {
       this.files.value = result.files
       this.taken.value = new Set()
     }
+    const error = result.error ?? { message: 'The run failed.', line: null, column: null }
     this.failure.value =
       result.status === 'ok'
         ? null
-        : { ...(result.error ?? { message: 'The run failed.', line: null, column: null }), status: result.status }
+        : {
+            ...error,
+            status: result.status,
+            connection: this.lacked.length > 0 && / needs a connection: /.test(error.message),
+          }
     if (request.trigger === 'data') this.updatedAt.value = new Date()
     if (result.status === 'ok') {
       this.kept.value = result.kept
@@ -434,3 +464,22 @@ export class AppRunner {
 }
 
 const navigatorOnline = () => (typeof navigator === 'undefined' ? false : navigator.onLine)
+
+/** The promise, or a rejection as soon as the signal aborts (the promise itself goes on, its answer unused). */
+function untilStopped<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error('Stopped.'))
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new Error('Stopped.'))
+    signal.addEventListener('abort', stop, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', stop)
+        resolve(value)
+      },
+      (err: unknown) => {
+        signal.removeEventListener('abort', stop)
+        reject(err instanceof Error ? err : new Error(String(err)))
+      },
+    )
+  })
+}

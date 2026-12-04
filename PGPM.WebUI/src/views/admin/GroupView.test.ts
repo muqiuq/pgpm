@@ -1,16 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { until } from '@/test/memoryDb'
 import { button, mountPage } from '@/test/mountPage'
 import GroupView from './GroupView.vue'
 
-const { adminApi, push } = vi.hoisted(() => ({
+const { adminApi, objectAccess, push, status } = vi.hoisted(() => ({
   adminApi: {
     groups: { get: vi.fn(), items: vi.fn(), remove: vi.fn(), update: vi.fn() },
     users: { list: vi.fn() },
   },
+  objectAccess: { defaults: vi.fn(), setDefaults: vi.fn() },
   push: vi.fn(),
+  status: { connection: 'live', syncing: false },
 }))
 vi.mock('@/api/admin', async (original) => ({ ...(await original<typeof import('@/api/admin')>()), adminApi }))
+vi.mock('@/api/objectAccess', async (original) => ({
+  ...(await original<typeof import('@/api/objectAccess')>()),
+  objectAccess,
+}))
+vi.mock('@/local/boot', async () => {
+  const { reactive } = await import('vue')
+  return { engine: { syncNow: vi.fn(), status: reactive(status) } }
+})
 vi.mock('vue-router', () => ({ useRouter: () => ({ push, replace: vi.fn() }), useRoute: () => ({ query: {} }) }))
 
 const page = <T>(items: T[]) => ({ items, page: 1, pageSize: 25, totalCount: items.length })
@@ -26,7 +37,13 @@ const project = (n: number, title: string, access: string) => ({
 
 describe('a group’s page: what it is shared with (doc 24 §7)', () => {
   beforeEach(() => {
-    for (const fn of [...Object.values(adminApi.groups), adminApi.users.list, push]) fn.mockReset()
+    for (const fn of [...Object.values(adminApi.groups), ...Object.values(objectAccess), adminApi.users.list, push])
+      fn.mockReset()
+    status.connection = 'live'
+    objectAccess.defaults.mockResolvedValue(
+      ['Notes', 'Ideas', 'Projects'].map((area) => ({ area, access: 'none', objects: 3 })),
+    )
+    objectAccess.setDefaults.mockResolvedValue(undefined)
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: false,
       media: query,
@@ -77,6 +94,47 @@ describe('a group’s page: what it is shared with (doc 24 §7)', () => {
     select.vm.$emit('update:modelValue', 'lead')
     await until(() => adminApi.groups.items.mock.calls.some((c) => c[1].type === 'lead'), 'the leads')
     await until(() => document.body.textContent!.includes('Not shared with any lead.'), 'the empty text')
+    wrapper.unmount()
+  })
+
+  it('says offline that the list is available online only, and offers Retry when it fails (docs/28 M9)', async () => {
+    status.connection = 'offline'
+    const wrapper = mountPage(GroupView, { id: 'g1' }, { isAdmin: true })
+    await until(() => !!document.body.querySelector('[data-testid="group-shares"]'), 'the panel')
+    await until(() => !!document.body.querySelector('[data-testid="shares-offline"]'), 'the offline hint')
+    expect(document.body.querySelector('[data-testid="shares-offline"]')!.textContent).toContain(
+      'Available online only',
+    )
+    expect(document.body.querySelector('[data-testid="group-shares"] .error-state')).toBeNull()
+    wrapper.unmount()
+    document.body.innerHTML = ''
+
+    status.connection = 'live'
+    adminApi.groups.items.mockRejectedValue(new Error('Server unreachable'))
+    const failing = mountPage(GroupView, { id: 'g1' }, { isAdmin: true })
+    const alert = () => document.body.querySelector<HTMLElement>('[data-testid="group-shares"] .error-state')
+    await until(() => !!alert(), 'the error state', 10_000)
+    expect(alert()!.textContent).toContain('Could not load the shared items')
+    adminApi.groups.items.mockResolvedValue(page([project(12, 'Invoice capture', 'edit')]))
+    ;[...alert()!.querySelectorAll('button')].find((b) => b.textContent?.includes('Retry'))!.click()
+    await until(() => rows().length === 1, 'the list after Retry')
+    expect(alert()).toBeNull()
+    failing.unmount()
+  }, 15_000)
+
+  it('saves the changed Default Shares in one request (docs/28 M12)', async () => {
+    const wrapper = mountPage(GroupView, { id: 'g1' }, { isAdmin: true })
+    await until(() => !!document.body.querySelector('[aria-label="Default Share of the group"]'), 'the defaults')
+    const selects = wrapper.findAllComponents({ name: 'SelectButton' })
+    selects.find((c) => c.attributes('aria-label') === 'Notes')!.vm.$emit('update:modelValue', 'read')
+    await nextTick()
+    selects.find((c) => c.attributes('aria-label') === 'Projects')!.vm.$emit('update:modelValue', 'report')
+    await until(() => !button('Save')!.disabled, 'the Save button')
+    button('Save')!.click()
+    await until(() => objectAccess.setDefaults.mock.calls.length > 0, 'the save')
+    expect(objectAccess.setDefaults).toHaveBeenCalledTimes(1)
+    expect(objectAccess.setDefaults).toHaveBeenCalledWith('g1', { Notes: 'read', Projects: 'report' })
+    expect(adminApi.groups.update).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

@@ -12,14 +12,16 @@ import type { ShareSpec } from '@/api/sync'
 import ShareEditor from '@/components/share/ShareEditor.vue'
 import { useActions } from '@/composables/useActions'
 import { engine } from '@/local/boot'
+import { localDb } from '@/local/db'
 import { useGroups, useOnline, useUserPersons } from '@/local/lookups'
-import type { Access, AppAccess, PersonRow } from '@/local/rows'
+import type { Access, AppAccess, AppShareRow, PersonRow } from '@/local/rows'
 
 /**
  * *Share* on an app (docs/25-apps.md §7.1, D-N3): personal by default; shared with **groups** (as maps, docs/12 §3.2) and
  * with **single users** – picked through the persons search everyone has (doc 22), persons with an account only – with *Use*,
  * *Edit* or *Manage*; and its owner. Online and with *manage*; below it read-only. The count of people with access shows
- * over-sharing.
+ * over-sharing. The shares come from the device (`app_shares` is synced), offline too; online the server's answer
+ * replaces them, with the names of users whose person isn't on the device yet (doc 28 S2).
  */
 const props = defineProps<{
   appId: string
@@ -58,21 +60,32 @@ const levels: { label: string; value: AppAccess }[] = [
   { label: 'Manage', value: 'manage' },
 ]
 
+/** The shares as the dialog edits them; `loaded` remembers them to tell a change. */
+function use(shares: { groupId?: string | null; userId?: string | null; name?: string | null; access: string }[]) {
+  groupDraft.value = shares.filter((s) => s.groupId).map((s) => ({ groupId: s.groupId!, access: s.access as Access }))
+  userDraft.value = shares
+    .filter((s) => s.userId)
+    .map((s) => ({ userId: s.userId!, name: s.name ?? users.nameOf(s.userId), access: s.access as AppAccess }))
+  loaded.value = serialize()
+}
+
 watch(visible, async (open) => {
   if (!open) return
   owner.value = props.ownerUserId
   ownerPick.value = null
   reach.value = null
+  const local = (
+    (await localDb().synced('app_shares').where('appId').equals(props.appId).toArray()) as unknown as AppShareRow[]
+  ).filter((s) => !s.deleted)
+  use(local)
+  if (!online.value) return
   try {
     const shares = await appsApi.shares(props.appId)
-    groupDraft.value = shares.filter((s) => s.groupId).map((s) => ({ groupId: s.groupId!, access: s.access as Access }))
-    userDraft.value = shares
-      .filter((s) => s.userId)
-      .map((s) => ({ userId: s.userId!, name: s.name, access: s.access as AppAccess }))
-    loaded.value = serialize()
+    // Not over what the user began to change meanwhile.
+    if (!changed.value) use(shares)
     if (manage.value) reach.value = (await appsApi.reach(props.appId)).users
   } catch (e) {
-    notify.error(e, 'The sharing could not be read')
+    if (online.value) notify.error(e, 'The sharing could not be read')
   }
 })
 

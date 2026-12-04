@@ -11,6 +11,7 @@ import {
   rememberRecentGroups,
   saveDefaultSharing,
   sharesOf,
+  unexplainedAccess,
 } from './sharing'
 
 const synced = {
@@ -37,6 +38,38 @@ const groups = [
   group('g-board', 'Board'),
   group('g-gone', 'Gone', true, true),
 ]
+
+describe('where an item’s access comes from when the device can’t show it (docs/28 M11)', () => {
+  const finance = { ...group('g-fin', 'Finance'), defaultShares: { Projects: 'read' as const } }
+  const base = {
+    area: 'Projects' as const,
+    owner: false,
+    admin: false,
+    manageAll: false,
+    groupIds: ['g-team', 'g-fin'],
+    groups: [...groups, finance],
+    shares: [{ groupId: 'g-team', access: 'edit' as const }],
+  }
+
+  it('is explained by ownership, the admin flag, the user’s group shares, Default Shares and roles', () => {
+    expect(unexplainedAccess({ ...base, access: 'edit' })).toBeNull()
+    expect(unexplainedAccess({ ...base, access: 'read', shares: [] })).toBeNull()
+    expect(unexplainedAccess({ ...base, access: 'manage', owner: true })).toBeNull()
+    expect(unexplainedAccess({ ...base, access: 'manage', admin: true })).toBeNull()
+    expect(unexplainedAccess({ ...base, access: 'report', shares: [], roleLevel: 'report' })).toBeNull()
+    expect(unexplainedAccess({ ...base, access: null })).toBeNull()
+  })
+
+  it('names Manage All, or else a direct share, for access beyond those', () => {
+    expect(unexplainedAccess({ ...base, access: 'manage', manageAll: true })).toBe('manageAll')
+    expect(unexplainedAccess({ ...base, access: 'manage' })).toBe('direct')
+    // A share with a group the user isn't in explains nothing; nor does another type's Default Share.
+    expect(
+      unexplainedAccess({ ...base, access: 'edit', groupIds: [], shares: [{ groupId: 'g-board', access: 'edit' }] }),
+    ).toBe('direct')
+    expect(unexplainedAccess({ ...base, access: 'report', shares: [], area: 'Ideas' })).toBe('direct')
+  })
+})
 
 describe('the default sharing of new items (docs/12 §3.3)', () => {
   it('1. a template’s default shares come first', () => {

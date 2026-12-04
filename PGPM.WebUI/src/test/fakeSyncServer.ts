@@ -20,11 +20,11 @@ import { sniffVideo } from '@/maps/videos'
  * An in-memory server for the sync tests: the contract of docs/03 §11.4–§11.6 as PGPM's server (`PGPM/Sync`) answers
  * it – push with per-field conflicts (`partial`, `conflict` of kind `field` with `current`), delete conflicts and
  * `force`, idempotent mutation ids, `missing_access` without `current` for a row the user can't see, duplicate pairs
- * (`mergedInto`; `user_settings` overwrite the value), sharing visibility with computed `access`, re-stamps and
- * evictions, access epochs and resets (`cursor: 0`, no rows), trash and restore (an item's shares stay out of its
- * batch), and the live channel: `reset` then close 4409, `session` then 4401, ack flow control (an ack below the sent
- * cursor is ignored), the server's `ping`, *… is editing* notices never sent to the editor's own user. Timestamps with
- * microseconds, as PostgreSQL keeps them. Phase 3: every synced table with the server's descriptors (whitelists,
+ * (`mergedInto`; `user_settings` overwrite the value), sharing visibility with computed `access` (owner, admin, Manage
+ * All, group shares, Default Shares, direct shares: doc 26), re-stamps and evictions, access epochs and resets
+ * (`cursor: 0`, no rows), trash and restore (an item's shares stay out of its batch), and the live channel: `reset`
+ * then close 4409, `session` then 4401, ack flow control (an ack below the sent cursor is ignored), the server's `ping`,
+ * *… is editing* notices never sent to the editor's own user. Timestamps with microseconds, as PostgreSQL keeps them. Phase 3: every synced table with the server's descriptors (whitelists,
  * server-owned members, the items', persons', saved views' and children's rules), the file transfer (chunks in order,
  * the commit's checks, PNG metadata stripped, shared bytes) and the statuses endpoints with the server's codes and
  * answers. Checked against the real server by the e2e tests (e2e/*.spec.ts) and the contract tests (PGPM.Contract.Tests).
@@ -40,7 +40,12 @@ interface User {
   accessEpoch: number
   /** Configuration: Manage (shared saved views, the statuses endpoints). */
   configManage: boolean
+  /** The areas (`Projects`, `Maps`, …) a group of theirs gives *Manage All* (doc 26 §1): Manage on every object of the type. */
+  manageAll: string[]
 }
+
+/** An item type's rights area, as the server's `share_objects.area` (`project` → `Projects`). */
+const areaOf = (type: unknown) => `${String(type).charAt(0).toUpperCase()}${String(type).slice(1)}s`
 
 /**
  * The patchable whitelist per table, as the server's table descriptors have it (docs/03 §11.5; the `SyncTable` classes of `PGPM/`);
@@ -348,8 +353,15 @@ export class FakeSyncServer {
   /** Every REST call of {@link fetch}: method and path. */
   readonly calls: string[] = []
 
-  addUser(user: { id: string; name: string; groupIds?: string[]; isAdmin?: boolean; configManage?: boolean }): User {
-    const full: User = { groupIds: [], isAdmin: false, accessEpoch: 1, configManage: false, ...user }
+  addUser(user: {
+    id: string
+    name: string
+    groupIds?: string[]
+    isAdmin?: boolean
+    configManage?: boolean
+    manageAll?: string[]
+  }): User {
+    const full: User = { groupIds: [], isAdmin: false, accessEpoch: 1, configManage: false, manageAll: [], ...user }
     this.users.set(user.id, full)
     return full
   }
@@ -406,27 +418,41 @@ export class FakeSyncServer {
 
   // --- access ---------------------------------------------------------------------------------------------------
 
+  /** Direct shares to single users (doc 26 §3, `direct_shares`; not synced): by `items:<id>:<userId>` or `maps:…`. */
+  private readonly directShares = new Map<string, Access>()
+
   itemAccess(user: User, item: ServerRow): Access | null {
-    if (user.isAdmin || item.ownerUserId === user.id) return 'manage'
-    let best: Access | null = null
-    // An item's shares are not deleted with it: they decide who sees the tombstone (docs/03 §15 #32).
-    for (const share of this.table('item_shares').values()) {
-      if (share.itemId !== item.id || share.deleted || !user.groupIds.includes(share.groupId as string)) continue
-      const level = share.access as Access
-      if (!best || accessRank[level] > accessRank[best]) best = level
-    }
-    return best
+    return this.effective(user, 'items', item)
   }
 
   mapAccess(user: User, map: ServerRow): Access | null {
-    if (user.isAdmin || map.ownerUserId === user.id) return 'manage'
-    let best: Access | null = map.isTemplate === true ? 'read' : null
-    for (const share of this.table('map_shares').values()) {
-      if (share.mapId !== map.id || share.deleted || !user.groupIds.includes(share.groupId as string)) continue
-      const level = share.access as Access
-      if (!best || accessRank[level] > accessRank[best]) best = level
+    return this.effective(user, 'maps', map)
+  }
+
+  /**
+   * The user's access to an item or a map, as the server's `AccessService.EffectiveAsync` (doc 26 §1): Manage for admins,
+   * the owner and *Manage All* on the type; else the highest of the user's groups' shares, their groups' Default Shares
+   * (`defaultShares` on the `groups` rows), a direct share to the user and – maps – a template's read. Roles, the
+   * template managers' Manage and the MCP ceiling aren't modelled.
+   */
+  private effective(user: User, kind: 'items' | 'maps', row: ServerRow): Access | null {
+    const area = kind === 'maps' ? 'Maps' : areaOf(row.type)
+    if (user.isAdmin || row.ownerUserId === user.id || user.manageAll.includes(area)) return 'manage'
+    const levels: Access[] = kind === 'maps' && row.isTemplate === true ? ['read'] : []
+    const [shares, key] = kind === 'items' ? ['item_shares', 'itemId'] : ['map_shares', 'mapId']
+    // An item's shares are not deleted with it: they decide who sees the tombstone (docs/03 §15 #32).
+    for (const share of this.table(shares).values()) {
+      if (share[key] !== row.id || share.deleted || !user.groupIds.includes(share.groupId as string)) continue
+      levels.push(share.access as Access)
     }
-    return best
+    for (const groupId of user.groupIds) {
+      const group = this.table('groups').get(groupId)
+      const level = group?.deleted ? undefined : (group?.defaultShares as Record<string, Access> | undefined)?.[area]
+      if (level) levels.push(level)
+    }
+    const direct = this.directShares.get(`${kind}:${row.id}:${user.id}`)
+    if (direct) levels.push(direct)
+    return levels.reduce<Access | null>((best, l) => (!best || accessRank[l] > accessRank[best] ? l : best), null)
   }
 
   /** The item or map a row hangs below (its access decides), or null for a row of its own. */
@@ -1529,6 +1555,62 @@ export class FakeSyncServer {
     user.groupIds = groupIds
     user.accessEpoch++
     for (const c of [...this.connections]) if (c.userId === userId) c.reset()
+  }
+
+  /**
+   * `PUT /api/v1/groups/{id}/default-shares` (doc 26 §2): the levels of the types named (`none`: off) on the group's row,
+   * re-stamped for everyone; when anything changed, the members' access epoch goes up once – one reset per save, however
+   * many types (docs/28 M12).
+   */
+  setDefaultShares(groupId: string, levels: Record<string, Access | 'none'>) {
+    const group = this.table('groups').get(groupId)
+    if (!group) throw new ApiError(404, { code: 'not_found' })
+    const before = (group.defaultShares as Record<string, Access> | undefined) ?? {}
+    const next = { ...before }
+    for (const [area, level] of Object.entries(levels)) {
+      if (level === 'none') delete next[area]
+      else next[area] = level
+    }
+    if (jsonEqual(before, next)) return
+    this.write('groups', { ...group, defaultShares: next }, null)
+    this.resetMembers([...this.users.values()].filter((u) => u.groupIds.includes(groupId)))
+    this.publish()
+  }
+
+  /** A group right of the user's gains or loses *Manage All* (doc 26 §1): the access epoch goes up, the devices reset. */
+  setManageAll(userId: string, areas: string[]) {
+    const user = this.user(userId)
+    user.manageAll = areas
+    this.resetMembers([user])
+  }
+
+  /**
+   * `PUT /api/v1/sharing/{kind}/{id}/users/{userId}` (doc 26 §3): a manager's direct share to one user (`none` ends it); the
+   * object is re-stamped, and the user, losing access by it, gets an eviction.
+   */
+  putDirectShare(byUserId: string, kind: 'items' | 'maps', id: string, userId: string, access: Access | 'none') {
+    const row = this.table(kind).get(id)
+    if (!row || this.effective(this.user(byUserId), kind, row) !== 'manage')
+      throw new ApiError(403, { code: 'missing_access' })
+    const target = this.user(userId)
+    const key = `${kind}:${id}:${userId}`
+    const had = this.effective(target, kind, row)
+    if (access === 'none') this.directShares.delete(key)
+    else this.directShares.set(key, access)
+    this.restamp(kind, id)
+    const [shares, parent] = kind === 'items' ? ['item_shares', 'itemId'] : ['map_shares', 'mapId']
+    for (const share of this.table(shares).values()) if (share[parent] === id) this.restamp(shares, share.id)
+    if (had && !this.effective(target, kind, row)) {
+      this.evictions.push({ userId, seq: ++this.seq, kind: kind === 'items' ? 'item' : 'map', id })
+    }
+    this.publish()
+  }
+
+  private resetMembers(users: readonly User[]) {
+    for (const user of users) {
+      user.accessEpoch++
+      for (const c of [...this.connections]) if (c.userId === user.id) c.reset()
+    }
   }
 
   /** Signed out everywhere (`revoked`) or the 30 days over (`expired`): `session`, then close 4401. */

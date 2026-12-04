@@ -42,7 +42,7 @@ watch(
     }
     if (!runner.value) {
       runner.value = new AppRunner(definition, {
-        data: (names, onBuild) => datasets.textsOf(names, onBuild),
+        data: (names, onBuild) => datasets.textsOf(names, onBuild, { lenient: true }),
         watch: (names, onChange) => datasets.watch(names, onChange),
         screens: new DeviceScreenCache(localDb),
         values: new UserSettingsValuesStore(localDb),

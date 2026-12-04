@@ -7,6 +7,8 @@ import Tag from 'primevue/tag'
 import { computed } from 'vue'
 import { aiAdminApi, aiKeys } from '@/api/aiAdmin'
 import ErrorState from '@/components/ErrorState.vue'
+import { useOnline } from '@/local/lookups'
+import EmptyState from '@/components/EmptyState.vue'
 import { formatAbsolute } from '@/format'
 import { outcomeLabel, outcomeSeverity, pretty, roleLabel, usd } from './aiFormat'
 
@@ -20,6 +22,7 @@ const props = defineProps<{ id: number | null }>()
 const emit = defineEmits<{ close: []; open: [id: number] }>()
 
 const visible = computed({ get: () => props.id !== null, set: (v) => !v && emit('close') })
+const online = useOnline()
 const detail = useQuery({
   queryKey: computed(() => aiKeys.request(props.id ?? 0)),
   queryFn: () => aiAdminApi.request(props.id!),
@@ -31,6 +34,12 @@ const d = computed(() => detail.data.value)
 <template>
   <Drawer v-model:visible="visible" position="right" header="AI request" :style="{ width: 'min(52rem, 100vw)' }">
     <ErrorState v-if="detail.isError.value" :error="detail.error.value" what="the request" @retry="detail.refetch()" />
+    <EmptyState
+      v-else-if="!d && !online"
+      icon="pi pi-cloud"
+      title="Available online only"
+      text="The request is read from the server."
+    />
     <div v-else-if="!d" class="center"><ProgressSpinner style="width: 32px; height: 32px" /></div>
     <template v-else>
       <dl class="facts">

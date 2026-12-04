@@ -9,6 +9,8 @@ import Tag from 'primevue/tag'
 import { computed, ref } from 'vue'
 import { aiAdminApi, aiKeys, type AiModelInput, type AiModelItem, type AiModelTestResult } from '@/api/aiAdmin'
 import ErrorState from '@/components/ErrorState.vue'
+import { useOnline } from '@/local/lookups'
+import EmptyState from '@/components/EmptyState.vue'
 import { useActions } from '@/composables/useActions'
 import { useSession } from '@/stores/session'
 import ModelDialog from './ModelDialog.vue'
@@ -24,6 +26,7 @@ import { useLabel } from './modelForm'
  */
 const session = useSession()
 const manages = computed(() => session.can('Ai', 'Manage'))
+const online = useOnline()
 const models = useQuery({ queryKey: aiKeys.models, queryFn: aiAdminApi.models })
 const options = useQuery({ queryKey: aiKeys.modelOptions, queryFn: aiAdminApi.modelOptions })
 const { run, done, ask, busy } = useActions()
@@ -82,6 +85,12 @@ const nameOf = (id: string | null) => models.data.value?.find((m) => m.id === id
 
 <template>
   <ErrorState v-if="models.isError.value" :error="models.error.value" what="the models" @retry="models.refetch()" />
+  <EmptyState
+    v-else-if="!models.data.value && !online"
+    icon="pi pi-cloud"
+    title="Available online only"
+    text="The models are read from the server."
+  />
   <div v-else-if="!models.data.value" class="center"><ProgressSpinner style="width: 32px; height: 32px" /></div>
   <div v-else class="models">
     <div v-if="tested" class="panel test" data-testid="ai-test-result">

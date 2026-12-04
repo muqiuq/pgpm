@@ -38,7 +38,8 @@ test('locked defaults, a stronger individual share and its matrix are consistent
     await page.getByRole('option', { name: 'Groups × Notes' }).click()
     await page.getByRole('textbox', { name: 'Search groups' }).fill(team.group.name)
     await page.getByRole('textbox', { name: 'Search notes' }).fill(title)
-    await page.getByRole('button', { name: /Read · Default Share/ }).click()
+    // The note's own cell: other notes of the run carry the same level until the search has narrowed the columns.
+    await page.getByRole('button', { name: `${team.group.name}, ${title}: Read · Default Share` }).click()
     await page.getByTestId('matrix-cell').getByRole('link', { name: 'Default Share of the group' }).click()
     await expect(page).toHaveURL(new RegExp(team.group.id + '#default-share-title$'))
     await expect(
@@ -49,7 +50,7 @@ test('locked defaults, a stronger individual share and its matrix are consistent
     ).toHaveAttribute('aria-pressed', 'true')
   } finally {
     try {
-      await team.admin.call('PUT', '/api/v1/groups/' + team.group.id + '/default-shares/Notes', { access: 'none' })
+      await team.admin.call('PUT', '/api/v1/groups/' + team.group.id + '/default-shares', { levels: { Notes: 'none' } })
     } finally {
       await team.admin.dispose()
     }
