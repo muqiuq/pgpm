@@ -672,7 +672,7 @@ attachments, so they grow it – and every backup archive – quickly. Plan the 
 
 **Upgrading from 1.0 to 1.1.** The image is published on GitHub's container registry: where `.env` names
 `PGPM_IMAGE=uisach/pgpm` or `deploy/` is still 1.0's, set `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` first.
-`./update.sh --tag v1.1.7` takes the backup and starts the new release, which migrates the database at its start. The
+`./update.sh --tag v1.1.8` takes the backup and starts the new release, which migrates the database at its start. The
 migrations:
 - add field comments, the status line, person and video map elements, the group flag *Suggest this group when members create items* (off
   everywhere), `change_log.batch_id`, `person_refs`, levels and clearances (all *Normal*), the *report* level,
@@ -705,7 +705,9 @@ migrations:
   completed as accepted, so no project starts with a pile to review – and icons and files on maps;
 - rename every group's **Initiatives: Manage** to **Initiatives: Triage** and add *Manage All*, *Default Share* (off
   everywhere) and direct shares to single users (1.1.6, `ObjectAccess`): nobody's access changes;
-- add the right *Recent changes: View* and an index for it (1.1.7, `RecentChanges`): no group gets the right.
+- add the right *Recent changes: View* and an index for it (1.1.7, `RecentChanges`): no group gets the right;
+- add an app's mode (*run* or *live*, every existing app *run*) to apps and their versions (1.1.8, `LiveApps`), and an
+  app's own storage, `app_records` (1.1.8, `AppRecords`, empty): nothing changes for existing apps.
 
 The browsers upgrade their local database by themselves. After the update, as an admin:
 1. Import `core` 1.4.0 and `innovation-ai` 1.3.0 (section 8), or set *Suggest this group when members create items* on the groups you want –

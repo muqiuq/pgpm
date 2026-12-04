@@ -1,6 +1,6 @@
 # PGPM 1.1 – Release Notes
 
-> Release 1.1.7 · image `ghcr.io/muqiuq/pgpm:v1.1.7` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
+> Release 1.1.8 · image `ghcr.io/muqiuq/pgpm:v1.1.8` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
@@ -12,6 +12,28 @@ into ideas, projects or notes, and editors that save without closing. The packag
 ship together (P13 of doc 20 was not built: its §2 explains assignment roles as they are); each has its plan with what
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
+
+**1.1.8** changes, against 1.1.7:
+- **Live apps** ([doc 30](30-live-apps.md)): an app can be **live** (⋯ → *Settings* → *How it runs*, or ask the AI) – it
+  stays open while it is shown and changes by itself: timers (`pgpm.every`, `pgpm.after`, `pgpm.sleep`), answers of the
+  AI streamed as they are written and dialogues with it (`ev.ai.stream`, `ev.ai.ask({ messages })`), confirmations
+  (`ev.confirm`), notices (`pgpm.notify`), and with *Keep running in the background* up to three such apps per tab go
+  on while one works elsewhere in PGPM. A line above the app says what it does, with **Stop** and **Restart**. As
+  every app, it writes, downloads and asks the AI only in a press. Browsers with JSPI (Chrome and Edge 137, Firefox 153,
+  Safari 27) run it at full speed, older ones in a compatibility engine (about 1.5× slower, 2.3 MB fetched once). The
+  AI builder knows when to make an app live, and checks one on a virtual clock before it says it is done (prompt
+  `app-5`). Every app runs faster: the engine no longer spins about a millisecond waiting on its own timer.
+- **An app's own storage** ([doc 29](29-app-storage.md)): `pgpm.shared('votes')` keeps JSON entries every user of the
+  app sees, `pgpm.mine('prefs')` entries only the user has – offline too, synced. Shared entries are written only in a
+  press; two users who change the same entry at once don't overwrite each other (the later one is told, `pgpm.conflicts`),
+  and `add()` never conflicts. **The guard**: an app that reads PGPM data writes shared entries only with its **Write**
+  flag, for users with *Apps that write: Use*; polls and checklists that read nothing of PGPM need no flag. **⋯ →
+  Storage** lists what an app keeps, with *Export JSON*; deleting shared entries needs *manage*. Limits: 64 KB an
+  entry, 10,000 entries and 8 MB shared per app, 2,000 and 2 MB per user.
+- An app's AI is there without reloading the page: a flag switched on after opening counts at once, and a live app asks
+  with the connection and sign-in the page has now.
+- Two migrations (`LiveApps`: an app's mode, every existing app *run*; `AppRecords`: the apps' storage, empty); no
+  reset.
 
 **1.1.7** changes, against 1.1.6:
 - **Recent changes on the Dashboard** ([doc 31](31-dashboard-recent-changes.md)), with a new right, **Recent changes:
@@ -354,7 +376,7 @@ on GitHub's runners, then the push to Docker Hub). Against 1.1.0 it changes:
 
 ## Upgrading from 1.0
 
-With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.7` takes a backup, pulls the image and starts it; the database is **migrated
+With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.8` takes a backup, pulls the image and starts it; the database is **migrated
 automatically** at the start, and the browsers upgrade their local database by themselves
 ([admin guide §9](admin-guide.md#9-backup-restore-update) lists what each migration does). No new first sync: devices
 receive the rows the migrations changed (one reset for some users, below). What changes for whom:
