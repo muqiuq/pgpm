@@ -1,6 +1,6 @@
 # PGPM 1.1 – Release Notes
 
-> Release 1.1.9 · image `ghcr.io/muqiuq/pgpm:v1.1.9` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
+> Release 1.1.10 · image `ghcr.io/muqiuq/pgpm:v1.1.10` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
@@ -12,6 +12,23 @@ into ideas, projects or notes, and editors that save without closing. The packag
 ship together (P13 of doc 20 was not built: its §2 explains assignment roles as they are); each has its plan with what
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
+
+**1.1.10** changes, against 1.1.9 – performance with many projects ([doc 34](34-performance-at-scale.md),
+[doc 35](35-performance-easy-fixes.md); numbers in [doc 07](07-performance.md) §2.4):
+- **Item lists** read only the rows of their own items: a colleague ticking or editing other items no longer makes an
+  open list read everything again. The *Last report* columns read the reports only while shown.
+- **The global search** reads what it searches once when it opens, then answers each keystroke from memory; reports
+  appear a moment after the items. Something changed while it is open shows the next time it opens.
+- **Large lists** that take long to read follow a stream of changes at most about twice a second; small views stay
+  instant.
+- **Pickers**: *Link to an item* reads the items only while open; the map's library by type when filtered.
+- **Deleted rows** leave each device 30 days after the deletion (the Trash itself is on the server and unchanged).
+- **Recent changes** reads again at most once a minute (was 10 s).
+- **The sync** answers compressed (Brotli or gzip; no proxy setting needed) and in pages of 1,000 rows during a first
+  sync or a reset.
+- New settings: `Sync:TrashDays` (0: the Trash is never emptied on its own; e.g. 180 for a large instance) and
+  `Sync:Live:FeedDelayMs` (unset: the live channel waits 25 / 100 / 250 ms by the open connections).
+- No migration; no reset.
 
 **1.1.9** changes, against 1.1.8:
 - **Create user on a Microsoft person** ([doc 33](33-user-from-microsoft-person.md)): a colleague the directory sync
