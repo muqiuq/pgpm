@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.ResponseCompression;
 using PGPM.Api;
 
 namespace PGPM.Hosting;
@@ -26,8 +28,30 @@ public static partial class HostingSetup
             ProxySetting.Parse(proxy);
             services.Configure<ForwardedHeadersOptions>(options => ProxySetting.Configure(options, proxy));
         }
+        // The sync's answers (docs/35 §3.1): JSON rows, 5–10× smaller compressed; at the fastest level, as they are made per request.
+        services.AddResponseCompression(options =>
+        {
+            options.EnableForHttps = true;
+            options.Providers.Add<BrotliCompressionProvider>();
+            options.Providers.Add<GzipCompressionProvider>();
+            options.MimeTypes = ["application/json"];
+        });
+        services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+        services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
         return services;
     }
+
+    /// <summary>The sync's HTTP answer (<c>POST /api/v1/sync</c>): the only compressed path.</summary>
+    public static bool IsCompressedPath(HttpContext context) =>
+        context.Request.Path.StartsWithSegments("/api/v1/sync", StringComparison.OrdinalIgnoreCase) && !context.WebSockets.IsWebSocketRequest;
+
+    /// <summary>
+    /// Compresses the sync's HTTP answers only (docs/35 §3.1, docs/06): they carry rows the viewer may read and the cursor, never
+    /// a token, a CSRF value or a password, so compression can't leak a secret by the answer's size (BREACH). Every other answer,
+    /// and the live channel, stays uncompressed.
+    /// </summary>
+    public static IApplicationBuilder UseSyncCompression(this IApplicationBuilder app) =>
+        app.UseWhen(IsCompressedPath, b => b.UseResponseCompression());
 
     // --- response headers --------------------------------------------------------------------------------------------
 

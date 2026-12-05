@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { effectScope, ref, type EffectScope } from 'vue'
 import { memoryDb, until } from '@/test/memoryDb'
 import { applyChanges, syncScope } from './apply'
-import type { PgpmDb } from './db'
+import type { PgpmDb, StoredRow } from './db'
 import type { Row } from './outbox'
-import { setLivePulling, useLive } from './useLive'
+import { setLivePulling, SLOW_RUN, useLive } from './useLive'
 
 const note = (n: number): Row => ({
   id: `01970000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`,
@@ -167,5 +167,76 @@ describe('useLive while the sync pulls', () => {
     await until(() => live.value.value === '4 notes, Open', 'after the pull', 1000)
     await db.synced('statuses').put({ id: 's1', itemType: 'note', name: 'Done', deleted: false, rev: 2 })
     await until(() => live.value.value === '4 notes, Done', 'the status change', 400)
+  })
+})
+
+/**
+ * Slow queries outside a pull (docs/35 §5.1): a query whose last two runs took longer than SLOW_RUN waits for the next burst,
+ * at least 500 ms after the last, so that a stream of live changes can't keep a tab re-reading a large table; a fast one
+ * still re-runs on every change.
+ */
+describe('useLive with slow queries', () => {
+  let db: PgpmDb
+  let scope: EffectScope
+
+  beforeEach(() => {
+    db = memoryDb()
+    scope = effectScope()
+  })
+
+  afterEach(async () => {
+    scope.stop()
+    await db.delete()
+  })
+
+  /** The notes, counting the runs; each run takes `delay()` ms longer (a slow query stands in for a large table). */
+  function counted(delay: () => number) {
+    const state = { runs: 0 }
+    const live = scope.run(() =>
+      useLive(async () => {
+        state.runs++
+        const rows = await db.synced('items').where('type').equals('note').toArray()
+        const ms = delay()
+        if (ms) await pause(ms)
+        return rows
+      }, [] as Row[]),
+    )!
+    return { live, state }
+  }
+
+  async function write(n: number) {
+    await db.synced('items').put(note(n) as StoredRow)
+  }
+
+  it('re-runs a slow query at most once per pause under a stream of changes', async () => {
+    const { live, state } = counted(() => SLOW_RUN + 20)
+    await until(() => live.loaded.value, 'the first answer')
+    state.runs = 0
+    const started = performance.now()
+    for (let n = 1; n <= 20; n++) {
+      await write(n)
+      await pause(25)
+    }
+    const streamed = performance.now() - started
+    await until(() => live.value.value.length === 20, 'every note', 3000)
+    // ~20 changes: the second slow run at once, then a run per burst (≥ 500 ms apart), not one per change.
+    expect(state.runs).toBeLessThanOrEqual(3 + Math.ceil(streamed / 500))
+    expect(state.runs).toBeLessThan(10)
+  })
+
+  it('re-runs a fast query on every change, and a slow one that became fast at once again', async () => {
+    let slow = true
+    const { live, state } = counted(() => (slow ? SLOW_RUN + 20 : 0))
+    await until(() => live.loaded.value, 'the first answer')
+    // The held run after a write is the last slow one: from then on it is fast.
+    slow = false
+    await write(1)
+    await until(() => live.value.value.length === 1, 'the first note', 2000)
+    state.runs = 0
+    for (let n = 2; n <= 6; n++) {
+      await write(n)
+      await until(() => live.value.value.length === n, `note ${n}`, 300)
+    }
+    expect(state.runs).toBeGreaterThanOrEqual(5)
   })
 })

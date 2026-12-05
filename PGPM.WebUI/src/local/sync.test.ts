@@ -51,6 +51,18 @@ describe('the sync engine against the contract (docs/03 §11.4–§11.8)', () =>
 
   const serverRow = (id: string) => server.table('items').get(id)!
 
+  it('asks for pages of 1,000 while catching up, of 500 once caught up (docs/35 §3.2)', async () => {
+    const ben = client(BEN)
+    ben.engine.start()
+    await live(ben)
+    expect(server.requests.find((r) => r.since === 0 && r.pull)?.limit).toBe(1000)
+    const before = server.requests.length
+    await ben.engine.sync({ pull: true })
+    const later = server.requests.slice(before).filter((r) => r.pull)
+    expect(later.length).toBeGreaterThan(0)
+    expect(later.every((r) => r.since > 0 && r.limit === 500)).toBe(true)
+  })
+
   it('catches up over HTTP, goes live, and spreads a change to the other user within moments', async () => {
     const ana = client(ANA)
     const ben = client(BEN)

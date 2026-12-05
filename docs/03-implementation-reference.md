@@ -1337,7 +1337,7 @@ returned every row. Now a device holds only the persons of the data its user may
 | `FileCleanupTask` | 1 h | PNMTD + PLM | stale uploads (24 h), bytes no row names (purged files), `file_uploads` temp files, `embedded` files unreferenced for 30 days (§10.3; since 1.3 the status reports' long descriptions count as texts of the item) |
 | `FormRequestEndingsTask` | 10 min | NEW (1.3) | ends the open form requests whose person no longer qualifies and no service ended at once – a Microsoft sign-in's app roles, a person's link (§11.14); health key `task.form_request_endings` |
 | `FileCheckTask` | 1 h | PNMTD | the folder, free disk space (`Files:MinFreeMb`), missing or changed files |
-| `TombstonePruner` | 1 h | PLM | delete tombstones of `other` delete batches older than `Sync:TombstoneDays` (90) and rows of purged batches; update `sync_state.tombstone_horizon_seq`. Trash batches are never pruned automatically. |
+| `TombstonePruner` | 1 h | PLM | delete tombstones of `other` delete batches older than `Sync:TombstoneDays` (90) and rows of purged batches; update `sync_state.tombstone_horizon_seq`. Trash batches are purged automatically only with `Sync:TrashDays` above 0 (doc 35 §6.3): the item, map and app batches in the Trash longer than that, at most 100 a run, each as an admin's purge (`TrashService.PurgeExpiredAsync`), audited `trash.purged` by the system. |
 | `LogPruner` | daily | PNMTD | `mcp_log` (10,000), `sync_mutations` (30 d), `sync_evictions` (90 d), `change_log` map moves (90 d); since doc 25 also the apps' chats untouched (or deleted) for `Ai:ChatDays` (180, `AppChats.PruneAsync`) |
 | `AiRunWorker` | continuous | PLM (`ChatRunWorker`) | doc 25: `Ai:Lanes` (4) loops take the chat's runs from `AiRuns`' queue and run each in a DI scope of its own (`IAiRunner`, the apps' `AppHarness`); hosted always, in the tests too; on shutdown a run in flight fails `server_stopping` (§19.4) |
 
@@ -1912,7 +1912,11 @@ and round-trips every whitelisted key. A patch whose keys all conflict (or are n
   own DI scope + `AccessService`).
 - `ChangeFeed.Publish(head)` (in-process signal after every commit, any source)
   wakes all connections whose cursor < head; each runs the pull above (debounce
-  25 ms), sends `changes`, waits for `ack`, loops while `more`.
+  25 ms; since doc 35 §7.2 by the open connections – 25 ms up to 100, 100 ms up to 300, 250 ms above,
+  `LiveSyncHub.FeedDelayFor`, or `Sync:Live:FeedDelayMs`), sends `changes`, waits for `ack`, loops while `more`.
+- **Compression** (doc 35 §3.1): `POST /api/v1/sync`'s answer only, Brotli or gzip at the fastest level as the
+  browser asks (`HostingSetup.UseSyncCompression`); its rows and cursor hold no secret (BREACH, docs/06 S-70). Every
+  other answer and the live channel stay uncompressed.
 - Never more than one unacknowledged batch per connection; no ack within 30 s →
   close (client falls back to HTTP).
 - Revalidation every 60 s and on `SessionCache.Forget(user)`: inactive or stamp
@@ -1990,6 +1994,11 @@ always (its shutdown sends `app`).
   reason.
 - `reset` → push remaining outbox, wipe synced stores, keep `conflicts`,
   pull from 0.
+- **Page size** (doc 35 §3.2): 1,000 rows per table while catching up – a first sync, a reset, a pull with `more` –
+  else 500.
+- **Deleted rows** (doc 35 §6.2, `local/sweep.ts`): once a day after a run the leader removes the tombstones deleted
+  more than 30 days ago with what hangs below them (`removeTree`), unless the row or one below it has an outbox entry
+  or a conflict (`meta.tombstonesSweptAt`). A restore delivers the rows whole again.
 - `sync()` returns a result and never throws (PLM). Timeouts: 15 s + body time;
   sync 60 s; a timeout counts as offline.
 - **Target**: p95 < 1 s from a completed change on client A to its display on
@@ -2339,7 +2348,7 @@ filter/sort – then `ListTable.vue`, `FilterBar.vue`, `useColumnWidths` +
 Online-only views show an "Available online only" empty state when offline.
 
 Phase 2: `useLive(query, initial, key?)` (`local/useLive.ts`) answers `{value, loaded, error, refresh}` (while the sync
-pulls, its re-runs come in bursts: §12.10);
+pulls, and for a query whose last run was slow, its re-runs come in bursts: §12.10, §12.15);
 `useLocalTable` (`composables/useLocalTable.ts`) returns the shape of `useServerTable` (typed as
 `TableSource<T>` in `composables/tableSource.ts`, which `ListTable.vue` takes). The phase 2 endpoints
 (sync, sharing, trash, history, editing) are in `openapi.json`; `api/sync.ts` calls them through the openapi-fetch
@@ -2886,6 +2895,28 @@ The not-synced warning is in §12.6, field comments in §12.7, maps in §13.9.
   sections offer *initiative* in *applies to* and *default for*; the package page's dry run groups initiative forms and
   report types under their names.
 
+### 12.15 Performance at scale (doc 35 client, as built)
+
+- **Item lists by index** (`local/listLookups.ts`, P56): `ItemList.vue`'s assignments, shares and field values
+  (`rowsOfType`), its links both ways with the types of their other ends (`linksOfType`, a `bulkGet` instead of every
+  item's type) and `views/maps/quadrants.ts`' field values and shares are read for the type's items only – the ids by
+  the `type` index, then one `where(key).equals(id)` per item in parallel (Dexie's `anyOf` walks a cursor and was 20×
+  slower than a whole-table read); above `BY_INDEX_MAX` (2,000) items the table is read whole and filtered. A live
+  query then observes only those keys: another type's changes don't re-run it. The status reports are read only while
+  *Last report* or *Attention reports* is shown or sorted by; an initiative's *Converted to* types come with its keys.
+- **Slow live queries** (`useLive`, P57): a query whose last two real runs each took longer than `SLOW_RUN` (150 ms) is held on a
+  change outside a pull too and re-runs with the next burst (§12.10); a burst's pause is at most 5 s. Fast queries
+  re-run at once as before.
+- **The global search** (`local/search.ts`, `GlobalSearch.vue`): not a live query. `loadCorpus` reads the live items
+  (`.each`, their texts normalised once), the persons and the report types when the search opens; `loadReportCorpus`
+  adds the reports without their bodies (never searched) after the items answered; typing searches memory
+  (`searchCorpus`). The corpus is dropped 30 s after the search closed; changes while it is open show when it is opened
+  again. `searchLocal` (one query, the corpus loaded for it) stays for single calls.
+- **Pickers**: `ItemPicker` reads only while open (it sits hidden in the edit pages) and by the `type` index when its
+  types are given; the map's `LibraryPanel` by the `type` index while a type filter is set.
+- **Recent changes**: the block reads again after a pull at most once a minute (`recentChangesThrottle`, was 10 s).
+- Measured by `src/local/scale.perf.test.ts` (`tools/npm.sh run bench`, `test/scaleSeed.ts`): docs/07 §2.4.
+
 ## 13. Maps [PNMTD canvas pieces + NEW editing]
 
 ### 13.1 Rendering
@@ -3266,10 +3297,12 @@ ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
 | `Files:BlockedExtensions` / `UploadsPerHour` / `MinFreeMb` | see §10 / 200 / 1024 (an upload's chunk 0 that would leave less is 507 `file_storage_full`, §15 #86) | PNMTD |
 | `Sync:PageLimit` / `MaxMutations` / `MaxBodyBytes` | 500 (1–1000) / 200 / 8 MiB (in bytes) | PLM / NEW |
 | `Sync:TombstoneDays` | 90 (non-trash tombstones only) | PLM |
+| `Sync:TrashDays` | 0 – the Trash's items, maps and apps are purged for good after this many days; 0: never (doc 35 §6.3) | NEW |
 | `Sync:Live:Enabled` | true | NEW |
 | `Sync:Live:MaxConnectionsPerUser` | 10 | NEW |
 | `Sync:Live:AckTimeoutSeconds` / `HeartbeatSeconds` | 30 / 25 | NEW |
 | `Sync:Live:RevalidateSeconds` / `HelloTimeoutSeconds` | 60 / 15 | NEW (phase 2) |
+| `Sync:Live:FeedDelayMs` | unset – the wait after a commit before a connection pulls; unset: 25 / 100 / 250 ms by the open connections (≤ 100 / ≤ 300 / more, doc 35 §7.2) | NEW |
 | `Packages:SeedOnFirstStart` | `core,innovation-ai` | NEW |
 | `Initiatives:MaxPerUserPerDay` | 20 – the initiatives a user submits within a rolling 24 hours, deleted ones counted; the next is refused `daily_limit` (doc 20 §6.5, §6.6) | NEW |
 | `Mcp:Enabled` / `WriteHours` / `ReadDaysAfterOnline` | true / 12 / 7 | PNMTD |
@@ -3395,6 +3428,10 @@ ASP.NET configuration as in PNMTD (`appsettings.json` + environment overrides
 | 103 | A streamed answer is logged as the completion it adds up to, not as its chunks (D15) | the drawer shows one message; chunks would swamp the log |
 | 104 | An app runs by itself too – opening, an input, a data change – not only on a press as PLM's scripts; only a press may write, download or ask the AI (D-N1) | an app shows live data; opening one never changes anything or costs money |
 | 105 | `app_shares` name a group **or a single user** (maps and items: groups only) (D-N3) | apps are personal tools a user hands to a colleague |
+| 106 | Item lists read their lookups by index for their own items, one `equals` per item in parallel (doc 35 P56) | a ticked task re-ran every open list's whole-table reads: 100 runs and 15–18 s of queries for 50 ticks at doc 34's scale, now none (docs/07 §2.4); `anyOf` was 20× slower than a whole table |
+| 107 | A live query whose last two runs took > 150 ms each waits for the next burst outside a pull too (doc 35 P57) | a stream of live changes can't keep a tab re-reading a large table; fast queries stay immediate |
+| 108 | The global search reads its corpus once when it opens, not per query or change (doc 35 P57) | ~0.6–0.7 s per query at doc 34's scale → 12 ms per keystroke after one read of ~0.6 s (docs/07 §2.4) |
+| 109 | Devices drop tombstones after 30 days; the server purges the Trash only with `Sync:TrashDays` (doc 35 P58) | a deleted row kept its whole text on every device for ever; a purge can't be undone, so the server's stays opt-in |
 
 ## 16. Score evaluation [NEW]
 

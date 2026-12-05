@@ -61,9 +61,21 @@ const query = ref('')
 const types = ref<ItemType[]>([])
 const statusIds = ref<string[]>([])
 
+// By the `type` index when the types are filtered (docs/35 §5.3); otherwise every item, which useLive's slow rule
+// keeps from re-reading on every change.
 const items = useLive(
-  async () => ((await localDb().synced('items').toArray()) as unknown as ItemRow[]).filter((i) => !i.deleted),
+  async () => {
+    const store = localDb().synced('items')
+    const rows = types.value.length
+      ? await store
+          .where('type')
+          .anyOf([...types.value])
+          .toArray()
+      : await store.toArray()
+    return (rows as unknown as ItemRow[]).filter((i) => !i.deleted)
+  },
   [] as ItemRow[],
+  () => types.value.join(),
 )
 const typeOptions = itemTypeList.map((t) => ({ value: t, label: itemTypes[t].plural }))
 const statusOptions = computed(() =>

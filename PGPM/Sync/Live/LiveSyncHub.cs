@@ -77,6 +77,23 @@ public sealed class LiveSyncHub : BackgroundService
         }
     }
 
+    /// <summary>
+    /// How long a connection waits after a commit before it pulls (docs/35 §7.2), so that a burst of commits is one pull:
+    /// <paramref name="fixedMs"/> (Sync:Live:FeedDelayMs) when set, else by the open connections – 25 ms up to 100, 100 ms
+    /// up to 300, 250 ms above. With many connections each pull carries more commits; a delivery stays far below a second.
+    /// </summary>
+    public static TimeSpan FeedDelayFor(int connections, int? fixedMs) => TimeSpan.FromMilliseconds(fixedMs is { } ms
+        ? Math.Max(0, ms)
+        : connections switch
+        {
+            <= 100 => 25,
+            <= 300 => 100,
+            _ => 250,
+        });
+
+    /// <summary>The wait before a connection's pull after a commit, now (<see cref="FeedDelayFor"/>).</summary>
+    public TimeSpan FeedDelay => FeedDelayFor(Count, Options.Live.FeedDelayMs);
+
     /// <summary>The users with a live connection now.</summary>
     public int LiveUsers()
     {

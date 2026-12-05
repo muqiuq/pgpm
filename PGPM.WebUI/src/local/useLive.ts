@@ -15,15 +15,32 @@ export interface Live<T> {
  * While the sync pulls (the app's engine says so, boot.ts), the live queries re-run together, in bursts: a change only
  * holds a query back, and the held ones run at once when the last burst has been over for `PULL_PAUSE` ms (or twice
  * as long as it took, if that is longer) and right after the pull – instead of each after every page's transaction,
- * whose next one would wait for their reads (docs/07 §2.3). Otherwise every change re-runs a query at once.
+ * whose next one would wait for their reads (docs/07 §2.3). Otherwise a change re-runs a query at once – unless its
+ * last two runs were slow ({@link SLOW_RUN}): then it waits for the next burst as during a pull (docs/35 §5.1).
  */
 const PULL_PAUSE = 500
+/** The longest pause: a long stretch of runs (fast queries re-running back to back) mustn't hold the slow ones for minutes. */
+const MAX_PAUSE = 5000
+/**
+ * A query whose last two real runs each took longer than this (ms) is held outside a pull too, and re-runs with the next
+ * burst (docs/35 §5.1): a stream of live changes can't keep a tab busy re-reading a large table. Two runs and 150 ms, so
+ * that a small query on a busy machine (a page about to act on what it shows) is never held: it stays immediate.
+ */
+export const SLOW_RUN = 150
+let slowRun = SLOW_RUN
+
+/** Another threshold for the slow rule (benches: Infinity measures without it, as 1.1.9 ran); answers the old one. */
+export function setSlowRun(ms: number): number {
+  const old = slowRun
+  slowRun = ms
+  return old
+}
 let pulling = false
 /** Real runs not ended yet (an end includes the rendering it caused), when the last burst began and ended. */
 let busy = 0
 let burstStart = 0
 let quietSince = -Infinity
-/** The pause after the last burst: PULL_PAUSE, or twice the burst's length. */
+/** The pause after the last burst: PULL_PAUSE, or twice the burst's length, at most MAX_PAUSE. */
 let pause = PULL_PAUSE
 let timer: ReturnType<typeof setTimeout> | undefined
 /** The live queries holding back a re-run, by their resume. */
@@ -57,7 +74,7 @@ function ended() {
   setTimeout(() => {
     if (--busy) return
     quietSince = performance.now()
-    pause = Math.max(PULL_PAUSE, 2 * (quietSince - burstStart))
+    pause = Math.min(MAX_PAUSE, Math.max(PULL_PAUSE, 2 * (quietSince - burstStart)))
     scheduleBurst()
   })
 }
@@ -70,7 +87,7 @@ const HELD = Symbol('held')
  * this tab or another. `key` is reactive input of the query (a route's id): when it changes, the query starts over.
  * Unsubscribed with the calling component (or effect scope).
  *
- * While the sync pulls, re-runs are coalesced ({@link setLivePulling}): Dexie calls the query on a change; it reads
+ * While the sync pulls, and for a query whose last two runs were slow, re-runs are coalesced ({@link setLivePulling}): Dexie calls the query on a change; it reads
  * nothing then – it answers the last run's result, which Dexie drops when a change came during that run (so a list
  * still shows the pull's progress), or nothing new ({@link HELD}) – and that subscription observes nothing any more;
  * with the next burst a new subscription follows (one real run, observing again). A new key and `refresh` read at once.
@@ -85,6 +102,9 @@ export function useLive<T>(query: () => T | Promise<T>, initial: T, key?: () => 
   /** The subscription (counted), and the last result of a real run of it not answered yet. */
   let generation = 0
   let latest: T | typeof HELD = HELD
+  /** How long the last two real runs took (ms): both above {@link SLOW_RUN}, the next change is held like during a pull. */
+  let lastRunMs = 0
+  let previousRunMs = 0
 
   function resume() {
     if (!held.delete(resume)) return
@@ -92,7 +112,7 @@ export function useLive<T>(query: () => T | Promise<T>, initial: T, key?: () => 
   }
 
   const run = (): T | Promise<T> | typeof HELD => {
-    if (!fresh && pulling) {
+    if (!fresh && (pulling || (lastRunMs > slowRun && previousRunMs > slowRun))) {
       held.add(resume)
       scheduleBurst()
       const answer = latest
@@ -102,6 +122,7 @@ export function useLive<T>(query: () => T | Promise<T>, initial: T, key?: () => 
     fresh = false
     began()
     const mine = generation
+    const start = performance.now()
     let result: T | Promise<T>
     try {
       result = query()
@@ -109,10 +130,19 @@ export function useLive<T>(query: () => T | Promise<T>, initial: T, key?: () => 
       ended()
       throw e
     }
-    Promise.resolve(result).then((v) => {
-      if (mine === generation) latest = v
-      ended()
-    }, ended)
+    Promise.resolve(result).then(
+      (v) => {
+        previousRunMs = lastRunMs
+        lastRunMs = performance.now() - start
+        if (mine === generation) latest = v
+        ended()
+      },
+      () => {
+        previousRunMs = lastRunMs
+        lastRunMs = performance.now() - start
+        ended()
+      },
+    )
     return result
   }
   // Dexie treats async queries (native awaits) apart: the wrapper is what the query is.

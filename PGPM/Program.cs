@@ -82,6 +82,7 @@ public partial class Program
         app.UseSecurityHeaders();          // CSP and friends, for every response
         app.UseApiErrors();                // ProblemDetails, on /api only
         app.UseSpaFiles();                 // the web UI's files, anonymous (the shell holds no data)
+        app.UseSyncCompression();          // the sync's HTTP answers only (no secrets in them: BREACH)
         app.UseRouting();
         app.UsePlainNotFound();            // no endpoint: empty 404 (never the fallback policy's 401)
         app.UseRateLimiter();              // the login endpoints

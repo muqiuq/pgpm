@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using PGPM.Api;
 using PGPM.Api.V1.Contracts;
 using PGPM.Audit;
+using PGPM.Auth.Rights;
 using PGPM.Data;
 using PGPM.Items;
 using PGPM.Lib.Helper;
@@ -166,16 +167,65 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
         return new TrashRestoreResult(batchId, restored, skipped);
     }
 
+    /// <summary>The admin's purge (<see cref="PurgeBatchAsync"/>); 404 for a batch that isn't in the Trash. Admins only (the endpoint checks).</summary>
+    public async Task PurgeAsync(Viewer viewer, Guid batchId, CancellationToken ct)
+    {
+        if (!await PurgeBatchAsync(viewer, AuditWho.From(accessor), ChangeSource.Admin, batchId, ct))
+        {
+            throw ApiException.NotFound("Trash entry");
+        }
+    }
+
+    /// <summary>The most batches one run of <see cref="PurgeExpiredAsync"/> purges (each a transaction of its own).</summary>
+    public const int MaxExpiredPerRun = 100;
+
+    /// <summary>The purges of the system (<see cref="PurgeExpiredAsync"/>): no user, every right.</summary>
+    private static readonly Viewer SystemViewer = new(Guid.Empty, true, [], new UserRights(true, new Dictionary<Area, Level>()));
+
+    /// <summary>
+    /// Empties the Trash on its own (Sync:TrashDays, docs/35 §6.3): the item, map and app batches deleted more than
+    /// <paramref name="days"/> days ago and neither restored nor purged, oldest first, at most <see cref="MaxExpiredPerRun"/>,
+    /// each purged as an admin's purge is – audited <c>trash.purged</c> by the system. 0 or less: nothing. Answers how many.
+    /// </summary>
+    public async Task<int> PurgeExpiredAsync(int days, CancellationToken ct)
+    {
+        if (days <= 0)
+        {
+            return 0;
+        }
+        var cutoff = Clock.UtcNow - TimeSpan.FromDays(days);
+        DeleteRootKind[] kinds = [DeleteRootKind.Item, DeleteRootKind.Map, DeleteRootKind.App];
+        var due = await db.DeleteBatches.AsNoTracking()
+            .Where(b => kinds.Contains(b.RootKind) && b.DeletedAt < cutoff && b.RestoredAt == null && b.PurgedAt == null)
+            .OrderBy(b => b.DeletedAt).ThenBy(b => b.Id).Select(b => b.Id).Take(MaxExpiredPerRun).ToListAsync(ct);
+        var purged = 0;
+        foreach (var batchId in due)
+        {
+            using (ChangeContext.Use(ChangeContext.System))
+            {
+                if (await PurgeBatchAsync(SystemViewer, AuditWho.System, ChangeSource.System, batchId, ct))
+                {
+                    purged++;
+                }
+            }
+            db.ChangeTracker.Clear();
+        }
+        return purged;
+    }
+
     /// <summary>
     /// Deletes the batch's rows for good, with the rows below them that weren't deleted with them (an item's shares), and
     /// raises the tombstone horizon to the highest seq removed: a client whose cursor is below it may have missed a
-    /// tombstone and resets. Admins only (the endpoint checks).
+    /// tombstone and resets. False: no such batch in the Trash.
     /// </summary>
-    public async Task PurgeAsync(Viewer viewer, Guid batchId, CancellationToken ct)
+    private async Task<bool> PurgeBatchAsync(Viewer viewer, AuditWho who, ChangeSource source, Guid batchId, CancellationToken ct)
     {
-        await using var write = await writer.BeginAsync(viewer, ChangeSource.Admin, accessor.HttpContext?.TraceIdentifier, ct);
-        var batch = await db.DeleteBatches.FirstOrDefaultAsync(b => b.Id == batchId && b.RestoredAt == null && b.PurgedAt == null, ct)
-            ?? throw ApiException.NotFound("Trash entry");
+        await using var write = await writer.BeginAsync(viewer, source, accessor.HttpContext?.TraceIdentifier, ct);
+        var batch = await db.DeleteBatches.FirstOrDefaultAsync(b => b.Id == batchId && b.RestoredAt == null && b.PurgedAt == null, ct);
+        if (batch is null)
+        {
+            return false;
+        }
         var root = await (SyncTables.Find(batch.RootTable)?.FindAsync(db, batch.RootId, ct) ?? Task.FromResult<ISyncedEntity?>(null));
         var removed = new List<ISyncedEntity>();
         foreach (var table in SyncTables.All)
@@ -191,7 +241,7 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
             db.Remove(row);
         }
         batch.PurgedAt = Clock.UtcNow;
-        batch.PurgedBy = viewer.UserId;
+        batch.PurgedBy = viewer.UserId == Guid.Empty ? null : viewer.UserId;
         var title = root switch
         {
             ItemEntity item => $"{ItemEntity.Prefix(item.Type)}-{item.Number} {item.Title}",
@@ -199,7 +249,7 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
             Apps.AppEntity app => $"App {app.Name}",
             _ => $"{batch.RootTable} {batch.RootId}",
         };
-        AuditLog.Record(db, AuditEvents.TrashPurged, $"{title}: {removed.Count} row(s) deleted permanently", AuditWho.From(accessor),
+        AuditLog.Record(db, AuditEvents.TrashPurged, $"{title}: {removed.Count} row(s) deleted permanently", who,
             root switch
             {
                 ItemEntity i => AuditTarget.Item(i.Id, i.Title), Maps.MapEntity m => AuditTarget.Map(m.Id, m.Name), Apps.AppEntity a => AuditTarget.App(a.Id, a.Name),
@@ -210,6 +260,7 @@ public sealed class TrashService(PgpmDbContext db, SyncWriter writer, IHttpConte
         // No seq is spent, but the live connections should look: those behind the horizon reset.
         db.SyncSession.PendingHead = await SyncCounter.HeadAsync(db, ct);
         await write.CommitAsync(ct);
+        return true;
     }
 
     /// <summary>The row and everything below it, whatever its state (a purged item takes its shares).</summary>

@@ -30,23 +30,44 @@ export interface SearchOptions {
   limit?: number
 }
 
+/** The words of a query, normalised; the phrase is them joined by one space. */
+function wordsOf(query: string): string[] {
+  return normalise(query.trim()).split(/\s+/).filter(Boolean)
+}
+
+/** An item with its search texts normalised once (the corpus keeps them, docs/35 §5.2). */
+interface PreparedItem {
+  item: ItemRow
+  key: string
+  title: string
+  all: string
+}
+
+function prepareItem(
+  item: Pick<ItemRow, 'type' | 'number' | 'title' | 'description'> & Partial<Pick<ItemRow, 'statusLine'>>,
+): PreparedItem {
+  const key = normalise(itemKey(item))
+  const title = normalise(item.title ?? '')
+  const all = `${key} ${title} ${normalise(item.description ?? '')} ${normalise(item.statusLine ?? '')}`
+  return { item: item as ItemRow, key, title, all }
+}
+
+function rankItem(p: PreparedItem, words: readonly string[]): number | null {
+  if (!words.length || !words.every((w) => p.all.includes(w))) return null
+  const phrase = words.join(' ')
+  if (p.key === phrase || (p.item.number !== null && words.length === 1 && String(p.item.number) === phrase)) return 0
+  if (p.title.startsWith(phrase)) return 1
+  if (p.title.includes(phrase)) return 2
+  if (words.every((w) => p.title.includes(w) || p.key.includes(w))) return 3
+  return 4
+}
+
 /** How well an item matches (lower is better), or null when not every word occurs. */
 export function itemRank(
   item: Pick<ItemRow, 'type' | 'number' | 'title' | 'description'> & Partial<Pick<ItemRow, 'statusLine'>>,
   query: string,
 ): number | null {
-  const words = normalise(query.trim()).split(/\s+/).filter(Boolean)
-  if (!words.length) return null
-  const key = normalise(itemKey(item))
-  const title = normalise(item.title ?? '')
-  const all = `${key} ${title} ${normalise(item.description ?? '')} ${normalise(item.statusLine ?? '')}`
-  if (!words.every((w) => all.includes(w))) return null
-  const phrase = words.join(' ')
-  if (key === phrase || (item.number !== null && words.length === 1 && String(item.number) === phrase)) return 0
-  if (title.startsWith(phrase)) return 1
-  if (title.includes(phrase)) return 2
-  if (words.every((w) => title.includes(w) || key.includes(w))) return 3
-  return 4
+  return rankItem(prepareItem(item), wordsOf(query))
 }
 
 /**
@@ -54,15 +75,27 @@ export function itemRank(
  * contains it, all its words in the title, the short description last.
  */
 export function reportRank(report: Pick<StatusReportRow, 'title' | 'summary'>, query: string): number | null {
-  const words = normalise(query.trim()).split(/\s+/).filter(Boolean)
-  if (!words.length) return null
+  return rankReport(prepareReport(report as StatusReportRow), wordsOf(query))
+}
+
+/** A report without its body, its title and short description normalised once. */
+interface PreparedReport {
+  report: StatusReportRow
+  title: string
+  all: string
+}
+
+function prepareReport(report: StatusReportRow): PreparedReport {
   const title = normalise(report.title ?? '')
-  const all = `${title} ${normalise(report.summary ?? '')}`
-  if (!words.every((w) => all.includes(w))) return null
+  return { report, title, all: `${title} ${normalise(report.summary ?? '')}` }
+}
+
+function rankReport(p: PreparedReport, words: readonly string[]): number | null {
+  if (!words.length || !words.every((w) => p.all.includes(w))) return null
   const phrase = words.join(' ')
-  if (title.startsWith(phrase)) return 1
-  if (title.includes(phrase)) return 2
-  if (words.every((w) => title.includes(w))) return 3
+  if (p.title.startsWith(phrase)) return 1
+  if (p.title.includes(phrase)) return 2
+  if (words.every((w) => p.title.includes(w))) return 3
   return 4
 }
 
@@ -93,19 +126,62 @@ function snippet(text: string | null | undefined): string {
   return line ? (line.length > 80 ? `${line.slice(0, 80)}…` : line) : ''
 }
 
-/** The items, reports and persons the query finds, best first: items, then reports, then persons. */
-export async function searchLocal(db: PgpmDb, query: string, options: SearchOptions = {}): Promise<SearchResult[]> {
-  const limit = options.limit ?? 8
-  if (!query.trim()) return []
-  const [items, reports, types, persons] = await Promise.all([
-    db.synced('items').toArray() as unknown as Promise<ItemRow[]>,
-    db.synced('status_reports').toArray() as unknown as Promise<StatusReportRow[]>,
-    db.synced('report_types').toArray() as unknown as Promise<ReportTypeRow[]>,
+/**
+ * What the search looks through (docs/35 §5.2), read once when the search opens and kept while it is open – typing
+ * then searches memory, not IndexedDB. `reports` is null until {@link loadReportCorpus} added them (they come second:
+ * the items answer first). Changes while it is open aren't seen until it is loaded again.
+ */
+export interface SearchCorpus {
+  items: PreparedItem[]
+  itemsById: ReadonlyMap<string, ItemRow>
+  persons: readonly PersonRow[]
+  reportTypes: ReadonlyMap<string, ReportTypeRow>
+  reports: readonly PreparedReport[] | null
+}
+
+/** The live items of known types, the persons and the report types; the reports not yet. */
+export async function loadCorpus(db: PgpmDb): Promise<SearchCorpus> {
+  const items: PreparedItem[] = []
+  const itemsById = new Map<string, ItemRow>()
+  await db.synced('items').each((row) => {
+    const item = row as unknown as ItemRow
+    if (item.deleted || !itemTypes[item.type]) return
+    items.push(prepareItem(item))
+    itemsById.set(item.id, item)
+  })
+  const [persons, types] = await Promise.all([
     db.synced('persons').toArray() as unknown as Promise<PersonRow[]>,
+    db.synced('report_types').toArray() as unknown as Promise<ReportTypeRow[]>,
   ])
-  const foundItems = items
-    .filter((i) => !i.deleted && itemTypes[i.type])
-    .map((i) => ({ i, rank: itemRank(i, query) }))
+  return {
+    items,
+    itemsById,
+    persons: persons.filter((p) => !p.deleted && p.isActive !== false),
+    reportTypes: new Map(types.map((t) => [t.id, t])),
+    reports: null,
+  }
+}
+
+/** The corpus with the live reports on its items, without their bodies (never searched; the largest texts). */
+export async function loadReportCorpus(db: PgpmDb, corpus: SearchCorpus): Promise<SearchCorpus> {
+  const reports: PreparedReport[] = []
+  await db.synced('status_reports').each((row) => {
+    const report = row as unknown as StatusReportRow
+    if (report.deleted || !corpus.itemsById.has(report.itemId)) return
+    const kept = { ...report }
+    delete (kept as Partial<StatusReportRow>).body
+    reports.push(prepareReport(kept))
+  })
+  return { ...corpus, reports }
+}
+
+/** The items, reports and persons the query finds in the corpus, best first: items, then reports, then persons. */
+export function searchCorpus(corpus: SearchCorpus, query: string, options: SearchOptions = {}): SearchResult[] {
+  const limit = options.limit ?? 8
+  const words = wordsOf(query)
+  if (!words.length) return []
+  const foundItems = corpus.items
+    .map((p) => ({ i: p.item, rank: rankItem(p, words) }))
     .filter((r): r is { i: ItemRow; rank: number } => r.rank !== null)
     .sort(
       (a, b) =>
@@ -123,17 +199,14 @@ export async function searchLocal(db: PgpmDb, query: string, options: SearchOpti
       subtitle: (hasWords(i.statusLine, query) ? i.statusLine : snippet(i.description)) || itemTypes[i.type].title,
       to: itemRoute(i),
     }))
-  const itemsById = new Map(items.filter((i) => !i.deleted && itemTypes[i.type]).map((i) => [i.id, i]))
-  const typesById = new Map(types.map((t) => [t.id, t]))
-  const foundReports = reports
-    .filter((r) => !r.deleted && itemsById.has(r.itemId))
-    .map((r) => ({ r, rank: reportRank(r, query) }))
+  const foundReports = (corpus.reports ?? [])
+    .map((p) => ({ r: p.report, rank: rankReport(p, words) }))
     .filter((x): x is { r: StatusReportRow; rank: number } => x.rank !== null)
     .sort((a, b) => a.rank - b.rank || newestFirst(a.r, b.r))
     .slice(0, limit)
     .map(({ r }): SearchResult => {
-      const item = itemsById.get(r.itemId)!
-      const type = typesById.get(r.typeId)
+      const item = corpus.itemsById.get(r.itemId)!
+      const type = corpus.reportTypes.get(r.typeId)
       return {
         kind: 'report',
         id: r.id,
@@ -145,8 +218,7 @@ export async function searchLocal(db: PgpmDb, query: string, options: SearchOpti
         to: reportRoute(item, r.id),
       }
     })
-  const foundPersons = persons
-    .filter((p) => !p.deleted && p.isActive !== false)
+  const foundPersons = corpus.persons
     .map((p) => ({ p, rank: personRank(p, query) }))
     .filter((r): r is { p: PersonRow; rank: number } => r.rank !== null)
     .sort((a, b) => a.rank - b.rank || a.p.displayName.localeCompare(b.p.displayName))
@@ -160,4 +232,10 @@ export async function searchLocal(db: PgpmDb, query: string, options: SearchOpti
       to: { name: 'person', params: { id: p.id } },
     }))
   return [...foundItems, ...foundReports, ...foundPersons]
+}
+
+/** The items, reports and persons the query finds, best first – the corpus loaded for this one query. */
+export async function searchLocal(db: PgpmDb, query: string, options: SearchOptions = {}): Promise<SearchResult[]> {
+  if (!query.trim()) return []
+  return searchCorpus(await loadReportCorpus(db, await loadCorpus(db)), query, options)
 }

@@ -91,6 +91,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test.use({ colorScheme })
 
     test(`Ana sees what Ben changed on what she can read, live (${colorScheme})`, async ({ page }) => {
+      test.setTimeout(180_000)
       const stamp = Date.now().toString(36)
       const [ana, benUser] = team.users as [TestUser, TestUser]
       const shared = await note(`Shared minutes ${stamp}`, true)
@@ -106,10 +107,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(line.locator('.dot.on'), 'nothing is new on the first visit').toHaveCount(0)
       await audit(page, 'Recent changes')
 
-      // Seen after 3 s in view; Ben's rename arrives with the next pull: updated, and new.
+      // Seen after 3 s in view; Ben's rename arrives with the next pull, read again at most once a minute (docs/35
+      // §7.1): updated, and new.
       await page.waitForFunction(() => !!localStorage.getItem('pgpm.dashboard.recent-seen'))
       await rename(shared, `Shared minutes ${stamp}`, `Shared minutes v2 ${stamp}`)
-      await expect(line).toContainText(`${benUser.name} updated note N-`, { timeout: 30_000 })
+      await expect(line).toContainText(`${benUser.name} updated note N-`, { timeout: 75_000 })
       await expect(line).toContainText(`Shared minutes v2 ${stamp}`)
       await expect(line.locator('.dot.on')).toHaveCount(1)
       await expect(page.getByTestId('tile-recent-changes')).toContainText('New changes')

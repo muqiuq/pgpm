@@ -120,12 +120,26 @@ public abstract class PeriodicSyncTask(string name, TimeSpan interval, IDbContex
     }
 }
 
-/// <summary><see cref="TombstonePruner"/> hourly.</summary>
-public sealed class TombstonePrunerTask(IDbContextFactory<PgpmDbContext> dbs, IOptions<SyncOptions> options, ILogger<TombstonePrunerTask> logger)
+/// <summary>
+/// <see cref="TombstonePruner"/> hourly, and with Sync:TrashDays above 0 the Trash's batches older than that
+/// (<see cref="TrashService.PurgeExpiredAsync"/>, docs/35 §6.3).
+/// </summary>
+public sealed class TombstonePrunerTask(IDbContextFactory<PgpmDbContext> dbs, IOptions<SyncOptions> options, IServiceProvider services,
+    ILogger<TombstonePrunerTask> logger)
     : PeriodicSyncTask(TombstonePruner.HealthKey, TimeSpan.FromHours(1), dbs, logger)
 {
-    protected override async Task<string> RunAsync(PgpmDbContext db, CancellationToken ct) =>
-        $"{await TombstonePruner.RunOnceAsync(db, options.Value, ct)} tombstones pruned";
+    protected override async Task<string> RunAsync(PgpmDbContext db, CancellationToken ct)
+    {
+        var pruned = await TombstonePruner.RunOnceAsync(db, options.Value, ct);
+        var days = options.Value.TrashDays;
+        if (days <= 0)
+        {
+            return $"{pruned} tombstones pruned";
+        }
+        db.ChangeTracker.Clear();
+        var trash = new TrashService(db, new SyncWriter(db, services), new HttpContextAccessor());
+        return $"{pruned} tombstones pruned, {await trash.PurgeExpiredAsync(days, ct)} Trash entries older than {days} days purged";
+    }
 }
 
 /// <summary>

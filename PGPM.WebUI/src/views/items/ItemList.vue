@@ -27,6 +27,7 @@ import { useCatalogue } from '@/local/catalogue'
 import { localDb } from '@/local/db'
 import { allowsComment, oneValuePerField } from '@/local/fields'
 import { selectableStatuses, today } from '@/local/items'
+import { linksOfType, rowsOfType, type TypeLinks } from '@/local/listLookups'
 import { useNavPresence, usePersons, useStatuses, useUserPersons } from '@/local/lookups'
 import { attentionCounts, attentionDays, reportTypes } from '@/local/reports'
 import {
@@ -36,7 +37,6 @@ import {
   type FieldDefinitionRow,
   type FieldValueRow,
   type InitiativeFormRow,
-  type ItemLinkRow,
   type ItemRow,
   type ItemShareRow,
   type ItemType,
@@ -100,29 +100,27 @@ const now = useNow()
 const info = itemTypes[props.type]
 
 // --- the lookups the filters and columns need ---
+// By index, for this type's items only (docs/35 §4): a change of another type's rows – a ticked task, a report on an
+// idea – doesn't re-run them. Small configuration tables are read whole.
 const all =
   <T,>(table: string) =>
   async () =>
     ((await localDb().synced(table).toArray()) as unknown as (T & { deleted?: boolean })[]).filter((r) => !r.deleted)
-const assignments = useLive(all<AssignmentRow>('assignments'), [] as AssignmentRow[])
-const shares = useLive(all<ItemShareRow>('item_shares'), [] as ItemShareRow[])
-const links = useLive(all<ItemLinkRow>('item_links'), [] as ItemLinkRow[])
-const types = useLive(async () => {
-  const map = new Map<string, ItemType>()
-  await localDb()
-    .synced('items')
-    .each((row) => {
-      if (row.deleted !== true) map.set(row.id, row.type as ItemType)
-    })
-  return map
-}, new Map<string, ItemType>())
+const ofType =
+  <T,>(table: string) =>
+  () =>
+    rowsOfType<T>(localDb(), props.type, table)
+const assignments = useLive(ofType<AssignmentRow>('assignments'), [] as AssignmentRow[])
+const shares = useLive(ofType<ItemShareRow>('item_shares'), [] as ItemShareRow[])
+// The links both ways, and the types of the items at their other ends (a link filter's target types).
+const linked = useLive(() => linksOfType(localDb(), props.type), { links: [], types: new Map() } as TypeLinks)
 // Matrix maps that show the type: a quadrant column and filter each (phase 5).
 const quadrants = useItemQuadrants(props.type)
 const templates = useLive(
   async () => new Map((await all<ProjectTemplateRow>('project_templates')()).map((t) => [t.id, t.name])),
   new Map<string, string>(),
 )
-// Initiatives (doc 20 §6.2): their forms' names, and the keys of what they were converted to.
+// Initiatives (doc 20 §6.2): their forms' names, and the keys and types of what they were converted to.
 const isInitiative = props.type === 'initiative'
 const forms = useLive(
   async () =>
@@ -131,18 +129,33 @@ const forms = useLive(
       : new Map<string, string>(),
   new Map<string, string>(),
 )
-const keys = useLive(async () => {
-  if (!isInitiative) return new Map<string, string>()
-  const db = localDb()
-  const sources = (await db.synced('items').where('type').equals('initiative').toArray()) as unknown as ItemRow[]
-  const ids = [...new Set(sources.flatMap((i) => (i.convertedToItemId ? [i.convertedToItemId] : [])))]
-  const targets = (await db.synced('items').bulkGet(ids)) as unknown as (ItemRow | undefined)[]
-  return new Map(targets.flatMap((t) => (t && !t.deleted ? [[t.id, itemKey(t)] as const] : [])))
-}, new Map<string, string>())
+const converted = useLive(
+  async () => {
+    const keys = new Map<string, string>()
+    const types = new Map<string, ItemType>()
+    if (!isInitiative) return { keys, types }
+    const db = localDb()
+    const sources = (await db.synced('items').where('type').equals('initiative').toArray()) as unknown as ItemRow[]
+    const ids = [...new Set(sources.flatMap((i) => (i.convertedToItemId ? [i.convertedToItemId] : [])))]
+    const targets = (await db.synced('items').bulkGet(ids)) as unknown as (ItemRow | undefined)[]
+    for (const t of targets) {
+      if (!t || t.deleted) continue
+      keys.set(t.id, itemKey(t))
+      types.set(t.id, t.type)
+    }
+    return { keys, types }
+  },
+  { keys: new Map<string, string>(), types: new Map<string, ItemType>() },
+)
+const types = computed(() =>
+  converted.value.value.types.size
+    ? new Map([...linked.value.value.types, ...converted.value.value.types])
+    : linked.value.value.types,
+)
 const { catalogue } = useCatalogue()
 const hasFields = info.hasSections
 const fieldValueRows = useLive(
-  async () => (hasFields ? oneValuePerField(await all<FieldValueRow>('field_values')()) : []),
+  async () => (hasFields ? oneValuePerField(await ofType<FieldValueRow>('field_values')()) : []),
   [] as FieldValueRow[],
 )
 const fieldValues = computed(() => {
@@ -169,11 +182,15 @@ const fieldComments = computed(() => {
   return byItem
 })
 
-// The status reports (doc 16 §2.6): an item's last one and its reports needing attention, as columns.
+// The status reports (doc 16 §2.6): an item's last one and its reports needing attention, as columns – read only while
+// one of those columns is shown or sorted by (docs/35 §4.2: a report's body is the largest text on a device).
 const hasReports = info.hasReports
+const reportColumns = ['last_report', 'attention_reports']
+const reportsNeeded = ref(false)
 const reportRows = useLive(
-  async () => (hasReports ? await all<StatusReportRow>('status_reports')() : []),
+  async () => (hasReports && reportsNeeded.value ? await ofType<StatusReportRow>('status_reports')() : []),
   [] as StatusReportRow[],
+  () => reportsNeeded.value,
 )
 const reportTypeRows = useLive(async () => (hasReports ? await reportTypes(localDb()) : []), [] as ReportTypeRow[])
 const reportTypesById = computed(() => new Map(reportTypeRows.value.value.map((t) => [t.id, t])))
@@ -189,14 +206,14 @@ const context = computed<ListContext>(() => ({
     (a) => a.itemId,
   ),
   shares: groupBy(shares.value.value, (s) => s.itemId),
-  outgoing: groupBy(links.value.value, (l) => l.fromItemId),
-  incoming: groupBy(links.value.value, (l) => l.toItemId),
-  types: types.value.value,
+  outgoing: groupBy(linked.value.value.links, (l) => l.fromItemId),
+  incoming: groupBy(linked.value.value.links, (l) => l.toItemId),
+  types: types.value,
   persons: persons.byId.value,
   userName: (id) => users.nameOf(id, ''),
   templates: templates.value.value,
   forms: forms.value.value,
-  keys: keys.value.value,
+  keys: converted.value.value.keys,
   me: { userId: session.user?.id ?? null, personId: session.personId },
   now: now.value,
   catalogue: catalogue.value,
@@ -285,6 +302,13 @@ function applyView(state: ViewState | null) {
 
 const currentState = computed(() => table.currentState())
 const shownColumns = computed(() => visibleColumns(props.type, columns.value, context.value, quadrants.columns.value))
+watch(
+  () =>
+    (columns.value.length ? columns.value : defaultColumns(props.type)).some((id) => reportColumns.includes(id)) ||
+    currentState.value.sort.some((key) => reportColumns.includes(key.replace(/^-/, ''))),
+  (needed) => (reportsNeeded.value = needed),
+  { immediate: true },
+)
 const allColumns = computed(() => columnsFor(props.type, context.value, quadrants.columns.value))
 const statusOptions = computed(() =>
   info.hasStatus ? selectableStatuses(statuses.all.value, props.type, null).filter((s) => !s.isArchived) : [],

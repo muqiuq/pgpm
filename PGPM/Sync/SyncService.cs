@@ -137,6 +137,12 @@ public sealed class SyncOptions
     /// <summary>Tombstones of <c>other</c> delete batches (not the Trash) are pruned after this many days.</summary>
     public int TombstoneDays { get; set; } = 90;
 
+    /// <summary>
+    /// The Trash's items, maps and apps are purged for good after this many days (docs/35 §6.3), audited as the system's;
+    /// 0 (the default): never, only an admin purges.
+    /// </summary>
+    public int TrashDays { get; set; }
+
     public LiveOptions Live { get; set; } = new();
 }
 
@@ -156,6 +162,12 @@ public sealed class LiveOptions
 
     /// <summary>A connection that sends no hello within this time is closed.</summary>
     public int HelloTimeoutSeconds { get; set; } = 15;
+
+    /// <summary>
+    /// The wait after a commit before a connection pulls, in ms; null (the default): by the open connections, 25 / 100 / 250
+    /// ms (<see cref="Live.LiveSyncHub.FeedDelayFor"/>, docs/35 §7.2).
+    /// </summary>
+    public int? FeedDelayMs { get; set; }
 }
 
 /// <summary>

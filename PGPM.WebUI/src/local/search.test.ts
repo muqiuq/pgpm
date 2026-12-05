@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { memoryDb } from '@/test/memoryDb'
 import type { PgpmDb } from './db'
-import { itemRank, personRank, reportRank, searchLocal } from './search'
+import { itemRank, loadCorpus, loadReportCorpus, personRank, reportRank, searchCorpus, searchLocal } from './search'
 
 describe('the global search (docs/01 §3): items and persons, locally', () => {
   let db: PgpmDb
@@ -165,5 +165,35 @@ describe('the global search (docs/01 §3): items and persons, locally', () => {
 
   it('limits each kind', async () => {
     expect((await searchLocal(db, 'e', { limit: 2 })).filter((r) => r.kind === 'item')).toHaveLength(2)
+  })
+
+  it('searches a corpus read once: items first, the reports added second without their bodies (docs/35 §5.2)', async () => {
+    await db.synced('status_reports').put({
+      id: 'r1',
+      itemId: 'p6',
+      typeId: 't1',
+      title: 'Website vendor late',
+      summary: 'Moves',
+      body: 'A long body',
+      occurredOn: '2026-11-20',
+      createdAt: '2026-11-20T10:00:00Z',
+      deleted: false,
+    })
+    const corpus = await loadCorpus(db)
+    // Without the reports yet: items and persons only.
+    const once = await searchLocal(db, 'website')
+    expect(searchCorpus(corpus, 'website')).toEqual(once.filter((r) => r.kind !== 'report'))
+    expect(searchCorpus(corpus, 'website').map((r) => r.kind)).toEqual(['item', 'item', 'item', 'item', 'person'])
+    const full = await loadReportCorpus(db, corpus)
+    expect(full.reports!.map((p) => p.report.body)).toEqual([undefined])
+    expect(searchCorpus(full, 'website vendor').map((r) => r.id)).toEqual(['r1'])
+    // Memory only: a change after loading isn't seen until it is loaded again.
+    await db.synced('items').put({ id: 'i7', type: 'idea', number: 70, title: 'Website again', deleted: false })
+    expect(searchCorpus(full, 'again')).toEqual([])
+    expect(searchCorpus(await loadCorpus(db), 'again').map((r) => r.id)).toEqual(['i7'])
+    // The same answers as searching once.
+    expect(searchCorpus(full, 'website')).toEqual(
+      await searchLocal(db, 'website').then((r) => r.filter((x) => x.id !== 'i7')),
+    )
   })
 })

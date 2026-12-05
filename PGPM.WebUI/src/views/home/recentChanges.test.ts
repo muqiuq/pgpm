@@ -107,9 +107,9 @@ describe('Recent changes, the pure parts (doc 31 §3.1)', () => {
     expect(localStorage.getItem(expandedKey)).toBeNull()
   })
 
-  it('reads again after a pull at most every 10 s', () => {
-    expect(refetchDelay(0, 50_000)).toBe(0)
-    expect(refetchDelay(45_000, 50_000)).toBe(5_000)
-    expect(refetchDelay(50_000, 50_000)).toBe(10_000)
+  it('reads again after a pull at most once a minute (docs/35 §7.1)', () => {
+    expect(refetchDelay(0, 60_000)).toBe(0)
+    expect(refetchDelay(45_000, 50_000)).toBe(55_000)
+    expect(refetchDelay(50_000, 50_000)).toBe(60_000)
   })
 })

@@ -14,6 +14,7 @@ import { conflictActions } from './resolve'
 import type { SocketLike } from './live'
 import { SyncEngine, type Notice } from './sync'
 import { tableDef } from './tables'
+import { sweepTombstones } from './sweep'
 import { setLivePulling } from './useLive'
 
 /**
@@ -74,9 +75,11 @@ export const engine: SyncEngine = new SyncEngine({
   notify: (notice) => noticeListeners.forEach((l) => l(notice)),
   onEditing: receiveEditing,
   // The file pipeline after each run that reached the server: the bytes of the rows it has now, then the images
-  // every device keeps (docs/03 §10.2); and the persons' reconcile (docs/18 §6).
+  // every device keeps (docs/03 §10.2); the persons' reconcile (docs/18 §6); once a day the old deleted rows
+  // (docs/35 §6.2).
   afterRun: (): Promise<number> => {
     appPersons.schedule()
+    void sweepTombstones(localDb()).catch(() => undefined)
     return appFiles.flushPendingUploads().then(() => appFiles.prefetch())
   },
   pulled: (changes, evictions) => appPersons.noted(changes, evictions),

@@ -258,10 +258,12 @@ ASP.NET configuration: `appsettings.json` in the image, overridden by environmen
 | `Files:UploadsPerHour` / `MinFreeMb` | 200 / 1024 | uploads per user and hour / the disk's reserve: an upload that would leave less is refused, the hourly check warns below it |
 | `Sync:PageLimit` / `MaxMutations` / `MaxBodyBytes` | 500 / 200 / 8388608 (8 MiB) | pull page size (1–1000) / changes per push / push body |
 | `Sync:TombstoneDays` | 90 | how long tombstones outside the trash are kept |
+| `Sync:TrashDays` | 0 | the Trash's items, maps and apps are deleted for good after this many days, audited as the system's; 0: never (only an admin purges). 180 is a good value for a large instance |
 | `Sync:Live:Enabled` | true | the live WebSocket channel (off: polling only) |
 | `Sync:Live:MaxConnectionsPerUser` | 10 | open live connections per user |
 | `Sync:Live:AckTimeoutSeconds` / `HeartbeatSeconds` | 30 / 25 | flow control / heartbeat |
 | `Sync:Live:RevalidateSeconds` / `HelloTimeoutSeconds` | 60 / 15 | session re-check / time for the client's hello |
+| `Sync:Live:FeedDelayMs` | unset | the wait after a change before the live channel delivers it; unset: 25 ms, 100 ms above 100 open connections, 250 ms above 300 – so that one delivery carries several changes |
 
 **Maps**
 
@@ -952,6 +954,10 @@ against the last report before offering it.
   live, else at its next sync); the audit log records it as `system.client_reset`. Use it for a device that is stuck
   or far behind. Release 1.1 adds the task *form request endings* (every ten minutes: it ends the requests whose person
   no longer qualifies after a Microsoft sign-in's app roles or a person's link changed), listed with the others.
+- **Large instances** (thousands of items, hundreds of users, docs/34): the sync's answers are compressed by the app
+  (no proxy setting needed); devices drop deleted rows 30 days after the deletion; set `Sync:TrashDays` (e.g. 180) so
+  that the Trash doesn't grow for ever; the live channel waits a little longer between deliveries with many open
+  connections (`Sync:Live:FeedDelayMs`).
 - **Logs**: `docker compose logs -f pgpm` (console, rotated by Docker: 3 × 10 MB). The **audit log**
   (*Administration → Audit log*) has sign-ins, refusals and every administrative change.
 

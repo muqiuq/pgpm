@@ -2,18 +2,18 @@
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import OfflinePersonsNote from '@/components/items/OfflinePersonsNote.vue'
 import { localDb } from '@/local/db'
 import { useOnline } from '@/local/lookups'
-import { searchLocal, type SearchResult } from '@/local/search'
-import { useLive } from '@/local/useLive'
+import { loadCorpus, loadReportCorpus, searchCorpus, type SearchCorpus, type SearchResult } from '@/local/search'
 import { useSession } from '@/stores/session'
 
 /**
  * The global search in the app bar (docs/01 §3): Ctrl/⌘ K focuses it; it searches every item type, the status reports
- * (doc 16 §2.6) and the persons in the local data (local/search.ts) – instant, offline, following changes live – and
+ * (doc 16 §2.6) and the persons in the local data (local/search.ts) – instant, offline; what it searches is read once
+ * when it opens (the items first, then the reports) and kept until 30 s after it closed (docs/35 §5.2) – and
  * lists the results grouped *Items* / *Reports* / *Persons* below the field; online a last entry, *Search the directory
  * for "…"*, opens the Persons page with the search (the device holds only the persons one works with, docs/18 §3.2),
  * offline a line says so. Persons and that entry only with *Persons: View*: they open the directory's pages (doc 22). ↑/↓ move, Enter opens, Esc closes; a click opens too. A combobox with its listbox
@@ -41,17 +41,48 @@ watch(query, (value) => {
   timer = setTimeout(() => (debounced.value = value), 80)
 })
 
-const found = useLive(
-  () => searchLocal(localDb(), debounced.value),
-  [] as SearchResult[],
-  () => debounced.value,
+// What the search looks through: read when it opens, not on every keystroke or change (docs/35 §5.2).
+const corpus = shallowRef<SearchCorpus | null>(null)
+let loading: Promise<void> | null = null
+let generation = 0
+let dropTimer: ReturnType<typeof setTimeout> | undefined
+function ensureCorpus() {
+  clearTimeout(dropTimer)
+  if (corpus.value || loading) return
+  const mine = ++generation
+  loading = (async () => {
+    const db = localDb()
+    const items = await loadCorpus(db)
+    if (mine !== generation) return
+    corpus.value = items
+    const withReports = await loadReportCorpus(db, items)
+    if (mine === generation) corpus.value = withReports
+  })()
+    .catch(() => {
+      // Nothing found rather than an error in the app bar.
+    })
+    .finally(() => (loading = null))
+}
+watch(open, (isOpen) => {
+  if (isOpen) return ensureCorpus()
+  clearTimeout(dropTimer)
+  dropTimer = setTimeout(() => {
+    generation++
+    corpus.value = null
+  }, 30_000)
+})
+watch(debounced, (text) => {
+  if (text.trim()) ensureCorpus()
+})
+const found = computed<SearchResult[]>(() =>
+  corpus.value && debounced.value.trim() ? searchCorpus(corpus.value, debounced.value) : [],
 )
 const online = useOnline()
 const session = useSession()
 /** The persons lead to the directory's pages, which need Persons: View (doc 22). */
 const directory = computed(() => session.allows(['Persons', 'View']))
 const local = computed(() =>
-  debounced.value.trim() ? found.value.value.filter((r) => directory.value || r.kind !== 'person') : [],
+  debounced.value.trim() ? found.value.filter((r) => directory.value || r.kind !== 'person') : [],
 )
 /** The local results, and online the directory's entry last (with Persons: View). */
 const results = computed<SearchResult[]>(() => {
@@ -69,7 +100,7 @@ const results = computed<SearchResult[]>(() => {
     },
   ]
 })
-const ready = computed(() => found.loaded.value && debounced.value === query.value)
+const ready = computed(() => !!corpus.value && debounced.value === query.value)
 watch(results, () => (active.value = 0))
 
 const groups = computed(() => {
@@ -158,6 +189,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   clearTimeout(timer)
+  clearTimeout(dropTimer)
 })
 </script>
 

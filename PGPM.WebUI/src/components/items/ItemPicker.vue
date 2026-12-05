@@ -26,9 +26,22 @@ const query = ref('')
 const active = ref(0)
 const input = ref<{ $el?: HTMLElement } | null>(null)
 
+// Read only while the dialog is open – it sits hidden in every edit page (docs/35 §5.3) – and by the `type` index when
+// the types are narrowed.
 const items = useLive(
-  async () => ((await localDb().synced('items').toArray()) as unknown as ItemRow[]).filter((i) => !i.deleted),
+  async () => {
+    if (!visible.value) return [] as ItemRow[]
+    const store = localDb().synced('items')
+    const rows = props.types
+      ? await store
+          .where('type')
+          .anyOf([...props.types])
+          .toArray()
+      : await store.toArray()
+    return (rows as unknown as ItemRow[]).filter((i) => !i.deleted)
+  },
   [] as ItemRow[],
+  () => `${visible.value}:${props.types?.join() ?? ''}`,
 )
 
 const results = computed(() => {

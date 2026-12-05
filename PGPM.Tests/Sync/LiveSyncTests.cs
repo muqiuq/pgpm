@@ -320,4 +320,18 @@ public sealed class LiveSyncTests
         await live.SendAsync(new JsonObject { ["type"] = "ping" });
         Assert.IsNotNull(await live.WaitForAsync(m => m.Str("type") == "pong", Wait));
     }
+
+    /// <summary>The wait before a pull grows with the open connections (docs/35 §7.2); Sync:Live:FeedDelayMs fixes it.</summary>
+    [TestMethod]
+    [DataRow(0, null, 25)]
+    [DataRow(50, null, 25)]
+    [DataRow(100, null, 25)]
+    [DataRow(150, null, 100)]
+    [DataRow(300, null, 100)]
+    [DataRow(400, null, 250)]
+    [DataRow(400, 10, 10)]
+    [DataRow(50, 500, 500)]
+    [DataRow(50, -5, 0)]
+    public void TheFeedDelayGrowsWithTheConnections(int connections, int? fixedMs, int expectedMs) =>
+        Assert.AreEqual(TimeSpan.FromMilliseconds(expectedMs), PGPM.Sync.Live.LiveSyncHub.FeedDelayFor(connections, fixedMs));
 }

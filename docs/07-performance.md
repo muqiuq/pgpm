@@ -2,7 +2,7 @@
 
 > Status: v1.2 (2026-11-29) · phase 7 hardening, track H1; §2.3's list during a first sync: follow-up after H2; the 1.x
 > packages: roles in the pull (§1.1, P6), persons in the first sync (§1.2, P9), guards (§3); the second round's menus by
-> access (§3, doc 20 P11)
+> access (§3, doc 20 P11); a device at doc 34's scale (§2.4, doc 35 P54–P57)
 > Targets: [05 Build plan](05-build-plan.md) §3 phase 7 (10,000 items in lists, 1,000-element maps, 50 concurrent live
 > clients on one instance), §7 spikes S1/S2 · implementation: [03](03-implementation-reference.md) §11.6, §12.3, §13.1
 
@@ -20,6 +20,8 @@
 | 1,000-element map, real app: pan and zoom | spike S2 (playground): 60 fps, throttled zooms 43–54 fps | **60 fps in every phase**; 4× throttled 55–60 fps | §2.2, `e2e/perf.spec.ts` |
 | First sync of 10,000 shared notes, roles that grant access in the pull (P6) | 1,018–1,438 ms (without the roles term) | 1,036–1,433 ms (ratio 1.00–1.03) | §1.1, `ProjectOwnerLoadTests` |
 | A teammate's first sync, 5,000 persons in the tenant (P9): persons delivered | 5,006 (the whole directory, 3.1 MB more) | **502**; the sync 4.2 MB in 215 ms | §1.2, `PersonsPullLoadTests` |
+| Doc 34's device (43,000 items, ~200,000 rows): the *Projects* list open while 50 tasks are ticked (doc 35) | 100 re-runs, 15–18 s of queries | **none** | §2.4, `scale.perf.test.ts` |
+| 〃 the global search, per keystroke | 580–700 ms | **12 ms** (after one read of ~0.6 s when it opens) | §2.4 |
 
 ## 1. Server: the live feed under load
 
@@ -229,6 +231,47 @@ transaction each as the engine does, into fake-indexeddb, with the list's three 
 (fake-indexeddb reads 10,000 rows faster than a browser's IndexedDB, which is why the real app gains more.)
 `src/local/useLive.test.ts` counts the re-runs of a 16-page pull (bursts at least 500 ms apart and one after it; a run
 per page without the coalescing) and checks that the held queries run together.
+
+### 2.4 A device at doc 34's scale (doc 35)
+
+**Setup.** `PGPM.WebUI/src/local/scale.perf.test.ts` (`tools/npm.sh run bench`, `PGPM_SCALE` to shrink it; skipped by
+`npm test`), seeded by `src/test/scaleSeed.ts`: 1,000 projects, 2,000 ideas, 40,000 notes standing in for tasks
+(P50 isn't built: what matters is many rows of another type in `items`), 45,000 assignments, 6,000 shares, 8,000
+links, 75,000 field values, 26,000 status reports with ~2 KB bodies – written straight into fake-indexeddb (Node 24 in
+the node container, as §2.1). Fake-indexeddb reads slower per request and faster per row than a browser; the
+comparison is what counts. Two runs each.
+
+| Case | 1.1.9 | doc 35 |
+|---|---|---|
+| The *Projects* list's lookups, first answer (median of 5) | 572–585 ms, 204,000 rows (every assignment, share, link, item, field value and report) | **520–529 ms, 29,440 rows** (the projects' own, by index); with the *Last report* column 625–670 ms, 38,440 rows |
+| The list open while 50 tasks are ticked (a note's title and its assignment, 20 ms apart) | 100 re-runs, 15.0–18.1 s of queries in 16.9–19.8 s | **0 re-runs** (by index); whole tables with only the slow rule (two runs over 150 ms): 52 re-runs, 1.4 s |
+| The global search, 7 queries typed (`w` … `website relaunch`) | 580–704 ms per query (every item, report and person read each time) | the corpus: items after 329–370 ms, reports after 526–593 ms, then **11.7–12.2 ms per keystroke** |
+
+**What changed** (docs/03 §12.15, doc 35 §4–§5):
+
+1. The list's lookups read the projects' rows by index (`local/listLookups.ts`), so a live query observes only those
+   keys. A first version used Dexie's `anyOf`, which walks a cursor row by row: **1,148–1,382 ms** at a tenth of the
+   scale against 56–71 ms for the whole tables. One `equals` per item in parallel (a `getAll` of a key range each)
+   took 36 ms there – the version built; above 2,000 items of a type the table is read whole.
+2. `useLive` holds a query whose last two runs each took more than 150 ms like during a pull (§2.3's bursts); a burst's pause
+   is at most 5 s (a long stretch of back-to-back runs had made it 36 s).
+3. The search reads its corpus once when it opens; the reports come second, without their bodies.
+
+§2.1's bench is unaffected (its cases run `matchRows` on rows in memory): 5–19 ms in the same runs.
+
+**Server at that scale** (doc 35 P54, P59; the machine of §1):
+
+| What | Measured | How |
+|---|---|---|
+| *Recent changes* with 500,000 `change_log` rows in its 14 days over 3,000 readable items | **5.8 s per call** (median of 5: 5,756 ms for 5 lines, 5,862 ms for 20) – far above the 100 ms aimed at | `RecentChangesLoadTests` (`PGPM_LOAD=1`) |
+| Live feed, 300 readers, 10 commits/s, 25 ms delay / adaptive (100 ms at 300) | 22,232 / 19,842 of 60,000 deliveries; delivery p50 2.8 / 4.0 s, p95 14.5 / 19.8 s; push p50 3.4 / 4.8 s; 10,840 / 8,259 pulls (−24 %); CPU 35 / 29 % of a core | `LiveLoadTests` (`PGPM_LOAD_READERS=300 PGPM_LOAD_RATE=10`) |
+
+Both are **open**. *Recent changes* groups every row of the window per request; a cache can't help the first call, the
+query needs another shape (e.g. a per-object summary kept as changes come). The live feed at 300 readers doesn't keep
+up in either mode while the CPU stays low – the pushes queue, which points at the database (each pull is a query on a
+pooled connection; Npgsql's default pool is 100), not yet confirmed; the in-process harness (all 300 clients in the
+test process) may add to it. Fewer pulls per commit (the adaptive delay) is right, but not enough. 50 readers stay as
+in §1.
 
 ## 3. What was checked and left
 

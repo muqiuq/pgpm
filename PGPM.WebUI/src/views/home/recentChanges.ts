@@ -15,8 +15,11 @@ import { useSession } from '@/stores/session'
 /** The lines before *Show more*. */
 export const recentChangesFolded = 5
 
-/** The block reads again after a pull at most this often. */
-export const recentChangesThrottle = 10_000
+/**
+ * The block reads again after a pull at most this often: once a minute – an overview, not a live feed; every open
+ * Dashboard asked every 10 s while others wrote, the server's heaviest read (docs/35 §7.1).
+ */
+export const recentChangesThrottle = 60_000
 
 /** The newest change the user saw on this device (its time), and whether the block is expanded. */
 export const seenKey = 'pgpm.dashboard.recent-seen'

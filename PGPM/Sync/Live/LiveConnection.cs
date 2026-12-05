@@ -168,8 +168,9 @@ internal sealed class LiveConnection(LiveSyncHub hub, WebSocket socket, LiveSess
                     feedPending = true;
                     return true;
                 }
-                // A burst of commits is one pull: wait a moment, then take the feed events that came meanwhile.
-                await Task.Delay(25, ct);
+                // A burst of commits is one pull: wait a moment (longer with many connections), then take the feed events that
+                // came meanwhile.
+                await Task.Delay(hub.FeedDelay, ct);
                 while (events.Reader.TryPeek(out var next) && ReferenceEquals(next, Feed))
                 {
                     events.Reader.TryRead(out _);

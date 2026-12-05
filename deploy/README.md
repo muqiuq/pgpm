@@ -129,6 +129,10 @@ PWA installation and the secure cookies need it. The proxy must:
   import a few MB; nginx's default of 1 MB answers 413);
 - leave the `Origin` header alone (the live channel and `/mcp` compare it with `PublicUrl`).
 
+Compression needs nothing from the proxy: the app compresses the sync's answers itself (Brotli or gzip, as the browser
+asks), the only large ones; every other answer stays uncompressed on purpose. A proxy that compresses anyway should leave
+`/api/v1/sync` alone – compressing it twice does no harm, but costs CPU.
+
 In `.env`: `PublicUrl` is exactly the address users open (scheme and host, no path), and `Proxy` names the proxy whose
 forwarded headers are trusted – `Proxy=docker` for a proxy on this host reaching the published port (the app sees
 Docker's bridge, 172.16.0.0/12), or the proxy's address or network. With the proxy on this host, keep

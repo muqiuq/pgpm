@@ -483,6 +483,8 @@ export class SyncEngine {
       let epoch = await db.getMeta('accessEpoch', 0)
       let pulling = pull
       let requests = 0
+      /** A first sync, a reset or a catch-up with more pages: the server's largest pages (docs/35 §3.2). */
+      let catchingUp = cursor === 0
       for (let round = 0; round < 100; round++) {
         const sent = await this.takeBatch(db)
         const resolved = await db.getMeta<Resolved[]>('resolved', [])
@@ -492,7 +494,7 @@ export class SyncEngine {
           appVersion: this.appVersion,
           since: cursor,
           accessEpoch: epoch,
-          limit: this.options.pageLimit ?? 500,
+          limit: this.options.pageLimit ?? (catchingUp ? 1000 : 500),
           mutations: sent.map(wire),
           resolved,
           pull: pulling && !reset,
@@ -526,6 +528,7 @@ export class SyncEngine {
             await db.setMeta('accessEpoch', response.accessEpoch ?? epoch)
           })
           cursor = 0
+          catchingUp = true
           epoch = response.accessEpoch ?? epoch
           reset = false
           pulling = true
@@ -554,6 +557,7 @@ export class SyncEngine {
           const advanced = (response.cursor ?? cursor) > cursor
           cursor = Math.max(cursor, response.cursor ?? cursor)
           this.status.cursor = cursor
+          catchingUp = response.more
           if (response.more && advanced) continue
           if (response.more) console.warn(`PGPM sync: the cursor could not advance past ${cursor}`)
           pulling = false

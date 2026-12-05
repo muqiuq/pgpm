@@ -1,5 +1,6 @@
 import { computed } from 'vue'
 import { localDb } from '@/local/db'
+import { rowsOfType } from '@/local/listLookups'
 import type { MapRecord } from '@/local/maps'
 import type { ItemRow, ItemType } from '@/local/rows'
 import { useLive } from '@/local/useLive'
@@ -53,9 +54,10 @@ export function useItemQuadrants(type: ItemType) {
       return {
         maps,
         defs: alive((await db.synced('field_definitions').toArray()) as unknown as FieldDefinitionRecord[]),
-        values: alive((await db.synced('field_values').toArray()) as unknown as ValueRecord[]),
+        // The type's items' rows only, by index (docs/35 §4.2): another type's changes don't re-run this.
+        values: await rowsOfType<ValueRecord>(db, type, 'field_values'),
         shares: maps.some((m) => m.matrix.filter?.groupIds?.length)
-          ? alive((await db.synced('item_shares').toArray()) as unknown as ShareRecord[])
+          ? await rowsOfType<ShareRecord>(db, type, 'item_shares')
           : [],
       }
     },
