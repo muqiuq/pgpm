@@ -68,9 +68,15 @@ export function newCount(changes: readonly Pick<RecentChange, 'at'>[], seen: str
   return changes.filter((c) => isNew(c, seen)).length
 }
 
-/** *created*, *reported on*, *updated*. */
+/** *created*, *reported on*, *commented on* (doc 32 §4.1), *updated*. */
 export function verbOf(kind: string): string {
-  return kind === 'created' ? 'created' : kind === 'reported' ? 'reported on' : 'updated'
+  return kind === 'created'
+    ? 'created'
+    : kind === 'reported'
+      ? 'reported on'
+      : kind === 'commented'
+        ? 'commented on'
+        : 'updated'
 }
 
 /** The first person, and the rest as the line says them: *and Ben Keller*, *and 2 others* (with their names, as far as known). */

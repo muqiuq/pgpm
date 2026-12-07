@@ -177,7 +177,15 @@ export function sampleItems(
     links: [],
     statusReports: [],
   }
-  const numbers: Record<ItemType, number> = { note: 0, idea: 0, lead: 0, project: 0, initiative: 0 }
+  const numbers: Record<ItemType, number> = {
+    note: 0,
+    idea: 0,
+    lead: 0,
+    project: 0,
+    initiative: 0,
+    task: 0,
+    meeting: 0,
+  }
   for (let i = 0; i < count; i++) {
     const type = types[i % types.length]!
     const statuses = statusesOf(type)

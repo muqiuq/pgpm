@@ -134,6 +134,17 @@ describe('items on the device: create, assign, link, bulk (docs/01 §4)', () => 
     ).rejects.toThrow('There is no status')
   })
 
+  it('creates a task and a meeting note without a status; a meeting note gets its default times', async () => {
+    const task = await repo.transaction((tx) => createItem(tx, { type: 'task', title: 'Call ACME', shares: [] }))
+    const note = await repo.transaction((tx) =>
+      createItem(tx, { type: 'meeting', title: 'Kick-off', statusId: 's-ignored', shares: [] }),
+    )
+    expect(task.statusId).toBeNull()
+    expect(note.statusId).toBeNull()
+    expect(note.meetingStart).toBeTruthy()
+    expect(Date.parse(note.meetingEnd!) - Date.parse(note.meetingStart!)).toBe(3_600_000)
+  })
+
   it('assigns a person once per item (a second time changes the role), in order', async () => {
     const idea = await repo.transaction((tx) =>
       createItem(tx, { type: 'idea', title: 'Bot', statusId: 's-idea-new', shares: [] }),

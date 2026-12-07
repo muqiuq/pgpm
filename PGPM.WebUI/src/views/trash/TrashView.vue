@@ -10,6 +10,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import RelativeTime from '@/components/RelativeTime.vue'
 import { useActions } from '@/composables/useActions'
 import { useServerTable } from '@/composables/useServerTable'
+import { allItemTypes, itemTypeFacts } from '@/domain/itemTypeFacts'
 import { engine } from '@/local/boot'
 import { useOnline } from '@/local/lookups'
 import { useSession } from '@/stores/session'
@@ -39,11 +40,7 @@ const table = useServerTable<TrashRow>({
 })
 
 const icons: Record<string, string> = {
-  note: 'pi pi-file-edit',
-  idea: 'pi pi-lightbulb',
-  lead: 'pi pi-flag',
-  project: 'pi pi-briefcase',
-  initiative: 'pi pi-send',
+  ...Object.fromEntries(allItemTypes.map((t) => [t, itemTypeFacts[t].icon])),
   map: 'pi pi-map',
 }
 const iconOf = (entry: TrashEntry) => icons[entry.rootType] ?? icons[entry.rootKind] ?? 'pi pi-file'

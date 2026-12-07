@@ -66,7 +66,7 @@ public sealed class SyncSecurityTests
         var (file, map, mapShare, layer, element, mapImage, view, setting, itemShare) =
             (Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New(), Ids.New());
         var (projectSection, request) = (Ids.New(), Ids.New());
-        var (report, reportFile) = (Ids.New(), Ids.New());
+        var (report, reportFile, comment) = (Ids.New(), Ids.New(), Ids.New());
         var (appId, appShare, appBatch) = (Ids.New(), Ids.New(), Ids.New());
         var (sharedEntry, ownEntry) = (Ids.New(), Ids.New());
         var reportType = await Content.ReportKit.ReportTypeAsync(app, "project");
@@ -100,6 +100,7 @@ public sealed class SyncSecurityTests
             Insert("saved_views", view, Row(("itemType", "idea"), ("name", "Mine"), ("definition", new JsonObject()), ("isShared", false), ("sortOrder", 1))),
             Insert("user_settings", setting, Row(("key", "list.ideas"), ("value", new JsonObject { ["sort"] = "title" }))),
             Insert("status_reports", report, Content.ReportKit.Report(project, reportType, "The owner's report")),
+            Insert("comments", comment, Row(("itemId", project.ToString()), ("body", "The owner's comment"))),
             Insert("files", reportFile, Row(("itemId", project.ToString()), ("reportId", report.ToString()), ("purpose", "attachment"), ("fileName", "r.txt"),
                 ("contentType", "text/plain"), ("sizeBytes", 3), ("sha256", new string('e', 64)))),
             // docs/25 §7.1: the owner's app, shared with the team.
@@ -118,7 +119,7 @@ public sealed class SyncSecurityTests
             ("milestones", milestone), ("dod_items", dod), ("assignments", assignment), ("item_links", link), ("files", file), ("maps", map),
             ("map_shares", mapShare), ("map_layers", layer), ("map_elements", element), ("files", mapImage), ("saved_views", view),
             ("user_settings", setting), ("persons", person), ("item_sections", projectSection), ("form_requests", request),
-            ("status_reports", report), ("files", reportFile), ("apps", appId), ("app_shares", appShare), ("app_records", sharedEntry),
+            ("status_reports", report), ("comments", comment), ("files", reportFile), ("apps", appId), ("app_shares", appShare), ("app_records", sharedEntry),
             ("app_records", ownEntry),
         };
         var before = await StateAsync(owned);
@@ -236,6 +237,10 @@ public sealed class SyncSecurityTests
             (Insert("status_reports", Ids.New(), Content.ReportKit.Report(project, reportType, "Mine")), "parent_missing"),
             (PatchOf("status_reports", report, "title", "The owner's report", "Mine"), "missing_access"),
             (DeleteOf("status_reports", report), "missing_access"),
+            // doc 32 §4: the owner's comment.
+            (Insert("comments", Ids.New(), Row(("itemId", project.ToString()), ("body", "Mine"))), "parent_missing"),
+            (PatchOf("comments", comment, "body", "The owner's comment", "Mine"), "missing_access"),
+            (DeleteOf("comments", comment), "missing_access"),
             (Insert("files", Ids.New(), Row(("itemId", project.ToString()), ("reportId", report.ToString()), ("purpose", "attachment"), ("fileName", "x.txt"),
                 ("contentType", "text/plain"), ("sizeBytes", 3), ("sha256", new string('e', 64)))), "parent_missing"),
             (PatchOf("files", reportFile, "fileName", "r.txt", "x.txt"), "missing_access"),

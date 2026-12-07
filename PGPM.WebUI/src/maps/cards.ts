@@ -1,3 +1,4 @@
+import { allItemTypes, itemTypeFacts } from '@/domain/itemTypeFacts'
 import { evaluateScore, scoreMax, DEFAULT_RATING_MAX, type FieldDef } from '@/domain/score'
 import { attentionDays, daysBefore } from '@/local/reports'
 import type {
@@ -21,29 +22,14 @@ import type {
  * report, doc 16 §2.6). Every card of an item shows the same model, built from the item's rows; pure functions.
  */
 
-export const TYPE_ICONS: Readonly<Record<ItemType, string>> = {
-  note: 'pi pi-file-edit',
-  idea: 'pi pi-lightbulb',
-  lead: 'pi pi-flag',
-  project: 'pi pi-briefcase',
-  initiative: 'pi pi-send',
-}
+const byType = <T>(pick: (t: ItemType) => T) =>
+  Object.fromEntries(allItemTypes.map((t) => [t, pick(t)])) as Readonly<Record<ItemType, T>>
 
-export const TYPE_LABELS: Readonly<Record<ItemType, string>> = {
-  note: 'Note',
-  idea: 'Idea',
-  lead: 'Lead',
-  project: 'Project',
-  initiative: 'Initiative',
-}
+export const TYPE_ICONS = byType((t) => itemTypeFacts[t].icon as string)
 
-const KEY_PREFIX: Readonly<Record<ItemType, string>> = {
-  note: 'N',
-  idea: 'I',
-  lead: 'L',
-  project: 'P',
-  initiative: 'IN',
-}
+export const TYPE_LABELS = byType((t) => itemTypeFacts[t].title as string)
+
+const KEY_PREFIX = byType((t) => itemTypeFacts[t].prefix as string)
 
 /** The display key (data model §6): `I-42`, an initiative's `IN-12`; `I-…` until the server assigned the number. */
 export function itemKey(item: Pick<ItemRow, 'type' | 'number'>): string {
@@ -53,13 +39,7 @@ export function itemKey(item: Pick<ItemRow, 'type' | 'number'>): string {
 /** The item colour palette: the note colours of the design system (base.css), shaded per theme. */
 export const NOTE_COLORS = ['yellow', 'green', 'blue', 'pink', 'purple', 'grey'] as const
 
-export const TYPE_COLORS: Readonly<Record<ItemType, string>> = {
-  note: 'yellow',
-  idea: 'purple',
-  lead: 'green',
-  project: 'blue',
-  initiative: 'pink',
-}
+export const TYPE_COLORS = byType((t) => itemTypeFacts[t].color as string)
 
 const HEX = /^#[0-9a-f]{6}$/i
 
@@ -135,6 +115,10 @@ export interface CardModel {
   description: string | null
   status: CardStatus | null
   statusLine: CardStatusLine | null
+  /** A meeting note's start (doc 32 §9.1): shown in its head. */
+  meetingStart: string | null
+  /** The traffic light (doc 32 §5.1): its colour, or `unset`; null where the card shows none. */
+  health: 'green' | 'yellow' | 'red' | 'unset' | null
   /** A closed status: the card is drawn faded. */
   closed: boolean
   overdue: boolean
@@ -158,6 +142,9 @@ export interface CardContext {
   badgeKeys: readonly string[]
   /** `maps.settings.cardStatusLine`: false hides the projects' status lines. */
   statusLines?: boolean
+  /** `maps.settings.cardHealth`: false hides the traffic lights; `healthTypes` the settings' types (null: all that may). */
+  health?: boolean
+  healthTypes?: readonly string[] | null
   /** Each item's newest status report by item id, and the report types by id: the `report:last` badge. */
   lastReports?: ReadonlyMap<string, StatusReportRow>
   reportTypesById?: ReadonlyMap<string, ReportTypeRow>
@@ -352,12 +339,21 @@ export function cardModel(item: ItemRow, ctx: CardContext): CardModel {
       item.type === 'project' && item.status_line && ctx.statusLines !== false
         ? { text: item.status_line, by: item.status_line_changed_by ?? null, at: item.status_line_changed_at ?? null }
         : null,
+    health: cardHealth(item, ctx),
+    meetingStart: item.type === 'meeting' ? (item.meeting_start ?? null) : null,
     closed: status?.category === 'closed',
     overdue: isOverdue(item, status, ctx.defsByKey, values, ctx.now),
     persons: ctx.personsByItem.get(item.id) ?? 0,
     progress: item.type === 'project' ? milestoneProgress(ctx.milestonesByProject.get(item.id) ?? []) : null,
     badges,
   }
+}
+
+/** A card's traffic light (doc 32 §5.1): where the type has one, the map shows them and the item didn't switch it off. */
+function cardHealth(item: ItemRow, ctx: CardContext): CardModel['health'] {
+  if (ctx.health === false || item.health_off || !itemTypeFacts[item.type].health) return null
+  if (ctx.healthTypes && !ctx.healthTypes.includes(item.type)) return null
+  return item.health ?? 'unset'
 }
 
 /** How a milestone or gate is coloured (doc 01 §12.3): by its status, a gate by its decision. */

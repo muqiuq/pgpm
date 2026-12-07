@@ -1,0 +1,342 @@
+{
+  "description": "The traffic light's evaluation from the milestones (doc 32 \u00a75.1): PGPM/Items/HealthRule.cs and PGPM.WebUI/src/domain/health.ts both pass these.",
+  "cases": [
+    {
+      "name": "no milestones: nothing to evaluate",
+      "today": "2026-12-10",
+      "milestones": [],
+      "health": null,
+      "reason": "No milestones to evaluate"
+    },
+    {
+      "name": "only cancelled ones: nothing to evaluate",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "Old",
+          "kind": "milestone",
+          "status": "cancelled",
+          "dueDate": "2026-11-01",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        }
+      ],
+      "health": null,
+      "reason": "No milestones to evaluate"
+    },
+    {
+      "name": "none overdue: green",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "Pilot",
+          "kind": "milestone",
+          "status": "planned",
+          "dueDate": "2026-12-20",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        },
+        {
+          "title": "Done",
+          "kind": "milestone",
+          "status": "done",
+          "dueDate": "2026-11-01",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        }
+      ],
+      "health": "green",
+      "reason": "No milestone is overdue"
+    },
+    {
+      "name": "due today is not overdue",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "Pilot",
+          "kind": "milestone",
+          "status": "in_progress",
+          "dueDate": "2026-12-10",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        }
+      ],
+      "health": "green",
+      "reason": "No milestone is overdue"
+    },
+    {
+      "name": "one overdue by a day: yellow",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "Pilot",
+          "kind": "milestone",
+          "status": "planned",
+          "dueDate": "2026-12-09",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        }
+      ],
+      "health": "yellow",
+      "reason": "\"Pilot\" is 1 day overdue"
+    },
+    {
+      "name": "one overdue by 14 days: still yellow",
+      "today": "2026-12-15",
+      "milestones": [
+        {
+          "title": "Pilot",
+          "kind": "milestone",
+          "status": "planned",
+          "dueDate": "2026-12-01",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        }
+      ],
+      "health": "yellow",
+      "reason": "\"Pilot\" is 14 days overdue"
+    },
+    {
+      "name": "one overdue by 15 days: red",
+      "today": "2026-12-16",
+      "milestones": [
+        {
+          "title": "Pilot",
+          "kind": "milestone",
+          "status": "planned",
+          "dueDate": "2026-12-01",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        }
+      ],
+      "health": "red",
+      "reason": "\"Pilot\" is 15 days overdue"
+    },
+    {
+      "name": "two overdue: red, the latest first",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "Pilot",
+          "kind": "milestone",
+          "status": "planned",
+          "dueDate": "2026-12-08",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        },
+        {
+          "title": "Contract",
+          "kind": "milestone",
+          "status": "planned",
+          "dueDate": "2026-12-05",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        },
+        {
+          "title": "Later",
+          "kind": "milestone",
+          "status": "planned",
+          "dueDate": "2027-01-01",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        }
+      ],
+      "health": "red",
+      "reason": "2 milestones overdue: \"Contract\" (5 days), \"Pilot\" (2 days)"
+    },
+    {
+      "name": "a gate decided no-go last: red",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "G1 PoC",
+          "kind": "gate",
+          "status": "done",
+          "dueDate": "2026-11-01",
+          "decision": "go",
+          "decidedAt": "2026-11-01T10:00:00Z",
+          "dodDone": 3,
+          "dodCounted": 3
+        },
+        {
+          "title": "G2 MVP",
+          "kind": "gate",
+          "status": "done",
+          "dueDate": "2026-12-01",
+          "decision": "no_go",
+          "decidedAt": "2026-12-02T10:00:00Z",
+          "dodDone": 0,
+          "dodCounted": 0
+        }
+      ],
+      "health": "red",
+      "reason": "Gate \"G2 MVP\" was decided no-go"
+    },
+    {
+      "name": "a no-go followed by a go: not red",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "G1 PoC",
+          "kind": "gate",
+          "status": "done",
+          "dueDate": "2026-11-01",
+          "decision": "no_go",
+          "decidedAt": "2026-11-01T10:00:00Z",
+          "dodDone": 0,
+          "dodCounted": 0
+        },
+        {
+          "title": "G1 again",
+          "kind": "gate",
+          "status": "done",
+          "dueDate": "2026-12-01",
+          "decision": "go",
+          "decidedAt": "2026-12-01T10:00:00Z",
+          "dodDone": 2,
+          "dodCounted": 2
+        }
+      ],
+      "health": "green",
+      "reason": "No milestone is overdue"
+    },
+    {
+      "name": "a gate due within 7 days, its DoD under half done: yellow",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "G2 MVP",
+          "kind": "gate",
+          "status": "in_progress",
+          "dueDate": "2026-12-15",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 1,
+          "dodCounted": 5
+        }
+      ],
+      "health": "yellow",
+      "reason": "Gate \"G2 MVP\" is due in 5 days with its Definition of Done at 20 %"
+    },
+    {
+      "name": "a gate due today, nothing done: yellow",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "G2 MVP",
+          "kind": "gate",
+          "status": "planned",
+          "dueDate": "2026-12-10",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 2
+        }
+      ],
+      "health": "yellow",
+      "reason": "Gate \"G2 MVP\" is due today with its Definition of Done at 0 %"
+    },
+    {
+      "name": "a gate due within 7 days, half done: green",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "G2 MVP",
+          "kind": "gate",
+          "status": "planned",
+          "dueDate": "2026-12-12",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 2,
+          "dodCounted": 4
+        }
+      ],
+      "health": "green",
+      "reason": "No milestone is overdue"
+    },
+    {
+      "name": "a gate due in 8 days: green",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "G2 MVP",
+          "kind": "gate",
+          "status": "planned",
+          "dueDate": "2026-12-18",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 4
+        }
+      ],
+      "health": "green",
+      "reason": "No milestone is overdue"
+    },
+    {
+      "name": "a gate without criteria counts as complete",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "G2 MVP",
+          "kind": "gate",
+          "status": "planned",
+          "dueDate": "2026-12-12",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        }
+      ],
+      "health": "green",
+      "reason": "No milestone is overdue"
+    },
+    {
+      "name": "overdue beats the gate soon",
+      "today": "2026-12-10",
+      "milestones": [
+        {
+          "title": "Pilot",
+          "kind": "milestone",
+          "status": "planned",
+          "dueDate": "2026-12-07",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 0
+        },
+        {
+          "title": "G2 MVP",
+          "kind": "gate",
+          "status": "planned",
+          "dueDate": "2026-12-12",
+          "decision": "pending",
+          "decidedAt": null,
+          "dodDone": 0,
+          "dodCounted": 4
+        }
+      ],
+      "health": "yellow",
+      "reason": "\"Pilot\" is 3 days overdue"
+    }
+  ]
+}

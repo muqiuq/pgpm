@@ -214,6 +214,7 @@ describe('the Dashboard (doc 15 §2.4, doc 21 §2)', () => {
     expect(orderedBlocks().map((b) => [b.key, b.width])).toEqual([
       ['requests-for-me', 'half'],
       ['reports-to-review', 'half'],
+      ['my-tasks', 'half'],
       ['due-soon', 'half'],
       ['recent-reports', 'half'],
       ['recent-changes', 'full'],
@@ -228,6 +229,7 @@ describe('the Dashboard (doc 15 §2.4, doc 21 §2)', () => {
     ).toEqual([
       'requests-for-me',
       'reports-to-review',
+      'my-tasks',
       'due-soon',
       'recent-reports',
       'recent-changes',

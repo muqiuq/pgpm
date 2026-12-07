@@ -29,6 +29,8 @@ describe('the menu (docs/01 §3)', () => {
       'Leads',
       'Ideas',
       'Notes',
+      'Tasks',
+      'Meeting notes',
       'Reports',
       'Trash',
     ])
@@ -73,7 +75,11 @@ describe('the menu (docs/01 §3)', () => {
     expect(names(visibleNavigation(member, holdingData([...itemTypeList], { maps: true, manages: true })))).toEqual([
       'dashboard',
       'initiatives',
-      ...work,
+      ...work.slice(0, 5),
+      // doc 32 §7.1, §9: tasks and meeting notes on the device, without the right to create one – before Reports.
+      'tasks',
+      'meetings',
+      ...work.slice(5),
     ])
     // Nothing on the device yet: Reports is the only entry shown by data alone.
     expect(names(visibleNavigation(member, holdingData()))).toEqual([
@@ -225,6 +231,8 @@ describe('the menu (docs/01 §3)', () => {
       'leads',
       'ideas',
       'notes',
+      'tasks',
+      'meetings',
       'reports',
       'trash',
       'persons',

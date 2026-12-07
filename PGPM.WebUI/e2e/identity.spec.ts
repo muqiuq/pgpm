@@ -36,7 +36,7 @@ test('the first admin, a new group and user, and what that user sees', async ({ 
   await page.getByLabel('Name', { exact: true }).fill(group)
   await page.getByRole('button', { name: 'Create group' }).click()
   await expect(page.getByRole('heading', { level: 1, name: group })).toBeVisible()
-  await page.getByRole('group', { name: 'Notes' }).getByRole('button', { name: 'Create' }).click()
+  await page.getByRole('group', { name: 'Notes', exact: true }).getByRole('button', { name: 'Create' }).click()
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText(`${group} saved`)).toBeVisible()
 

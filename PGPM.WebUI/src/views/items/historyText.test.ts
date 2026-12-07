@@ -329,7 +329,7 @@ describe('historyText: one line per change', () => {
     ])
   })
 
-  it('filters by *Requests* and *Reports*, last as on the server', () => {
+  it('filters by *Requests*, *Reports* and *Comments* (doc 32), last as on the server', () => {
     expect(whatOptions.map((o) => o.value)).toEqual([
       'content',
       'status',
@@ -342,8 +342,9 @@ describe('historyText: one line per change', () => {
       'conflicts',
       'requests',
       'reports',
+      'comments',
     ])
-    expect(whatOptions.at(-1)!.label).toBe('Reports')
+    expect(whatOptions.at(-1)!.label).toBe('Comments')
   })
 
   it('lists a create of the item key by key, for *Show details*', () => {

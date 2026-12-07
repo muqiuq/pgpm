@@ -23,9 +23,10 @@ import RoleInput from './RoleInput.vue'
  * at once – offline too – and synced; the server checks again. On a map's side panel each person can be placed on the
  * map (`placeable`, doc 13 §2.1: *Place on map*; the map's access decides, not the item's).
  */
-const props = withDefaults(defineProps<{ itemId: string; canEdit: boolean; placeable?: boolean }>(), {
-  placeable: false,
-})
+const props = withDefaults(
+  defineProps<{ itemId: string; canEdit: boolean; placeable?: boolean; title?: string | null }>(),
+  { placeable: false, title: null },
+)
 const emit = defineEmits<{ place: [personId: string] }>()
 const notify = useNotify()
 const persons = usePersons()
@@ -110,7 +111,7 @@ async function unassign(a: Stored<AssignmentRow>) {
   <section class="panel" aria-labelledby="persons-title" data-testid="assignments">
     <div class="panel-header with-action">
       <span id="persons-title"
-        >Persons <span v-if="rows.length" class="muted">({{ rows.length }})</span></span
+        >{{ title ?? 'Persons' }} <span v-if="rows.length" class="muted">({{ rows.length }})</span></span
       >
       <Button
         v-if="canEdit && !adding"

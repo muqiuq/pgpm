@@ -43,12 +43,16 @@ export function viewNameError(name: string): string | null {
  * The definition as stored: search, filters, sort and columns, nothing empty left undefined – a plain copy, since the
  * list's state is Vue's (a status filter's list is a proxy, which IndexedDB can't store).
  */
-export function definitionOf(state: ViewState): Required<ViewState> {
+export function definitionOf(
+  state: ViewState,
+): Required<Omit<ViewState, 'mode'>> & Pick<ViewState, 'mode'> & Record<string, unknown> {
   return plainJson({
     search: (state.search ?? '').trim(),
     filters: { ...(state.filters ?? {}) },
     sort: [...(state.sort ?? [])],
     columns: [...(state.columns ?? [])],
+    // doc 32 §8.1: a board view keeps its mode; a list's definition stays as it was.
+    ...(state.mode === 'board' ? { mode: 'board' as const } : {}),
   })
 }
 
@@ -60,6 +64,7 @@ export function sameDefinition(view: ViewState, current: ViewState): boolean {
     a.search === b.search &&
     jsonEqual(a.filters, b.filters) &&
     jsonEqual(a.sort, b.sort) &&
+    (a.mode ?? 'list') === (b.mode ?? 'list') &&
     (!a.columns.length || jsonEqual(a.columns, b.columns))
   )
 }

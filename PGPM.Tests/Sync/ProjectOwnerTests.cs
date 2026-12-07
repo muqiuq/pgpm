@@ -167,7 +167,8 @@ public sealed class ProjectOwnerTests
     public async Task ReportWritesNothingBelowAnItemYet()
     {
         // P7 (doc 16): status reports are what report writes, their rules are ReportTests'; P8 (doc 17): form requests.
-        string[] reportWritable = ["status_reports", "form_requests"];
+        // doc 32 §4: comments too (CommentsTests).
+        string[] reportWritable = ["status_reports", "form_requests", "comments"];
         string[] notBelowAnItem =
         [
             "groups", "persons", "statuses", "sections", "field_definitions", "project_templates", "template_statuses", "template_sections",

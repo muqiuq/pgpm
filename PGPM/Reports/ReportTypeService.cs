@@ -20,7 +20,7 @@ namespace PGPM.Reports;
 public sealed partial class ReportTypeService(PgpmDbContext db, SyncWriter writer, IHttpContextAccessor accessor)
 {
     /// <summary>The item types a report type may apply to: notes have no reports.</summary>
-    public static readonly IReadOnlyList<string> ItemTypes = ["idea", "lead", "project"];
+    public static readonly IReadOnlyList<string> ItemTypes = [.. Items.ItemTypeCatalog.WithReports.Select(Data.EnumText.Of)];
 
     public const int MaxTemplate = 10_000;
 

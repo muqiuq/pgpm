@@ -6535,6 +6535,7 @@ export interface components {
             logoHeight: null | number;
             /** Format: int32 */
             rev: number;
+            healthTypes: string[];
         };
         AppSettingsRequest: {
             welcomeShown?: boolean;
@@ -6543,6 +6544,7 @@ export interface components {
             initiativeTitle?: null | string;
             initiativeText?: null | string;
             logoText?: null | string;
+            healthTypes?: null | string[];
         };
         AppShareItem: {
             /** Format: uuid */
@@ -6585,7 +6587,7 @@ export interface components {
             mode: string;
         };
         /** @enum {unknown} */
-        Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Initiatives" | "Maps" | "History" | "RecentChanges" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System" | "Ai" | "Apps" | "AppWrites";
+        Area: "Notes" | "Ideas" | "Leads" | "Projects" | "Initiatives" | "Tasks" | "Meetings" | "Maps" | "History" | "RecentChanges" | "Persons" | "Configuration" | "Directory" | "Mcp" | "AuditLog" | "System" | "Ai" | "Apps" | "AppWrites";
         AudienceUser: {
             /** Format: uuid */
             userId: string;
@@ -7106,7 +7108,7 @@ export interface components {
             access?: null | components["schemas"]["ItemAccess"];
         };
         /** @enum {unknown} */
-        ItemType: "note" | "idea" | "lead" | "project" | "initiative";
+        ItemType: "note" | "idea" | "lead" | "project" | "initiative" | "task" | "meeting";
         JsonArray: unknown[];
         JsonNode: unknown;
         JsonObject: {

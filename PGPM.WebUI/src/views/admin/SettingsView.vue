@@ -14,6 +14,7 @@ import { engine } from '@/local/boot'
 import { useOnline } from '@/local/lookups'
 import { defaultInitiativeText, defaultInitiativeTitle, settingsLimits, useAppSettings } from '@/local/settings'
 import BrandingSettings from './BrandingSettings.vue'
+import TrafficLightSettings from './TrafficLightSettings.vue'
 
 /**
  * *Administration → Settings* (doc 21 §2.7, *Configuration: Manage*): the Dashboard's welcome box – shown or not, its
@@ -89,8 +90,9 @@ async function save() {
     welcomeBody: welcomeBody.value.trim() ? welcomeBody.value : null,
     initiativeTitle: initiativeTitle.value.trim() || null,
     initiativeText: initiativeText.value.trim() || null,
-    // The second line is the branding's: kept as it is.
+    // The second line is the branding's, the traffic light's types their panel's: kept as they are.
     logoText: settings.value?.logoText ?? null,
+    healthTypes: settings.value?.healthTypes ?? null,
   }
   try {
     await settingsApi.update(body)
@@ -195,6 +197,7 @@ async function save() {
     </section>
 
     <BrandingSettings />
+    <TrafficLightSettings />
   </div>
 </template>
 

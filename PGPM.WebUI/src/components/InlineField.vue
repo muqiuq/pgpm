@@ -25,7 +25,7 @@ const props = withDefaults(
     value: Value
     save: (value: Value) => Promise<unknown>
     /** `date`: an ISO date (`2026-11-27`) with the browser's date input; empty is null. */
-    type?: 'text' | 'textarea' | 'number' | 'date' | 'bool' | 'enum' | 'custom'
+    type?: 'text' | 'textarea' | 'number' | 'date' | 'datetime' | 'bool' | 'enum' | 'custom'
     options?: { label: string; value: string | number }[]
     /** The JSON name of the field in validation errors. */
     field?: string
@@ -160,6 +160,7 @@ function draftValue(): Value {
       return trimmed === '' ? null : Number(trimmed)
     }
     case 'date':
+    case 'datetime':
       return text.value.trim() || null
     default:
       return text.value
@@ -263,7 +264,7 @@ function onKey(event: KeyboardEvent) {
         size="small"
         class="editor"
         :class="{ mono }"
-        :type="type === 'number' || type === 'date' ? type : 'text'"
+        :type="type === 'number' || type === 'date' ? type : type === 'datetime' ? 'datetime-local' : 'text'"
         :disabled="saving"
         :maxlength="maxlength"
         :placeholder="inputPlaceholder"

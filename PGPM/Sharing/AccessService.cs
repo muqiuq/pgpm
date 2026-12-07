@@ -101,6 +101,10 @@ public sealed class AccessService(PgpmDbContext db)
 
     public IQueryable<ItemEntity> ReadableItems(Viewer viewer) => Readable(db.Items, viewer);
 
+    /// <summary>
+    /// The items the viewer reads (docs/02 §4.1): their own, Manage All of the type, a group grant, a direct share, a role – an
+    /// item below another (doc 32 §6) by its root's, which the <c>object_grants</c> view copies onto it.
+    /// </summary>
     public IQueryable<ItemEntity> Readable(IQueryable<ItemEntity> items, Viewer viewer)
     {
         if (viewer.IsAdmin)
@@ -110,7 +114,8 @@ public sealed class AccessService(PgpmDbContext db)
         var groups = viewer.GroupIds.ToArray();
         var managed = Enum.GetValues<ItemType>().Where(t => viewer.Rights.Has(ItemsTable.AreaOf(t), Level.ManageAll)).ToArray();
         var groupGrants = db.ObjectGrants.Where(g => g.Kind == "items" && g.GroupId != null && groups.Contains(g.GroupId.Value)).Select(g => g.ObjectId);
-        var direct = db.DirectShares.Where(s => s.UserId == viewer.UserId && s.ItemId != null).Select(s => s.ItemId);
+        // A direct share, and (doc 32 §6) what an item below another has of its root – the root's owner, its direct shares.
+        var direct = db.ObjectGrants.Where(g => g.Kind == "items" && g.UserId == viewer.UserId).Select(g => (Guid?)g.ObjectId);
         if (roleSnapshot is { } snapshot && viewer.PersonId == snapshot.PersonId)
         {
             var assigned = snapshot.Items;

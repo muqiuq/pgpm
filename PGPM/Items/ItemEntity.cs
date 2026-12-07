@@ -11,6 +11,24 @@ public enum ItemType
     [JsonStringEnumMemberName("lead")] Lead,
     [JsonStringEnumMemberName("project")] Project,
     [JsonStringEnumMemberName("initiative")] Initiative,
+    [JsonStringEnumMemberName("task")] Task,
+    [JsonStringEnumMemberName("meeting")] Meeting,
+}
+
+/// <summary>A traffic light's colour (doc 32 §5): on track, needs attention, at risk.</summary>
+public enum ItemHealth
+{
+    [JsonStringEnumMemberName("green")] Green,
+    [JsonStringEnumMemberName("yellow")] Yellow,
+    [JsonStringEnumMemberName("red")] Red,
+}
+
+/// <summary>Who set a traffic light (doc 32 §5.2): by hand, from the milestones' suggestion, by a status report.</summary>
+public enum HealthSource
+{
+    [JsonStringEnumMemberName("manual")] Manual,
+    [JsonStringEnumMemberName("milestones")] Milestones,
+    [JsonStringEnumMemberName("report")] Report,
 }
 
 /// <summary>
@@ -109,16 +127,72 @@ public sealed class ItemEntity : SyncedEntity
     /// <summary>An initiative's form (doc 20 §6.4): set exactly for initiatives, at the insert; never changes.</summary>
     public Guid? InitiativeFormId { get; set; }
 
+    /// <summary>The traffic light (doc 32 §5): green, yellow, red; null: not set. Types with one only (<see cref="ItemTypeInfo.HasHealth"/>).</summary>
+    public ItemHealth? Health { get; set; }
+
+    /// <summary>The traffic light switched off for this item: shown nowhere.</summary>
+    public bool HealthOff { get; set; }
+
+    /// <summary>Set by the server whenever <see cref="Health"/> changes.</summary>
+    public DateTime? HealthChangedAt { get; set; }
+
+    /// <summary>Who set it, with <see cref="HealthChangedAt"/>.</summary>
+    public Guid? HealthChangedBy { get; set; }
+
+    /// <summary>How it was set: by hand, from the milestones, by a report.</summary>
+    public HealthSource? HealthSource { get; set; }
+
+    /// <summary>The report that set it (<see cref="HealthSource.Report"/>): named only to who has the report (doc 32 §4.2 #15).</summary>
+    public Guid? HealthReportId { get; set; }
+
+    /// <summary>
+    /// The item this one sits below (doc 32 §6): a task below a project or another task, a meeting note below an item. Only types
+    /// with <see cref="ItemTypeInfo.Parents"/>; null: a top-level item with its own sharing.
+    /// </summary>
+    public Guid? ParentItemId { get; set; }
+
+    /// <summary>Tasks are switched on for this item (doc 32 §7.1): its Tasks tab, new tasks below it. Off by default.</summary>
+    public bool TasksEnabled { get; set; }
+
+    /// <summary>
+    /// The columns of the item's task board (doc 32 §7.2), JSON <c>[{key, name, color, done}]</c>; null: the built-in three
+    /// (<see cref="TaskColumns.BuiltIn"/>).
+    /// </summary>
+    public string? TaskColumns { get; set; }
+
+    /// <summary>A task is done (doc 32 §7.1).</summary>
+    public bool TaskDone { get; set; }
+
+    /// <summary>Set by the server when <see cref="TaskDone"/> changes (null while open).</summary>
+    public DateTime? TaskDoneAt { get; set; }
+
+    public Guid? TaskDoneBy { get; set; }
+
+    /// <summary>A top-level task's column on its board (a key of its parent's columns); null or unknown: the first.</summary>
+    public string? TaskColumn { get; set; }
+
+    public DateOnly? TaskDue { get; set; }
+
+    /// <summary>A task's place in its column and among its siblings (fractional, docs/02 §10).</summary>
+    public string? SortKey { get; set; }
+
+    /// <summary>When a meeting began (doc 32 §9.2); required on meeting notes.</summary>
+    public DateTime? MeetingStart { get; set; }
+
+    /// <summary>When it ended: not before it began.</summary>
+    public DateTime? MeetingEnd { get; set; }
+
+    /// <summary>Where: a room or a link, one line of at most 200 characters.</summary>
+    public string? MeetingPlace { get; set; }
+
+    /// <summary>
+    /// The topmost ancestor (server-set; null for a top-level item): a child has no shares of its own and is read with its root's
+    /// access (the <c>object_grants</c> view copies the root's grants).
+    /// </summary>
+    public Guid? RootItemId { get; set; }
+
     /// <summary>The display key's prefix: N, I, L, P, IN (doc 20 decision #12: keys get up to two letters).</summary>
-    public static string Prefix(ItemType type) => type switch
-    {
-        ItemType.Note => "N",
-        ItemType.Idea => "I",
-        ItemType.Lead => "L",
-        ItemType.Project => "P",
-        ItemType.Initiative => "IN",
-        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "No such item type."),
-    };
+    public static string Prefix(ItemType type) => ItemTypeCatalog.Of(type).Prefix;
 }
 
 /// <summary>

@@ -54,6 +54,23 @@ public static partial class ItemKinds
     public static readonly ItemField Pinned = new("pinned", "pinned", ToolArgs.Bool("pinned", "Notes: pinned notes come first"),
         (args, name) => JsonValue.Create(ToolArgs.OptionalBool(args, name) ?? false));
 
+    /// <summary>The traffic light (doc 32 §5): green, yellow or red; an empty text clears it.</summary>
+    public static readonly ItemField Health = new("health", "health",
+        ToolArgs.Text("health", "The traffic light: green (on track), yellow (needs attention), red (at risk); an empty text clears it"),
+        (args, name) => ToolArgs.OptionalText(args, name, 16)?.ToLowerInvariant() switch
+        {
+            null or "" or "none" => null,
+            "green" => JsonValue.Create("green"),
+            "yellow" => JsonValue.Create("yellow"),
+            "red" => JsonValue.Create("red"),
+            _ => throw ToolException.Invalid($"{name} is green, yellow or red."),
+        });
+
+    /// <summary>The traffic light switched off for the item (doc 32 §5.1).</summary>
+    public static readonly ItemField HealthOff = new("healthOff", "healthOff",
+        ToolArgs.Bool("healthOff", "Switches the item's traffic light off (true) or on again (false)"),
+        (args, name) => JsonValue.Create(ToolArgs.OptionalBool(args, name) ?? false));
+
     /// <summary>What every item has.</summary>
     public static readonly IReadOnlyList<ItemField> Common = [Title, Description, Color];
 
@@ -72,7 +89,7 @@ public static partial class ItemKinds
 
     public static readonly ItemKind Idea = new(ItemType.Idea, "idea", "ideas",
         "An idea: a candidate use case with a status, assessed in its sections (ratings, scores) and decided by a review board; " +
-        "convert_to_project turns it into a project.", [], HasStatus: true);
+        "convert_to_project turns it into a project.", [Health, HealthOff], HasStatus: true);
 
     public static readonly ItemKind Lead = new(ItemType.Lead, "lead", "leads",
         "A lead: an external opportunity with a status, its organisation, value, probability and next action.",
@@ -90,6 +107,8 @@ public static partial class ItemKinds
             TextField("nextAction", "leadNextAction", "The next action"),
             DateField("nextActionDue", "leadNextActionDue", "When the next action is due"),
             TextField("source", "leadSource", "Where the lead came from"),
+            Health,
+            HealthOff,
         ], HasStatus: true);
 
     /// <summary>A project's status line (doc 10): one line of free text; an empty text or null removes it.</summary>
@@ -111,16 +130,54 @@ public static partial class ItemKinds
             DateField("startDate", "projectStartDate", "The planned start"),
             DateField("endDate", "projectEndDate", "The planned end"),
             StatusLine,
+            Health,
+            HealthOff,
         ], HasStatus: true);
 
     public static readonly ItemKind Initiative = new(ItemType.Initiative, "initiative", "initiatives",
         "An initiative: a proposal anyone may submit with an initiative form (list_config include=initiativeForms), which asks for its " +
         "fields and sends it to the form's groups. Its submitter owns it; its status (from the form's default on) changes with Initiatives: " +
-        "Manage only, and so does convert_item, which turns it into an idea, a project or a note. No status reports and no milestones.", [],
+        "Manage only, and so does convert_item, which turns it into an idea, a project or a note. No status reports and no milestones.", [Health, HealthOff],
         HasStatus: true, OwnCreate: true);
 
+    /// <summary>A task's item it sits below (doc 32 §6): an id (get_item, search_items).</summary>
+    public static readonly ItemField Parent = new("parent", "parentItemId",
+        ToolArgs.Text("parent", "The item it sits below: a project, idea, lead, initiative or note with tasks switched on, or a task (a subtask); its id"),
+        (args, name) => ToolArgs.OptionalText(args, name, 64) is { Length: > 0 } text
+            ? Guid.TryParse(text, out var id) ? JsonValue.Create(id.ToString()) : throw ToolException.Invalid($"{name} is an item's id.")
+            : null);
+
+    public static readonly ItemKind Task = new(ItemType.Task, "task", "tasks",
+        "A task: done or not, with a due date and someone assigned (assign_person with the role Assignee); below an item whose tasks are " +
+        "switched on – on its board, in a column (column, a key of the board's columns) – or below another task as a subtask, or on its own.",
+        [
+            Parent,
+            new("done", "taskDone", ToolArgs.Bool("done", "Done (true) or open (false)"),
+                (args, name) => JsonValue.Create(ToolArgs.OptionalBool(args, name) ?? false)),
+            DateField("due", "taskDue", "When it is due"),
+            new("column", "taskColumn", ToolArgs.Text("column", "Its column on its item's board: the column's key (todo, doing, done unless the board has others)"),
+                (args, name) => ToolArgs.OptionalText(args, name, 12) is { Length: > 0 } key ? JsonValue.Create(key) : null),
+        ], HasStatus: false);
+
+    private static ItemField TimeField(string arg, string wireKey, string description) => new(arg, wireKey,
+        ToolArgs.Text(arg, description + ", ISO 8601 with its zone (2026-12-03T14:00:00+01:00)"),
+        (args, name) => ToolArgs.OptionalText(args, name, 40) is { Length: > 0 } text
+            ? DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at)
+                ? JsonValue.Create(at.UtcDateTime) : throw ToolException.Invalid($"{name} is a date and time with its zone.")
+            : null);
+
+    public static readonly ItemKind Meeting = new(ItemType.Meeting, "meeting", "meetings",
+        "A meeting note: when it began and ended, where, the note itself (description, Markdown), its attendees (assign_person with the " +
+        "role Attendee), attachments and comments; below a project, idea, lead, initiative or note, or on its own.",
+        [
+            Parent,
+            TimeField("start", "meetingStart", "When the meeting began (required)"),
+            TimeField("end", "meetingEnd", "When it ended"),
+            TextField("place", "meetingPlace", "Where: a room or a link"),
+        ], HasStatus: false);
+
     /// <summary>Every kind the tools know.</summary>
-    public static readonly IReadOnlyList<ItemKind> All = [Note, Idea, Lead, Project, Initiative];
+    public static readonly IReadOnlyList<ItemKind> All = [Note, Idea, Lead, Project, Initiative, Task, Meeting];
 
     /// <summary>The types whose items have sections and field values (docs/01 §6, doc 20 §6.2).</summary>
     public static bool HasSections(ItemType type) => Config.SectionTypes.Has(type);

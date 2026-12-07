@@ -27,6 +27,7 @@ public enum ElementKind
     [JsonStringEnumMemberName("video")] Video,
     [JsonStringEnumMemberName("icon")] Icon,
     [JsonStringEnumMemberName("file")] File,
+    [JsonStringEnumMemberName("flag")] Flag,
 }
 
 /// <summary>

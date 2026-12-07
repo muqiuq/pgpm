@@ -143,6 +143,16 @@ const badgeOptions = computed(() => [{ value: LAST_REPORT_BADGE, label: 'Last re
       />
       <span>Show status lines on cards</span>
     </label>
+    <label class="check">
+      <Checkbox
+        :model-value="s().cardHealth !== false"
+        binary
+        input-id="map-card-health"
+        :disabled="!canEdit"
+        @update:model-value="(v: boolean) => emit('patch', { 'settings.cardHealth': v })"
+      />
+      <span>Show traffic lights on cards</span>
+    </label>
   </section>
   <slot name="sharing" />
 </template>

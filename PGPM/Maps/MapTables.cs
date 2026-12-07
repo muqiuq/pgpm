@@ -362,6 +362,34 @@ public sealed class MapElementsTable() : SyncTable<MapElementEntity>("map_elemen
         {
             ValidateFile(row, v);
         }
+        if (row.Kind == ElementKind.Flag)
+        {
+            ValidateFlag(row, v);
+        }
+    }
+
+    /// <summary>
+    /// A country flag (doc 32 §10.3): a code of <see cref="FlagCodes"/> in <c>config.flag</c> – the server takes codes, never markup –,
+    /// a caption of at most 60 characters, and <c>style.shape</c> <c>rect</c>, <c>rounded</c> or <c>circle</c> if given.
+    /// </summary>
+    private static void ValidateFlag(MapElementEntity row, ApiValidator v)
+    {
+        string? flag = null;
+        string? shape = null;
+        try
+        {
+            flag = row.Config is { } json && System.Text.Json.Nodes.JsonNode.Parse(json)?["flag"] is System.Text.Json.Nodes.JsonValue value
+                && value.TryGetValue<string>(out var text) ? text : null;
+            shape = System.Text.Json.Nodes.JsonNode.Parse(row.Style)?["shape"] is System.Text.Json.Nodes.JsonValue s && s.TryGetValue<string>(out var t)
+                ? t : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Not an object: the general check says so.
+        }
+        v.Check(flag is not null && FlagCodes.All.Contains(flag), "config.flag", "A country's ISO 3166-1 alpha-2 code in lower case, eu or un.")
+            .Check(row.Text is null || row.Text.Length <= 60, "text", "A caption of at most 60 characters.")
+            .Check(shape is null or "rect" or "rounded" or "circle", "style.shape", "rect, rounded or circle.");
     }
 
     /// <summary>

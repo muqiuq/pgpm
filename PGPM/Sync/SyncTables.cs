@@ -85,6 +85,8 @@ public static class SyncTables
         new Apps.AppRecordsTable(),
         // Status reports (doc 16) before files: a report's files hang below it.
         new StatusReportsTable(),
+        // Comments (doc 32 §4): below an item, with a level of their own.
+        new Comments.CommentsTable(),
         new FilesTable(),
         new ItemSectionsTable(),
         new FieldValuesTable(),

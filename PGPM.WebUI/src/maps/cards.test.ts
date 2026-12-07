@@ -11,7 +11,7 @@ import {
   personCardModel,
 } from './cards'
 import { commandFor, isControl, isControlKey } from './keyboard'
-import { C1, IDEA, PROJECT, setup, uid } from './testFixtures'
+import { C1, IDEA, ITEMS, NOTE, PROJECT, setup, uid } from './testFixtures'
 
 describe('card models', () => {
   it('shows key, status, colour, persons and the configured badges', () => {
@@ -39,6 +39,20 @@ describe('card models', () => {
       { key: 'impact', label: 'Impact', text: '80' },
       { key: 'feas_a', label: 'A', text: '4 / 5' },
     ])
+  })
+
+  it('shows the traffic light where the type has one, unless the item or the map switched it off (doc 32 §5.1)', () => {
+    const items = ITEMS.map((i) =>
+      i.id === IDEA ? { ...i, health: 'red' as const } : i.id === PROJECT ? { ...i, health_off: true } : i,
+    )
+    const s = setup({ items })
+    expect(s.model.cards.value.get(IDEA)!.health).toBe('red')
+    expect(s.model.cards.value.get(PROJECT)!.health).toBeNull()
+    expect(s.model.cards.value.get(NOTE)!.health).toBeNull()
+    const hidden = setup({ items, map: { id: 'm', kind: 'canvas', name: 'M', settings: { cardHealth: false } } })
+    expect(hidden.model.cards.value.get(IDEA)!.health).toBeNull()
+    const unset = setup()
+    expect(unset.model.cards.value.get(IDEA)!.health).toBe('unset')
   })
 
   it('marks an item overdue past its status’ max. days', () => {

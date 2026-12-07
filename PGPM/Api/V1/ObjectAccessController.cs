@@ -85,6 +85,11 @@ public sealed class ObjectAccessController(PgpmDbContext db, SyncWriter writer, 
         {
             throw ApiException.Conflict("object_deleted", "Restore the object before sharing it.");
         }
+        if (obj.RootId is not null)
+        {
+            // doc 32 §6.1: an item below another has no shares of its own.
+            throw ApiException.Conflict("access_from_root", "Its access comes from the item at the top: share that one.");
+        }
         var user = await db.Users.Where(u => u.Id == userId && (u.IsActive || level == ItemAccess.None))
             .Select(u => u.Username).FirstOrDefaultAsync(ct) ?? throw ApiException.Invalid("userId", "Select an active account.");
         var isItem = kind == "items";

@@ -78,7 +78,7 @@ export async function applyServerRow(db: PgpmDb, table: string, incoming: Row): 
   const id = incoming.id
   if (typeof id !== 'string' || !tableDef(table)) return false
   const stored = await db.synced(table).get(id)
-  const settled = settledRow(incoming, stored)
+  const settled = settledRow(table, incoming, stored)
   if (!settled) return false
   await settle(db, table, settled.server, settled.rev)
   return true
@@ -86,6 +86,7 @@ export async function applyServerRow(db: PgpmDb, table: string, incoming: Row): 
 
 /** What {@link applyServerRow} stores for a row (before the pending entries): the server's side and its rev; null: kept. */
 function settledRow(
+  table: string,
   incoming: Row,
   stored: StoredRow | undefined,
 ): { server: Row & { id: string }; rev: number | null } | null {
@@ -95,7 +96,10 @@ function settledRow(
   if (meta?.serverRev !== null && meta?.serverRev !== undefined && rev !== null && rev < meta.serverRev) return null
   if (incoming.deleted === true) {
     if (!stored) return null
-    return { server: { ...serverSide(stored), ...incoming, id }, rev }
+    const server: Row & { id: string } = { ...serverSide(stored), ...incoming, id }
+    // What a deleted row mustn't keep on the device until the sweep (doc 32 §4.5: a deleted comment's text).
+    for (const key of tableDef(table)?.forgetWhenDeleted ?? []) delete server[key]
+    return { server, rev }
   }
   return { server: { ...incoming, id }, rev }
 }
@@ -119,7 +123,7 @@ async function applyServerRows(db: PgpmDb, table: string, list: readonly Row[]):
   }
   const puts: StoredRow[] = []
   rows.forEach((incoming, i) => {
-    const settled = settledRow(incoming, stored[i] as StoredRow | undefined)
+    const settled = settledRow(table, incoming, stored[i] as StoredRow | undefined)
     if (!settled) return
     const pending = pendingById.get(incoming.id) ?? []
     const local = rebase(settled.server, pending)

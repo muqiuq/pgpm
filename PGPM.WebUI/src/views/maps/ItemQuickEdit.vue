@@ -11,7 +11,10 @@ import InlineField from '@/components/InlineField.vue'
 import AssignmentsPanel from '@/components/items/AssignmentsPanel.vue'
 import ColorPicker from '@/components/items/ColorPicker.vue'
 import StatusBadge from '@/components/items/StatusBadge.vue'
+import HealthBadge from '@/components/items/HealthBadge.vue'
 import StatusLineBox from '@/components/items/StatusLineBox.vue'
+import { showsHealth } from '@/local/health'
+import { useAppSettings } from '@/local/settings'
 import { useNotify } from '@/composables/useNotify'
 import { ApiError } from '@/api/client'
 import { DEFAULT_RATING_MAX } from '@/domain/score'
@@ -95,6 +98,7 @@ const values = useLive(
 )
 
 const current = computed(() => (item.value.value && !item.value.value.deleted ? item.value.value : undefined))
+const appSettings = useAppSettings()
 const canEdit = computed(() => !!current.value && allowsAccess(current.value.access, 'edit'))
 /** *Report on this …* (doc 20 §4.1): the primary button for those who may only report. */
 const mayReport = computed(() => mayWriteReports(current.value))
@@ -239,6 +243,11 @@ const optionsOf = (def: FieldDefinition) =>
           <template #option="{ option }"><StatusBadge :status="option" /></template>
         </Select>
         <StatusBadge v-else :status="status" />
+      </div>
+      <!-- doc 32 §5.1: the traffic light, set from the map too. -->
+      <div v-if="showsHealth(current, appSettings.settings.value)" class="row">
+        <span class="label">Traffic light</span>
+        <HealthBadge :item="current" :can-edit="canEdit" />
       </div>
       <div class="row column">
         <span class="label">Colour</span>

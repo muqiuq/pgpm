@@ -37,16 +37,23 @@ public sealed partial class PackageChecker
     /// <summary>The status reports' columns of ideas, leads and projects (doc 16 §2.6).</summary>
     private static readonly HashSet<string> ReportColumns = ["last_report", "attention_reports"];
 
+    /// <summary>The item types with statuses, by wire name (doc 32 §3.1).</summary>
+    private static readonly HashSet<string> StatusTypes = [.. Items.ItemTypeCatalog.WithStatuses.Select(Data.EnumText.Of)];
+
     /// <summary>Built-in list columns a saved view may name besides <c>field:&lt;key&gt;</c> (tools/check-packages.py COLUMNS).</summary>
     public static readonly Dictionary<string, HashSet<string>> Columns = new()
     {
         ["note"] = [.. CommonColumns.Where(c => c != "status"), "pinned", "links"],
-        ["idea"] = [.. CommonColumns, .. ReportColumns, "days_in_status", "links"],
-        ["lead"] = [.. CommonColumns, .. ReportColumns, "days_in_status", "organisation", "value", "probability", "decision_date", "next_action", "next_action_due", "source"],
-        ["project"] = [.. CommonColumns, .. ReportColumns, "days_in_status", "links", "template", "start_date", "end_date", "status_line", "status_line_updated"],
+        ["idea"] = [.. CommonColumns, .. ReportColumns, "days_in_status", "links", "health"],
+        ["lead"] = [.. CommonColumns, .. ReportColumns, "days_in_status", "health", "organisation", "value", "probability", "decision_date", "next_action", "next_action_due", "source"],
+        ["project"] = [.. CommonColumns, .. ReportColumns, "days_in_status", "links", "template", "start_date", "end_date", "status_line", "status_line_updated", "health"],
         ["gate"] = ["project", "title", "status", "due_date", "decision", "decided_at", "decided_by", "dod_progress", "persons"],
         // doc 20 §6.2: no reports (decision #11); the owner is who submitted it, the creation when.
-        ["initiative"] = [.. CommonColumns, "days_in_status", "links", "form", "converted_to"],
+        ["initiative"] = [.. CommonColumns, "days_in_status", "links", "form", "converted_to", "health"],
+        // doc 32 §7: no status – a board's column instead; done, due, what it belongs to.
+        ["task"] = [.. CommonColumns.Where(c => c != "status"), "done", "due", "column", "parent", "subtasks", "links"],
+        // doc 32 §9: no status; when, where, what it belongs to.
+        ["meeting"] = [.. CommonColumns.Where(c => c != "status"), "meeting_start", "meeting_place", "parent", "links"],
     };
 
     private readonly Dictionary<string, (string File, JsonObject Data)> packages;
@@ -296,7 +303,7 @@ public sealed partial class PackageChecker
     private void CheckStatuses()
     {
         CheckUniqueNames("statuses", "status name", s => Str(s, "itemType")!);
-        var defaults = new Dictionary<string, List<string>> { ["idea"] = [], ["lead"] = [], ["project"] = [], ["initiative"] = [] };
+        var defaults = StatusTypes.ToDictionary(t => t, _ => new List<string>());
         var perPackage = new Dictionary<(string, string), List<string>>();
         var onConvert = new Dictionary<string, string>();
         foreach (var (key, s, path) in Each("statuses"))
@@ -738,7 +745,7 @@ public sealed partial class PackageChecker
 
     private JsonObject? CheckViewField(string viewType, string reference, string path)
     {
-        if (viewType is not ("idea" or "project" or "initiative"))
+        if (!SectionTypes.Names.Contains(viewType))
         {
             Err(path, $"{viewType} views have no fields");
             return null;
@@ -786,7 +793,7 @@ public sealed partial class PackageChecker
             foreach (var s in Arr(filters, "statuses"))
             {
                 var sp = $"{fp}.statuses[{i++}]";
-                if (vt is not ("idea" or "lead" or "project" or "initiative"))
+                if (!StatusTypes.Contains(vt))
                 {
                     Err(sp, $"{vt} views have no item statuses");
                     break;
@@ -796,7 +803,7 @@ public sealed partial class PackageChecker
                     Err(sp, $"'{s}' is a status of {Str(st, "itemType")}s, the view lists {vt}s");
                 }
             }
-            if (Has(filters, "categories") && vt is not ("idea" or "lead" or "project" or "initiative"))
+            if (Has(filters, "categories") && !StatusTypes.Contains(vt))
             {
                 Err(fp + ".categories", $"{vt} views have no status categories");
             }

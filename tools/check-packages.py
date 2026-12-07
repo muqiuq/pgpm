@@ -65,21 +65,29 @@ twitch twitter undo unlock upload user user-edit user-minus user-plus users venu
 volume-off volume-up wallet warehouse wave-pulse whatsapp wifi window-maximize window-minimize wrench youtube
 """.split())
 
+# The item types with statuses and with sections (PGPM/Items/ItemTypeCatalog.cs; ItemTypeCatalogTests compares them).
+STATUS_TYPES = ("idea", "lead", "project", "initiative")
+SECTION_TYPES = ("idea", "project", "initiative")
+
 # Built-in list columns a saved view may name besides field:<key> (docs/03 §17); sort uses the same ids.
 COLUMNS_COMMON = {"key", "title", "status", "owner", "persons", "color", "created_at", "updated_at"}
 # The status reports' columns of ideas, leads and projects (doc 16 §2.6).
 COLUMNS_REPORTS = {"last_report", "attention_reports"}
 COLUMNS = {
     "note": COLUMNS_COMMON - {"status"} | {"pinned", "links"},
-    "idea": COLUMNS_COMMON | COLUMNS_REPORTS | {"days_in_status", "links"},
-    "lead": COLUMNS_COMMON | COLUMNS_REPORTS | {"days_in_status", "organisation", "value", "probability",
+    "idea": COLUMNS_COMMON | COLUMNS_REPORTS | {"days_in_status", "links", "health"},
+    "lead": COLUMNS_COMMON | COLUMNS_REPORTS | {"days_in_status", "health", "organisation", "value", "probability",
                                                 "decision_date", "next_action", "next_action_due", "source"},
     "project": COLUMNS_COMMON | COLUMNS_REPORTS | {"days_in_status", "links", "template", "start_date", "end_date",
-                                                   "status_line", "status_line_updated"},
+                                                   "status_line", "status_line_updated", "health"},
     "gate": {"project", "title", "status", "due_date", "decision", "decided_at", "decided_by", "dod_progress",
              "persons"},
     # doc 20 §6.2: no reports (decision #11); the owner is who submitted it, the creation when.
-    "initiative": COLUMNS_COMMON | {"days_in_status", "links", "form", "converted_to"},
+    "initiative": COLUMNS_COMMON | {"days_in_status", "links", "form", "converted_to", "health"},
+    # doc 32 §7: no status, a board's column instead.
+    "task": COLUMNS_COMMON - {"status"} | {"done", "due", "column", "parent", "subtasks", "links"},
+    # doc 32 §9: no status; when, where, what it belongs to.
+    "meeting": COLUMNS_COMMON - {"status"} | {"meeting_start", "meeting_place", "parent", "links"},
 }
 
 NUMERIC_FIELD_TYPES = {"number", "rating", "select", "multiselect", "score"}
@@ -442,7 +450,7 @@ class Checker:
         """Statuses: names unique per item type, ignoring case; the key's type; one default per type; icons of PrimeIcons;
         one status at most per type set on conversion, none of projects (doc 20 §6.7)."""
         self.check_unique_names("statuses", "status name", lambda s: s["itemType"])
-        defaults = {"idea": [], "lead": [], "project": [], "initiative": []}
+        defaults = {t: [] for t in STATUS_TYPES}
         on_convert = {}
         for key, s, path in self.each("statuses"):
             if key.split(":", 1)[1].split(".", 1)[0] != s["itemType"]:
@@ -715,7 +723,7 @@ class Checker:
             suggested = suggested or key
 
     def check_view_field(self, view_type, ref, path):
-        if view_type not in ("idea", "project", "initiative"):
+        if view_type not in SECTION_TYPES:
             self.err(path, "%s views have no fields" % view_type)
             return None
         f = self.get("fields", ref, path)
@@ -744,13 +752,13 @@ class Checker:
             filters = d.get("filters", {})
             for i, s in enumerate(filters.get("statuses", [])):
                 sp = "%s.statuses[%d]" % (fp, i)
-                if vt not in ("idea", "lead", "project", "initiative"):
+                if vt not in STATUS_TYPES:
                     self.err(sp, "%s views have no item statuses" % vt)
                     break
                 st = self.get("statuses", s, sp)
                 if st is not None and st["itemType"] != vt:
                     self.err(sp, "%r is a status of %ss, the view lists %ss" % (s, st["itemType"], vt))
-            if "categories" in filters and vt not in ("idea", "lead", "project", "initiative"):
+            if "categories" in filters and vt not in STATUS_TYPES:
                 self.err(fp + ".categories", "%s views have no status categories" % vt)
             for i, t in enumerate(filters.get("templates", [])):
                 if vt not in ("project", "gate"):

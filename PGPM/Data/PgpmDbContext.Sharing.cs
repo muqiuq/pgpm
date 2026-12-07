@@ -31,6 +31,9 @@ public sealed class ShareObject
     public required string Name { get; set; }
     public string? Key { get; set; }
     public bool Deleted { get; set; }
+
+    /// <summary>An item below another (doc 32 §6): its topmost ancestor, whose grants it has; null for everything else.</summary>
+    public Guid? RootId { get; set; }
 }
 
 /// <summary>One reason for access. Roles keep the person id even before their account is linked.</summary>
@@ -59,7 +62,7 @@ public partial class PgpmDbContext
         {
             e.ToTable("default_shares", t =>
             {
-                t.HasCheckConstraint("ck_default_shares_area", "area IN ('notes','ideas','leads','projects','initiatives','maps','apps')");
+                t.HasCheckConstraint("ck_default_shares_area", "area IN ('notes','ideas','leads','projects','initiatives','tasks','meetings','maps','apps')");
                 t.HasCheckConstraint("ck_default_shares_access", "access IN ('read','edit','manage') OR (access = 'report' AND area NOT IN ('maps','apps'))");
             });
             e.HasKey(s => new { s.GroupId, s.Area });

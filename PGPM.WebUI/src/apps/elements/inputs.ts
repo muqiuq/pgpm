@@ -1,3 +1,4 @@
+import { allItemTypes } from '@/domain/itemTypeFacts'
 import { isFormat } from '@/components/charts/format'
 import {
   absent,
@@ -105,7 +106,7 @@ export function rangeValue(raw: unknown): { from: string; to: string } | null {
   return null
 }
 
-const ITEM_TYPES = ['note', 'idea', 'lead', 'project', 'initiative'] as const
+const ITEM_TYPES = allItemTypes
 
 export const INPUT_ENTRIES: ElementEntry[] = [
   {

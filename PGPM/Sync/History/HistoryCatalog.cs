@@ -23,7 +23,10 @@ public static class HistoryWhat
     /// <summary>Status reports (doc 16 §2.6): written, changed, deleted.</summary>
     public const string Reports = "reports";
 
-    public static readonly IReadOnlyList<string> All = [Content, Status, Fields, Persons, Milestones, Files, Links, Sharing, Conflicts, Requests, Reports];
+    /// <summary>Comments (doc 32 §4.1): written, edited, re-levelled, deleted.</summary>
+    public const string Comments = "comments";
+
+    public static readonly IReadOnlyList<string> All = [Content, Status, Fields, Persons, Milestones, Files, Links, Sharing, Conflicts, Requests, Reports, Comments];
 }
 
 /// <summary>
@@ -110,6 +113,7 @@ public static class HistoryCatalog
         ["item_links"] = HistoryWhat.Links,
         ["form_requests"] = HistoryWhat.Requests,
         ["status_reports"] = HistoryWhat.Reports,
+        ["comments"] = HistoryWhat.Comments,
     };
 
     /// <summary>The labelled keys of each table, by wire key.</summary>
@@ -126,6 +130,20 @@ public static class HistoryCatalog
                 ("imageFileId", new("Cover image", HistoryTypes.Changed)),
                 ("tags", new("Tags", HistoryTypes.Tags)),
                 ("pinned", new("Pinned", HistoryTypes.Bool)),
+                // doc 32 §5: the traffic light.
+                ("health", new("Traffic light", HistoryTypes.Text)),
+                ("healthOff", new("Traffic light off", HistoryTypes.Bool)),
+                // doc 32 §6, §7: below which item; tasks switched on, the board's columns; a task's tick, column and due date.
+                ("parentItemId", new("Below", HistoryTypes.Item, HistoryWhat.Links)),
+                ("tasksEnabled", new("Tasks", HistoryTypes.Bool)),
+                ("taskColumns", new("Task board's columns", HistoryTypes.Changed)),
+                ("taskDone", new("Done", HistoryTypes.Bool, HistoryWhat.Status)),
+                ("taskColumn", new("Column", HistoryTypes.Text, HistoryWhat.Status)),
+                ("taskDue", new("Due", HistoryTypes.Date)),
+                // doc 32 §9: a meeting's when and where.
+                ("meetingStart", new("Began", HistoryTypes.Text)),
+                ("meetingEnd", new("Ended", HistoryTypes.Text)),
+                ("meetingPlace", new("Place", HistoryTypes.Text)),
                 ("ownerUserId", new("Owner", HistoryTypes.User, HistoryWhat.Sharing)),
                 ("originItemId", new("Converted from", HistoryTypes.Item, HistoryWhat.Links)),
                 ("convertedToItemId", new("Converted to", HistoryTypes.Item, HistoryWhat.Links)),
@@ -183,9 +201,14 @@ public static class HistoryCatalog
                 ("occurredOn", new("Occurred on", HistoryTypes.Date)),
                 ("level", new("Confidentiality", HistoryTypes.Level)),
                 ("statusLine", new("Status line", HistoryTypes.Text)),
+                ("setsHealth", new("Traffic light", HistoryTypes.Text)),
                 // doc 21 §4: its review.
                 ("reviewState", new("Review", HistoryTypes.ReviewState)),
                 ("reviewNote", new("Review note", HistoryTypes.LongText))),
+            // doc 32 §4: a comment; its author is the entry's user.
+            ["comments"] = Keys(
+                ("body", new("Comment", HistoryTypes.Markdown)),
+                ("level", new("Confidentiality", HistoryTypes.Level))),
         };
 
     private static Dictionary<string, HistoryField> Keys(params (string Key, HistoryField Field)[] keys) =>

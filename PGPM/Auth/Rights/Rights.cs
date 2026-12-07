@@ -9,7 +9,7 @@ namespace PGPM.Auth.Rights;
 /// it without a right. <i>Recent changes: View</i> (doc 31) lists, on the Dashboard and through MCP, which readable items and
 /// maps others changed lately – who and when, never what.
 /// </summary>
-public enum Area { Notes, Ideas, Leads, Projects, Initiatives, Maps, History, RecentChanges, Persons, Configuration, Directory, Mcp, AuditLog, System, Ai, Apps, AppWrites }
+public enum Area { Notes, Ideas, Leads, Projects, Initiatives, Tasks, Meetings, Maps, History, RecentChanges, Persons, Configuration, Directory, Mcp, AuditLog, System, Ai, Apps, AppWrites }
 
 /// <summary>
 /// The levels, by name. Each area has its own ordered list of them (<see cref="RightsCatalog"/>); a level includes the
@@ -37,6 +37,11 @@ public static class RightsCatalog
             (Level.Create, "Submit initiatives with the forms available to one (and become their owner)."),
             (Level.Triage, "Create, plus triage: set the status of the initiatives one may edit, and convert them."),
             (Level.ManageAll, "Create, triage and manage every initiative.")]),
+        // doc 32 §7: tasks below items need edit access there; standalone ones this right.
+        new(Area.Tasks, "Tasks", [(Level.Create, "Create standalone tasks (and become their owner)."), (Level.ManageAll, "Create and manage every task.")]),
+        // doc 32 §9: meeting notes below items need edit access there; standalone ones this right.
+        new(Area.Meetings, "Meeting notes", [
+            (Level.Create, "Create standalone meeting notes (and become their owner)."), (Level.ManageAll, "Create and manage every meeting note.")]),
         new(Area.Maps, "Maps", [(Level.Create, "Create maps (and become their owner)."), (Level.ManageAll, "Create and manage every map.")]),
         new(Area.History, "History", [(Level.View, "The History of the items one can read: who changed what, when.")]),
         new(Area.RecentChanges, "Recent changes", [

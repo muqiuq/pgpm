@@ -20,6 +20,8 @@ describe('the table registry (data model §14)', () => {
       [
         'items',
         'item_shares',
+        // doc 32 §4.3
+        'comments',
         'groups',
         'persons',
         'user_settings',
@@ -66,6 +68,8 @@ describe('the table registry (data model §14)', () => {
       expect(table.since).toBeLessThanOrEqual(dbVersion)
     }
     expect(childrenOf('items').map((c) => c.table)).toEqual([
+      // doc 32 §6: items below items.
+      'items',
       'item_shares',
       'assignments',
       'item_links',
@@ -75,6 +79,7 @@ describe('the table registry (data model §14)', () => {
       'milestones',
       'form_requests',
       'status_reports',
+      'comments',
     ])
     expect(childrenOf('milestones').map((c) => c.table)).toEqual(['assignments', 'dod_items'])
     expect(childrenOf('status_reports').map((c) => c.table)).toEqual(['files'])

@@ -78,7 +78,9 @@ public sealed class PersonRefsBackfillTests
 
         var names = id.ToDictionary(kv => kv.Value, kv => kv.Key);
         string Name(Guid? g) => g is { } x ? names.GetValueOrDefault(x, "?") : "-";
-        var refs = db.PersonRefs.AsNoTracking().Where(r => id.Values.Contains(r.PersonId)).ToList()
+        // Today's entity has newer columns (doc 32: level): only what this migration made is read.
+        var refs = db.PersonRefs.AsNoTracking().Where(r => id.Values.Contains(r.PersonId))
+            .Select(r => new { r.PersonId, r.Kind, r.ItemId, r.MapId, r.SectionId, r.UserId }).ToList()
             .Select(r => $"{Name(r.PersonId)} {EnumText.Of(r.Kind)} {Name(r.ItemId)} {Name(r.MapId)} {Name(r.SectionId)} {Name(r.UserId)}")
             .Order(StringComparer.Ordinal).ToList();
         CollectionAssert.AreEqual(new[]

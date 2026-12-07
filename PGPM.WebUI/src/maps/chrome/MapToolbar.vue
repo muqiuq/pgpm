@@ -4,6 +4,8 @@ import Popover from 'primevue/popover'
 import { computed, ref } from 'vue'
 import { chosenIcon, ICONS, iconOf, type IconKey } from '../icons'
 import { TOOL_INFO, type Tool } from '../tools'
+import { chosenFlag, flagName } from '../flags'
+import FlagPicker from './FlagPicker.vue'
 import IconSymbol from './IconSymbol.vue'
 
 /**
@@ -48,9 +50,17 @@ const mod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
 
 // doc 21 §7.2: the *Icon* tool opens a palette of the eleven; the one picked is placed with the next click.
 const palette = ref<InstanceType<typeof Popover> | null>(null)
+// doc 32 §10.1: the *Flag* tool opens the flag picker; the one picked is placed with the next click.
+const flags = ref<InstanceType<typeof Popover> | null>(null)
 function pick(event: Event, t: Tool) {
   if (t === 'icon') palette.value?.toggle(event)
+  else if (t === 'flag') flags.value?.toggle(event)
   else tool.value = t
+}
+function chooseFlag(code: string) {
+  chosenFlag.value = code
+  tool.value = 'flag'
+  flags.value?.hide()
 }
 function choose(key: IconKey) {
   chosenIcon.value = key
@@ -71,14 +81,20 @@ function choose(key: IconKey) {
     <Button
       v-for="t in shown"
       :key="t.tool"
-      v-tooltip.right="t.tool === 'icon' ? `Icon: ${iconOf(chosenIcon).label}` : t.label"
+      v-tooltip.right="
+        t.tool === 'icon'
+          ? `Icon: ${iconOf(chosenIcon).label}`
+          : t.tool === 'flag'
+            ? `Flag: ${flagName(chosenFlag)}`
+            : t.label
+      "
       :icon="t.icon"
       size="small"
       :text="tool !== t.tool"
       :severity="tool === t.tool ? undefined : 'secondary'"
-      :aria-label="t.tool === 'icon' ? 'Icon…' : t.label"
+      :aria-label="t.tool === 'icon' ? 'Icon…' : t.tool === 'flag' ? 'Flag…' : t.label"
       :aria-pressed="tool === t.tool"
-      :aria-haspopup="t.tool === 'icon' ? 'true' : undefined"
+      :aria-haspopup="t.tool === 'icon' || t.tool === 'flag' ? 'true' : undefined"
       :data-tool="t.tool"
       @click="(e: Event) => pick(e, t.tool)"
     />
@@ -99,6 +115,9 @@ function choose(key: IconKey) {
           <IconSymbol :icon="i.key" :size="28" />
         </button>
       </div>
+    </Popover>
+    <Popover ref="flags">
+      <FlagPicker :chosen="chosenFlag" @choose="chooseFlag" />
     </Popover>
     <span class="separator" />
     <template v-if="canEdit">

@@ -13,6 +13,7 @@ import MoreMenu from '@/components/MoreMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import TabNav from '@/components/TabNav.vue'
 import { useNotify } from '@/composables/useNotify'
+import { itemTypeFacts, itemTypesWith } from '@/domain/itemTypeFacts'
 import { engine } from '@/local/boot'
 import { localDb } from '@/local/db'
 import { useOnline } from '@/local/lookups'
@@ -40,12 +41,10 @@ const tabs = [
   { key: 'report-types', label: 'Report types', to: { name: 'report-types' } },
 ]
 
-const types: { label: string; value: ItemType }[] = [
-  { label: 'Ideas', value: 'idea' },
-  { label: 'Leads', value: 'lead' },
-  { label: 'Projects', value: 'project' },
-  { label: 'Initiatives', value: 'initiative' },
-]
+const types: { label: string; value: ItemType }[] = itemTypesWith('statuses').map((t) => ({
+  label: itemTypeFacts[t].plural,
+  value: t as ItemType,
+}))
 const initial = types.find((t) => t.value === route.query.type)?.value ?? 'idea'
 const itemType = ref<ItemType>(initial)
 watch(itemType, (type) => void router.replace({ query: { ...route.query, type: type === 'idea' ? undefined : type } }))

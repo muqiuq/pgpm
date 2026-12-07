@@ -31,8 +31,9 @@ public static class PersonRefs
         var items = access.ReadableItems(viewer).Where(i => !i.Deleted);
         var maps = access.ReadableMaps(viewer).Where(m => !m.Deleted);
         var sections = access.VisibleSections(db.Sections, viewer);
+        var clearance = viewer.Clearance;
         return persons.Where(p => db.PersonRefs.Any(r => r.PersonId == p.Id && r.UserId == me)
-            || db.PersonRefs.Any(r => r.PersonId == p.Id && r.ItemId != null && items.Any(i => i.Id == r.ItemId)
+            || db.PersonRefs.Any(r => r.PersonId == p.Id && r.ItemId != null && r.Level <= clearance && items.Any(i => i.Id == r.ItemId)
                 && (r.SectionId == null || sections.Any(s => s.Id == r.SectionId)))
             || db.PersonRefs.Any(r => r.PersonId == p.Id && r.MapId != null && maps.Any(m => m.Id == r.MapId)));
     }
@@ -61,8 +62,11 @@ internal sealed class PersonRefChanges
 
     public HashSet<Guid> OwnedMaps { get; } = [];
 
-    /// <summary>Who changed a row of which item or map (in which section, or of which field: its section).</summary>
-    public HashSet<(Guid User, Guid? Item, Guid? Map, Guid? Section, Guid? Field)> Authors { get; } = [];
+    /// <summary>
+    /// Who changed a row of which item or map (in which section, or of which field: its section), at which level: a comment's or a
+    /// status report's own (doc 32 §4.2 #6), 1 for every other row.
+    /// </summary>
+    public HashSet<(Guid User, Guid? Item, Guid? Map, Guid? Section, Guid? Field, short Level)> Authors { get; } = [];
 
     /// <summary>A manual person and the user who created it.</summary>
     public HashSet<(Guid Person, Guid User)> Created { get; } = [];
@@ -206,14 +210,29 @@ public sealed class PersonRefsInterceptor : SaveChangesInterceptor
                     changes.Created.Add((person.Id, creator));
                     break;
             }
+            var level = LevelOf(entry.Entity);
             if (who is { } author && entry.State != EntityState.Deleted && (itemId is not null || mapId is not null))
             {
                 // A form request (doc 17) is seen with its section, as the section's values.
                 changes.Authors.Add((author, itemId, mapId, (entry.Entity as ItemSectionEntity)?.SectionId ?? (entry.Entity as Requests.FormRequestEntity)?.SectionId,
-                    (entry.Entity as FieldValueEntity)?.FieldId));
+                    (entry.Entity as FieldValueEntity)?.FieldId, level));
+            }
+            // doc 32 §4.2 #6: a level lowered by someone else (a manager's report) makes its author visible at the new level too.
+            if (entry.Entity is Comments.CommentEntity or Reports.StatusReportEntity && entry.State == EntityState.Modified
+                && entry.Entity.CreatedBy is { } rowAuthor && itemId is not null && Changed(entry, "Level"))
+            {
+                changes.Authors.Add((rowAuthor, itemId, null, null, null, level));
             }
         }
     }
+
+    /// <summary>The level of a row that has one of its own (doc 32 §4.2 #6): seen only by those cleared for it; 1 otherwise.</summary>
+    private static short LevelOf(ISyncedEntity entity) => entity switch
+    {
+        Comments.CommentEntity c => c.Level,
+        Reports.StatusReportEntity r => r.Level,
+        _ => Confidentiality.Normal,
+    };
 
     private static bool Changed(EntityEntry<ISyncedEntity> entry, string property) =>
         entry.State == EntityState.Modified && entry.Property(property) is { IsModified: true } p && !Equals(p.OriginalValue, p.CurrentValue);
@@ -274,7 +293,7 @@ public sealed class PersonRefsInterceptor : SaveChangesInterceptor
             var authors = c.Authors.ToList();
             Add(AuthorSql, ("w_users", authors.Select(a => a.User).ToArray()), ("w_items", authors.Select(a => a.Item).ToArray()),
                 ("w_maps", authors.Select(a => a.Map).ToArray()), ("w_sections", authors.Select(a => a.Section).ToArray()),
-                ("w_fields", authors.Select(a => a.Field).ToArray()));
+                ("w_fields", authors.Select(a => a.Field).ToArray()), ("w_levels", authors.Select(a => a.Level).ToArray()));
         }
         return new SqlBatch(sql.ToString(), [.. parameters]);
     }
@@ -291,8 +310,8 @@ public sealed class PersonRefsInterceptor : SaveChangesInterceptor
 
     /// <summary>The user's earlier persons (their <c>self</c> refs for the user) hand their author refs on to the new one.</summary>
     private const string LinkedAuthorsSql = """
-        INSERT INTO person_refs (id, person_id, kind, item_id, map_id, section_id)
-        SELECT uuidv7(), l.person_id, 'author', r.item_id, r.map_id, r.section_id
+        INSERT INTO person_refs (id, person_id, kind, item_id, map_id, section_id, level)
+        SELECT uuidv7(), l.person_id, 'author', r.item_id, r.map_id, r.section_id, r.level
         FROM unnest(@l_persons, @l_users) AS l(person_id, user_id)
         JOIN person_refs s ON s.kind = 'self' AND s.user_id = l.user_id AND s.person_id <> l.person_id
         JOIN person_refs r ON r.kind = 'author' AND r.person_id = s.person_id
@@ -376,9 +395,9 @@ public sealed class PersonRefsInterceptor : SaveChangesInterceptor
 
     /// <summary>The changing user's person; a field value's ref is its field's section's.</summary>
     private const string AuthorSql = """
-        INSERT INTO person_refs (id, person_id, kind, item_id, map_id, section_id)
-        SELECT uuidv7(), p.id, 'author', a.item_id, a.map_id, COALESCE(a.section_id, d.section_id)
-        FROM unnest(@w_users, @w_items, @w_maps, @w_sections, @w_fields) AS a(user_id, item_id, map_id, section_id, field_id)
+        INSERT INTO person_refs (id, person_id, kind, item_id, map_id, section_id, level)
+        SELECT uuidv7(), p.id, 'author', a.item_id, a.map_id, COALESCE(a.section_id, d.section_id), a.level
+        FROM unnest(@w_users, @w_items, @w_maps, @w_sections, @w_fields, @w_levels) AS a(user_id, item_id, map_id, section_id, field_id, level)
         JOIN persons p ON p.user_id = a.user_id
         LEFT JOIN field_definitions d ON d.id = a.field_id
         WHERE (a.item_id IS NULL OR EXISTS (SELECT 1 FROM items i WHERE i.id = a.item_id))

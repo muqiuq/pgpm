@@ -220,6 +220,7 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
   const fieldValues = shallowRef<readonly FieldValueRow[]>([])
   const statusReports = shallowRef<readonly StatusReportRow[]>([])
   const reportTypes = shallowRef<readonly ReportTypeRow[]>([])
+  const healthTypes = shallowRef<readonly string[] | null>(null)
   const viewSettings = shallowRef<MapViewSettings | null>(null)
   const writes = ref(0)
   const answered = { map: false, layers: false, elements: false }
@@ -294,6 +295,14 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
     follow(
       async () => liveRows(await db().synced('report_types').toArray()),
       (rows) => (reportTypes.value = reconcilers.reportTypes.next(rows)),
+    )
+    // doc 32 §5.1: which types' cards show a traffic light.
+    follow(
+      async () => liveRows(await db().synced('app_settings').toArray())[0]?.healthTypes ?? null,
+      (types) => {
+        const next = Array.isArray(types) ? (types as string[]) : null
+        if (JSON.stringify(next) !== JSON.stringify(healthTypes.value)) healthTypes.value = next
+      },
     )
     follow(
       async () =>
@@ -667,6 +676,7 @@ export function createLocalSource(mapId: string, options: LocalSourceOptions = {
     fieldValues,
     statusReports,
     reportTypes,
+    healthTypes,
     access,
     viewSettings,
     loaded,

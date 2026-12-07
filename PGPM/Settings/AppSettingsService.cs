@@ -61,6 +61,9 @@ public sealed class AppSettingsService(PgpmDbContext db, SyncWriter writer, IHtt
         v.Check(initiativeText is null || (initiativeText.Length <= MaxInitiativeText && !initiativeText.Any(c => char.IsControl(c) && c is not ('\n' or '\r'))),
             "initiativeText", $"At most {MaxInitiativeText} characters of plain text.");
         var logoText = Line(r.LogoText, MaxLogoText, "logoText", v);
+        var healthTypes = r.HealthTypes?.Distinct().ToList();
+        v.Check(healthTypes is null || healthTypes.All(HealthTypeNames.Contains), "healthTypes",
+            $"Types that may have a traffic light: {string.Join(", ", HealthTypeNames)}.");
         v.ThrowIfInvalid();
         return await WriteAsync(viewer, "updated", row =>
         {
@@ -70,6 +73,9 @@ public sealed class AppSettingsService(PgpmDbContext db, SyncWriter writer, IHtt
             row.InitiativeTitle = initiativeTitle;
             row.InitiativeText = initiativeText;
             row.LogoText = logoText;
+            // doc 32 §5.1: every type with one is the default, stored as none.
+            row.HealthTypes = healthTypes is null || healthTypes.Count == HealthTypeNames.Count && HealthTypeNames.All(healthTypes.Contains)
+                ? null : [.. HealthTypeNames.Where(healthTypes.Contains)];
         }, ct);
     }
 
@@ -163,8 +169,22 @@ public sealed class AppSettingsService(PgpmDbContext db, SyncWriter writer, IHtt
         return text;
     }
 
+    /// <summary>The wire names of the types that may have a traffic light (doc 32 §5.1).</summary>
+    public static readonly IReadOnlyList<string> HealthTypeNames = [.. Items.ItemTypeCatalog.WithHealth.Select(EnumText.Of)];
+
+    /// <summary>Whether items of a type show a traffic light: one that may have one, in the settings' list (none: all).</summary>
+    public static async Task<bool> HealthOnAsync(PgpmDbContext db, Items.ItemType type, CancellationToken ct)
+    {
+        if (!Items.ItemTypeCatalog.Of(type).HasHealth)
+        {
+            return false;
+        }
+        var types = await db.AppSettings.AsNoTracking().Where(s => s.Id == AppSettingsEntity.TheId).Select(s => s.HealthTypes).FirstOrDefaultAsync(ct);
+        return types is null || types.Contains(EnumText.Of(type));
+    }
+
     private static AppSettingsItem ToItem(AppSettingsEntity? s) => s is null
-        ? new AppSettingsItem(false, null, null, null, null, null, null, null, null, 0)
+        ? new AppSettingsItem(false, null, null, null, null, null, null, null, null, 0, HealthTypeNames)
         : new AppSettingsItem(s.WelcomeShown, s.WelcomeTitle, s.WelcomeBody, s.InitiativeTitle, s.InitiativeText, s.LogoText, s.LogoSha256,
-            s.LogoWidth, s.LogoHeight, s.Rev);
+            s.LogoWidth, s.LogoHeight, s.Rev, s.HealthTypes ?? HealthTypeNames);
 }

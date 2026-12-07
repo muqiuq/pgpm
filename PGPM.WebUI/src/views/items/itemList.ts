@@ -1,3 +1,4 @@
+import { columnOf, parseColumns } from '@/domain/taskColumns'
 import { normalise } from '@/composables/useLocalTable'
 import { isEmptyValue } from '@/domain/fields/fieldWidget'
 import { searchText, sortValueOf, timeboxReason as timeboxOf } from '@/domain/fields/renderValue'
@@ -85,6 +86,15 @@ export interface ItemFilters {
   hideClosed?: boolean
   /** In these quadrants of a matrix map (docs/01 §12.8; views/maps/quadrants.ts). */
   quadrant?: { mapId: string; quadrants: Quadrant[] }
+  /** With one of these traffic lights (doc 32 §5.1); `unset`: none set. One switched off matches none. */
+  health?: HealthFilter[]
+}
+
+export type HealthFilter = 'green' | 'yellow' | 'red' | 'unset'
+
+/** The traffic light an item has for the list (doc 32 §5.1): null when switched off. */
+export function healthOf(item: Pick<ItemRow, 'health' | 'healthOff'>): HealthFilter | null {
+  return item.healthOff ? null : (item.health ?? 'unset')
 }
 
 /** What the filters and columns look up besides the item. */
@@ -129,6 +139,10 @@ export interface ListContext {
   columnValue?: (item: ItemRow, id: string) => unknown
   /** The item's quadrant on a matrix map; null: not on it, or not assessed. */
   quadrantOf?: (item: ItemRow, mapId: string) => Quadrant | null
+  /** Tasks (doc 32 §7): their parents by id – an item (its title, its board) or a task (a subtask: not listed). */
+  parents?: ReadonlyMap<string, Pick<ItemRow, 'id' | 'type' | 'number' | 'title' | 'taskColumns'>>
+  /** Tasks: each one's direct subtasks done of all. */
+  subtasks?: ReadonlyMap<string, { done: number; total: number }>
 }
 
 /** An empty context (tests, a list before its lookups arrive). */
@@ -316,6 +330,12 @@ export function matchItem(item: ItemRow, f: ItemFilters, ctx: ListContext): bool
   if (item.deleted) return false
   const status = item.statusId ? ctx.statuses.get(item.statusId) : undefined
   if (has(f.statusIds) && !f.statusIds.includes(item.statusId ?? '')) return false
+  if (has(f.health) && !f.health.includes(healthOf(item) as HealthFilter)) return false
+  // doc 32 §7.1: only the top level of tasks is listed; *Open* hides the done ones.
+  if (item.type === 'task') {
+    if (item.parentItemId && ctx.parents?.get(item.parentItemId)?.type === 'task') return false
+    if (f.hideClosed && item.taskDone) return false
+  }
   if (has(f.categories) && (!status || !f.categories.includes(status.category))) return false
   if (f.hideClosed && status?.category === 'closed') return false
   if (has(f.templateIds) && !f.templateIds.includes(item.projectTemplateId ?? '')) return false
@@ -365,6 +385,7 @@ export function readFilters(value: Record<string, unknown> | null | undefined): 
   const quadrant = v.quadrant as { mapId?: unknown; quadrants?: unknown } | undefined
   return cleanFilters({
     statusIds: strings(v.statusIds),
+    health: strings(v.health)?.filter((h): h is HealthFilter => ['green', 'yellow', 'red', 'unset'].includes(h)),
     categories: strings(v.categories)?.filter((c): c is StatusCategory => ['open', 'active', 'closed'].includes(c)),
     templateIds: strings(v.templateIds),
     groupIds: strings(v.groupIds),
@@ -465,6 +486,8 @@ const common = {
   // doc 16 §2.6: ideas, leads and projects have status reports.
   last_report: column('last_report', 'Last report', '13rem'),
   attention_reports: column('attention_reports', 'Attention reports (30 days)', '9rem', { align: 'right' }),
+  // doc 32 §5.1: the traffic light, sorted red first when descending.
+  health: column('health', 'Traffic light', '7rem'),
 }
 
 const byType: Record<ItemType, ColumnDef[]> = {
@@ -483,6 +506,7 @@ const byType: Record<ItemType, ColumnDef[]> = {
     common.key,
     common.title,
     common.status,
+    common.health,
     column('days_in_status', 'Days in status', '7rem', { align: 'right' }),
     common.last_report,
     common.attention_reports,
@@ -497,6 +521,7 @@ const byType: Record<ItemType, ColumnDef[]> = {
     common.key,
     common.title,
     common.status,
+    common.health,
     column('days_in_status', 'Days in status', '7rem', { align: 'right' }),
     column('organisation', 'Organisation', '11rem'),
     column('value', 'Value', '8rem', { align: 'right' }),
@@ -517,6 +542,7 @@ const byType: Record<ItemType, ColumnDef[]> = {
     common.key,
     common.title,
     common.status,
+    common.health,
     column('days_in_status', 'Days in status', '7rem', { align: 'right' }),
     column('template', 'Template', '10rem'),
     column('start_date', 'Start', '7.5rem'),
@@ -532,11 +558,42 @@ const byType: Record<ItemType, ColumnDef[]> = {
     common.created_at,
     common.updated_at,
   ],
+  // doc 32 §7: done, due, its column, what it belongs to, its subtasks; no status.
+  task: [
+    common.key,
+    common.title,
+    column('done', 'Done', '5rem'),
+    column('due', 'Due', '7.5rem'),
+    column('column', 'Column', '9rem'),
+    column('parent', 'Belongs to', '14rem'),
+    column('subtasks', 'Subtasks', '6rem', { align: 'right' }),
+    common.owner,
+    common.persons,
+    column('links', 'Links', '9rem'),
+    common.color,
+    common.created_at,
+    common.updated_at,
+  ],
+  // doc 32 §9: when, where, what it belongs to; no status.
+  meeting: [
+    common.key,
+    common.title,
+    column('meeting_start', 'When', '10rem'),
+    column('meeting_place', 'Where', '10rem'),
+    column('parent', 'Belongs to', '14rem'),
+    common.owner,
+    common.persons,
+    column('links', 'Links', '9rem'),
+    common.color,
+    common.created_at,
+    common.updated_at,
+  ],
   // doc 20 §6.2: the owner is who submitted it, the creation when; no reports (decision #11).
   initiative: [
     common.key,
     common.title,
     common.status,
+    common.health,
     column('form', 'Form', '12rem'),
     column('owner', 'Submitted by', '10rem'),
     column('created_at', 'Submitted on', '8rem'),
@@ -555,6 +612,8 @@ const defaults: Record<ItemType, string[]> = {
   lead: ['key', 'title', 'status', 'organisation', 'value', 'probability', 'next_action_due', 'owner'],
   project: ['key', 'title', 'status', 'persons', 'start_date', 'end_date', 'owner'],
   initiative: ['key', 'title', 'status', 'form', 'owner', 'created_at', 'days_in_status', 'converted_to'],
+  task: ['key', 'title', 'done', 'due', 'parent', 'persons'],
+  meeting: ['key', 'title', 'meeting_start', 'parent', 'persons'],
 }
 
 const fieldWidths: Partial<Record<FieldDefinitionRow['type'], string>> = {
@@ -699,6 +758,28 @@ export function sortValue(item: ItemRow, id: string, ctx: ListContext): unknown 
       return convertedKey(item, ctx)
     case 'status_line':
       return item.statusLine || null
+    case 'done':
+      return item.taskDone ? 1 : 0
+    case 'due':
+      return item.taskDue ?? null
+    case 'column': {
+      const parent = item.parentItemId ? ctx.parents?.get(item.parentItemId) : undefined
+      return columnOf(parseColumns(parent?.taskColumns), item.taskColumn).name
+    }
+    case 'parent': {
+      const parent = item.parentItemId ? ctx.parents?.get(item.parentItemId) : undefined
+      return parent ? `${itemKey(parent)} ${parent.title}` : null
+    }
+    case 'subtasks':
+      return ctx.subtasks?.get(item.id)?.total || null
+    case 'meeting_start':
+      return item.meetingStart ?? null
+    case 'meeting_place':
+      return item.meetingPlace ?? null
+    case 'health': {
+      const h = healthOf(item)
+      return h === null ? null : { unset: 0, green: 1, yellow: 2, red: 3 }[h]
+    }
     case 'status_line_updated':
       return item.statusLine ? item.statusLineChangedAt : null
     case 'last_report':

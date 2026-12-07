@@ -1,4 +1,5 @@
 import { computed, type ComputedRef } from 'vue'
+import { allItemTypes } from '@/domain/itemTypeFacts'
 import { localDb, type PgpmDb } from '@/local/db'
 import { lastReports, mayReview, reportTypes, reviewStateOf, sortReports } from '@/local/reports'
 import { assignmentGrants, grantsLabel } from '@/local/roles'
@@ -151,7 +152,7 @@ export function myItemGroups(
   extras: Readonly<Record<string, ReadonlyMap<string, string>>> = {},
   userId: string | null = null,
 ): MyItemGroup[] {
-  const typeOrder = ['initiative', 'project', 'lead', 'idea', 'note']
+  const typeOrder: string[] = [...allItemTypes].reverse()
   const groups = new Map<string, { order: number; items: MyItem[] }>()
   for (const a of assignments) {
     const item = a.itemId ? items.get(a.itemId) : undefined

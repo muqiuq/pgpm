@@ -43,4 +43,10 @@ public sealed class AppSettingsEntity : SyncedEntity
 
     /// <summary>The drawer's second line (P15), one line, at most 40 characters.</summary>
     public string? LogoText { get; set; }
+
+    /// <summary>
+    /// The item types whose items have a traffic light (doc 32 §5.1), by wire name; null: every type that may have one
+    /// (<see cref="Items.ItemTypeCatalog.WithHealth"/>).
+    /// </summary>
+    public List<string>? HealthTypes { get; set; }
 }

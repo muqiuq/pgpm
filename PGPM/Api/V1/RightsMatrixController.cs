@@ -27,7 +27,7 @@ public sealed record RightsMatrix(Paged<MatrixGroup> Groups, Paged<MatrixColumn>
 [RequireAdmin]
 public sealed class RightsMatrixController(PgpmDbContext db, SyncWriter writer, SessionCache sessions) : V1ControllerBase
 {
-    private static readonly Area[] SharedAreas = [Area.Notes, Area.Ideas, Area.Leads, Area.Projects, Area.Initiatives, Area.Maps, Area.Apps];
+    private static readonly Area[] SharedAreas = [.. Items.ItemTypeCatalog.Areas, Area.Maps, Area.Apps];
 
     [HttpGet("{id:guid}/default-shares")]
     public async Task<IReadOnlyList<DefaultShareSetting>> Defaults(Guid id, CancellationToken ct)

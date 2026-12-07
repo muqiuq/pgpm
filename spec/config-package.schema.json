@@ -134,6 +134,8 @@
         "Leads": { "enum": ["Create", "ManageAll"] },
         "Projects": { "enum": ["Create", "ManageAll"] },
         "Initiatives": { "enum": ["Create", "Triage", "ManageAll"] },
+        "Tasks": { "enum": ["Create", "ManageAll"] },
+        "Meetings": { "enum": ["Create", "ManageAll"] },
         "Maps": { "enum": ["Create", "ManageAll"] },
         "History": { "enum": ["View"] },
         "RecentChanges": { "enum": ["View"] },

@@ -10,6 +10,7 @@ import { useRouter } from 'vue-router'
 import EmptyState from '@/components/EmptyState.vue'
 import ConvertDialog from '@/components/items/ConvertDialog.vue'
 import DuplicateItemDialog from '@/components/items/DuplicateItemDialog.vue'
+import HealthBadge from '@/components/items/HealthBadge.vue'
 import StatusBadge from '@/components/items/StatusBadge.vue'
 import MoreMenu from '@/components/MoreMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -26,11 +27,18 @@ import { repo } from '@/local/repo'
 import { mayReview, reportsOf, reviewStateOf } from '@/local/reports'
 import { localDb } from '@/local/db'
 import { useLive } from '@/local/useLive'
-import { itemKey, type AppRow, type InitiativeFormRow, type ItemType } from '@/local/rows'
+import { itemKey, type AppRow, type InitiativeFormRow, type ItemRow, type ItemType, type Stored } from '@/local/rows'
 import { useSession } from '@/stores/session'
 import { useSyncStore } from '@/stores/sync'
 import { submittedBanner } from '@/views/initiatives/submit'
 import ItemMapsTab from '@/views/maps/ItemMapsTab.vue'
+import { commentCount } from '@/local/comments'
+import { ancestorsOf } from '@/local/tasks'
+import { healthOnFor, setHealthOff, showsHealth } from '@/local/health'
+import { useAppSettings } from '@/local/settings'
+import ItemComments from './ItemComments.vue'
+import ItemMeetings from './ItemMeetings.vue'
+import ItemTasks from './ItemTasks.vue'
 import ItemHistory from './ItemHistory.vue'
 import ItemLinks from './ItemLinks.vue'
 import ItemOverview from './ItemOverview.vue'
@@ -67,12 +75,17 @@ const editors = useEditors(() => props.id, {
   me: () => (session.user ? { id: session.user.id, name: session.user.displayName } : null),
 })
 const info = computed(() => itemTypes[props.type])
+// The traffic light's types (doc 32 §5.1).
+const appSettings = useAppSettings()
 
 const sharing = ref(false)
 const converting = ref(false)
 const duplicating = ref(false)
 const tabLabels: Record<ItemTab, string> = {
   overview: 'Overview',
+  tasks: 'Tasks',
+  meetings: 'Meetings',
+  comments: 'Comments',
   reports: 'Reports',
   milestones: 'Milestones',
   links: 'Links',
@@ -81,7 +94,11 @@ const tabLabels: Record<ItemTab, string> = {
 }
 // The History only with its right (docs/11 §2.5): without it, /…/history shows the overview. The tabs by the user's
 // access to the item (doc 15 §2.3).
-const tabOptions = computed(() => ({ history: session.allows(['History', 'View']), access: item.value?.access }))
+const tabOptions = computed(() => ({
+  history: session.allows(['History', 'View']),
+  access: item.value?.access,
+  item: item.value ?? null,
+}))
 const activeTab = computed<ItemTab>(() => {
   const tabs = itemTabs(props.type, tabOptions.value)
   return tabs.includes(props.tab as ItemTab) ? (props.tab as ItemTab) : 'overview'
@@ -94,6 +111,12 @@ const reportCount = useLive(
     return { all: reports.length, toReview: reports.filter((r) => reviewStateOf(r) === 'pending').length }
   },
   { all: 0, toReview: 0 },
+  () => props.id,
+)
+// The Comments tab counts what the device holds: the comments the user is cleared for (doc 32 §4.2 #2), by the index.
+const commentTotal = useLive(
+  () => commentCount(localDb(), props.id),
+  0,
   () => props.id,
 )
 // An initiative's form (doc 20 §6.2): its name as a tag on the header.
@@ -119,7 +142,9 @@ const tabs = computed(() =>
     label:
       key === 'reports' && reportCount.value.value.all
         ? `${tabLabels[key]} (${reportCount.value.value.all})`
-        : tabLabels[key],
+        : key === 'comments' && commentTotal.value.value
+          ? `${tabLabels[key]} (${commentTotal.value.value})`
+          : tabLabels[key],
     // doc 21 §4.3: the reports to review, for those who review them.
     badge: key === 'reports' && mayReview(item.value) ? reportCount.value.value.toReview || null : null,
     to: itemRoute({ type: props.type, id: props.id }, key === 'overview' ? undefined : key),
@@ -138,7 +163,16 @@ const overdue = computed(() => {
   return timeboxReason(timeboxes, fields.byKey.value, today(now.value), status.value?.category === 'closed')
 })
 const shareText = computed(() => sharedGroupLabel(groups.value, shares.value, info.value.create[0]))
-const crumbs = computed(() => [{ label: info.value.plural, to: { name: info.value.list } }])
+// doc 32 §6.3: an item below others has their path – *P-0042 Invoice capture › T-12 Contract draft* – before its own.
+const ancestors = useLive(
+  async () => (item.value?.parentItemId ? ancestorsOf(localDb(), item.value) : []),
+  [] as Stored<ItemRow>[],
+  () => item.value?.parentItemId ?? '',
+)
+const crumbs = computed(() => [
+  { label: info.value.plural, to: { name: info.value.list } },
+  ...ancestors.value.value.map((a) => ({ label: `${itemKey(a)} ${a.title}`, to: itemRoute(a) })),
+])
 // What the user may convert it into: the types it becomes that they may create – an initiative only with Initiatives:
 // Manage, as its status (doc 20 §6.5).
 const targets = computed(() =>
@@ -203,6 +237,16 @@ const more = computed<MenuItem[]>(() => [
   ...(canDuplicate.value
     ? [{ label: 'Duplicate…', icon: 'pi pi-copy', command: () => (duplicating.value = true) }]
     : []),
+  // doc 32 §5.1: a traffic light switched off comes back from here, as *Not set*.
+  ...(item.value && canEdit.value && item.value.healthOff && healthOnFor(item.value.type, appSettings.settings.value)
+    ? [
+        {
+          label: 'Switch traffic light on',
+          icon: 'pi pi-circle',
+          command: () => void setHealthOff(repo, item.value!, false),
+        },
+      ]
+    : []),
   ...(canManage.value && !item.value?.deleted
     ? [{ label: `Delete ${info.value.label}…`, icon: 'pi pi-trash', command: remove }]
     : []),
@@ -234,6 +278,7 @@ const more = computed<MenuItem[]>(() => [
           <i :class="info.icon" class="muted" aria-hidden="true" />
           <span class="mono muted">{{ key }}</span>
           <StatusBadge v-if="info.hasStatus" :status="status" :overdue="overdue" />
+          <HealthBadge v-if="showsHealth(item, appSettings.settings.value)" :item="item" :can-edit="canEdit" />
           <Tag
             v-if="form"
             v-tooltip.bottom="'Submitted with this form'"
@@ -292,7 +337,7 @@ const more = computed<MenuItem[]>(() => [
           />
           <!-- Sharing needs manage (doc 20 decision #6): below, the Overview's *Shared with* says who has access. -->
           <Button
-            v-if="canManage"
+            v-if="canManage && !item.rootItemId"
             :label="`Share · ${shareText}`"
             icon="pi pi-users"
             size="small"
@@ -320,6 +365,9 @@ const more = computed<MenuItem[]>(() => [
         :converted="converted"
         :origins="origins"
       />
+      <ItemTasks v-else-if="activeTab === 'tasks'" :item="item" />
+      <ItemMeetings v-else-if="activeTab === 'meetings'" :item="item" />
+      <ItemComments v-else-if="activeTab === 'comments'" :item="item" />
       <ItemReports v-else-if="activeTab === 'reports'" :item="item" :report-id="reportId" />
       <ItemLinks v-else-if="activeTab === 'links'" :item="item" :can-edit="canEdit" />
       <ItemMilestones v-else-if="activeTab === 'milestones'" :item="item" :can-edit="canEdit" />

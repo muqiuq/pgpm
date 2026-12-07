@@ -46,11 +46,15 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
 
     // --- statuses (docs/02 §7.1) ---------------------------------------------------------------------------------------
 
+    /// <summary>"idea, lead, project or initiative.": the types with statuses (doc 32 §3.1).</summary>
+    private static readonly string StatusTypesText = string.Join(", ", ItemTypeCatalog.WithStatuses.SkipLast(1).Select(EnumText.Of))
+        + " or " + EnumText.Of(ItemTypeCatalog.WithStatuses[^1]) + ".";
+
     public async Task<StatusItem> CreateStatusAsync(Viewer viewer, StatusRequest r, CancellationToken ct)
     {
         var type = r.ItemType;
-        new ApiValidator().Check(type is ItemType.Idea or ItemType.Lead or ItemType.Project or ItemType.Initiative, "itemType",
-            "idea, lead, project or initiative.").ThrowIfInvalid();
+        new ApiValidator().Check(type is { } t && ItemTypeCatalog.Of(t).HasStatuses, "itemType",
+            StatusTypesText).ThrowIfInvalid();
         ValidateStatus(r, requireAll: true);
         ValidateOnConvert(type!.Value, r.OnConvert);
         await using var write = await BeginAsync(viewer, ct);
@@ -147,8 +151,8 @@ public sealed partial class ConfigService(PgpmDbContext db, SyncWriter writer, S
 
     public async Task<IReadOnlyList<StatusItem>> OrderStatusesAsync(Viewer viewer, OrderRequest r, CancellationToken ct)
     {
-        new ApiValidator().Check(r.ItemType is ItemType.Idea or ItemType.Lead or ItemType.Project or ItemType.Initiative, "itemType",
-            "idea, lead, project or initiative.").ThrowIfInvalid();
+        new ApiValidator().Check(r.ItemType is { } t && ItemTypeCatalog.Of(t).HasStatuses, "itemType",
+            StatusTypesText).ThrowIfInvalid();
         await using var write = await BeginAsync(viewer, ct);
         using var _ = ChangeContext.Use(write.Context());
         var statuses = await db.Statuses.Where(s => s.ItemType == r.ItemType && !s.Deleted).ToListAsync(ct);

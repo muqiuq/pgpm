@@ -1135,7 +1135,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("group_rights", null, t =>
                         {
-                            t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'initiatives', 'maps', 'history', 'recentchanges', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system', 'ai', 'apps', 'appwrites')");
+                            t.HasCheckConstraint("ck_group_rights_area", "area IN ('notes', 'ideas', 'leads', 'projects', 'initiatives', 'tasks', 'meetings', 'maps', 'history', 'recentchanges', 'persons', 'configuration', 'directory', 'mcp', 'auditlog', 'system', 'ai', 'apps', 'appwrites')");
 
                             t.HasCheckConstraint("ck_group_rights_level", "level IN ('create', 'edit', 'use', 'view', 'manage', 'triage', 'manageall')");
                         });
@@ -1294,6 +1294,86 @@ namespace PGPM.Data.Migrations
                         .HasDatabaseName("ix_user_groups_group_id");
 
                     b.ToTable("user_groups", (string)null);
+                });
+
+            modelBuilder.Entity("PGPM.Comments.CommentEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DeleteBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delete_batch_id");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deleted");
+
+                    b.Property<DateTime?>("EditedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("edited_at");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<short>("Level")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("level");
+
+                    b.Property<int>("Rev")
+                        .HasColumnType("integer")
+                        .HasColumnName("rev");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_comments");
+
+                    b.HasIndex("DeleteBatchId")
+                        .HasDatabaseName("ix_comments_delete_batch_id")
+                        .HasFilter("delete_batch_id IS NOT NULL");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_comments_seq");
+
+                    b.HasIndex("ItemId", "CreatedAt")
+                        .HasDatabaseName("ix_comments_item_id_created_at");
+
+                    b.ToTable("comments", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_comments_body", "char_length(body) BETWEEN 1 AND 10000");
+
+                            t.HasCheckConstraint("ck_comments_level", "level BETWEEN 1 AND 3");
+                        });
                 });
 
             modelBuilder.Entity("PGPM.Config.AssignmentRoleEntity", b =>
@@ -1698,7 +1778,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("saved_views", null, t =>
                         {
-                            t.HasCheckConstraint("ck_saved_views_item_type", "item_type IN ('note', 'idea', 'lead', 'project', 'gate', 'initiative')");
+                            t.HasCheckConstraint("ck_saved_views_item_type", "item_type IN ('note', 'idea', 'lead', 'project', 'gate', 'initiative', 'task', 'meeting')");
                         });
                 });
 
@@ -2285,7 +2365,7 @@ namespace PGPM.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_default_shares_access", "access IN ('read','edit','manage') OR (access = 'report' AND area NOT IN ('maps','apps'))");
 
-                            t.HasCheckConstraint("ck_default_shares_area", "area IN ('notes','ideas','leads','projects','initiatives','maps','apps')");
+                            t.HasCheckConstraint("ck_default_shares_area", "area IN ('notes','ideas','leads','projects','initiatives','tasks','meetings','maps','apps')");
                         });
                 });
 
@@ -2429,6 +2509,10 @@ namespace PGPM.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("name");
+
+                    b.Property<Guid?>("RootId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("root_id");
 
                     b.ToTable((string)null);
 
@@ -3264,6 +3348,30 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<string>("Health")
+                        .HasColumnType("text")
+                        .HasColumnName("health");
+
+                    b.Property<DateTime?>("HealthChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("health_changed_at");
+
+                    b.Property<Guid?>("HealthChangedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("health_changed_by");
+
+                    b.Property<bool>("HealthOff")
+                        .HasColumnType("boolean")
+                        .HasColumnName("health_off");
+
+                    b.Property<Guid?>("HealthReportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("health_report_id");
+
+                    b.Property<string>("HealthSource")
+                        .HasColumnType("text")
+                        .HasColumnName("health_source");
+
                     b.Property<Guid?>("ImageFileId")
                         .HasColumnType("uuid")
                         .HasColumnName("image_file_id");
@@ -3305,6 +3413,18 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("lead_value");
 
+                    b.Property<DateTime?>("MeetingEnd")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("meeting_end");
+
+                    b.Property<string>("MeetingPlace")
+                        .HasColumnType("text")
+                        .HasColumnName("meeting_place");
+
+                    b.Property<DateTime?>("MeetingStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("meeting_start");
+
                     b.Property<int?>("Number")
                         .HasColumnType("integer")
                         .HasColumnName("number");
@@ -3316,6 +3436,10 @@ namespace PGPM.Data.Migrations
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("owner_user_id");
+
+                    b.Property<Guid?>("ParentItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_item_id");
 
                     b.Property<bool>("Pinned")
                         .HasColumnType("boolean")
@@ -3337,9 +3461,17 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("rev");
 
+                    b.Property<Guid?>("RootItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("root_item_id");
+
                     b.Property<long>("Seq")
                         .HasColumnType("bigint")
                         .HasColumnName("seq");
+
+                    b.Property<string>("SortKey")
+                        .HasColumnType("text")
+                        .HasColumnName("sort_key");
 
                     b.Property<DateTime?>("StatusChangedAt")
                         .HasColumnType("timestamp with time zone")
@@ -3365,6 +3497,34 @@ namespace PGPM.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text[]")
                         .HasColumnName("tags");
+
+                    b.Property<string>("TaskColumn")
+                        .HasColumnType("text")
+                        .HasColumnName("task_column");
+
+                    b.Property<string>("TaskColumns")
+                        .HasColumnType("text")
+                        .HasColumnName("task_columns");
+
+                    b.Property<bool>("TaskDone")
+                        .HasColumnType("boolean")
+                        .HasColumnName("task_done");
+
+                    b.Property<DateTime?>("TaskDoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("task_done_at");
+
+                    b.Property<Guid?>("TaskDoneBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_done_by");
+
+                    b.Property<DateOnly?>("TaskDue")
+                        .HasColumnType("date")
+                        .HasColumnName("task_due");
+
+                    b.Property<bool>("TasksEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("tasks_enabled");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -3397,6 +3557,14 @@ namespace PGPM.Data.Migrations
                     b.HasIndex("OwnerUserId")
                         .HasDatabaseName("ix_items_owner_user_id");
 
+                    b.HasIndex("ParentItemId")
+                        .HasDatabaseName("ix_items_parent_item_id")
+                        .HasFilter("parent_item_id IS NOT NULL");
+
+                    b.HasIndex("RootItemId")
+                        .HasDatabaseName("ix_items_root_item_id")
+                        .HasFilter("root_item_id IS NOT NULL");
+
                     b.HasIndex("Seq")
                         .IsUnique()
                         .HasDatabaseName("ix_items_seq");
@@ -3420,17 +3588,25 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("items", null, t =>
                         {
+                            t.HasCheckConstraint("ck_items_health", "health IN ('green', 'yellow', 'red')");
+
+                            t.HasCheckConstraint("ck_items_health_source", "health_source IN ('manual', 'milestones', 'report')");
+
+                            t.HasCheckConstraint("ck_items_health_type", "(health IS NULL AND NOT health_off) OR type IN ('idea', 'lead', 'project', 'initiative')");
+
                             t.HasCheckConstraint("ck_items_initiative_form", "(type = 'initiative') = (initiative_form_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_items_lead_probability", "lead_probability IS NULL OR lead_probability BETWEEN 0 AND 100");
 
-                            t.HasCheckConstraint("ck_items_status", "type = 'note' OR status_id IS NOT NULL");
+                            t.HasCheckConstraint("ck_items_parent", "(parent_item_id IS NULL) = (root_item_id IS NULL) AND parent_item_id IS DISTINCT FROM id");
+
+                            t.HasCheckConstraint("ck_items_status", "type IN ('note', 'task', 'meeting') OR status_id IS NOT NULL");
 
                             t.HasCheckConstraint("ck_items_status_line", "status_line IS NULL OR (type = 'project' AND char_length(status_line) BETWEEN 1 AND 200)");
 
                             t.HasCheckConstraint("ck_items_title", "char_length(title) BETWEEN 1 AND 300");
 
-                            t.HasCheckConstraint("ck_items_type", "type IN ('note', 'idea', 'lead', 'project', 'initiative')");
+                            t.HasCheckConstraint("ck_items_type", "type IN ('note', 'idea', 'lead', 'project', 'initiative', 'task', 'meeting')");
                         });
                 });
 
@@ -3963,7 +4139,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("map_elements", null, t =>
                         {
-                            t.HasCheckConstraint("ck_map_elements_kind", "kind IN ('item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image', 'person', 'video', 'icon', 'file')");
+                            t.HasCheckConstraint("ck_map_elements_kind", "kind IN ('item', 'milestone', 'timeline', 'rect', 'ellipse', 'line', 'text', 'image', 'person', 'video', 'icon', 'file', 'flag')");
 
                             t.HasCheckConstraint("ck_map_elements_position", "x BETWEEN -1000000 AND 1000000 AND y BETWEEN -1000000 AND 1000000 AND width > 0 AND height > 0");
 
@@ -4705,6 +4881,12 @@ namespace PGPM.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("kind");
 
+                    b.Property<short>("Level")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("level");
+
                     b.Property<Guid?>("MapId")
                         .HasColumnType("uuid")
                         .HasColumnName("map_id");
@@ -4736,11 +4918,11 @@ namespace PGPM.Data.Migrations
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_person_refs_user_id");
 
-                    b.HasIndex("PersonId", "Kind", "ItemId", "MapId", "SectionId", "UserId")
+                    b.HasIndex("PersonId", "Kind", "ItemId", "MapId", "SectionId", "UserId", "Level")
                         .IsUnique()
                         .HasDatabaseName("ix_person_refs_reason");
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("PersonId", "Kind", "ItemId", "MapId", "SectionId", "UserId"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("PersonId", "Kind", "ItemId", "MapId", "SectionId", "UserId", "Level"), false);
 
                     b.ToTable("person_refs", null, t =>
                         {
@@ -4952,6 +5134,10 @@ namespace PGPM.Data.Migrations
                     b.Property<long>("Seq")
                         .HasColumnType("bigint")
                         .HasColumnName("seq");
+
+                    b.Property<string>("SetsHealth")
+                        .HasColumnType("text")
+                        .HasColumnName("sets_health");
 
                     b.Property<string>("StatusLine")
                         .HasColumnType("text")
@@ -5165,6 +5351,10 @@ namespace PGPM.Data.Migrations
                     b.Property<bool>("Deleted")
                         .HasColumnType("boolean")
                         .HasColumnName("deleted");
+
+                    b.PrimitiveCollection<List<string>>("HealthTypes")
+                        .HasColumnType("text[]")
+                        .HasColumnName("health_types");
 
                     b.Property<string>("InitiativeText")
                         .HasColumnType("text")
@@ -5587,7 +5777,7 @@ namespace PGPM.Data.Migrations
 
                     b.ToTable("sync_evictions", null, t =>
                         {
-                            t.HasCheckConstraint("ck_sync_evictions_root_kind", "root_kind IN ('item', 'map', 'report', 'app')");
+                            t.HasCheckConstraint("ck_sync_evictions_root_kind", "root_kind IN ('item', 'map', 'report', 'app', 'comment')");
                         });
                 });
 
@@ -5774,6 +5964,16 @@ namespace PGPM.Data.Migrations
                     b.Navigation("Group");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("PGPM.Comments.CommentEntity", b =>
+                {
+                    b.HasOne("PGPM.Items.ItemEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_comments_items_item_id");
                 });
 
             modelBuilder.Entity("PGPM.Config.FieldDefinitionEntity", b =>

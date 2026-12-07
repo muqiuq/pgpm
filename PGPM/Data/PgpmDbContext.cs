@@ -220,11 +220,23 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
             e.ToTable("items", t =>
             {
                 EnumCheck<ItemType>(t, "items", "type");
-                t.HasCheckConstraint("ck_items_status", "type = 'note' OR status_id IS NOT NULL");
+                t.HasCheckConstraint("ck_items_status",
+                    $"type IN ({string.Join(", ", ItemTypeCatalog.All.Where(x => !x.HasStatuses).Select(x => $"'{EnumText.Of(x.Type)}'"))}) OR status_id IS NOT NULL");
                 t.HasCheckConstraint("ck_items_title", "char_length(title) BETWEEN 1 AND 300");
                 t.HasCheckConstraint("ck_items_lead_probability", "lead_probability IS NULL OR lead_probability BETWEEN 0 AND 100");
                 t.HasCheckConstraint("ck_items_status_line", "status_line IS NULL OR (type = 'project' AND char_length(status_line) BETWEEN 1 AND 200)");
+                // doc 32 §5.2: the traffic light, on the types that may have one.
+                EnumCheck<ItemHealth>(t, "items", "health");
+                EnumCheck<HealthSource>(t, "items", "health_source");
+                t.HasCheckConstraint("ck_items_health_type",
+                    $"(health IS NULL AND NOT health_off) OR type IN ({string.Join(", ", ItemTypeCatalog.WithHealth.Select(x => $"'{EnumText.Of(x)}'"))})");
+                // doc 32 §6.2: an item below another has its root; a top-level item neither. No foreign keys: the sync deletes softly
+                // and the Trash purges a subtree at once.
+                t.HasCheckConstraint("ck_items_parent", "(parent_item_id IS NULL) = (root_item_id IS NULL) AND parent_item_id IS DISTINCT FROM id");
             });
+            // The children of an item (its Tasks tab, the cascades), and the items below a root (access, evictions).
+            e.HasIndex(i => i.ParentItemId).HasFilter("parent_item_id IS NOT NULL");
+            e.HasIndex(i => i.RootItemId).HasFilter("root_item_id IS NOT NULL");
             e.Property(i => i.LeadValue).HasPrecision(14, 2);
             e.HasIndex(i => new { i.Type, i.Deleted });
             e.HasIndex(i => i.StatusId);
@@ -305,7 +317,7 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
         });
         modelBuilder.Entity<SyncEvictionEntity>(e =>
         {
-            e.ToTable("sync_evictions", t => EnumCheck<DeleteRootKind>(t, "sync_evictions", "root_kind", [DeleteRootKind.Item, DeleteRootKind.Map, DeleteRootKind.Report, DeleteRootKind.App]));
+            e.ToTable("sync_evictions", t => EnumCheck<DeleteRootKind>(t, "sync_evictions", "root_kind", [DeleteRootKind.Item, DeleteRootKind.Map, DeleteRootKind.Report, DeleteRootKind.App, DeleteRootKind.Comment]));
             e.HasIndex(v => new { v.UserId, v.Seq });
             e.HasIndex(v => v.At);
         });
@@ -341,6 +353,7 @@ public partial class PgpmDbContext(DbContextOptions<PgpmDbContext> options) : Db
         ConfigurePersonRefs(modelBuilder);
         ConfigureRequests(modelBuilder);
         ConfigureReports(modelBuilder);
+        ConfigureComments(modelBuilder);
         ConfigureInitiatives(modelBuilder);
         ConfigureAi(modelBuilder);
         ConfigureApps(modelBuilder);

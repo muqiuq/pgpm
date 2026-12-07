@@ -21,6 +21,10 @@ public static class ToolCatalog
         .. LinkTools.All,
         .. MilestoneTools.All,
         .. ReportTools.All,
+        // doc 32 §4.6: comments.
+        .. CommentTools.All,
+        // doc 32 §5.3: the traffic light's evaluation.
+        .. HealthTools.All,
         .. MapTools.All,
         .. ConvertTools.All,
         .. LookupTools.All,

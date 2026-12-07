@@ -49,7 +49,9 @@ public sealed class SyncRegistryTests
                 Assert.IsNotNull(SyncTables.Find(parent.Table), $"{table.Name}: parent {parent.Table}");
                 Assert.IsTrue(keys.Contains(parent.ForeignKey), $"{table.Name}.{parent.ForeignKey}");
             }
-            Assert.IsTrue(SyncTables.All.TakeWhile(t => t != table).Select(t => t.Name).ToHashSet().IsSupersetOf(table.Parents.Select(p => p.Table)),
+            // Items below items (doc 32 §6) are their own table's: a parent is inserted first within it.
+            Assert.IsTrue(SyncTables.All.TakeWhile(t => t != table).Select(t => t.Name).ToHashSet()
+                    .IsSupersetOf(table.Parents.Select(p => p.Table).Where(p => p != table.Name)),
                 $"{table.Name} comes after its parents");
         }
     }
@@ -108,7 +110,10 @@ public sealed class SyncRegistryTests
                 Id = f.Field, SectionId = f.Section, Key = $"rt_{f.Tag}", Label = "Text", Type = FieldType.Text, Config = """{"allowComment": true}""",
             });
             db.Items.Add(new ItemEntity { Id = lead, Type = ItemType.Lead, Title = "Lead", OwnerUserId = user, StatusId = f.LeadStatus, Number = 1 });
-            db.Items.Add(new ItemEntity { Id = project, Type = ItemType.Project, Title = "Project", OwnerUserId = user, StatusId = f.ProjectStatus, Number = 1 });
+            db.Items.Add(new ItemEntity
+            {
+                Id = project, Type = ItemType.Project, Title = "Project", OwnerUserId = user, StatusId = f.ProjectStatus, Number = 1, TasksEnabled = true,
+            });
             db.ItemSections.Add(new ItemSectionEntity { Id = f.ItemSection, ItemId = project, SectionId = f.Section });
             db.FieldValues.Add(new FieldValueEntity { Id = f.FieldValue, ItemId = project, FieldId = f.Field, Value = "\"start\"" });
             db.Milestones.Add(new MilestoneEntity { Id = f.Gate, ItemId = project, Kind = MilestoneKind.Gate, Title = "Gate" });
@@ -140,6 +145,18 @@ public sealed class SyncRegistryTests
                 Id = f.Report, ItemId = project, TypeId = f.ReportType, Title = "Report", Summary = "What happened", OccurredOn = new DateOnly(2026, 11, 2),
                 CreatedBy = user,
             });
+            // doc 32 §4: a comment of the user's.
+            db.Comments.Add(new Comments.CommentEntity { Id = f.Comment, ItemId = project, Body = "A comment", CreatedBy = user });
+            // doc 32 §6, §7: two tasks of the project (tasks on), a subtask below the first.
+            db.Items.Add(new ItemEntity { Id = f.Task, Type = ItemType.Task, Title = "Task", OwnerUserId = user, Number = 1, ParentItemId = project, RootItemId = project });
+            db.Items.Add(new ItemEntity { Id = f.Task2, Type = ItemType.Task, Title = "Task 2", OwnerUserId = user, Number = 2, ParentItemId = project, RootItemId = project });
+            db.Items.Add(new ItemEntity { Id = f.Subtask, Type = ItemType.Task, Title = "Subtask", OwnerUserId = user, Number = 3, ParentItemId = f.Task, RootItemId = project });
+            // doc 32 §9: a meeting note of the project.
+            db.Items.Add(new ItemEntity
+            {
+                Id = f.Meeting, Type = ItemType.Meeting, Title = "Steering", OwnerUserId = user, Number = 1, ParentItemId = project, RootItemId = project,
+                MeetingStart = new DateTime(2026, 12, 3, 13, 0, 0, DateTimeKind.Utc),
+            });
             await db.SaveChangesAsync();
         }
         // docs/29 §4.1: an own entry of the app's storage (the app reads items once patched: a shared one would be guarded).
@@ -151,7 +168,14 @@ public sealed class SyncRegistryTests
         var rows = new Dictionary<string, Func<string, Guid>>
         {
             ["items"] = key => key.StartsWith("lead", StringComparison.Ordinal) || key == "statusId" ? lead
-                : key.StartsWith("project", StringComparison.Ordinal) || key == "statusLine" ? project : note,
+                : key.StartsWith("project", StringComparison.Ordinal) || key == "statusLine" || key.StartsWith("health", StringComparison.Ordinal)
+                    || key is "tasksEnabled" or "taskColumns"
+                    ? project
+                    // doc 32 §6, §7: a subtask moves within its root; a task's own keys.
+                    : key == "parentItemId" ? f.Subtask
+                    : key.StartsWith("meeting", StringComparison.Ordinal) ? f.Meeting
+                    : key.StartsWith("task", StringComparison.Ordinal) || key == "sortKey" ? f.Task
+                    : note,
             ["persons"] = _ => person,
             ["user_settings"] = _ => setting,
             ["saved_views"] = _ => f.View,
@@ -166,6 +190,7 @@ public sealed class SyncRegistryTests
             ["map_elements"] = _ => f.Line,
             ["form_requests"] = _ => f.Request,
             ["status_reports"] = _ => f.Report,
+            ["comments"] = _ => f.Comment,
             ["apps"] = _ => f.App,
             ["app_records"] = _ => f.Entry,
         };
@@ -190,6 +215,17 @@ public sealed class SyncRegistryTests
             [("form_requests", "state")] = "cancelled",
             [("status_reports", "typeId")] = f.ReportType2.ToString(),
             [("status_reports", "level")] = 2,
+            [("comments", "level")] = 2,
+            // doc 32 §6, §7: a subtask moved to the other task; a board's columns; a task's column and place.
+            [("items", "parentItemId")] = f.Task2.ToString(),
+            [("items", "taskColumns")] = "[{\"key\":\"open\",\"name\":\"Open\"},{\"key\":\"shipped\",\"name\":\"Shipped\",\"done\":true}]",
+            [("items", "taskColumn")] = "shipped",
+            [("items", "sortKey")] = "a5",
+            [("items", "meetingStart")] = "2026-12-03T14:00:00Z",
+            [("items", "meetingEnd")] = "2026-12-03T15:00:00Z",
+            // doc 32 §5: the traffic light, from the milestones' suggestion.
+            [("items", "health")] = "yellow",
+            [("items", "healthSource")] = "milestones",
             // doc 21 §4.8: the review marks it reviewed; then its note changes alone (the owner manages the project).
             [("status_reports", "reviewState")] = "reviewed",
             [("status_reports", "reviewNote")] = "Looks good.",
@@ -276,6 +312,11 @@ public sealed class SyncRegistryTests
         public Guid ReportType { get; } = Ids.New();
         public Guid ReportType2 { get; } = Ids.New();
         public Guid Report { get; } = Ids.New();
+        public Guid Comment { get; } = Ids.New();
+        public Guid Task { get; } = Ids.New();
+        public Guid Task2 { get; } = Ids.New();
+        public Guid Subtask { get; } = Ids.New();
+        public Guid Meeting { get; } = Ids.New();
         public Guid View { get; } = Ids.New();
     }
 }

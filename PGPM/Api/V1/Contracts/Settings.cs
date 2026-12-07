@@ -22,6 +22,9 @@ public sealed class AppSettingsRequest
 
     /// <summary>The drawer's second line: one line, at most 40 characters.</summary>
     public string? LogoText { get; set; }
+
+    /// <summary>The item types with a traffic light (doc 32 §5.1); null: every type that may have one.</summary>
+    public List<string>? HealthTypes { get; set; }
 }
 
 /// <summary><c>PUT /api/v1/config/settings/logo</c>: the own logo as the browser prepared it, base64.</summary>
@@ -33,4 +36,4 @@ public sealed class AppLogoRequest
 
 /// <summary>The settings as the administration shows them; the logo by its hash and size (its bytes come with the sync).</summary>
 public sealed record AppSettingsItem(bool WelcomeShown, string? WelcomeTitle, string? WelcomeBody, string? InitiativeTitle,
-    string? InitiativeText, string? LogoText, string? LogoSha256, int? LogoWidth, int? LogoHeight, int Rev);
+    string? InitiativeText, string? LogoText, string? LogoSha256, int? LogoWidth, int? LogoHeight, int Rev, IReadOnlyList<string> HealthTypes);

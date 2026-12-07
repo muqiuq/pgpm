@@ -15,6 +15,7 @@ import type { Row } from './outbox'
  *   raised above the user's clearance, doc 16).
  * - `serverOwned`: members only the server sets; never pushed in an insert.
  * - `defaults`: the members a new local row starts with before the server has seen it.
+ * - `forgetWhenDeleted`: members a tombstone drops (a deleted comment's text).
  * - `blobs`: the row's id keys file bytes in `blobs` (`files`, phase 3), removed with the row.
  * - `since`: the Dexie version that added the table; `revised`: the version that last changed its indexes, `before`:
  *   the indexes until then (each version keeps the schema it had, so that an upgrade adds the new index).
@@ -24,17 +25,21 @@ export interface TableDef {
   indexes: readonly string[]
   parents: readonly { table: string; key: string }[]
   writes: 'all' | 'insert' | 'none'
-  root?: 'item' | 'map' | 'report' | 'app'
+  root?: 'item' | 'map' | 'report' | 'app' | 'comment'
   serverOwned?: readonly string[]
+  /** Members a tombstone drops: what a deleted row mustn't keep on the device (a comment's text, doc 32 §4.5). */
+  forgetWhenDeleted?: readonly string[]
   defaults?: (context: { userId: string | null }) => Row
   blobs?: boolean
   since: number
   revised?: number
   before?: readonly string[]
+  /** Revisions before `revised`, oldest first: each the version it came with and the indexes until then. */
+  earlier?: readonly { revised: number; before: readonly string[] }[]
 }
 
 /** The Dexie version of the schema; raise it with every change of {@link tables} or the local stores. */
-export const dbVersion = 10
+export const dbVersion = 11
 
 /** Members every synced row has that only the server sets (data model §1.1). */
 export const syncedColumns = [
@@ -66,8 +71,10 @@ export const tables: readonly TableDef[] = [
     name: 'items',
     // `originItemId`: the projects converted from an idea or lead (the source shows *Converted* before the server's
     // `convertedToItemId` arrives).
-    indexes: ['type', 'statusId', 'ownerUserId', 'originItemId'],
-    parents: [],
+    // doc 32 §6: `parentItemId` – an item's children (its Tasks tab), evicted and purged with it; `rootItemId` – the items
+    // below a root.
+    indexes: ['type', 'statusId', 'ownerUserId', 'originItemId', 'parentItemId', 'rootItemId'],
+    parents: [{ table: 'items', key: 'parentItemId' }],
     writes: 'all',
     root: 'item',
     // `access` is computed per user (data model §1.2); the server sets the origin's `convertedToItemId` when it accepts
@@ -78,6 +85,14 @@ export const tables: readonly TableDef[] = [
       'convertedToItemId',
       'statusLineChangedAt',
       'statusLineChangedBy',
+      // doc 32 §5.2: who set the traffic light when, and a report's id.
+      'healthChangedAt',
+      'healthChangedBy',
+      'healthReportId',
+      // doc 32 §6.2: the topmost ancestor, from the parent; §7.1: who ticked a task when.
+      'rootItemId',
+      'taskDoneAt',
+      'taskDoneBy',
       'access',
     ],
     defaults: ({ userId }) => ({
@@ -97,11 +112,31 @@ export const tables: readonly TableDef[] = [
       statusLineChangedBy: null,
       // doc 20 §6.4: an initiative's form, set with its insert.
       initiativeFormId: null,
+      health: null,
+      healthOff: false,
+      healthChangedAt: null,
+      healthChangedBy: null,
+      healthSource: null,
+      healthReportId: null,
+      parentItemId: null,
+      rootItemId: null,
+      tasksEnabled: false,
+      taskColumns: null,
+      taskDone: false,
+      taskDoneAt: null,
+      taskDoneBy: null,
+      taskColumn: null,
+      taskDue: null,
+      sortKey: null,
+      meetingStart: null,
+      meetingEnd: null,
+      meetingPlace: null,
       access: 'manage',
     }),
     since: 1,
-    revised: 2,
-    before: ['type', 'statusId', 'ownerUserId'],
+    revised: 11,
+    before: ['type', 'statusId', 'ownerUserId', 'originItemId'],
+    earlier: [{ revised: 2, before: ['type', 'statusId', 'ownerUserId'] }],
   },
   {
     name: 'item_shares',
@@ -326,6 +361,19 @@ export const tables: readonly TableDef[] = [
     defaults: () => ({ appVersion: null }),
     since: 10,
   },
+  // --- 11 (doc 32 §4.3): comments on items, each with a level of its own. A raised level evicts one (`root`); a deleted
+  // one keeps no text on the device.
+  {
+    name: 'comments',
+    indexes: ['itemId'],
+    parents: [belowItem],
+    writes: 'all',
+    root: 'comment',
+    serverOwned: ['editedAt'],
+    forgetWhenDeleted: ['body'],
+    defaults: () => ({ level: 1, editedAt: null }),
+    since: 11,
+  },
 ]
 
 const byName = new Map(tables.map((t) => [t.name, t]))
@@ -368,8 +416,15 @@ export const localStoreRevisions: Readonly<Record<number, Readonly<Record<string
 
 /** A table's Dexie schema string: the key, then the indexes. */
 export function storeSpec(table: TableDef, version = dbVersion): string {
-  const old = table.revised !== undefined && version < table.revised
-  return ['id', ...(old ? (table.before ?? table.indexes) : table.indexes)].join(', ')
+  const revisions = revisionsOf(table)
+  const until = revisions.find((r) => version < r.revised)
+  return ['id', ...(until ? until.before : table.indexes)].join(', ')
+}
+
+/** A table's revisions, oldest first: each the version that changed its indexes and the indexes before it. */
+function revisionsOf(table: TableDef): { revised: number; before: readonly string[] }[] {
+  const latest = table.revised !== undefined ? [{ revised: table.revised, before: table.before ?? table.indexes }] : []
+  return [...(table.earlier ?? []), ...latest]
 }
 
 /**
@@ -381,7 +436,8 @@ export function schemaVersions(): { version: number; stores: Record<string, stri
   for (let version = 1; version <= dbVersion; version++) {
     const stores: Record<string, string> = version === 1 ? { ...localStores } : { ...localStoreRevisions[version] }
     for (const table of tables) {
-      if (table.since === version || table.revised === version) stores[table.name] = storeSpec(table, version)
+      if (table.since === version || revisionsOf(table).some((r) => r.revised === version))
+        stores[table.name] = storeSpec(table, version)
     }
     versions.push({ version, stores })
   }

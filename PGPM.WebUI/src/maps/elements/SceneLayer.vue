@@ -5,6 +5,7 @@ import type { Detail } from '../culling'
 import type { SceneLookups } from '../sceneTypes'
 import type { ElementRow, LayerRow, MilestoneRow } from '../types'
 import FileElement from './FileElement.vue'
+import FlagElement from './FlagElement.vue'
 import IconElement from './IconElement.vue'
 import ImageElement from './ImageElement.vue'
 import ItemCard from './ItemCard.vue'
@@ -111,6 +112,7 @@ const NO_MILESTONES: readonly MilestoneRow[] = []
         :online="scene.online"
       />
       <IconElement v-else-if="el.kind === 'icon'" :element="el" :frame="frames.get(el.id)!" :detail="detail" />
+      <FlagElement v-else-if="el.kind === 'flag'" :element="el" :frame="frames.get(el.id)!" :detail="detail" />
       <FileElement
         v-else-if="el.kind === 'file'"
         :element="el"

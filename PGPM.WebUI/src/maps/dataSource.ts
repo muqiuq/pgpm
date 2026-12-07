@@ -69,6 +69,8 @@ export interface MapDataSource {
   readonly statusReports: Readonly<Ref<readonly StatusReportRow[]>>
   /** All report types (archived ones too: old reports keep theirs). */
   readonly reportTypes: Readonly<Ref<readonly ReportTypeRow[]>>
+  /** The item types with a traffic light (doc 32 §5.1, `app_settings.health_types`); null or absent: every type that may. */
+  readonly healthTypes?: Readonly<Ref<readonly string[] | null>>
   /** The current user's access to the map (`maps.access`): read can look, edit and manage can change. */
   readonly access: Readonly<Ref<Access>>
   /** `user_settings` `map:<id>`: the personal view (filter, hidden layers, links, viewport); null: none saved. */

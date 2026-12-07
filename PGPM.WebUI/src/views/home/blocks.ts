@@ -1,6 +1,7 @@
 import type { Component } from 'vue'
 import DueSoonBlock from './DueSoonBlock.vue'
 import MyItemsBlock from './MyItemsBlock.vue'
+import MyTasksBlock from './MyTasksBlock.vue'
 import RecentChangesBlock from './RecentChangesBlock.vue'
 import RecentReportsBlock from './RecentReportsBlock.vue'
 import RequestsForMeBlock from './RequestsForMeBlock.vue'
@@ -24,6 +25,8 @@ export interface DashboardBlock {
 export const dashboardBlocks: DashboardBlock[] = [
   { key: 'requests-for-me', order: 10, width: 'half', component: RequestsForMeBlock },
   { key: 'reports-to-review', order: 12, width: 'half', component: ReviewReportsBlock },
+  // doc 32 §7.1: the open tasks assigned to me.
+  { key: 'my-tasks', order: 14, width: 'half', component: MyTasksBlock },
   { key: 'due-soon', order: 15, width: 'half', component: DueSoonBlock },
   { key: 'recent-reports', order: 20, width: 'half', component: RecentReportsBlock },
   { key: 'recent-changes', order: 25, width: 'full', component: RecentChangesBlock },

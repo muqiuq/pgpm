@@ -410,6 +410,8 @@ describe('item lists (docs/01 §4.3): filters, columns, sorting', () => {
       ['key', 'Key'],
       ['title', 'Title'],
       ['status', 'Status'],
+      // doc 32 §5.1
+      ['health', 'Traffic light'],
       ['form', 'Form'],
       ['owner', 'Submitted by'],
       ['created_at', 'Submitted on'],

@@ -31,6 +31,7 @@ public sealed class RecentChangesReader(PgpmDbContext db, Viewer viewer)
 
     public const string Created = "created";
     public const string Reported = "reported";
+    public const string Commented = "commented";
     public const string Updated = "updated";
 
     /// <summary>The rows that count: in the period, by someone else, on a readable live item or map that is no template.</summary>
@@ -94,6 +95,7 @@ public sealed class RecentChangesReader(PgpmDbContext db, Viewer viewer)
                 && (r.BatchId?.ToString() ?? r.CorrelationId ?? "e" + r.Id) == key).ToList();
             var kind = operation.Any(r => r.Action == ChangeActions.Create && r.EntityId == o.Id && r.Entity is "items" or "maps") ? Created
                 : operation.Any(r => r.Entity == "status_reports") || last.Entity == "status_reports" ? Reported
+                : operation.Any(r => r.Entity == "comments") || last.Entity == "comments" ? Commented
                 : Updated;
             RecentObject target;
             if (items.TryGetValue(o.Id, out var item))

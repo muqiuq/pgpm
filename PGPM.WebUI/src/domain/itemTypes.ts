@@ -1,5 +1,6 @@
 import type { Area, Level } from '@/api/rights'
-import { allowsAccess, hasReports, hasSections, type Access, type ItemType } from '@/local/rows'
+import { allowsAccess, hasReports, hasSections, type Access, type ItemRow, type ItemType } from '@/local/rows'
+import { allItemTypes, hasMeetings, hasTasks, itemTypeFacts } from './itemTypeFacts'
 
 /**
  * What the views need to know of each item type (docs/01 §7–§10, doc 20 §6.2): names, routes, icons, the right that
@@ -48,14 +49,8 @@ export interface ItemTypeInfo {
 /** What a conversion makes: a project of an idea or a lead; an idea, a project or a note of an initiative. */
 export type ConversionTarget = Extract<ItemType, 'idea' | 'project' | 'note'>
 
-function info(
-  type: ItemType,
-  title: string,
-  plural: string,
-  icon: string,
-  area: Area,
-  extra: Partial<ItemTypeInfo> = {},
-): ItemTypeInfo {
+function info(type: ItemType, area: Area, extra: Partial<ItemTypeInfo> = {}): ItemTypeInfo {
+  const { title, plural, icon } = itemTypeFacts[type]
   const list = plural.toLowerCase()
   return {
     type,
@@ -68,7 +63,7 @@ function info(
     icon,
     create: [area, 'Create'],
     createDialog: true,
-    hasStatus: type !== 'note',
+    hasStatus: itemTypeFacts[type].statuses,
     hasSections: hasSections(type),
     hasReports: hasReports(type),
     descriptionLabel: 'Description',
@@ -78,30 +73,48 @@ function info(
 }
 
 export const itemTypes: Record<ItemType, ItemTypeInfo> = {
-  note: info('note', 'Note', 'Notes', 'pi pi-file-edit', 'Notes', { descriptionLabel: 'Content' }),
-  idea: info('idea', 'Idea', 'Ideas', 'pi pi-lightbulb', 'Ideas', { convertsTo: ['project'] }),
-  lead: info('lead', 'Lead', 'Leads', 'pi pi-flag', 'Leads', { convertsTo: ['project'] }),
-  project: info('project', 'Project', 'Projects', 'pi pi-briefcase', 'Projects'),
+  note: info('note', 'Notes', { descriptionLabel: 'Content' }),
+  idea: info('idea', 'Ideas', { convertsTo: ['project'] }),
+  lead: info('lead', 'Leads', { convertsTo: ['project'] }),
+  project: info('project', 'Projects'),
   // doc 20 §6.2: submitted with a form (§6.3), triaged with Initiatives: Triage (§6.5) – its status and its conversion
   // into an idea, a project or a note (§6.7).
-  initiative: info('initiative', 'Initiative', 'Initiatives', 'pi pi-send', 'Initiatives', {
+  initiative: info('initiative', 'Initiatives', {
     createDialog: false,
     statusRight: ['Initiatives', 'Triage'],
     convertsTo: ['idea', 'project', 'note'],
   }),
+  // doc 32 §7: standalone with Tasks: Create, below an item with edit access there.
+  task: info('task', 'Tasks'),
+  // doc 32 §9: standalone with Meeting notes: Create, below an item with edit access there; the note is the description.
+  meeting: info('meeting', 'Meetings', { list: 'meetings', descriptionLabel: 'Note' }),
 }
 
-export const itemTypeList: readonly ItemType[] = ['note', 'idea', 'lead', 'project', 'initiative']
+export const itemTypeList: readonly ItemType[] = allItemTypes
 
-export type ItemTab = 'overview' | 'reports' | 'milestones' | 'links' | 'maps' | 'history'
+export type ItemTab =
+  'overview' | 'tasks' | 'meetings' | 'comments' | 'reports' | 'milestones' | 'links' | 'maps' | 'history'
 
 /**
  * Which tab an item page has, in their order: for some types only, only with *History: View*, only from an access level
  * up. *Reports* (doc 16 §2.1) on ideas, leads and projects, for every reader: those who may report write them there –
  * not on notes and initiatives (doc 20 decision #11).
  */
-const tabRules: readonly { tab: ItemTab; types?: readonly ItemType[]; history?: true; access?: Access }[] = [
+const tabRules: readonly {
+  tab: ItemTab
+  types?: readonly ItemType[]
+  history?: true
+  access?: Access
+  /** Shown for this item only (its row): without one (the routes) every item of the types has it. */
+  when?: (item: Pick<ItemRow, 'tasksEnabled'>) => boolean
+}[] = [
   { tab: 'overview' },
+  // doc 32 §7.1: where tasks are switched on, right after the Overview.
+  { tab: 'tasks', types: allItemTypes.filter(hasTasks), when: (item) => !!item.tasksEnabled },
+  // doc 32 §9.1: an item's meeting notes.
+  { tab: 'meetings', types: allItemTypes.filter(hasMeetings) },
+  // doc 32 §4.1: on every type, right after the Overview (decision #4).
+  { tab: 'comments' },
   { tab: 'reports', types: ['idea', 'lead', 'project'] },
   { tab: 'milestones', types: ['project'] },
   { tab: 'links' },
@@ -116,10 +129,15 @@ const tabRules: readonly { tab: ItemTab; types?: readonly ItemType[]; history?: 
  */
 export function itemTabs(
   type: ItemType,
-  { history = true, access = 'manage' }: { history?: boolean; access?: Access | null } = {},
+  {
+    history = true,
+    access = 'manage',
+    item,
+  }: { history?: boolean; access?: Access | null; item?: Pick<ItemRow, 'tasksEnabled'> | null } = {},
 ): ItemTab[] {
   return tabRules
     .filter((r) => (!r.types || r.types.includes(type)) && (!r.history || history))
+    .filter((r) => !r.when || !item || r.when(item))
     .filter((r) => !r.access || allowsAccess(access, r.access))
     .map((r) => r.tab)
 }

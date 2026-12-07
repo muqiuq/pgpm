@@ -17,6 +17,7 @@ import {
   type ReviewState,
   type StatusReportRow,
   type Stored,
+  type Health,
 } from './rows'
 
 /**
@@ -177,6 +178,8 @@ export interface ReportForm {
   level: number
   updateStatusLine: boolean
   statusLine: string
+  /** The item's traffic light set with the report (doc 32 §5.1, decision #9); null: unchanged. */
+  setsHealth?: Health | null
   /** Plain milestones' ids. */
   completes: string[]
   /** Criteria's ids. */
@@ -319,6 +322,7 @@ export function reportRow(draft: ReportDraft, itemType: ItemType, reviewed = fal
     occurredOn: f.occurredOn,
     level: f.level,
     statusLine: itemType === 'project' && f.updateStatusLine ? f.statusLine.trim() : null,
+    setsHealth: f.setsHealth ?? null,
     completesMilestones: completes,
     meetsCriteria: meets,
   }
@@ -404,6 +408,7 @@ export async function keepRefusedReport(db: PgpmDb, entry: OutboxEntry, message:
       level: row.level ?? 1,
       updateStatusLine: !!row.statusLine,
       statusLine: row.statusLine ?? '',
+      setsHealth: row.setsHealth ?? null,
       completes: [...(row.completesMilestones ?? [])],
       meets: [...(row.meetsCriteria ?? [])],
     },

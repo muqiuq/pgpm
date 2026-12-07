@@ -5,12 +5,12 @@
   "name": "core",
   "title": "Core",
   "description": "Base configuration of every PGPM installation: the status lists of ideas, leads, general projects and initiatives, the groups Members and Viewers, the template General project, the base assignment roles, the status report types and the shared view Learnings (docs/01 §4.7, §5, §10.2; docs/03 §6.2; doc 20 §6.6).",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "requires": [],
   "groups": {
     "group:members": {
       "name": "Members",
-      "description": "Everybody who works with PGPM: creates notes, ideas, leads, projects and maps, submits and triages initiatives, sees their History and may use MCP. What a member sees is decided by sharing.",
+      "description": "Everybody who works with PGPM: creates notes, ideas, leads, projects, tasks, meeting notes and maps, submits and triages initiatives, sees their History and may use MCP. What a member sees is decided by sharing.",
       "preselectForNewItems": true,
       "rights": {
         "Notes": "Create",
@@ -18,6 +18,8 @@
         "Leads": "Create",
         "Projects": "Create",
         "Initiatives": "Triage",
+        "Tasks": "Create",
+        "Meetings": "Create",
         "Maps": "Create",
         "History": "View",
         "Mcp": "Use"
@@ -239,7 +241,9 @@
       "sortOrder": 50,
       "grants": "report",
       "receivesRequests": true
-    }
+    },
+    "role:assignee": { "name": "Assignee", "description": "Does the task.", "sortOrder": 60 },
+    "role:attendee": { "name": "Attendee", "description": "Took part in the meeting.", "sortOrder": 70 }
   },
   "reportTypes": {
     "report_type:progress_update": {

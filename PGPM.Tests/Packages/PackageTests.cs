@@ -279,7 +279,7 @@ public sealed class PackageImportTests
         }
         var members = await db.Groups.Include(g => g.Rights).SingleAsync(g => g.Id == GroupEntity.MembersId);
         Assert.AreEqual(core["groups"]!["group:members"]!["description"]!.GetValue<string>(), members.Description);
-        Assert.AreEqual(8, members.Rights.Count);
+        Assert.AreEqual(10, members.Rights.Count);
         Assert.IsTrue(members.Rights.Any(r => r.Area == Area.Initiatives && r.Level == Level.Triage), "core: Members triage initiatives (doc 20 §6.5)");
         // The migration's initiative statuses and role Submitter, adopted by name: no second of them.
         Assert.AreEqual(5, await db.Statuses.CountAsync(s => s.ItemType == ItemType.Initiative && !s.Deleted));

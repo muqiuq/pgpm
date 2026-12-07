@@ -92,6 +92,10 @@ export const navigation: NavGroup[] = [
       { label: 'Leads', icon: 'pi pi-flag', to: '/leads', name: 'leads', itemType: 'lead' },
       { label: 'Ideas', icon: 'pi pi-lightbulb', to: '/ideas', name: 'ideas', itemType: 'idea' },
       { label: 'Notes', icon: 'pi pi-file-edit', to: '/notes', name: 'notes', itemType: 'note' },
+      // doc 32 §7.1: tasks of every item one reads, and one's own.
+      { label: 'Tasks', icon: 'pi pi-check-square', to: '/tasks', name: 'tasks', itemType: 'task' },
+      // doc 32 §9: meeting notes of every item one reads, and one's own.
+      { label: 'Meeting notes', icon: 'pi pi-comments', to: '/meetings', name: 'meetings', itemType: 'meeting' },
       // doc 16 §2.6: the status reports on every item one reads – shown with one such item on the device.
       {
         label: 'Reports',

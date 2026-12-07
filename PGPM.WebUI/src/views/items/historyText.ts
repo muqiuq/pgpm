@@ -30,6 +30,8 @@ export const whatOptions: readonly { value: string; label: string }[] = [
   { value: 'conflicts', label: 'Conflicts' },
   { value: 'requests', label: 'Requests' },
   { value: 'reports', label: 'Reports' },
+  // doc 32 §4: comments the viewer is cleared for.
+  { value: 'comments', label: 'Comments' },
 ]
 
 /** One line of an operation. */
@@ -316,6 +318,9 @@ function wholeLine(entry: HistoryEntry, refs: Refs): HistoryLine {
       // doc 16 §2.6: *Report: Delay – "Vendor contract signed two weeks late"*.
       case 'status_reports':
         return line(entry, null, { verb: 'Report', subject: s })
+      // doc 32 §4.1: the comment's text is the line's change.
+      case 'comments':
+        return line(entry, null, { verb: 'Commented', subject: null })
       default:
         return line(entry, null, { verb: 'Added', subject: s })
     }
@@ -338,6 +343,8 @@ function wholeLine(entry: HistoryEntry, refs: Refs): HistoryLine {
         return line(entry, null, { verb: 'Removed', subject: s })
       case 'status_reports':
         return line(entry, null, { verb: 'Deleted', subject: `Report ${s}` })
+      case 'comments':
+        return line(entry, null, { verb: 'Deleted', subject: 'a comment' })
       default:
         return line(entry, null, { verb: 'Deleted', subject: s })
     }
@@ -440,6 +447,10 @@ function changeLine(entry: HistoryEntry, change: HistoryChange, refs: Refs): His
         label: change.label,
         ...values(change, refs),
       })
+    case 'comments':
+      return field === 'body'
+        ? line(entry, change, { verb: 'Edited', subject: 'a comment', ...values(change, refs) })
+        : line(entry, change, { verb: 'Changed', subject: 'a comment', label: change.label, ...values(change, refs) })
     default:
       return line(entry, change, { verb: 'Changed', subject: s, label: change.label, ...values(change, refs) })
   }

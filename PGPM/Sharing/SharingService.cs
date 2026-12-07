@@ -120,6 +120,11 @@ public sealed class SharingService(PgpmDbContext db, SyncWriter writer, IHttpCon
         {
             throw ApiException.Conflict("item_deleted", "The item is in the trash: restore it first.");
         }
+        if (item.RootItemId is not null)
+        {
+            // doc 32 §6.1: an item below another has no shares of its own.
+            throw ApiException.Conflict("access_from_root", "Its access comes from the item at the top: share that one.");
+        }
         return item;
     }
 

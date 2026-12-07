@@ -1,3 +1,4 @@
+import { allItemTypes, type ItemType } from '@/domain/itemTypeFacts'
 import type { FieldConfig, FieldType } from '@/domain/score'
 import type { View } from './panZoom'
 import type { MatrixConfig, Quadrant } from './matrixLayout'
@@ -8,7 +9,7 @@ import type { MatrixConfig, Quadrant } from './matrixLayout'
  * columns), which the map keeps as they are.
  */
 
-export type ItemType = 'note' | 'idea' | 'lead' | 'project' | 'initiative'
+export type { ItemType }
 export type Access = 'read' | 'edit' | 'manage'
 export type ElementKind =
   | 'item'
@@ -22,9 +23,10 @@ export type ElementKind =
   | 'person'
   | 'video'
   | 'icon'
+  | 'flag'
   | 'file'
 
-export const ITEM_TYPES: readonly ItemType[] = ['note', 'idea', 'lead', 'project', 'initiative']
+export const ITEM_TYPES: readonly ItemType[] = allItemTypes
 
 /** `maps.settings`. */
 export interface MapSettings {
@@ -39,6 +41,8 @@ export interface MapSettings {
   cardBadges?: string[]
   /** The cards show projects' status lines (doc 10); absent: yes. */
   cardStatusLine?: boolean
+  /** The cards show the items' traffic lights (doc 32 §5.1); absent: yes. */
+  cardHealth?: boolean
 }
 
 /** `maps.matrix`: the layout's configuration and which items appear. */
@@ -116,6 +120,8 @@ export interface ElementStyle {
   arrowStart?: ArrowHead
   arrowEnd?: ArrowHead
   lineType?: LineType
+  /** flag (doc 32 §10.1): its outline */
+  shape?: 'rect' | 'rounded' | 'circle'
 }
 
 /** `map_elements.config` by kind. */
@@ -137,6 +143,8 @@ export interface ElementConfig {
   title?: string | null
   /** icon (doc 21 §7): one of icons.ts' keys */
   icon?: string | null
+  /** flag (doc 32 §10): a country's ISO 3166-1 alpha-2 code in lower case, `eu` or `un` */
+  flag?: string | null
   /** file (doc 21 §5): a PDF's page shown – its picture, a map image –, and how many pages it has */
   previewFileId?: string | null
   page?: number | null
@@ -187,6 +195,11 @@ export interface ItemRow {
   status_line?: string | null
   status_line_changed_at?: string | null
   status_line_changed_by?: string | null
+  /** The traffic light (doc 32 §5), switched off per item. */
+  health?: 'green' | 'yellow' | 'red' | null
+  health_off?: boolean
+  /** A meeting note's start (doc 32 §9). */
+  meeting_start?: string | null
   access?: Access
   [column: string]: unknown
 }

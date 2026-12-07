@@ -238,6 +238,8 @@ describe('useLocalTable (docs/03 §12.3): synced rows, searched, filtered, sorte
       filters: { pinned: false },
       sort: ['title', '-updatedAt'],
       columns: ['title'],
+      // doc 32 §8.1: a list without a board is a list.
+      mode: 'list',
     })
     pinned.value = true
     expect(t.currentState().filters).toEqual({ pinned: true })

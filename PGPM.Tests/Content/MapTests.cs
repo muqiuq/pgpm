@@ -145,6 +145,57 @@ public sealed class MapTests
     }
 
     /// <summary>
+    /// Flags (doc 32 §10.3): a code the server knows (ISO 3166-1 alpha-2, eu, un) – never markup –, a short caption, a shape of
+    /// three; the codes are the client's (<c>codes.generated.ts</c>, one generator writes both).
+    /// </summary>
+    [TestMethod]
+    public async Task AFlagIsACountrysCodeWithAShortCaptionAndAShape()
+    {
+        var client = new SyncClient(app.ClientFor(await UserAsync(app, "flagger"), Rights));
+        var (map, layer, swiss) = (Ids.New(), Ids.New(), Ids.New());
+        JsonObject Flag(string? code, string? text = null, string? shape = null)
+        {
+            var row = Element(map, layer, "flag");
+            row["width"] = 64;
+            row["height"] = 48;
+            row["config"] = code is null ? null : new JsonObject { ["flag"] = code };
+            row["text"] = text;
+            if (shape is not null)
+            {
+                row["style"] = new JsonObject { ["shape"] = shape };
+            }
+            return row;
+        }
+        var answer = await client.SyncAllAsync(
+        [
+            Insert("maps", map, Map("Offices")),
+            Insert("map_layers", layer, Layer(map, "Base")),
+            Insert("map_elements", swiss, Flag("ch", "Zurich office", "circle")),
+            Insert("map_elements", Ids.New(), Flag("eu")),
+            Insert("map_elements", Ids.New(), Flag("CH")),
+            Insert("map_elements", Ids.New(), Flag("<svg onload=alert(1)>")),
+            Insert("map_elements", Ids.New(), Flag(null)),
+            Insert("map_elements", Ids.New(), Flag("de", new string('x', 61))),
+            Insert("map_elements", Ids.New(), Flag("de", shape: "star")),
+        ]);
+        CollectionAssert.AreEqual(new[] { "accepted", "accepted", "accepted", "accepted", "validation_failed", "validation_failed", "validation_failed",
+                "validation_failed", "validation_failed" },
+            Codes(answer), answer["results"]!.ToJsonString());
+        var changed = await client.SyncAllAsync([Patch("map_elements", swiss, 1, ("config.flag", "ch", "li"))]);
+        Assert.AreEqual("accepted", Codes(changed)[0], changed["results"]!.ToJsonString());
+
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "PGPM.WebUI", "src", "maps", "flags")))
+        {
+            dir = dir.Parent;
+        }
+        Assert.IsNotNull(dir, "the repository");
+        var generated = System.IO.File.ReadAllText(Path.Combine(dir.FullName, "PGPM.WebUI", "src", "maps", "flags", "codes.generated.ts"));
+        var codes = System.Text.RegularExpressions.Regex.Matches(generated, "\"([a-z]{2})\"").Select(m => m.Groups[1].Value).ToList();
+        CollectionAssert.AreEquivalent(codes, PGPM.Maps.FlagCodes.All.ToList(), "the server's codes are the client's");
+    }
+
+    /// <summary>
     /// Files on maps (doc 21 §5.6): a <c>map_file</c> of any type – the attachments' limit – on a file element, its page preview a
     /// map image of the same map, the page within the page count.
     /// </summary>

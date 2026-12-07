@@ -320,7 +320,7 @@ describe('an item’s page (docs/01 §4.4)', () => {
     expect(text).toContain('Submitted on')
     expect(text).not.toContain('Owner')
     await until(() => submitter.text().includes('Ana Muster'), 'the submitter')
-    expect(tabs(submitter)).toEqual(['Overview', 'Links', 'Maps', 'History'])
+    expect(tabs(submitter)).toEqual(['Overview', 'Meetings', 'Comments', 'Links', 'Maps', 'History'])
     expect(button('Convert to project')).toBeUndefined()
     // The submitter edits it as its owner, but the status takes Initiatives: Triage (doc 20 §6.5).
     expect(button('Edit description')).toBeDefined()

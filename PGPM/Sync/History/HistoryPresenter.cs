@@ -91,6 +91,8 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             .Where(c => c.Entity != "form_requests" || db.FormRequests.Any(r => r.Id == c.EntityId && sections.Any(x => x.Id == r.SectionId)))
             // A status report (doc 16) at a level the viewer is cleared for; its row decides, as long as it exists.
             .Where(c => c.Entity != "status_reports" || reports.Any(r => r.Id == c.EntityId))
+            // A comment (doc 32 §4.2 #4) the same way: no line, no part of an operation, above the viewer's clearance.
+            .Where(c => c.Entity != "comments" || db.Comments.Any(x => x.Id == c.EntityId && x.Level <= clearance))
             .Where(HistoryCatalog.Shown(db));
     }
 
@@ -775,6 +777,7 @@ public sealed partial class HistoryPresenter(PgpmDbContext db, Viewer viewer)
             // doc 16 §2.6: Delay – "Vendor contract signed two weeks late".
             "status_reports" => lookups.Reports.TryGetValue(row.EntityId, out var r)
                 ? Mark($"{r.Type} – \"{r.Title}\"", false, r.Deleted && !deleting) : "A report",
+            "comments" => "Comment",
             _ => HistoryCatalog.Humanize(row.Entity),
         };
     }

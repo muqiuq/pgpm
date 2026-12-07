@@ -19,6 +19,10 @@ import PersonPicker from './PersonPicker.vue'
 import { mayAddToMap } from '@/views/maps/mapList'
 import MapPickerDialog from '@/views/maps/MapPickerDialog.vue'
 import RoleInput from './RoleInput.vue'
+import { healthStates } from '@/domain/health'
+import { healthOnFor } from '@/local/health'
+import { useAppSettings } from '@/local/settings'
+import type { Health } from '@/local/rows'
 
 /**
  * The bulk actions of a list (docs/01 §4.3) on the picked items: assign a person (with a role), change the status (an
@@ -42,7 +46,15 @@ const canChangeStatus = computed(
   () => info.value.hasStatus && (!info.value.statusRight || session.allows(info.value.statusRight)),
 )
 
-const open = ref<'person' | 'status' | 'color' | null>(null)
+const open = ref<'person' | 'status' | 'color' | 'health' | null>(null)
+// doc 32 §5.1: the traffic light of the picked items, where their type has one.
+const appSettings = useAppSettings()
+const canSetHealth = computed(() => healthOnFor(props.type, appSettings.settings.value))
+const health = ref<Health | null>(null)
+const healthChoices = [
+  ...healthStates.map((s) => ({ value: s.value, label: `${s.label} – ${s.meaning}` })),
+  { value: null, label: 'Not set' },
+]
 const personId = ref<string | null>(null)
 const role = ref<string | null>(null)
 /** The configured role picked; undefined until then: the one named like the typed role. */
@@ -62,6 +74,7 @@ watch(open, () => {
   roleId.value = undefined
   statusId.value = null
   color.value = null
+  health.value = null
 })
 
 function report(result: BulkResult, done: string) {
@@ -94,6 +107,8 @@ const apply = () => {
     void run(() => bulkPatch(repo, props.ids, { statusId: statusId.value }), 'Status changed')
   } else if (open.value === 'color') {
     void run(() => bulkPatch(repo, props.ids, { color: color.value }), 'Colour changed')
+  } else if (open.value === 'health') {
+    void run(() => bulkPatch(repo, props.ids, { health: health.value }), 'Traffic light set')
   }
 }
 
@@ -123,7 +138,12 @@ function remove() {
   })
 }
 
-const headers = { person: 'Assign a person', status: 'Change the status', color: 'Change the colour' }
+const headers = {
+  person: 'Assign a person',
+  status: 'Change the status',
+  color: 'Change the colour',
+  health: 'Set the traffic light',
+}
 </script>
 
 <template>
@@ -132,6 +152,15 @@ const headers = { person: 'Assign a person', status: 'Change the status', color:
     <Button label="Assign person…" icon="pi pi-user-plus" size="small" text @click="open = 'person'" />
     <Button v-if="canChangeStatus" label="Status…" icon="pi pi-tag" size="small" text @click="open = 'status'" />
     <Button label="Colour…" icon="pi pi-palette" size="small" text @click="open = 'color'" />
+    <Button
+      v-if="canSetHealth"
+      label="Traffic light…"
+      icon="pi pi-circle-fill"
+      size="small"
+      text
+      data-testid="bulk-health"
+      @click="open = 'health'"
+    />
     <Button v-if="canPlace" label="Add to map…" icon="pi pi-map" size="small" text @click="placing = true" />
     <Button label="Delete…" icon="pi pi-trash" size="small" text severity="danger" @click="remove" />
     <Button label="Clear selection" icon="pi pi-times" size="small" text severity="secondary" @click="emit('done')" />
@@ -167,6 +196,17 @@ const headers = { person: 'Assign a person', status: 'Change the status', color:
         />
       </div>
       <ColorPicker v-else-if="open === 'color'" v-model="color" id-prefix="bulk-color" />
+      <div v-else-if="open === 'health'" class="field">
+        <label id="bulk-health-label" for="bulk-health">Traffic light</label>
+        <Select
+          v-model="health"
+          input-id="bulk-health"
+          aria-labelledby="bulk-health-label"
+          :options="healthChoices"
+          option-label="label"
+          option-value="value"
+        />
+      </div>
     </div>
     <template #footer>
       <Button label="Cancel" severity="secondary" text @click="open = null" />

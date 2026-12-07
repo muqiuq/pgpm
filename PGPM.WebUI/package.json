@@ -13,6 +13,7 @@
     "format": "prettier --write src e2e evals",
     "format:check": "prettier --check src e2e evals",
     "gen:api": "openapi-typescript src/api/openapi.json -o src/api/schema.d.ts",
+    "gen:flags": "node scripts/gen-flags.mjs",
     "check:api": "openapi-typescript src/api/openapi.json -o /tmp/schema.d.ts && cmp -s /tmp/schema.d.ts src/api/schema.d.ts || (echo 'src/api/schema.d.ts is not generated from openapi.json: tools/npm.sh run gen:api' >&2; exit 1)",
     "e2e": "playwright test"
   },
@@ -66,6 +67,7 @@
     "eslint": "10.14.0",
     "eslint-plugin-vue": "10.12.1",
     "fake-indexeddb": "6.2.8",
+    "flag-icons": "7.6.0",
     "jsdom": "31.0.0",
     "openapi-typescript": "7.13.0",
     "prettier": "3.10.0",

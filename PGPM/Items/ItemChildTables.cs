@@ -491,7 +491,7 @@ public sealed class MilestonesTable() : SyncTable<MilestoneEntity>("milestones")
     protected override async Task AuthorizeInsertAsync(SyncWrite w, MilestoneEntity row, SyncMutationIn m, CancellationToken ct)
     {
         var item = await RequireParentItemAsync(w, row.ItemId, ItemAccess.Edit, ct);
-        if (item.Type != ItemType.Project)
+        if (!ItemTypeCatalog.Of(item.Type).HasMilestones)
         {
             throw Invalid("itemId", "Milestones belong to projects.");
         }

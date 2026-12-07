@@ -1,10 +1,13 @@
 # PGPM – Comments, traffic light, tasks, boards, flags and meeting notes (plan)
 
-> Status: plan (2026-12-04) · packages **P46–P53** · wishes W55–W73 (§1) · decisions to confirm: §13, each with a
-> recommendation
+> Status: built (2026-12-06), released in 1.1.11, packages **P46–P53**, the decisions of §13 as recommended, with the *Deviations* at the end ·
+> wishes W55–W73 (§1) · migrations `Comments`, `TrafficLight`, `MapFlags`, `ItemParents`, `Tasks`, `MeetingNotes` ·
+> IndexedDB 11 · not yet: the two gates of §14 (doc 35's open points) and the documentation of step 9 beyond the release
+> notes and the admin guide's upgrade
 > Builds on items (docs/02 §6, docs/03 §11), confidentiality (doc 14) and the report's per-row level (doc 16, doc 21 §4),
 > milestones and gates (docs/02 §8), assignments and granting roles (doc 15, doc 26), icons on maps (doc 21 §7), the
-> menu by access (doc 20 §5) and *Recent changes* (doc 31)
+> menu by access (doc 20 §5) and *Recent changes* (doc 31); kept to the performance work of 1.1.10 (docs 34, 35 as
+> built, §2.3)
 > Changes: [01](01-functional-overview.md) (items, navigation, maps, rights) · [02](02-data-model.md) `items`,
 > `comments` (new), `map_elements`, `app_settings`, `saved_views`, `group_rights`,
 > `default_shares`, `sync_evictions`, §14 (IndexedDB 11) · [03](03-implementation-reference.md) §6.2, §7 (MCP), §11,
@@ -115,6 +118,23 @@ twice. That is what P46 fixes.
 - **Icons on maps** (doc 21 §7) are inline SVG path data in `maps/icons.ts`, a fixed key list on the server
   (`MapTables.IconKeys`). The CSP allows `img-src 'self' blob:` only. The PWA precaches js, css, html, woff2, mjs and
   wasm, not loose `.svg` files.
+
+### 2.3 Performance: what 1.1.10 built, and what this plan keeps to
+
+Doc 34 sized this plan's load: ~435,000 rows on a device that reads everything, 40,000 tasks, 10,000 meeting notes,
+30,000 comments. Doc 35 built the easy fixes (P54–P59, release 1.1.10). As built, they differ from doc 35's plan in
+ways that matter here (its *Deviations*):
+
+| Built in 1.1.10 | What it means for this plan |
+|---|---|
+| **List lookups by index** (`local/listLookups.ts`): one `where(key).equals(id)` per item, in parallel. Dexie's `anyOf` was **20× slower** than a whole table and is not used. Above `BY_INDEX_MAX` (2,000 ids) the table is read whole and filtered. | Never `anyOf`. Child rows of shown items (subtasks, comment counts, card extras) are read with the same helper, **for the ids actually shown**, which stay below 2,000. `rowsOfType('task')` would cross the limit (40,000 tasks) and read whole tables again: the *Tasks* page reads by the shown tasks' ids instead (§7.1). `rowsOf` is exported as `rowsOfIds` for this. |
+| **Slow live queries are held**: a query whose last two runs took over 150 ms re-runs with the next burst, at most 5 s later. | A big board or the *Tasks* page's *All* can be such a query, so one's own drag or tick could show up to 5 s late. Boards and task lists keep an **optimistic overlay**: the moved card or ticked box shows its new state at once, until the query's next answer has it (§7.4, §8.2). |
+| **The search's corpus**: read once when the box opens, items with their **whole description** normalised in memory; reports without bodies in a second pass. | 40,000 tasks and 10,000 meeting notes (~35 MB of notes) would go into memory on every opening. The corpus keeps the first **1,000 characters** of a task's and a meeting note's description (§9.3, decision #29). Comments are **not** in the global search, as report bodies aren't (doc 16 decision #8). |
+| **Recent changes: 5.8 s** per call at 500,000 `change_log` rows in 14 days; no cache built; *the query needs another shape*, a package of its own. | Task ticks, board drags and comments are the largest new source of `change_log` rows. Task reordering (`sort_key`) is kept out of the History (`NotInHistory`), and the reshaped *Recent changes* query is a **prerequisite of P50** (§14). |
+| **The live feed at 300 readers, 10 commits/s**: p95 delivery 15–20 s, open (likely the database's connection pool). | Ticks, drags and comments are exactly such small, frequent commits. P50 and P51 ship only once `LiveLoadTests` at 300 readers meets doc 35's target (p95 < 500 ms) (§14). A drag is one mutation (column or status and `sort_key` together); removing a column with its tasks is one batch. |
+| **Tombstones swept from devices after 30 days**; the Trash optionally emptied (`Sync:TrashDays`). | A deleted comment's tombstone would keep its text on devices for 30 days: the client stores a comment tombstone without `body` (§4.5). Children in the Trash (P49) go with their root's batch: nothing to add. |
+| **Pickers read only while open, by type.** | The new pickers (a task's parent, *Move to…*, *New task*'s item, attendees) follow: only while open, by the `type` index, **never subtasks** (§7.4, §6.3). |
+| **Resets** are the heaviest event at scale (doc 34 §3.4, not fixed yet). | Nothing in this plan triggers a reset: a level raise and *Move to…* evict, switches and columns are row changes. One existing trigger gains weight: changing the *grants* of a role resets its holders, and *Assignee* and *Attendee* may have thousands. The admin guide says to set those two roles' grants **before** rollout (decision #18). |
 
 ---
 
@@ -245,7 +265,7 @@ level already; where reports miss one today, it is fixed here too.
 | 8 | Evictions | *A comment was removed* | A raise evicts silently: no toast, no list jump. The user's own unsent changes to it are dropped without a message. (They saw it before, so its existence is no news; the removal must not draw attention either.) |
 | 9 | Presence | *Anna is writing a comment…* | The composer has no presence target: the level isn't known until posting. |
 | 10 | The level picker | the name *Strictly confidential* shown to someone cleared for *Normal* | The picker offers levels up to the viewer's clearance only; a user cleared for *Normal* has no picker. A moderator with *manage* but lower clearance can't see – so can't delete – higher comments; only admins see all. |
-| 11 | Search | an item found by words only a hidden comment contains | The device searches its own rows. Server search (MCP `search`) doesn't index comment text into the item; comments are searched as comments, through `Visible`. |
+| 11 | Search | an item found by words only a hidden comment contains | Comments are not in the global search at all (§2.3, as report bodies). Server search (MCP `search`) doesn't index comment text into the item; `list_comments` reads through `Visible`. |
 | 12 | The Trash, delete confirmations | *Delete project and its 3 comments?*, *restored with 3 comments* | Such texts count visible rows only, or don't name comments at all (recommended). |
 | 13 | Copying | a duplicated or converted item carrying hidden comments | *Duplicate…* and *Convert* don't copy comments. |
 | 14 | Apps and the AI | an app or the chat reading comments | They read the device's rows (already filtered); a server dataset with comments, if ever, goes through `Visible`. |
@@ -299,7 +319,9 @@ with their reports' levels.
 
 - `local/tables.ts`: `comments` (`parents: items`, `root: 'comment'` for the eviction, defaults `{ level: clearance }`).
 - `local/comments.ts`: `postComment`, `editComment`, `setCommentLevel`, `deleteComment`, `useComments(itemId,
-  { limit })` (live query, sorted, tombstones out).
+  { limit })` (live query by the `itemId` index, sorted, tombstones out; never a whole-table read).
+- `local/apply.ts`: a comment's tombstone is stored without its `body`, so a deleted text doesn't stay on devices until
+  the 30-day sweep (doc 35 P58).
 - `components/items/CommentsPanel.vue` (the right column), `views/items/ItemComments.vue` (the tab),
   `components/comments/CommentView.vue` (one comment: author, time, level tag, *edited*, ⋯ menu) and
   `CommentComposer.vue` (editor, level picker, Post). The composer keeps a draft in `drafts`
@@ -477,9 +499,9 @@ This package builds that once, for item types that allow it (`ItemTypeInfo.Paren
   `ItemAccessAsync` takes the higher of the child's own (owner, role) and the root's access. `item_shares` refuses rows
   on a child. `object_grants` stays per root, so no view change.
 - `EvictAsync` for an item evicts its subtree. `UsersWithItemAccessAsync` for a child is the root's.
-- *Recent changes* (doc 31) and the History already group by root item through `change_log.item_id`: `ItemOf` of a
-  child returns **its own id** (it has its own History), and *Recent changes* names the child (*Ben Keller completed
-  task T-12 Contract draft*).
+- The History: `ItemOf` of a child returns **its own id** (it has its own History). *Recent changes* folds a child's
+  changes into **its root's line** (*Ben Keller updated project P-0042 Invoice capture*), so 40,000 tasks don't
+  flood the Dashboard; the reshaped query (§2.3) groups by `coalesce(root_item_id, item_id)`.
 - Measure the pull with 50,000 items of which 40,000 children (doc 07; doc 34's scale, doc 35 §8): `root_item_id`
   keeps the test one indexed lookup.
 
@@ -489,6 +511,7 @@ This package builds that once, for item types that allow it (`ItemTypeInfo.Paren
 - `local/items.ts`: `childrenOf(id, type?)`, `ancestors(id)`, `moveItem(id, parentId)`.
 - The header shows the path: *P-0042 Invoice capture › T-12 Contract draft › T-15 Legal review*.
 - `ShareDialog`: the *Access comes from* state for children.
+- The parent picker of *Move to…* reads only while open, by the `type` index, without subtasks (doc 35 P57).
 
 ### 6.4 Tests
 
@@ -519,8 +542,8 @@ another root evicts; the Trash takes and restores the subtree.
 - **Only the top level shows** in the *Tasks* list, on boards, in search results' first page and on the Dashboard. A
   top-level task is a task whose parent is not a task. Each shows its progress (*2 / 5*) and, with a subtask
   overdue, the overdue mark. Search finds subtasks too, labelled with their path. The progress and the mark read the
-  subtasks by `where('parentItemId').anyOf(shown ids)` – or one `equals` per shown task, as `rowsOfType` does – never
-  every task (doc 35 §8).
+  subtasks with `rowsOfIds(db, 'items', 'parentItemId', shownIds)` – one indexed `equals` per **shown** task, never
+  `anyOf` and never every task (§2.3).
 - **Tasks are switched on per item, and are off by default.** Each project (and each idea, lead, initiative, note or
   meeting note: every type that can have tasks below it) has *Tasks* in its *Details* panel, a switch, **off** for
   new and existing items. Switching needs *edit* on the item and is an ordinary change of the item: offline too, in
@@ -537,10 +560,13 @@ another root evicts; the Trash takes and restores the subtree.
 - **The *Tasks* page** (`/tasks`): quick filters *Assigned to me* (default), *Created by me*, *All*; *Open* / *Done*;
   grouped by the item they belong to (*Without item* last); list or board (P51). *New task* creates a standalone task
   or one below a chosen item. *Assigned to me* (the default) reads the assignments by `personId`, then those tasks by
-  `bulkGet`; *All* by the `type` index; the list's lookups come through `rowsOfType` (doc 35 §4), so a ticked task
-  re-runs only what it touches.
+  `bulkGet`. *All* reads the tasks by the `type` index – the page's one large read, held by the slow-query rule – and
+  shows the open top-level ones, 50 per item group with *Show more*. The lookups (assignments, links, subtasks) are read
+  with `rowsOfIds` for the **shown** tasks, not with `rowsOfType('task')`, which would cross `BY_INDEX_MAX` and read
+  whole tables (§2.3). A ticked task shows ticked at once (the overlay, §7.4).
 - **Dashboard**: a block **My tasks** (order 14, half width): my open top-level tasks, overdue first, then by due
-  date, 5 with *Show more*; a tick marks one done in place.
+  date, 5 with *Show more*; a tick marks one done in place. It reads the assignments by `personId`, then the tasks by
+  `bulkGet`, as *Assigned to me*.
 - **Maps**: a task card shows a checkbox state, the assignee's avatar, the due date and the subtask progress. Cards are
   placed like any item (library panel, MCP).
 
@@ -579,7 +605,7 @@ A task's place on a board has **nothing to do with the configured statuses** of 
 | `task_done_at`, `task_done_by` | | server-set |
 | `task_column` | text null | the key of the task's column on its item's board; null or unknown: the first column. Top-level tasks only |
 | `task_due` | date null | |
-| `sort_key` | text null COLLATE "C" | fractional; a task's place within its column and among its siblings |
+| `sort_key` | text null COLLATE "C" | fractional; a task's place within its column and among its siblings; `NotInHistory` (reordering writes no `change_log` row, §2.3) |
 
 `items` gains two more columns, on every type that can have tasks below it (all but tasks):
 
@@ -609,6 +635,10 @@ A task's place on a board has **nothing to do with the configured statuses** of 
 - **Client, the switch**: `tabRules` gets a rule that reads the item, not only its type (`{ tab: 'tasks', when:
   (item) => item.tasksEnabled }`), so `itemTabs` takes the item; the switch in `ItemDetailsPanel.vue`; the parent
   pickers list only items with tasks on; a link to `/<list>/:id/tasks` on an item with tasks off opens the Overview.
+- **Client, at scale** (§2.3): `local/listLookups.ts` exports `rowsOfIds`; `local/pendingOverlay.ts` holds the
+  state of ticks and moves made on this tab (row id → patched fields) until a live answer carries the row's new
+  `rev`, so lists and boards show them at once even when their query is held; the parent pickers read only while open,
+  by type, without subtasks.
 - **Client**: `itemTypes.ts` entry; `local/tasks.ts` (`toggleDone`, `moveTask`, `columnsFor(scope)`,
   `topLevelTasks`, `progress`); `views/tasks/TasksView.vue`; `components/tasks/SubtaskList.vue`, `TaskCard.vue`,
   `TaskTab.vue`, `BoardColumnMenu.vue`; `domain/taskColumns.ts` (the built-in three, validation – the same rules as
@@ -671,7 +701,7 @@ Projects                                              [≡ List] [▦ Board]   S
 - **Phones**: one column at a time with the column names as tabs; *Move to →* instead of dragging.
 - **Large boards**: each column shows 50 cards and *Show more*; the list's filters narrow it. A column renders only
   its visible cards (the list's virtual scroller). The cards' extras (milestone progress, subtasks) are read for the
-  shown cards only, by index (doc 35 §8).
+  shown cards only, with `rowsOfIds` (§2.3).
 
 ### 8.2 Client only
 
@@ -688,6 +718,8 @@ No server change: a drop is the same patch as the status select, through `bulkPa
   components, not the data.
 - `ItemList.vue`: the *List* / *Board* toggle in the `FilterBar`'s end slot; `local/savedViews.ts` – `definitionOf`
   and `sameDefinition` keep `mode`.
+- **A drop shows at once**: the board applies P50's `pendingOverlay` to its cards, since its query may be held up to
+  5 s (§2.3). A drop is one mutation (status or column, and `sort_key`), so the live feed carries one commit per drag.
 
 ### 8.3 Tests
 
@@ -762,8 +794,10 @@ and its checkbox ticks; axe audit of a board, light and dark, desktop and phone.
 
 ### 9.3 Server, client, MCP
 
-- **Server**: the catalogue entry; `ItemsTable` validation; History labels (*held on*, *place*); search indexes the
-  note.
+- **Server**: the catalogue entry; `ItemsTable` validation; History labels (*held on*, *place*); MCP `search` finds the
+  note's text.
+- **The global search** (`local/search.ts` `prepareItem`): a meeting note's and a task's description enter the corpus
+  cut to their first 1,000 characters (decision #29); title, key, place and date in full.
 - **Client**: `itemTypes.ts` entry (its side panels: date and place, attendees); `components/meetings/
   MeetingHeader.vue`, `AttendeesPanel.vue` (on `AssignmentsPanel`), `views/items/ItemMeetings.vue` (the tab);
   `maps/cards.ts` and `ItemCard.vue` – a `meeting` body that renders the note with the card's height.
@@ -890,7 +924,7 @@ To add to [06](06-security-review.md):
 | 15 | Moving children to another root | **Allowed with *Move to…*, needing manage on both**; within the same root, edit access suffices. |
 | 16 | One assignee or several? | **One** (the card shows one face, *Assigned to me* is clear). The model (assignments) would allow several later. |
 | 17 | Board columns of standalone tasks and of the *Tasks* page | **Standalone tasks: the built-in three, fixed. The *Tasks* page across items: *Open* / *Done*** (the checkbox), each card naming its own column; filtered to one item, that item's board. Alternative: merge columns of the same name across items – nicer, but a drop into *Review* then fails for items without one. |
-| 18 | Who gets *Tasks: Create* and *Meeting notes: Create*? | **Every group that has *Create* on any item type**, granted by the migration (unlike doc 31's view right: these are work types people expect). Admins adjust. |
+| 18 | Who gets *Tasks: Create* and *Meeting notes: Create*? | **Every group that has *Create* on any item type**, granted by the migration (unlike doc 31's view right: these are work types people expect). Admins adjust. The roles *Assignee* and *Attendee* grant nothing; if they should, set it before rollout – changing a role's grants later resets every holder's device (§2.3). |
 | 19 | Boards for notes and meeting notes? | **No board** (no statuses). Grouping a board by another field (owner, tag) is later. |
 | 20 | Closed columns | **Folded** into a narrow column that opens on click. |
 | 21 | Manual card order for ideas, projects …? | **No**, they follow the list's sort; only tasks have a manual order. A shared order would be one more column everyone fights over. |
@@ -901,6 +935,7 @@ To add to [06](06-security-review.md):
 | 26 | Confidentiality levels on tasks or meeting notes too? | **Not in these packages.** A confidential meeting is a standalone meeting note with its own shares. A level on whole items would have to hide them without a trace from lists, boards, maps (a card on a shared map), links, parents' tab counts and the menu's presence – a package of its own, built on §4.2's rules. |
 | 27 | May a project template switch tasks on for its projects? | **Yes**: `project_templates.tasks_enabled`, off by default; the project can still switch it either way. Other types have no templates: off, switched per item. |
 | 28 | Switching tasks off on an item that has tasks | **Allowed, after asking; the tasks are kept** and stay on the *Tasks* page and the Dashboard. Alternative: refuse while open tasks exist – stricter, but a project couldn't hide a finished board without closing every task first. |
+| 29 | How much of a task's or meeting note's text goes into the search's corpus? | **The first 1,000 characters** (§2.3): the corpus stays near today's size; MCP `search` on the server still finds the whole text. Alternative: all of it, ~35 MB more memory per search at doc 34's scale. |
 
 ## 14. Steps
 
@@ -916,8 +951,15 @@ To add to [06](06-security-review.md):
 | 8 | P52: the type, *Attendee*, Meetings tab, the card with the note, MCP, tests | M |
 | 9 | Docs: 01, 02, 03, 06, 07, admin guide (traffic light settings, the new rights), user guide, release notes | S |
 
-Doc 35's item lists by index (P56) are built before P50, so the *Tasks* page and its many rows don't read whole tables
-on every change.
+Doc 35's item lists by index (P56) are built (1.1.10). Two open points of doc 35 gate the task packages (§2.3):
+
+- **Before P50**: *Recent changes* reshaped (doc 35 deviation 10: 5.8 s at 500,000 rows), as its own package, with
+  children folded into their root's line (§6.2).
+- **Before P50 and P51 ship**: the live feed at 300 readers and 10 commits/s meets p95 < 500 ms (doc 35 deviation
+  11), measured with `LiveLoadTests`.
+- P54's bench (`scale.perf.test.ts`) gets cases for this plan: the *Tasks* page (*Assigned to me*, *All*) with 40,000
+  tasks, a project's board with 200 tasks, an item page with 500 comments, the search corpus with 10,000 meeting notes
+  – each with its numbers in docs/07 §2.4.
 
 **Done when** `dotnet test`, the client checks (`check:api`, lint, unit tests) and the Playwright suite pass, and by
 hand: a confidential comment is invisible to an uncleared colleague until lowered; a red project shows red on its map
@@ -926,4 +968,35 @@ shows its decisions on the map; a Swiss flag sits next to a card, offline too.
 
 ## Deviations
 
-None yet: filled in as each package is built.
+As built: P46–P53. Not built: the end-to-end specs of §4.7, §5.4, §7.5, §8.3, §9.4, §10.3 (server and client unit tests
+cover each package; the existing browser suite runs green), the load measurement of §6.2, and step 9's documentation
+(01, 02, 03, 06, 07, the guides, release notes). Where the build differs from the plan, or adds to it:
+
+| # | Plan | As built |
+|---|---|---|
+| 1 | §14: before P50, *Recent changes* reshaped; before P50 and P51 ship, the live feed at 300 readers. | **Both still open** (doc 35 deviations 10, 11). Built, not shipped: these two gate a release. |
+| 2 | P46 §3.1: the Python checker compared with the catalogue. | `tools/check-packages.py` got the named lists `STATUS_TYPES` and `SECTION_TYPES`; `ItemTypeCatalogTests` reads them and the `COLUMNS` keys. |
+| 3 | P47 §4.1: the composer is PNMTD's editor in its small mode. | A plain text box whose Markdown is rendered once posted (the editor is built for whole pages). Ctrl/⌘+Enter posts. |
+| 4 | P47 §4.2 #11. | Comments aren't in the global search at all (§2.3), as report bodies aren't. |
+| 5 | P47 §4.3: `person_refs.level`. | In the key `(person, kind, item, map, section, user, level)`; the migration gives existing report authors their level from `change_log` (a person whose only changes on an item were confidential reports and their files). `Down` keeps the lowest level of each ref. |
+| 6 | P48 §5.1, decision #9: a report's traffic light applied when the report is accepted. | Applied when the report is written, as its status line is; `health_source = report` with `health_report_id`, named only to who has the report. |
+| 7 | P48 §5.3: `evaluate_health` mirrored in C#. | `HealthRule.cs` and `domain/health.ts` both pass `spec/health-vectors.json` (16 cases). |
+| 8 | P53 §10.2: nested `<svg>`s, budget 200 KB gzipped. | The set is 251 flags, 1.6 MB raw, ~500 KB gzipped (a few coats of arms make most of it: Serbia alone 180 KB); rounding coordinates saved little. It is one lazy chunk, loaded with the picker or a map with flags, precached like every chunk (the app precaches ~24.5 MB). A flag is drawn as **one `<image>` from a `blob:` URL**, not as markup: a coat of arms costs the map one element. The generator is `PGPM.WebUI/scripts/gen-flags.mjs` (`npm run --silent gen:flags > PGPM/Maps/FlagCodes.g.cs`); `flag-icons` 7.6.0 is a devDependency. |
+| 9 | P53 §10.3: MCP `add_map_element` takes flags. | There is no such tool; flags are placed in the browser only. The shape is set in the side panel (with *Change flag*), the opacity in the style editor. |
+| 10 | P49 §6.2: `Readable` by root. | The access views do it: `object_grants` copies every grant of a root onto the items below it, `share_objects.root_id` names the root, Default Shares skip children. `Readable` also reads the user's own grants from the view (a root's owner and direct shares). Every reader of the views – the pull, access levels, audiences, evictions – follows. |
+| 11 | P49 §6.1: the Trash, re-stamping, evictions of a subtree. | `items` is its own parent (`parentItemId`, deleted with it): the sync's cascades, re-stamps and the client's eviction cascade take subtrees as they take any child rows. A restore takes a batch's rows in the order they were created, so a parent comes back before its children. |
+| 12 | P49 §6.1, decision #15: *Move to…* another root. | Not built: a move stays below the same root (the server refuses others). |
+| 13 | P49 §6.2: *Recent changes* folds children into their root's line. | Not built: it needs the reshaped query (1). A child has its own line. |
+| 14 | P50 §7.3: `task_columns` jsonb. | Text holding the JSON, validated by `TaskColumns.cs` (and `domain/taskColumns.ts`). |
+| 15 | Decision #18: *Tasks: Create* (and *Meeting notes: Create*) for every group that may create items. | For every group that may create notes, ideas, leads or projects: every group may submit initiatives, which would have given the rights to everybody. The roles *Assignee* and *Attendee* are seeded with their package keys and are in `core` 1.5.0. |
+| 16 | P50 §7.1: *My tasks* lists top-level tasks. | It lists every open task assigned to me, subtasks too: an assigned subtask is one's work. |
+| 17 | P50 §7.4: MCP `list_tasks`, `complete_task`, `move_task`. | `create_task` (with `parent`, `done`, `due`, `column`), and `update_item` and `search_items` for the rest. |
+| 18 | P50 §7.1: a task card's checkbox, assignee and progress on maps. | Not built: a task's card is an item card. |
+| 19 | P51 §8.2: `local/pendingOverlay.ts`. | The overlay lives in `BoardView` (until the device's rows carry a move, at most 10 s); a list's tick shows when its live query answers. |
+| 20 | P51 §7.2: column headers dragged to reorder. | *Move left* and *Move right* in a column's ⋯ menu; the rest as planned (add, rename, colour, done column, remove with its tasks moved). |
+| 21 | P51 §8.1: the list's virtual scroller in a column. | 50 cards, then *Show more*. |
+| 22 | P52 §9: `create_meeting_note`. | The type is `meeting` (key `M-`, route `/meetings`, area *Meetings* shown as *Meeting notes*), so the tool is `create_meeting`. Its times are edited as the browser's local time (`datetime-local`). |
+| 23 | P52 §9.1: *Tasks from this meeting* under the note. | Tasks switched on for the meeting note give it a Tasks tab like any item's. |
+| 24 | — | `InlineField` got a `datetime` type; `AssignmentsPanel` a title (*Attendees*); the client's table registry several index revisions per table (`items` changed in versions 2 and 11). |
+| 25 | — | Two browser tests found the rights group *Notes* by a part of its name, which *Meeting notes* now matches too: their locators are exact (`identity.spec.ts`, `rights-matrix.spec.ts`). |
+| 26 | — | The create dialog (*New* on the lists) asks the type's facts whether it needs a status, not whether it is a note: tasks and meeting notes are created there too, a meeting note with the default times. The menu has *Tasks* and *Meeting notes* after *Notes*, before *Reports*. |

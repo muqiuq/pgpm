@@ -7554,7 +7554,8 @@
           "logoSha256",
           "logoWidth",
           "logoHeight",
-          "rev"
+          "rev",
+          "healthTypes"
         ],
         "type": "object",
         "properties": {
@@ -7614,6 +7615,12 @@
           "rev": {
             "type": "integer",
             "format": "int32"
+          },
+          "healthTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -7652,6 +7659,15 @@
               "null",
               "string"
             ]
+          },
+          "healthTypes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -7817,6 +7833,8 @@
           "Leads",
           "Projects",
           "Initiatives",
+          "Tasks",
+          "Meetings",
           "Maps",
           "History",
           "RecentChanges",
@@ -9951,7 +9969,9 @@
           "idea",
           "lead",
           "project",
-          "initiative"
+          "initiative",
+          "task",
+          "meeting"
         ]
       },
       "JsonArray": {

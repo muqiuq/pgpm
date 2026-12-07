@@ -16,13 +16,9 @@ public static class McpRights
     /// (<c>search_persons</c> page by page, doc 22) – never editing persons.
     /// The areas that aren't here (Configuration, Directory, MCP, Audit log, System) are PGPM's administration.
     /// </summary>
-    public static readonly IReadOnlyDictionary<Area, Level> Ceiling = new Dictionary<Area, Level>
+    public static readonly IReadOnlyDictionary<Area, Level> Ceiling = new Dictionary<Area, Level>(
+        Items.ItemTypeCatalog.All.Select(i => KeyValuePair.Create(i.Area, i.McpCap)))
     {
-        [Area.Notes] = Level.Create,
-        [Area.Ideas] = Level.Create,
-        [Area.Leads] = Level.Create,
-        [Area.Projects] = Level.Create,
-        [Area.Initiatives] = Level.Triage,
         [Area.Maps] = Level.Create,
         [Area.History] = Level.View,
         [Area.RecentChanges] = Level.View,

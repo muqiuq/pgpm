@@ -82,6 +82,9 @@ public sealed class StatusReportEntity : SyncedEntity
     /// <summary>A project's status line set with the report (doc 16 §2.4): copied to the item on insert; null: unchanged.</summary>
     public string? StatusLine { get; set; }
 
+    /// <summary>The item's traffic light set with the report (doc 32 §5.1, decision #9): copied to the item on insert; null: unchanged.</summary>
+    public Items.ItemHealth? SetsHealth { get; set; }
+
     /// <summary>
     /// The project's plain milestones the author reports completed (doc 20 §4.3) – their claim, insert-only; applied only by the
     /// review (doc 21 §4.5). At most 50.

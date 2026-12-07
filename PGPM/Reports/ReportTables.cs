@@ -134,7 +134,7 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
     protected override async Task AuthorizeInsertAsync(SyncWrite w, StatusReportEntity row, SyncMutationIn m, CancellationToken ct)
     {
         var item = await RequireParentItemAsync(w, row.ItemId, ItemAccess.Report, ct);
-        if (item.Type is ItemType.Note or ItemType.Initiative)
+        if (!ItemTypeCatalog.Of(item.Type).HasReports)
         {
             // doc 20 decision #11: reporting starts once an initiative has become an idea or a project.
             throw Invalid("itemId", "Notes and initiatives have no reports.");
@@ -235,6 +235,10 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
         {
             v.Add("statusLine", "Only projects have a status line.");
         }
+        if (changed is null && row.SetsHealth is not null && !await Settings.AppSettingsService.HealthOnAsync(w.Db, itemType, ct))
+        {
+            v.Add("setsHealth", $"{EnumText.Of(itemType)}s have no traffic light.");
+        }
         if (changed is null && (row.CompletesMilestones.Count > 0 || row.MeetsCriteria.Count > 0))
         {
             await ValidateMilestonesAsync(w, row, itemType, ("completesMilestones", row.CompletesMilestones), ("meetsCriteria", row.MeetsCriteria), v, ct);
@@ -317,6 +321,13 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
             item.StatusLine = line;
             item.StatusLineChangedAt = Clock.UtcNow;
             item.StatusLineChangedBy = w.Viewer.UserId;
+        }
+        // doc 32 §5.1: the traffic light, by the report – named as its source only to who may see the report (§4.2 #15).
+        if (row.SetsHealth is { } health)
+        {
+            var item = await w.Db.Items.FirstAsync(i => i.Id == row.ItemId, ct);
+            item.Health = health;
+            ItemsTable.StampHealth(w, item, HealthSource.Report, row.Id);
         }
         row.ReviewedAt = null;
         row.ReviewedBy = null;
@@ -406,13 +417,7 @@ public sealed class StatusReportsTable() : SyncTable<StatusReportEntity>("status
             return result;
         }
         var level = await w.Db.StatusReports.AsNoTracking().Where(r => r.Id == m.Id).Select(r => r.Level).FirstAsync(ct);
-        if (level > before.Level)
-        {
-            var readers = (await w.Access.UsersWithItemAccessAsync(before.ItemId, ct)).ToList();
-            var losing = await Confidentiality.UsersClearedBetween(w.Db, before.Level, level).Where(u => readers.Contains(u)).ToListAsync(ct);
-            await w.Access.EvictAsync(losing, DeleteRootKind.Report, m.Id, ct);
-            await w.Db.SaveChangesAsync(ct);
-        }
+        await Comments.LevelledRows.EvictOnRaiseAsync(w, before.ItemId, before.Level, level, DeleteRootKind.Report, m.Id, ct);
         return result;
     }
 }

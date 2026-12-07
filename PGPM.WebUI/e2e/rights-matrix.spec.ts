@@ -13,7 +13,7 @@ test('locked defaults, a stronger individual share and its matrix are consistent
     await signInAsAdmin(page)
     await page.goto('/admin/groups/' + team.group.id)
     const defaults = page.getByRole('region', { name: 'Default Share' })
-    await defaults.getByRole('group', { name: 'Notes' }).getByRole('button', { name: 'Read' }).click()
+    await defaults.getByRole('group', { name: 'Notes', exact: true }).getByRole('button', { name: 'Read' }).click()
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
     await page.goto('/notes/' + id)
@@ -45,7 +45,7 @@ test('locked defaults, a stronger individual share and its matrix are consistent
     await expect(
       page
         .getByRole('region', { name: 'Default Share' })
-        .getByRole('group', { name: 'Notes' })
+        .getByRole('group', { name: 'Notes', exact: true })
         .getByRole('button', { name: 'Read' }),
     ).toHaveAttribute('aria-pressed', 'true')
   } finally {

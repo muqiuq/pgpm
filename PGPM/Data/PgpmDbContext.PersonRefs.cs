@@ -28,7 +28,8 @@ public partial class PgpmDbContext
             e.HasOne<SectionEntity>().WithMany().HasForeignKey(r => r.SectionId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<UserEntity>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
             // One row per reason; it also serves the lookup by person (Visible's EXISTS).
-            e.HasIndex(r => new { r.PersonId, r.Kind, r.ItemId, r.MapId, r.SectionId, r.UserId }).IsUnique().AreNullsDistinct(false)
+            e.Property(r => r.Level).HasDefaultValue(Sharing.Confidentiality.Normal);
+            e.HasIndex(r => new { r.PersonId, r.Kind, r.ItemId, r.MapId, r.SectionId, r.UserId, r.Level }).IsUnique().AreNullsDistinct(false)
                 .HasDatabaseName("ix_person_refs_reason");
             e.HasIndex(r => r.ItemId);
             e.HasIndex(r => r.MapId);

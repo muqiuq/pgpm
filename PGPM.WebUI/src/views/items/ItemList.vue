@@ -53,6 +53,7 @@ import SubmitInitiativeButton from '@/views/initiatives/SubmitInitiativeButton.v
 import QuadrantFilter from '@/views/maps/QuadrantFilter.vue'
 import { useItemQuadrants } from '@/views/maps/quadrants'
 import { createRequested } from './createRequest'
+import ItemBoard from './ItemBoard.vue'
 import ItemCreateDialog from './ItemCreateDialog.vue'
 import {
   cleanFilters,
@@ -74,9 +75,19 @@ import {
   sortValue,
   statusOf,
   visibleColumns,
+  type HealthFilter,
   type ItemFilters,
   type ListContext,
 } from './itemList'
+import HealthBadge from '@/components/items/HealthBadge.vue'
+import { formatDayTime } from '@/format'
+import Checkbox from 'primevue/checkbox'
+import SelectButton from 'primevue/selectbutton'
+import { repo } from '@/local/repo'
+import { setDone } from '@/local/tasks'
+import { healthStates } from '@/domain/health'
+import { healthOnFor, showsHealth } from '@/local/health'
+import { useAppSettings } from '@/local/settings'
 
 /**
  * An item type's list (docs/01 §4.3): every item of the type on this device – searched (key, title, description),
@@ -119,6 +130,36 @@ const quadrants = useItemQuadrants(props.type)
 const templates = useLive(
   async () => new Map((await all<ProjectTemplateRow>('project_templates')()).map((t) => [t.id, t.name])),
   new Map<string, string>(),
+)
+// Tasks (doc 32 §7.1): their parents – an item (*Belongs to*, its board's columns) or a task (a subtask, not listed) –, and
+// each one's subtasks. The parents by `bulkGet` of the ids the tasks name; the subtasks by the index (doc 35).
+const isTasks = props.type === 'task'
+const taskTree = useLive(
+  async () => {
+    const parents = new Map<string, Item>()
+    const subtasks = new Map<string, { done: number; total: number }>()
+    if (!isTasks && props.type !== 'meeting') return { parents, subtasks }
+    const tasks = (
+      (await localDb().synced('items').where('type').equals(props.type).toArray()) as unknown as Item[]
+    ).filter((t) => !t.deleted)
+    const byId = new Map(tasks.map((t) => [t.id, t]))
+    const outside = [...new Set(tasks.map((t) => t.parentItemId).filter((p): p is string => !!p && !byId.has(p)))]
+    const rows = (await localDb().synced('items').bulkGet(outside)) as unknown as (Item | undefined)[]
+    for (const row of rows) if (row && !row.deleted) parents.set(row.id, row)
+    for (const t of tasks) {
+      if (!t.parentItemId) continue
+      const parent = byId.get(t.parentItemId)
+      if (parent) {
+        parents.set(parent.id, parent)
+        const p = subtasks.get(parent.id) ?? { done: 0, total: 0 }
+        p.total++
+        if (t.taskDone) p.done++
+        subtasks.set(parent.id, p)
+      }
+    }
+    return { parents, subtasks }
+  },
+  { parents: new Map<string, Item>(), subtasks: new Map<string, { done: number; total: number }>() },
 )
 // Initiatives (doc 20 §6.2): their forms' names, and the keys and types of what they were converted to.
 const isInitiative = props.type === 'initiative'
@@ -225,6 +266,8 @@ const context = computed<ListContext>(() => ({
   scoreCache: new Map(),
   columnValue: quadrants.columnValue,
   quadrantOf: quadrants.quadrantOf,
+  parents: taskTree.value.value.parents,
+  subtasks: taskTree.value.value.subtasks,
 }))
 const renderContext = computed(() => ({ personName: (id: string) => persons.byId.value.get(id)?.displayName }))
 
@@ -238,10 +281,17 @@ const filters = ref<ItemFilters>(
     overdue: query.overdue === '1',
     pinned: query.pinned === '1',
     mine: query.mine === '1',
-    hideClosed: isInitiative && query.open === '1',
+    hideClosed: (isInitiative || isTasks) && query.open === '1',
   }),
 )
 const cleaned = computed(() => cleanFilters(filters.value))
+// doc 32 §8.1: the list or its board – for the types with statuses, and tasks –, in the URL and a saved view.
+const hasBoard = info.hasStatus || isTasks
+const mode = ref<'list' | 'board'>(hasBoard && query.mode === 'board' ? 'board' : 'list')
+const modes = [
+  { value: 'list', label: 'List', icon: 'pi pi-list' },
+  { value: 'board', label: 'Board', icon: 'pi pi-th-large' },
+]
 const columns = ref<string[]>(defaultColumns(props.type))
 const viewId = ref<string | null>(text(query.view) ?? null)
 const urlQuery = computed(() => ({
@@ -250,7 +300,8 @@ const urlQuery = computed(() => ({
   overdue: cleaned.value.overdue ? '1' : undefined,
   pinned: cleaned.value.pinned ? '1' : undefined,
   mine: cleaned.value.mine ? '1' : undefined,
-  open: isInitiative && cleaned.value.hideClosed ? '1' : undefined,
+  open: (isInitiative || isTasks) && cleaned.value.hideClosed ? '1' : undefined,
+  mode: mode.value === 'board' ? 'board' : undefined,
   view: viewId.value ?? undefined,
 }))
 
@@ -272,6 +323,7 @@ const table = useLocalTable<Item>({
   remember: () => cleanFilters(filters.value) as Record<string, unknown>,
   restore: (f) => (filters.value = readFilters(f)),
   columns,
+  mode,
   viewId,
   pageSize: 50,
 })
@@ -310,6 +362,12 @@ watch(
   { immediate: true },
 )
 const allColumns = computed(() => columnsFor(props.type, context.value, quadrants.columns.value))
+// doc 32 §5.1: the traffic light's column and filter, where the type has one.
+const appSettings = useAppSettings()
+const healthFilterOptions: { value: HealthFilter; label: string }[] = [
+  ...healthStates.map((s) => ({ value: s.value, label: `${s.label} – ${s.meaning}` })),
+  { value: 'unset', label: 'Not set' },
+]
 const statusOptions = computed(() =>
   info.hasStatus ? selectableStatuses(statuses.all.value, props.type, null).filter((s) => !s.isArchived) : [],
 )
@@ -319,7 +377,7 @@ const quick: (keyof ItemFilters)[] = [
   'overdue',
   'pinned',
   'mine',
-  ...(isInitiative ? (['hideClosed'] as const) : []),
+  ...(isInitiative || isTasks ? (['hideClosed'] as const) : []),
 ]
 const furtherCount = computed(() => countFilters(filters.value, quick))
 const activeCount = computed(() => countFilters(filters.value))
@@ -432,6 +490,19 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
           <span class="dot" :style="{ background: option.color }" aria-hidden="true" />{{ option.name }}
         </template>
       </MultiSelect>
+      <MultiSelect
+        v-if="healthOnFor(type, appSettings.settings.value)"
+        :model-value="filters.health ?? []"
+        :options="healthFilterOptions"
+        option-label="label"
+        option-value="value"
+        placeholder="Any traffic light"
+        :max-selected-labels="2"
+        size="small"
+        aria-label="Traffic light"
+        data-testid="health-filter"
+        @update:model-value="(v: HealthFilter[]) => setFilter('health', v)"
+      />
       <ToggleButton
         :model-value="!!filters.assignedToMe"
         on-label="Assigned to me"
@@ -469,7 +540,7 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
         @update:model-value="(v: boolean) => setFilter('mine', v || undefined)"
       />
       <ToggleButton
-        v-if="isInitiative"
+        v-if="isInitiative || isTasks"
         :model-value="!!filters.hideClosed"
         on-label="Open"
         off-label="Open"
@@ -496,6 +567,18 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
       </Popover>
       <Button v-if="activeCount" label="Clear" icon="pi pi-filter-slash" size="small" text @click="clearFilters" />
       <template #end>
+        <SelectButton
+          v-if="hasBoard"
+          v-model="mode"
+          :options="modes"
+          option-value="value"
+          :allow-empty="false"
+          size="small"
+          aria-label="Show as"
+          data-testid="list-mode"
+        >
+          <template #option="{ option }"><i :class="option.icon" aria-hidden="true" /> {{ option.label }}</template>
+        </SelectButton>
         <SavedViewMenu v-model="viewId" :type="type" :plural="info.plural" :state="currentState" @apply="applyView" />
         <ColumnChooser v-model="columns" :columns="allColumns" :defaults="defaultColumns(type)" />
       </template>
@@ -506,7 +589,14 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
       :ids="selectedIds"
       @done="selection = []"
     />
+    <ItemBoard
+      v-if="mode === 'board'"
+      :type="type"
+      :items="table.matching.value"
+      :subtasks="taskTree.value.value.subtasks"
+    />
     <ListTable
+      v-else
       v-model:selection="selection"
       :table="table"
       :what="info.plural.toLowerCase()"
@@ -557,6 +647,43 @@ function fieldOverdue(item: Item, field: FieldDefinitionRow): string | null {
             :status="statusOf(data, context).status"
             :overdue="statusOf(data, context).overdue"
           />
+          <!-- doc 32 §7.1: a task's tick, due date, column, what it belongs to, its subtasks. -->
+          <Checkbox
+            v-else-if="col.id === 'done'"
+            :model-value="!!data.taskDone"
+            binary
+            :disabled="!allowsAccess(data.access, 'report')"
+            :aria-label="`Done: ${data.title}`"
+            data-testid="task-done"
+            @update:model-value="(v: boolean) => void setDone(repo, data, v)"
+          />
+          <span
+            v-else-if="col.id === 'due'"
+            :class="{ late: !data.taskDone && !!data.taskDue && data.taskDue < today() }"
+            >{{ data.taskDue ? formatDay(data.taskDue) : '' }}</span
+          >
+          <span v-else-if="col.id === 'column'">{{ sortValue(data, 'column', context) }}</span>
+          <span v-else-if="col.id === 'meeting_start' && data.meetingStart">{{
+            formatDayTime(data.meetingStart)
+          }}</span>
+          <span v-else-if="col.id === 'meeting_place'" class="ellipsis">{{ data.meetingPlace ?? '' }}</span>
+          <template v-else-if="col.id === 'parent' && data.parentItemId && context.parents?.get(data.parentItemId)">
+            <RouterLink :to="itemRoute(context.parents!.get(data.parentItemId)!)" class="ellipsis">{{
+              sortValue(data, 'parent', context)
+            }}</RouterLink>
+          </template>
+          <span v-else-if="col.id === 'subtasks' && context.subtasks?.get(data.id)"
+            >{{ context.subtasks.get(data.id)!.done }} / {{ context.subtasks.get(data.id)!.total }}</span
+          >
+          <template v-else-if="col.id === 'health'">
+            <HealthBadge
+              v-if="showsHealth(data, appSettings.settings.value)"
+              :item="data"
+              :can-edit="allowsAccess(data.access, 'edit')"
+              size="small"
+            />
+            <span v-else-if="data.healthOff" class="muted small">Off</span>
+          </template>
           <span v-else-if="col.id === 'owner'" class="ellipsis">{{ users.nameOf(data.ownerUserId, '–') }}</span>
           <span v-else-if="col.id === 'persons'" class="ellipsis">{{ personNames(data, context).join(', ') }}</span>
           <span

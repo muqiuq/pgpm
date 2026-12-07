@@ -17,6 +17,9 @@ export async function idsOfType(db: PgpmDb, type: ItemType): Promise<string[]> {
   return (await db.synced('items').where('type').equals(type).primaryKeys()) as string[]
 }
 
+/** The rows of `table` whose `key` is one of `ids`, deleted ones too (doc 32 §2.3: the shown items' children, by index). */
+export const rowsOfIds = (db: PgpmDb, table: string, key: string, ids: readonly string[]) => rowsOf(db, table, key, ids)
+
 /** The rows of `table` whose `key` is one of `ids`, deleted ones too. */
 async function rowsOf(db: PgpmDb, table: string, key: string, ids: readonly string[]): Promise<StoredRow[]> {
   if (!ids.length) return []

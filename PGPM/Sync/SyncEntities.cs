@@ -21,7 +21,7 @@ public sealed class SyncStateEntity
 /// What a delete batch's root is (docs/02 §11.3): items and maps are restorable from the Trash. <see cref="Report"/> is an
 /// eviction's only (doc 16 §2.5): a status report whose level was raised above a reader's clearance leaves their devices.
 /// </summary>
-public enum DeleteRootKind { Item, Map, Other, Report, App }
+public enum DeleteRootKind { Item, Map, Other, Report, App, Comment }
 
 /// <summary>Rows deleted in one operation (docs/02 §11.3): the restore unit.</summary>
 public sealed class DeleteBatchEntity

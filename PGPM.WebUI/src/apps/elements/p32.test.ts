@@ -154,7 +154,7 @@ describe('the elements of P32', () => {
       'presets must be from',
     )
     expect(problems({ kind: 'rating', name: 'r', label: 'R', default: 6 })[0]).toContain('0 to 5')
-    expect(problems({ kind: 'item', name: 'i', label: 'I', types: ['task'] })[0]).toContain('types must be from')
+    expect(problems({ kind: 'item', name: 'i', label: 'I', types: ['widget'] })[0]).toContain('types must be from')
   })
 
   it('keep a card’s item slim: its card keys and the fields asked for', () => {

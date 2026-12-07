@@ -48,7 +48,8 @@ export type LocalMeta = {
 /** The member a stored row keeps its {@link LocalMeta} in. */
 export const localKey = '_local'
 
-export type ItemType = 'note' | 'idea' | 'lead' | 'project' | 'initiative'
+export type { ItemType } from '@/domain/itemTypeFacts'
+import { itemTypeFacts, type ItemType } from '@/domain/itemTypeFacts'
 
 /** `items` (data model §6): notes, ideas, leads, projects and initiatives (doc 20 §6.2) in one table. */
 export type ItemRow = SyncedColumns & {
@@ -87,6 +88,39 @@ export type ItemRow = SyncedColumns & {
    * device got before.
    */
   initiativeFormId?: string | null
+  /**
+   * The traffic light (doc 32 §5): green, yellow, red; null not set. `healthOff`: switched off for this item. Who set it
+   * when and how, the server stamps; `healthReportId` names the report that set it. Missing on rows a device got before.
+   */
+  health?: Health | null
+  healthOff?: boolean
+  healthChangedAt?: string | null
+  healthChangedBy?: string | null
+  healthSource?: 'manual' | 'milestones' | 'report' | null
+  healthReportId?: string | null
+  /**
+   * The item this one sits below (doc 32 §6): a task below an item or a task, a meeting note below an item; null at the top.
+   * `rootItemId`, the topmost ancestor, the server sets: whoever reads it reads the item below. Missing on rows a device got
+   * before.
+   */
+  parentItemId?: string | null
+  rootItemId?: string | null
+  /**
+   * Tasks (doc 32 §7): switched on for an item (off by default), its board's columns (JSON; null: the built-in three); a
+   * task's tick (stamped by the server), column, due date and place. Missing on rows a device got before.
+   */
+  tasksEnabled?: boolean
+  taskColumns?: string | null
+  taskDone?: boolean
+  taskDoneAt?: string | null
+  taskDoneBy?: string | null
+  taskColumn?: string | null
+  taskDue?: string | null
+  sortKey?: string | null
+  /** A meeting note (doc 32 §9.2): when it began (required) and ended, where. Missing on rows a device got before. */
+  meetingStart?: string | null
+  meetingEnd?: string | null
+  meetingPlace?: string | null
   /** Computed for the receiving user (data model §1.2). */
   access: Access
 }
@@ -143,7 +177,7 @@ export type StatusCategory = 'open' | 'active' | 'closed'
 
 /** `statuses` (data model §7.1): read-only configuration, one list per item type. `icon`: a PrimeIcons name (`pi-eye`). */
 export type StatusRow = SyncedColumns & {
-  itemType: Exclude<ItemType, 'note'>
+  itemType: Exclude<ItemType, 'note' | 'task' | 'meeting'>
   name: string
   color: string
   icon: string | null
@@ -254,7 +288,9 @@ export type ProjectTemplateRow = SyncedColumns & {
 export type SectionItemType = 'idea' | 'project' | 'initiative'
 
 /** The types with sections, in the admin's order. */
-export const sectionItemTypes: readonly SectionItemType[] = ['idea', 'project', 'initiative']
+export const sectionItemTypes = (Object.keys(itemTypeFacts) as ItemType[]).filter(
+  (t) => itemTypeFacts[t].sections,
+) as readonly SectionItemType[]
 
 /** Whether items of the type have sections and field values: ideas, projects, initiatives (leads and notes have none). */
 export function hasSections(type: ItemType): type is SectionItemType {
@@ -411,10 +447,12 @@ export type FormRequestRow = SyncedColumns & {
 }
 
 /** The item types a report type applies to (doc 16 §3): notes and initiatives (doc 20 decision #11) have no reports. */
-export type ReportItemType = Exclude<ItemType, 'note' | 'initiative'>
+export type ReportItemType = Exclude<ItemType, 'note' | 'initiative' | 'task' | 'meeting'>
 
 /** The types with status reports, in the admin's order. */
-export const reportItemTypes: readonly ReportItemType[] = ['idea', 'lead', 'project']
+export const reportItemTypes = (Object.keys(itemTypeFacts) as ItemType[]).filter(
+  (t) => itemTypeFacts[t].reports,
+) as readonly ReportItemType[]
 
 /** Whether items of the type have status reports: ideas, leads and projects. */
 export function hasReports(type: ItemType): type is ReportItemType {
@@ -438,6 +476,8 @@ export type AppSettingsRow = SyncedColumns & {
   logoWidth: number | null
   logoHeight: number | null
   logoText: string | null
+  /** The item types with a traffic light (doc 32 §5.1); null (or missing): every type that may have one. */
+  healthTypes?: string[] | null
 }
 
 export type ReportTypeRow = SyncedColumns & {
@@ -479,6 +519,8 @@ export type StatusReportRow = SyncedColumns & {
   level: number
   /** A project's status line set with the report: the server copies it to the project. */
   statusLine: string | null
+  /** The item's traffic light set with the report (doc 32 §5.1): the server copies it to the item. */
+  setsHealth?: Health | null
   /**
    * A project's plain milestones the author reports completed and the criteria they report met (doc 20 §4.3): their claim,
    * insert-only, applied by the review (doc 21 §4.5). Missing on rows a device got before.
@@ -553,6 +595,23 @@ export type InitiativeFormGroupRow = SyncedColumns & {
 }
 
 /** A row as stored locally: the row and its bookkeeping. */
+/**
+ * `comments` (doc 32 §4.3): a comment on an item; `createdBy` is its author. Seen with the item and its level: a device holds
+ * only those its user is cleared for.
+ */
+export type CommentRow = SyncedColumns & {
+  itemId: string
+  /** Markdown, 1–10,000 characters. */
+  body: string
+  /** 1 Normal, 2 Confidential, 3 Strictly confidential: at most the author's clearance. */
+  level: number
+  /** When its text last changed after posting (*edited*); set by the server. */
+  editedAt: string | null
+}
+
+/** A traffic light's colour (doc 32 §5). */
+export type Health = 'green' | 'yellow' | 'red'
+
 export type Stored<T> = T & { _local?: LocalMeta }
 
 /**
@@ -560,7 +619,7 @@ export type Stored<T> = T & { _local?: LocalMeta }
  * the server hasn't numbered it.
  */
 export function itemKey(item: Pick<ItemRow, 'type' | 'number'>): string {
-  const prefix = { note: 'N', idea: 'I', lead: 'L', project: 'P', initiative: 'IN' }[item.type]
+  const prefix = itemTypeFacts[item.type].prefix
   if (item.number === null || item.number === undefined) return `${prefix}-…`
   return item.type === 'project' ? `${prefix}-${String(item.number).padStart(4, '0')}` : `${prefix}-${item.number}`
 }

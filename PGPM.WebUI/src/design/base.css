@@ -38,6 +38,12 @@
   --pgpm-none: var(--p-surface-500);
   --pgpm-none-soft: var(--p-surface-100);
 
+  /* The traffic light (doc 32 §5.1): the fill, and a ring that keeps 3:1 against the page whatever the fill. */
+  --pgpm-health-green: var(--p-green-600);
+  --pgpm-health-yellow: var(--p-amber-400);
+  --pgpm-health-red: var(--p-red-600);
+  --pgpm-health-ring: var(--p-surface-700);
+
   /* Note colours: an item's colour (docs/02-data-model.md §1) is stored by name and shaded per theme. */
   --pgpm-note-yellow: var(--p-yellow-100);
   --pgpm-note-green: var(--p-green-100);
@@ -66,6 +72,11 @@
   --pgpm-warn-soft: color-mix(in srgb, var(--p-amber-500) 20%, transparent);
   --pgpm-none: var(--p-surface-500);
   --pgpm-none-soft: var(--p-surface-800);
+
+  --pgpm-health-green: var(--p-green-500);
+  --pgpm-health-yellow: var(--p-amber-400);
+  --pgpm-health-red: var(--p-red-500);
+  --pgpm-health-ring: var(--p-surface-300);
 
   --pgpm-note-yellow: color-mix(in srgb, var(--p-yellow-500) 24%, var(--p-surface-900));
   --pgpm-note-green: color-mix(in srgb, var(--p-green-500) 24%, var(--p-surface-900));

@@ -52,7 +52,8 @@ public sealed class OnConvertUpgradeTests
             UPDATE sync_counter SET value = 2000 WHERE id = 1;
             """);
 
-        db.GetService<IMigrator>().Migrate();
+        // Up to its own migration: later ones seed their own rows (doc 32: the role Assignee).
+        db.GetService<IMigrator>().Migrate(db.Database.GetMigrations().Single(m => m.EndsWith("_OnConvert", StringComparison.Ordinal)));
 
         var flagged = db.Statuses.AsNoTracking().Where(s => s.OnConvert).ToDictionary(s => s.Id, s => s.Seq);
         var accepted = db.Statuses.AsNoTracking().Single(s => s.ItemType == ItemType.Initiative && s.Name == "Accepted");
@@ -75,7 +76,8 @@ public sealed class OnConvertUpgradeTests
             UPDATE sync_counter SET value = 20 WHERE id = 1;
             """);
 
-        db.GetService<IMigrator>().Migrate();
+        // Up to its own migration: later ones seed their own rows (doc 32: the role Assignee).
+        db.GetService<IMigrator>().Migrate(db.Database.GetMigrations().Single(m => m.EndsWith("_OnConvert", StringComparison.Ordinal)));
 
         Assert.IsFalse(db.Statuses.AsNoTracking().Any(s => s.OnConvert));
         Assert.AreEqual(20L, db.Database.SqlQuery<long>($"SELECT value AS \"Value\" FROM sync_counter WHERE id = 1").Single());

@@ -2,6 +2,7 @@ import { compareKeyThenId } from '@/domain/fractional'
 import { iconOf } from './icons'
 import { fromBase64, toBase64 } from '@/local/images'
 import { NOTE_COLORS, TYPE_COLORS } from './cards'
+import { flagColor } from './flags'
 import { boundsOf, padBox, type Box, type Rect } from './geometry'
 import type { ElementRow, ItemRow, LayerRow } from './types'
 
@@ -150,6 +151,15 @@ export function previewScene(input: PreviewInput): PreviewScene {
         break
       case 'file':
         shapes.push({ kind: 'rect', ...frame, fill: '#f8fafc', stroke: '#94a3b8' })
+        break
+      case 'flag':
+        // doc 32 §10: its main colour, known once the flags are loaded.
+        shapes.push({
+          kind: 'rect',
+          ...frame,
+          fill: previewColor(flagColor(e.config?.flag), '#cbd5e1'),
+          stroke: '#94a3b8',
+        })
         break
       case 'icon':
         // doc 21 §7: its coloured disc.

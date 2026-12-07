@@ -114,6 +114,7 @@ public static class HistoryText
             (ChangeActions.Create, "item_links") => $"Link {s} added",
             // doc 16 §2.6: Report: Delay – "Vendor contract signed two weeks late".
             (ChangeActions.Create, "status_reports") => $"Report: {s}",
+            (ChangeActions.Create, "comments") => "Commented",
             (ChangeActions.Create, _) => $"{s} added",
             (ChangeActions.Delete, "items") => "Deleted",
             (ChangeActions.Delete, "item_sections") => $"Section {s} removed",
@@ -123,6 +124,7 @@ public static class HistoryText
             (ChangeActions.Delete, "dod_items") => $"Criterion {s} removed",
             (ChangeActions.Delete, "item_links") => $"Link {s} removed",
             (ChangeActions.Delete, "status_reports") => $"Report {s} deleted",
+            (ChangeActions.Delete, "comments") => "Comment deleted",
             (ChangeActions.Delete, _) => $"{s} deleted",
             (ChangeActions.Restore, "items") => "Restored",
             (ChangeActions.Restore, "status_reports") => $"Report {s} restored",
@@ -157,6 +159,8 @@ public static class HistoryText
             "milestones" => $"{Kind(e)} {on}{c.Label.ToLowerInvariant()}",
             "dod_items" when c.Field == "state" => e.Subject ?? c.Label,
             "status_reports" => $"Report {on}{c.Label.ToLowerInvariant()}",
+            "comments" when c.Field == "body" => "Comment",
+            "comments" => $"Comment's {c.Label.ToLowerInvariant()}",
             _ => $"{on}{c.Label.ToLowerInvariant()}",
         };
         if (what is null)

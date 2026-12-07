@@ -63,7 +63,8 @@ public sealed class InitiativeUpgradeTests
         Assert.AreEqual(Level.Create, rights[Guid.Parse(Viewers)], "everyone submits (decision #8)");
         Assert.AreEqual(Level.Create, rights[custom]);
         Assert.IsFalse(rights.ContainsKey(gone), "not a deleted group");
-        Assert.AreEqual(2, db.GroupRights.Count(r => r.Area != Area.Initiatives), "nothing else changed");
+        Assert.AreEqual(2, db.GroupRights.Count(r => r.Area != Area.Initiatives && r.Area != Area.Tasks && r.Area != Area.Meetings),
+            "nothing else changed (doc 32 grants Tasks and Meeting notes later)");
 
         var statuses = db.Statuses.AsNoTracking().Where(s => s.ItemType == ItemType.Initiative).OrderBy(s => s.SortOrder).ToList();
         CollectionAssert.AreEqual(new[] { "Submitted", "In review", "Accepted", "Declined", "Duplicate" }, statuses.Select(s => s.Name).ToArray());
@@ -89,7 +90,8 @@ public sealed class InitiativeUpgradeTests
         var seqs = statuses.Select(s => s.Seq).Append(submitter.Seq).Append(form.Seq).Append(share.Seq).Order().ToList();
         CollectionAssert.AreEqual(Enumerable.Range(101, 9).Where(i => i != 103).Select(i => (long)i).ToList(), seqs);
         Assert.IsTrue(statuses.Single(s => s.Seq == 109).Name == "Accepted" && statuses.Single(s => s.Seq == 109).OnConvert);
-        Assert.AreEqual(109L, db.Database.SqlQuery<long>($"SELECT value AS \"Value\" FROM sync_counter WHERE id = 1").Single());
+        // 111: the roles Assignee and Attendee of the tasks' and the meeting notes' migrations (doc 32 §7.3, §9.2).
+        Assert.AreEqual(111L, db.Database.SqlQuery<long>($"SELECT value AS \"Value\" FROM sync_counter WHERE id = 1").Single());
         Assert.AreEqual(7, db.Statuses.AsNoTracking().Single(s => s.Id == ideaNew).Seq, "the others keep theirs");
     }
 
@@ -112,12 +114,13 @@ public sealed class InitiativeUpgradeTests
 
         Assert.AreEqual(Level.Create, db.GroupRights.AsNoTracking().Single(r => r.GroupId == team && r.Area == Area.Initiatives).Level,
             "without its key, a group of that name is not the package's");
-        var roles = db.AssignmentRoles.AsNoTracking().ToList();
+        // doc 32 §7.3: the role Assignee comes with the tasks' migration.
+        var roles = db.AssignmentRoles.AsNoTracking().Where(r => r.Name != "Assignee" && r.Name != "Attendee").ToList();
         Assert.AreEqual((role, ItemAccess.None), (roles.Single().Id, roles.Single().Grants), "no second Submitter, nobody's access changed");
         Assert.AreEqual(5, db.Statuses.Count(s => s.ItemType == ItemType.Initiative));
         Assert.IsFalse(db.InitiativeForms.Any(), "no Members, no form");
-        Assert.AreEqual(16L, db.Database.SqlQuery<long>($"SELECT value AS \"Value\" FROM sync_counter WHERE id = 1").Single(),
-            "the five statuses, Accepted once more set on conversion");
+        Assert.AreEqual(18L, db.Database.SqlQuery<long>($"SELECT value AS \"Value\" FROM sync_counter WHERE id = 1").Single(),
+            "the five statuses, Accepted once more set on conversion, the roles Assignee and Attendee (doc 32)");
         Assert.IsFalse(db.Groups.Any(g => g.Id == GroupEntity.MembersId));
     }
 }

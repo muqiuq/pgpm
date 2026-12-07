@@ -36,6 +36,8 @@ export interface ViewState {
   filters?: Record<string, unknown>
   sort?: string[]
   columns?: string[]
+  /** The list or its board (doc 32 §8.1); absent: the list. */
+  mode?: 'list' | 'board'
 }
 
 interface Options<T> {
@@ -64,6 +66,8 @@ interface Options<T> {
   restore?: (filters: Record<string, unknown>) => void
   /** The shown columns (ids, in order): remembered and set by a view. */
   columns?: Ref<string[]>
+  /** The list or its board (doc 32 §8.1), kept with a saved view. */
+  mode?: Ref<'list' | 'board'>
   /** The saved view the list shows: remembered. */
   viewId?: Ref<string | null>
   db?: () => PgpmDb
@@ -260,6 +264,7 @@ export function useLocalTable<T extends { id: string }>(
     sort.value = state.sort?.length ? state.sort.join(',') : defaultSort
     options.restore?.(state.filters ?? {})
     if (options.columns && state.columns?.length) options.columns.value = [...state.columns]
+    if (options.mode) options.mode.value = state.mode ?? 'list'
     page.value = 1
   }
 
@@ -269,6 +274,7 @@ export function useLocalTable<T extends { id: string }>(
       filters: options.remember?.() ?? {},
       sort: sortKeys(sort.value),
       columns: [...(options.columns?.value ?? [])],
+      mode: options.mode?.value ?? 'list',
     }
   }
 

@@ -199,6 +199,12 @@ internal sealed class SyncClient(HttpClient http)
                 }
                 continue;
             }
+            if (eviction.Str("kind") == "comment")
+            {
+                // A comment whose level was raised (doc 32 §4.2 #8).
+                Store.GetValueOrDefault("comments")?.Remove(id);
+                continue;
+            }
             if (eviction.Str("kind") == "app")
             {
                 // An app the user lost access to (docs/25 §7.1): the app, its shares and its storage (docs/29 §4.1).

@@ -64,6 +64,9 @@ import {
   type StatusReportRow,
   type Stored,
 } from '@/local/rows'
+import { healthStates } from '@/domain/health'
+import { healthOnFor } from '@/local/health'
+import { useAppSettings } from '@/local/settings'
 import { useLive } from '@/local/useLive'
 import { uuidv7 } from '@/local/uuid'
 import { useSession } from '@/stores/session'
@@ -158,6 +161,12 @@ const offered = computed(() =>
 const typeOf = (id: string | null | undefined) => types.value.value.find((t) => t.id === id)
 const chosen = computed(() => typeOf(form.value?.typeId))
 const levels = computed(() => confidentialityLevels.filter((l) => l.value <= session.clearance))
+// doc 32 §5.1: the traffic light a report may set, where the item's type has one.
+const appSettings = useAppSettings()
+const healthChoices = [
+  { value: null, label: 'Unchanged' },
+  ...healthStates.map((s) => ({ value: s.value, label: `${s.label} – ${s.meaning}` })),
+]
 const project = computed(() => item.value?.type === 'project')
 
 function emptyForm(row: ItemRow): ReportForm {
@@ -642,6 +651,19 @@ async function save(change: MarkdownSave) {
             <small v-else-if="form.updateStatusLine && form.level > 1" class="field-hint">
               Everyone who reads the project sees its status line, whatever the report’s confidentiality.
             </small>
+          </div>
+          <!-- doc 32 §5.1 (decision #9): the report may set the item's traffic light. -->
+          <div v-if="isNew && item && healthOnFor(item.type, appSettings.settings.value)" class="field">
+            <label id="report-health-label" for="report-health">Traffic light</label>
+            <Select
+              v-model="form.setsHealth"
+              input-id="report-health"
+              aria-labelledby="report-health-label"
+              :options="healthChoices"
+              option-label="label"
+              option-value="value"
+              data-testid="report-health"
+            />
           </div>
           <div v-if="isNew && project" class="field milestones">
             <ReportMilestones

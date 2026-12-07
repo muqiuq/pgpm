@@ -8,7 +8,7 @@ import Select from 'primevue/select'
 import { computed, reactive, ref, watch } from 'vue'
 import GroupPicker from '@/components/share/GroupPicker.vue'
 import { useNotify } from '@/composables/useNotify'
-import { itemTypes } from '@/domain/itemTypes'
+import { itemTypeList, itemTypes } from '@/domain/itemTypes'
 import { localDb } from '@/local/db'
 import { useGroups, useStatuses } from '@/local/lookups'
 import type { ItemType, ProjectTemplateRow } from '@/local/rows'
@@ -109,7 +109,7 @@ function pickField(draft: AxisDraft, key: string | null) {
   }
 }
 
-const typeOptions = (['note', 'idea', 'lead', 'project', 'initiative'] as ItemType[]).map((t) => ({
+const typeOptions = itemTypeList.map((t) => ({
   value: t,
   label: itemTypes[t].plural,
 }))

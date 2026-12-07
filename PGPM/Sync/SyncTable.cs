@@ -374,7 +374,9 @@ public abstract class SyncTable<T>(string name) : SyncTable(name, typeof(T)) whe
     }
 
     public override async Task<List<ISyncedEntity>> InBatchAsync(PgpmDbContext db, Guid batchId, CancellationToken ct) =>
-        [.. await Set(db).IgnoreQueryFilters().Where(r => r.DeleteBatchId == batchId && r.Deleted).OrderBy(r => r.Seq).ToListAsync(ct)];
+        // In the order they were created: a parent before its children (items below items, doc 32 §6), so a restore finds it back.
+        [.. await Set(db).IgnoreQueryFilters().Where(r => r.DeleteBatchId == batchId && r.Deleted).OrderBy(r => r.CreatedAt).ThenBy(r => r.Seq)
+            .ToListAsync(ct)];
 
     public override async Task<bool> HasLiveDuplicateAsync(PgpmDbContext db, ISyncedEntity row, CancellationToken ct) =>
         SamePair((T)row) is { } pair && await Set(db).IgnoreQueryFilters().Where(r => r.Id != row.Id && !r.Deleted).AnyAsync(pair, ct);

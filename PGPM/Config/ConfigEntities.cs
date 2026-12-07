@@ -55,6 +55,8 @@ public enum ViewItemType
     [JsonStringEnumMemberName("project")] Project,
     [JsonStringEnumMemberName("gate")] Gate,
     [JsonStringEnumMemberName("initiative")] Initiative,
+    [JsonStringEnumMemberName("task")] Task,
+    [JsonStringEnumMemberName("meeting")] Meeting,
 }
 
 /// <summary>
@@ -127,7 +129,7 @@ public sealed class SectionEntity : SyncedEntity
 /// </summary>
 public static class SectionTypes
 {
-    public static readonly IReadOnlyList<ItemType> All = [ItemType.Idea, ItemType.Project, ItemType.Initiative];
+    public static readonly IReadOnlyList<ItemType> All = Items.ItemTypeCatalog.WithSections;
 
     /// <summary>The wire names (<c>idea</c>, <c>project</c>, <c>initiative</c>).</summary>
     public static readonly IReadOnlyList<string> Names = [.. All.Select(Data.EnumText.Of)];

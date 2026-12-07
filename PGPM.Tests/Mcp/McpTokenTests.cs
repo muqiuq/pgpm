@@ -238,7 +238,7 @@ public sealed class McpTokenTests
     {
         var admin = McpRights.For(new UserRights(true, new Dictionary<Area, Level>()), McpTokenKind.Write);
         Assert.IsFalse(admin.IsAdmin);
-        CollectionAssert.AreEquivalent(new[] { Area.Notes, Area.Ideas, Area.Leads, Area.Projects, Area.Initiatives, Area.Maps, Area.History, Area.RecentChanges, Area.Persons },
+        CollectionAssert.AreEquivalent(new[] { Area.Notes, Area.Ideas, Area.Leads, Area.Projects, Area.Initiatives, Area.Tasks, Area.Meetings, Area.Maps, Area.History, Area.RecentChanges, Area.Persons },
             admin.Levels.Keys.ToList());
         Assert.AreEqual(Level.Triage, admin.Levels[Area.Initiatives], "triage: an initiative's status (doc 20 §6.5)");
         Assert.AreEqual(Level.View, admin.Levels[Area.Persons], "browsing the directory, never editing persons (doc 22)");

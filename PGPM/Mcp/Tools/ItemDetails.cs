@@ -113,7 +113,7 @@ public static class ItemDetails
     public static readonly ItemDetailPart Milestones = new("milestones", async (item, ctx, db, ct) =>
         item.Type == ItemType.Project ? await MilestonesAsync(db, ctx, item.Id, null, ct) : null);
 
-    public static readonly IReadOnlyList<ItemDetailPart> Parts = [Shares, Persons, Links, Attachments, Sections, Milestones, ReportTools.Recent];
+    public static readonly IReadOnlyList<ItemDetailPart> Parts = [Shares, Persons, Links, Attachments, Sections, Milestones, ReportTools.Recent, CommentTools.Count];
 
     /// <summary>
     /// A project's milestones and gates (or one of them), in order, with DoD criteria, progress, decision and persons, and the report

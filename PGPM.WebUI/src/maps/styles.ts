@@ -24,6 +24,7 @@ export const DEFAULT_STYLES: Readonly<Partial<Record<ElementKind, ElementStyle>>
   image: { strokeWidth: 0, opacity: 1, radius: 0 },
   video: { strokeWidth: 0, opacity: 1, radius: 6 },
   icon: { opacity: 1 },
+  flag: { opacity: 1 },
   file: { strokeWidth: 0, opacity: 1 },
 }
 
@@ -43,7 +44,7 @@ export function paint(value: string | null | undefined, fallback: string): strin
   return cssColor(value) ?? fallback
 }
 
-export interface ResolvedStyle extends Required<Omit<ElementStyle, 'fill' | 'stroke' | 'textColor'>> {
+export interface ResolvedStyle extends Required<Omit<ElementStyle, 'fill' | 'stroke' | 'textColor' | 'shape'>> {
   fill: string
   stroke: string
   textColor: string
@@ -124,6 +125,8 @@ export const STYLE_KEYS: Readonly<Partial<Record<ElementKind, readonly (keyof El
   // doc 21 §7.2: the colour over its own, the opacity.
   icon: ['fill', 'opacity'],
   file: ['stroke', 'strokeWidth', 'opacity'],
+  // doc 32 §10.1: its shape is the side panel's; the opacity here.
+  flag: ['opacity'],
 }
 
 /** The keys all of the kinds offer (a multi-selection's common style). */

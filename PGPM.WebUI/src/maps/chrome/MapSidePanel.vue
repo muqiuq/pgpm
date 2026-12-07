@@ -21,6 +21,7 @@ import MapProperties from './MapProperties.vue'
 import MilestoneSummary from './MilestoneSummary.vue'
 import PersonSummary from './PersonSummary.vue'
 import { ICONS } from '../icons'
+import FlagPicker from './FlagPicker.vue'
 import IconSymbol from './IconSymbol.vue'
 import StyleEditor from './StyleEditor.vue'
 import VideoPlayer from './VideoPlayer.vue'
@@ -108,6 +109,7 @@ const KIND_LABELS: Record<ElementKind, string> = {
   video: 'Video',
   icon: 'Icon',
   file: 'File',
+  flag: 'Flag',
 }
 const KIND_ICONS: Record<ElementKind, string> = {
   item: 'pi pi-id-card',
@@ -122,8 +124,14 @@ const KIND_ICONS: Record<ElementKind, string> = {
   video: 'pi pi-video',
   icon: 'pi pi-face-smile',
   file: 'pi pi-paperclip',
+  flag: 'pi pi-globe',
 }
-const DRAWINGS: readonly ElementKind[] = ['rect', 'ellipse', 'line', 'text', 'image', 'video', 'icon', 'file']
+const flagShapes = [
+  { value: 'rect', label: 'Rectangle' },
+  { value: 'rounded', label: 'Rounded' },
+  { value: 'circle', label: 'Circle' },
+]
+const DRAWINGS: readonly ElementKind[] = ['rect', 'ellipse', 'line', 'text', 'image', 'video', 'icon', 'file', 'flag']
 
 const elements = computed<ElementRow[]>(() =>
   props.content?.kind === 'elements'
@@ -629,15 +637,38 @@ const spacings = [
               </button>
             </div>
           </section>
-          <section v-if="single && ['rect', 'ellipse', 'line', 'text', 'icon'].includes(single.kind)" class="form">
-            <h3>{{ single.kind === 'icon' ? 'Caption' : 'Text' }}</h3>
+          <!-- doc 32 §10.1: Change flag, and its shape. -->
+          <section v-if="single?.kind === 'flag'" class="form" data-testid="flag-section">
+            <h3>Flag</h3>
+            <SelectButton
+              :model-value="single.style?.shape ?? 'rect'"
+              :options="flagShapes"
+              option-label="label"
+              option-value="value"
+              :allow-empty="false"
+              size="small"
+              aria-label="Shape"
+              :disabled="!canChange"
+              @update:model-value="(v: 'rect' | 'rounded' | 'circle') => editor.setStyle([single!.id], { shape: v })"
+            />
+            <FlagPicker
+              :chosen="single.config?.flag ?? null"
+              :disabled="!canChange"
+              @choose="(code: string) => editor.setConfig([single!.id], { flag: code })"
+            />
+          </section>
+          <section
+            v-if="single && ['rect', 'ellipse', 'line', 'text', 'icon', 'flag'].includes(single.kind)"
+            class="form"
+          >
+            <h3>{{ ['icon', 'flag'].includes(single.kind) ? 'Caption' : 'Text' }}</h3>
             <Textarea
               v-model="text"
               rows="2"
               auto-resize
               :disabled="!canChange"
-              :maxlength="single.kind === 'icon' ? 60 : undefined"
-              :aria-label="single.kind === 'icon' ? 'Caption' : 'Text'"
+              :maxlength="['icon', 'flag'].includes(single.kind) ? 60 : undefined"
+              :aria-label="['icon', 'flag'].includes(single.kind) ? 'Caption' : 'Text'"
               @blur="commitText"
             />
           </section>

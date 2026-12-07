@@ -49,4 +49,10 @@ public sealed class PersonRefEntity
 
     /// <summary><c>self</c>: the user who has the person on the device.</summary>
     public Guid? UserId { get; set; }
+
+    /// <summary>
+    /// An <c>author</c> ref from a row with a level of its own (a comment, a status report; doc 32 §4.2 #6): visible only to the
+    /// item's readers cleared for it. 1 for every other ref.
+    /// </summary>
+    public short Level { get; set; } = Sharing.Confidentiality.Normal;
 }

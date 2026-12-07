@@ -4,11 +4,13 @@ import type { FieldLike } from '@/domain/fields/fieldWidget'
 import { renderValue } from '@/domain/fields/renderValue'
 import { keyBetween } from '@/domain/fractional'
 import { addDays, daysBetween } from '@/domain/milestones'
+import { itemTypeFacts } from '@/domain/itemTypeFacts'
 import { itemTypes, type ConversionTarget } from '@/domain/itemTypes'
 import { loadCatalogue, loadTemplates } from './catalogue'
 import { withoutLocal, type PgpmDb } from './db'
 import { allowsComment, fieldValuesOf, itemSectionsOf } from './fields'
 import { loadInitiativeForms } from './initiatives'
+import { defaultTimes } from './meetings'
 import { copyMilestoneTo, milestonesOf } from './milestones'
 import { inTransaction, type Repo, type RepoTransaction } from './repo'
 import { grantsLabel, grantsOf, loadRoles, mayAssign, neededToAssign, roleNamed } from './roles'
@@ -126,14 +128,20 @@ export function createItem(tx: RepoTransaction, input: NewItem): Promise<Stored<
 async function create(tx: RepoTransaction, input: NewItem): Promise<Stored<ItemRow>> {
   const error = titleError(input.title)
   if (error) throw new Error(error)
-  if (input.type !== 'note' && !input.statusId) throw new Error('There is no status for this type yet.')
+  const hasStatus = itemTypeFacts[input.type].statuses
+  if (hasStatus && !input.statusId) throw new Error('There is no status for this type yet.')
   const row: Partial<ItemRow> = {
     ...input.values,
     type: input.type,
     title: input.title.trim(),
-    statusId: input.type === 'note' ? null : (input.statusId ?? null),
+    statusId: hasStatus ? (input.statusId ?? null) : null,
   }
   if (input.type === 'lead' && row.leadCurrency === undefined) row.leadCurrency = 'CHF'
+  if (input.type === 'meeting' && row.meetingStart === undefined) {
+    const { start, end } = defaultTimes()
+    row.meetingStart = start
+    row.meetingEnd ??= end
+  }
   const item = await tx.create<ItemRow>('items', row)
   for (const share of input.shares) {
     await tx.create('item_shares', { itemId: item.id, groupId: share.groupId, access: share.access })

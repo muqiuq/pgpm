@@ -20,6 +20,7 @@ export type Tool =
   | 'person'
   | 'video'
   | 'icon'
+  | 'flag'
   | 'file'
 
 export interface ToolInfo {
@@ -45,6 +46,8 @@ export const TOOL_INFO: readonly ToolInfo[] = [
   { tool: 'person', label: 'Person', icon: 'pi pi-user' },
   { tool: 'video', label: 'Video', icon: 'pi pi-video' },
   { tool: 'icon', label: 'Icon', icon: 'pi pi-face-smile' },
+  // doc 32 §10: country flags.
+  { tool: 'flag', label: 'Flag', icon: 'pi pi-globe' },
   { tool: 'file', label: 'File', icon: 'pi pi-paperclip' },
 ]
 
@@ -61,6 +64,7 @@ export const MATRIX_TOOLS: readonly Tool[] = [
   'person',
   'video',
   'icon',
+  'flag',
   'file',
 ]
 
@@ -146,6 +150,8 @@ export const SIZES = {
   personCompact: { width: 200, height: 44 },
   video: { width: 320, height: 180 },
   icon: { width: 48, height: 48 },
+  /** A flag (doc 32 §10.1): 4:3. */
+  flag: { width: 64, height: 48 },
   /** A file (doc 21 §5.2): A4 portrait for a PDF's page; another file's tile. */
   file: { width: 240, height: 340 },
   fileTile: { width: 240, height: 120 },

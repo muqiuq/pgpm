@@ -98,6 +98,7 @@ async function saveText() {
       initiativeTitle: s?.initiativeTitle ?? null,
       initiativeText: s?.initiativeText ?? null,
       logoText: text || null,
+      healthTypes: s?.healthTypes ?? null,
     })
     notify.success('Second line saved')
     void engine.syncNow()

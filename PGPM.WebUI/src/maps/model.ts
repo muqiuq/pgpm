@@ -167,6 +167,8 @@ export function createMapModel(
       milestonesByProject: milestonesByProject.value,
       badgeKeys: settings.value.cardBadges ?? [],
       statusLines: settings.value.cardStatusLine !== false,
+      health: settings.value.cardHealth !== false,
+      healthTypes: source.healthTypes?.value ?? null,
       lastReports: lastReports.value,
       reportTypesById: reportTypesById.value,
       now: options.now.value,

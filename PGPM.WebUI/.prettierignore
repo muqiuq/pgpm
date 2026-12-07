@@ -2,3 +2,5 @@ src/api/schema.d.ts
 src/api/openapi.json
 # Written by src/apps/reference.gen.test.ts, byte for byte what the registry says.
 src/apps/generated/
+# Written by scripts/gen-flags.mjs (doc 32 §10).
+src/maps/flags/*.generated.ts
