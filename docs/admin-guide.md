@@ -93,10 +93,10 @@ Uploads, videos included, come in chunks of 4 MiB, so the body limit of 32 MB st
 2. Set up two-factor authentication (user menu → **Security**). `./info.sh` warns about admins without it;
    `Auth__TotpPolicy=RequiredForAdmins` enforces it.
 3. The first start imported the built-in **configuration packages**:
-   - `core` 1.4.0: statuses for ideas, leads, general projects and initiatives; the groups **Members** (create notes,
-     ideas, leads, projects and maps; submit and triage initiatives, *Initiatives: Triage*; *History: View*; use MCP;
+   - `core` 1.5.0: statuses for ideas, leads, general projects and initiatives; the groups **Members** (create notes,
+     ideas, leads, projects, tasks, meeting notes and maps; submit and triage initiatives, *Initiatives: Triage*; *History: View*; use MCP;
      *Suggest this group when members create items*) and **Viewers** (*Initiatives: Create* only); the template *General project*;
-     assignment roles (*Responsible*, *Contact*, *Contributor*, and *Project owner* and *Submitter*, which grant
+     assignment roles (*Responsible*, *Contact*, *Contributor*, *Assignee*, *Attendee*, and *Project owner* and *Submitter*, which grant
      *report* access and receive requests); 15 status report types (*Milestone reached* suggested for milestone
      reports); the view *Learnings*; the initiative form *General initiative*.
    - `innovation-ai` 1.3.0 (the digitalswitzerland AI playbook, [doc 04](04-innovation-methodology.md)): assessment
@@ -623,8 +623,8 @@ UI, so a later import updates instead of duplicating. A template or form you dis
 updates it; a duplicate has no key, so imports never touch it, and the export names it after itself (disabled templates
 and forms aren't exported). `tools/check-packages.py` validates a package file offline.
 
-**The built-in packages of 1.1** are `core` 1.4.0 and `innovation-ai` 1.3.0 (section 2). A new installation imports
-them at its first start. An existing one doesn't: the list shows *1.4.0 available* next to a package imported in an
+**The built-in packages of 1.1** are `core` 1.5.0 and `innovation-ai` 1.3.0 (section 2). A new installation imports
+them at its first start. An existing one doesn't: the list shows *1.5.0 available* next to a package imported in an
 older version. To take them over, as an admin (both change groups): **Dry run** of *Core*, check the differences,
 **Apply**; then the same for *Innovation – AI use cases*. They bring:
 - `core`: *Members* with *History: View*, *Initiatives: Triage* and *Suggest this group when members create items* (so members' new items
@@ -680,7 +680,7 @@ attachments, so they grow it – and every backup archive – quickly. Plan the 
 
 **Upgrading from 1.0 to 1.1.** The image is published on GitHub's container registry: where `.env` names
 `PGPM_IMAGE=uisach/pgpm` or `deploy/` is still 1.0's, set `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` first.
-`./update.sh --tag v1.1.10` takes the backup and starts the new release, which migrates the database at its start. The
+`./update.sh --tag v1.1.11` takes the backup and starts the new release, which migrates the database at its start. The
 migrations:
 - add field comments, the status line, person and video map elements, the group flag *Suggest this group when members create items* (off
   everywhere), `change_log.batch_id`, `person_refs`, levels and clearances (all *Normal*), the *report* level,
@@ -715,10 +715,16 @@ migrations:
   everywhere) and direct shares to single users (1.1.6, `ObjectAccess`): nobody's access changes;
 - add the right *Recent changes: View* and an index for it (1.1.7, `RecentChanges`): no group gets the right;
 - add an app's mode (*run* or *live*, every existing app *run*) to apps and their versions (1.1.8, `LiveApps`), and an
-  app's own storage, `app_records` (1.1.8, `AppRecords`, empty): nothing changes for existing apps.
+  app's own storage, `app_records` (1.1.8, `AppRecords`, empty): nothing changes for existing apps;
+- add comments (1.1.11, `Comments`, with a level on `person_refs`: the authors of confidential reports get theirs), the
+  traffic light (`TrafficLight`, empty, on for projects, ideas, leads and initiatives), flags on maps (`MapFlags`),
+  items below items (`ItemParents`: the access views take a root's grants to the items below it), tasks (`Tasks`:
+  *Tasks: Create* for every group that may create notes, ideas, leads or projects, the role *Assignee*) and meeting
+  notes (`MeetingNotes`: *Meeting notes: Create* for the same groups, the role *Attendee*): nobody's access to existing
+  items changes.
 
 The browsers upgrade their local database by themselves. After the update, as an admin:
-1. Import `core` 1.4.0 and `innovation-ai` 1.3.0 (section 8), or set *Suggest this group when members create items* on the groups you want –
+1. Import `core` 1.5.0 and `innovation-ai` 1.3.0 (section 8), or set *Suggest this group when members create items* on the groups you want –
    the creator can also choose explicit group shares. `core` flags *Milestone reached* as
    suggested for milestone reports; `innovation-ai` brings the form *AI use case proposal* and *Triage*.
 2. Check who has *History: View* and *Initiatives* (section 6): every group may submit now; take it away where that

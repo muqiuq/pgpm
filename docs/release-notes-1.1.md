@@ -1,6 +1,6 @@
 # PGPM 1.1 – Release Notes
 
-> Release 1.1.10 · image `ghcr.io/muqiuq/pgpm:v1.1.10` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
+> Release 1.1.11 · image `ghcr.io/muqiuq/pgpm:v1.1.11` · [admin guide](admin-guide.md) · [user guide](user-guide.md) ·
 > [security review](06-security-review.md) · previous: [release notes 1.0](release-notes-1.0.md)
 
 The 1.x roadmap ([doc 09](09-roadmap-1.x.md)) in one release: a Dashboard everyone lands on, with the installation's
@@ -12,6 +12,34 @@ into ideas, projects or notes, and editors that save without closing. The packag
 ship together (P13 of doc 20 was not built: its §2 explains assignment roles as they are); each has its plan with what
 was built differently in its *Deviations* ([08](08-field-comments.md), [10](10-status-line.md)–[19](19-offline-warning.md),
 [20](20-initiatives-reporting-roles.md), [21](21-dashboard-reviews-map-files.md)).
+
+**1.1.11** changes, against 1.1.10 – comments, a traffic light, tasks, boards, meeting notes and flags
+([doc 32](32-comments-tasks-boards-traffic-light-meeting-notes.md), with what was built differently in its *Deviations*):
+- **Comments** on every item: a *Comments* tab, and the latest ones with a box to write under *Details*. A comment's
+  level is the writer's highest clearance unless lowered, and can be changed later; its author or a manager of the item
+  deletes it. Who may not see a comment's level doesn't learn it exists: no count, no History or *Recent changes* line,
+  no author among the item's persons. The authors of confidential status reports are now hidden alike.
+- **A traffic light** (green, yellow, red) on projects, ideas, leads and initiatives: one click in the item's header,
+  in a list (a column and a filter), in bulk, on a map; a status report can set it. Map cards show it. It can be
+  switched off per item, and per type under *Administration → Settings*. *Evaluate from milestones* suggests a colour
+  with its reason (MCP `evaluate_health`).
+- **Tasks**, switched on per item (*Details*, off by default): a *Tasks* tab with subtasks up to three levels, done,
+  due and an assignee, a *Tasks* entry in the menu and *My tasks* on the Dashboard. A task is read and edited with the
+  access of the item it belongs to; it has no shares of its own. MCP `create_task`.
+- **Boards**: *List / Board* on every list with statuses and on *Tasks* – drag a card, use the keyboard or *Move to*.
+  An item's *Tasks* tab has its own board, whose columns its editors add, rename, colour, order and remove.
+- **Meeting notes**, a new type: date, time, place, attendees, the note, attachments and comments, below an item (its
+  *Meetings* tab) or on their own, with a *Meeting notes* entry in the menu; tasks switched on give the action items.
+  On a map, the card shows the note. MCP `create_meeting`.
+- **Flags on maps**: every country, the EU and the UN, from the toolbar – offline too; the flags (about 500 KB) load the
+  first time one is needed.
+- **Rights**: *Tasks: Create* and *Meeting notes: Create* go to every group that may create notes, ideas, leads or
+  projects. The roles *Assignee* and *Attendee* (`core` 1.5.0) grant nothing; give them grants before people use them
+  widely – changing a role's grants later resets the devices of everyone who holds it.
+- Six migrations (`Comments`, `TrafficLight`, `MapFlags`, `ItemParents`, `Tasks`, `MeetingNotes`); the browsers
+  upgrade their local database (IndexedDB 11); no reset.
+- Not yet measured at doc 34's scale: *Recent changes* with 500,000 changes and the live channel with 300 readers
+  ([doc 35](35-performance-easy-fixes.md)'s open points); with tasks and comments both carry more.
 
 **1.1.10** changes, against 1.1.9 – performance with many projects ([doc 34](34-performance-at-scale.md),
 [doc 35](35-performance-easy-fixes.md); numbers in [doc 07](07-performance.md) §2.4):
@@ -401,7 +429,7 @@ on GitHub's runners, then the push to Docker Hub). Against 1.1.0 it changes:
 
 ## Upgrading from 1.0
 
-With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.8` takes a backup, pulls the image and starts it; the database is **migrated
+With `PGPM_IMAGE=ghcr.io/muqiuq/pgpm` in `.env` (below), `deploy/update.sh --tag v1.1.11` takes a backup, pulls the image and starts it; the database is **migrated
 automatically** at the start, and the browsers upgrade their local database by themselves
 ([admin guide §9](admin-guide.md#9-backup-restore-update) lists what each migration does). No new first sync: devices
 receive the rows the migrations changed (one reset for some users, below). What changes for whom:
