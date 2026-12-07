@@ -294,6 +294,8 @@ public sealed class SyncPushPullTests
     }
 
     [TestMethod]
+    // The full suite only (run-tests.sh, not CI): two-row pages through every row of the run's shared database.
+    [TestCategory("Full")]
     public async Task PagesMoveTheCursorAsPlmDoes()
     {
         var (_, a, _, clientA, _) = await TwoMembersAsync();

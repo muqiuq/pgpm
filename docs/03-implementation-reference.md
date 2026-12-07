@@ -406,6 +406,7 @@ changes) live in the `detail` jsonb. 1.2 adds `section.level_changed` and `group
   conflicting patches, rights revoked mid-way, tombstone horizon).
 - `FakeEntra` from GGITSV (§5.2).
 - Playwright e2e incl. offline mode (`context.setOffline(true)`).
+- The category `Full` is the full suite's only (`./run-tests.sh`); CI runs `--filter "TestCategory!=Full"` (docs/05 §5).
 - Measurements are opt-in (docs/07): the live feed's load test (`PGPM_LOAD=1 dotnet test … --filter TestCategory=Load`),
   the list's timings (`tools/npm.sh run bench`), the map's frame times and the 10,000-notes first sync
   (`E2E_PERF=1 tools/e2e.sh perf.spec.ts`). Every e2e spec leaves shared configuration as it found it (`statuses.spec.ts`

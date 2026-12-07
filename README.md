@@ -203,7 +203,8 @@ the sign-in.
 - **Screenshots:** `tools/screenshots.sh` takes the pictures above on a stack of its own and saves them to
   `docs/images`.
 - **CI:**
-  - `.github/workflows/ci.yml` runs the same groups on GitHub's runners (`deploy` nightly and before a release);
+  - `.github/workflows/ci.yml` runs the same groups on GitHub's runners (`deploy` nightly and before a release), the
+    dotnet tests without the category `Full` (the stress tests, `./run-tests.sh` only), one job per time zone;
   - `release.yml` publishes the image for a version tag `v<Version>`. The secrets it needs are documented in the file.
 
 ```

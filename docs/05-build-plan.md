@@ -298,7 +298,9 @@ rest of doc 01 §17.
 | End-to-end | Playwright | offline mode, two contexts live, conflict dialog, funnel walkthrough, maps |
 
 All groups run through `./run-tests.sh` (and CI), dotnet tests in a time zone east
-and west of UTC as in PNMTD.
+and west of UTC as in PNMTD. CI leaves out the tests of the category `Full` (the convergence property, the two-row
+paging, every whitelisted key's round trip): hundreds of small syncs each through the run's shared database, they took
+two thirds of the build job and ran it into GitHub's 30 minutes; `./run-tests.sh` runs them.
 
 ## 6. Risks
 

@@ -11,6 +11,8 @@ namespace PGPM.Tests.Sync;
 /// server delivers to its user from scratch, and nothing was refused.
 /// </summary>
 [TestClass]
+// The full suite only (run-tests.sh, not CI): hundreds of three-row pages through the run's shared database.
+[TestCategory("Full")]
 public sealed class SyncConvergenceTests
 {
     private const string Notes = "Notes:Create";

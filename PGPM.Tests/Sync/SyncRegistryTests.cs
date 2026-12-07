@@ -83,6 +83,8 @@ public sealed class SyncRegistryTests
     }
 
     [TestMethod]
+    // The full suite only (run-tests.sh, not CI): a patch per key of every table, each a sync of its own.
+    [TestCategory("Full")]
     public async Task EveryWhitelistedKeyRoundTrips()
     {
         // Cleared for Confidential: a status report's level is patched up to it (doc 16).

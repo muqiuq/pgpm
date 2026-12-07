@@ -7,7 +7,8 @@
 #
 # Groups:
 #   dotnet    restore (locked), build (writes PGPM.WebUI/src/api/openapi.json), no model change without its migration,
-#             PGPM.Tests on a throwaway PostgreSQL (tools/test-db.sh), in a zone east and one west of UTC
+#             PGPM.Tests on a throwaway PostgreSQL (tools/test-db.sh), in a zone east and one west of UTC – every test,
+#             incl. the category Full that CI leaves out (ci.yml)
 #   web       the UI in a node container: the npm package check (with the registry's publish dates), npm ci, the
 #             registry's signatures, the API types against openapi.json, vue-tsc, ESLint, Prettier, Vitest, the build
 #   contract  PGPM.Contract.Tests against the image from the working tree (tools/contract.sh)
